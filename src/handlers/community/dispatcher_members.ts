@@ -4,10 +4,10 @@ import type { CommunityEvent } from "../../ipc/channels";
 import type { CommunitySubscriptionEvent } from "../../ipc/channels/community_subscription_events";
 import { commands } from "../../ipc/commands";
 import {
-  clearJoinWithdrawal,
   communityState,
   dropCommunity,
   recordJoinWithdrawal,
+  recordSelfJoined,
   setCommunityState,
 } from "../../stores/community.store";
 import {
@@ -17,7 +17,7 @@ import {
 } from "../../stores/join.store";
 import { addToast } from "../../stores/toast.store";
 import { removalText } from "../../utils/removal_text";
-import { withCommunity } from "./community_reread";
+import { rereadCommunity, withCommunity } from "./community_reread";
 import { applyGovernanceEvent } from "./dispatcher_governance";
 import { refreshCommunityMembers, refreshForUnlistedMember } from "./members_refresh";
 
@@ -223,8 +223,11 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
     return;
   }
   if ("selfJoined" in m) {
-    clearJoinWithdrawal(m.selfJoined.community);
-    setCommunityState("leftPostingReasons", m.selfJoined.community, undefined);
+    const { community } = m.selfJoined;
+    recordSelfJoined(community);
+    setCommunityState("leftPostingReasons", community, undefined);
+    const row = communityState.communities[community];
+    if (!row || row.withdrawn) void rereadCommunity(community, true);
     return;
   }
   // A join the inviter refused after it returned (plan JW, lead ruling):

@@ -15,8 +15,10 @@ import type { UserStatus } from "./auth.store";
 import { setAuthState } from "./auth.store";
 import {
   applyJoinWithdrawal,
+  communityMembershipMark,
   communityState,
   markMembersFailed,
+  readmittedAfter,
   setCommunityMembers,
   setCommunityState,
 } from "./community.store";
@@ -68,12 +70,13 @@ export async function hydrateState(): Promise<void> {
 
   try {
     const marks = deviceReEnrolMarks();
+    const membershipMark = communityMembershipMark();
     const details = await commands.getCommunityDetails();
     const snapshot = transformCommunityMap(details);
     for (const [id, detail] of Object.entries(snapshot)) {
       const row = applyJoinWithdrawal(detail);
       const current = communityState.communities[id];
-      if (!row || current?.withdrawn || communityState.leftPostingReasons[id]) {
+      if (!row || readmittedAfter(id, membershipMark) || communityState.leftPostingReasons[id]) {
         delete snapshot[id];
       } else {
         if (current && !row.withdrawn && deviceReEnrolMark(id) !== (marks.get(id) ?? 0)) {
@@ -96,7 +99,7 @@ export async function hydrateState(): Promise<void> {
       commands
         .getCommunityMembers(c.id)
         .then((members) => {
-          setCommunityMembers(c.id, members);
+          if (!readmittedAfter(c.id, membershipMark)) setCommunityMembers(c.id, members);
         })
         .catch((e) => {
           console.error("Failed to hydrate community members");

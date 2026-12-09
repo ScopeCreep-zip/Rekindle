@@ -43,9 +43,10 @@ const stubs = {
           postingDisabledReason: ${JSON.stringify(`Posting is disabled. ${reasonText}`)},
         },
       }],
-      getCommunityMembers: async () => withdrawn(${JSON.stringify(membersReason)}),
+      getCommunityMembers: async (community) => community === "readmitted-community" && Array.isArray(snapshot) && !snapshot[0]?.withdrawn ? [] : withdrawn(${JSON.stringify(membersReason)}),
       getChannelMessages: async () => withdrawn(${JSON.stringify(messagesReason)}),
       listExpressions: async () => [],
+      listAutoModRules: async () => [],
     };
   `,
 };
@@ -161,4 +162,25 @@ test("withdrawal arriving before a live hydration reply stays visible", async ()
   resolve([{ id: community, name: "Pending", channels: [] }]);
   await hydration;
   assert.equal(communityState.communities[community]?.withdrawn?.reasonText, reasonText);
+});
+
+test("readmission replaces the retained row and rejects older hydration", async () => {
+  const community = "readmitted-community";
+  nextSnapshot([{ id: community, name: "Withdrawn", channels: [], withdrawn: { reasonText } }]);
+  await hydrateState();
+  const live = [{ id: community, name: "Readmitted", channels: [] }];
+  let resolve;
+  nextSnapshot(new Promise((done) => { resolve = done; }));
+  const hydration = hydrateState();
+  await new Promise(setImmediate);
+  nextSnapshot(live);
+  membership({ membership: { selfJoined: { community } } });
+  await new Promise(setImmediate);
+  assert.equal(communityState.communities[community]?.withdrawn, null);
+  assert.equal(communityState.communities[community]?.name, "Readmitted");
+  assert.equal(communityState.communities[community]?.membersState, "known");
+  resolve([{ ...live[0], name: "Stale", withdrawn: { reasonText } }]);
+  await hydration;
+  assert.equal(communityState.communities[community]?.withdrawn, null);
+  assert.equal(communityState.communities[community]?.name, "Readmitted");
 });

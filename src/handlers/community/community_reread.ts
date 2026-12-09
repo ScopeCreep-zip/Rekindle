@@ -1,3 +1,4 @@
+import { reconcile } from "solid-js/store";
 import {
   handleLoadAutoModRules,
   handleLoadExpressions,
@@ -6,7 +7,9 @@ import {
 import { commands } from "../../ipc/commands";
 import {
   applyJoinWithdrawal,
+  communityMembershipMark,
   communityState,
+  readmittedAfter,
   setCommunityMembers,
   setCommunityState,
 } from "../../stores/community.store";
@@ -17,26 +20,29 @@ import { transformCommunityDetail } from "../../utils/transformers";
 // row throws; dropping the event loses the change. The window re-reads the
 // community from the Host instead, as hydration does, and applies the event
 // to the row it then holds. Reads for one community coalesce.
-const reading = new Map<string, Promise<boolean>>();
+const reading = new Map<string, { mark: number; read: Promise<boolean> }>();
 
 /** Read `community` into the store; resolves whether the window holds it. */
-function rereadCommunity(community: string): Promise<boolean> {
+export function rereadCommunity(community: string, replace = false): Promise<boolean> {
   const running = reading.get(community);
-  if (running) return running;
+  if (running && !readmittedAfter(community, running.mark)) return running.read;
+  const mark = communityMembershipMark();
   const leftAtStart = communityState.leftPostingReasons[community];
   const read = commands
     .getCommunityDetails()
     .then(async (details) => {
       const leftNow = communityState.leftPostingReasons[community];
       if (leftNow && leftNow !== leftAtStart) return false;
-      if (communityState.communities[community]) return true;
+      if (readmittedAfter(community, mark)) return false;
+      if (!replace && communityState.communities[community]) return true;
       const detail = details.find((d) => d.id === community);
       // Not one of ours: the event is not this window's to apply.
       if (!detail) return false;
       const row = applyJoinWithdrawal(transformCommunityDetail(detail));
       if (!row) return false;
-      setCommunityState("communities", community, row);
+      setCommunityState("communities", community, reconcile(row));
       const members = await commands.getCommunityMembers(community);
+      if (readmittedAfter(community, mark)) return false;
       setCommunityMembers(community, members);
       if (!row.withdrawn) {
         void handleLoadExpressions(community);
@@ -49,8 +55,10 @@ function rereadCommunity(community: string): Promise<boolean> {
       console.error("Failed to read community");
       return communityState.communities[community] !== undefined;
     })
-    .finally(() => reading.delete(community));
-  reading.set(community, read);
+    .finally(() => {
+      if (reading.get(community)?.read === read) reading.delete(community);
+    });
+  reading.set(community, { mark, read });
   return read;
 }
 

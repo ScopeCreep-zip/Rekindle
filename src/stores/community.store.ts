@@ -410,7 +410,20 @@ export function recordJoinWithdrawal(
   }
 }
 
-export function clearJoinWithdrawal(id: string): void {
+let membershipMark = 0;
+const readmissions = new Map<string, number>();
+
+export function communityMembershipMark(): number {
+  return membershipMark;
+}
+
+export function readmittedAfter(id: string, mark: number): boolean {
+  return (readmissions.get(id) ?? 0) > mark;
+}
+
+export function recordSelfJoined(id: string): void {
+  membershipMark += 1;
+  readmissions.set(id, membershipMark);
   joinWithdrawals.delete(id);
 }
 
@@ -436,7 +449,7 @@ export function setCommunityMembers(
   read: Awaited<ReturnType<typeof communityCommands.getCommunityMembers>>
 ): void {
   const row = communityState.communities[community];
-  if (!row || (Array.isArray(read) && row.withdrawn)) return;
+  if (!row || Array.isArray(read) === Boolean(row.withdrawn)) return;
   const members = Array.isArray(read) ? read.map(transformMember) : [];
   batch(() => {
     setCommunityState(
