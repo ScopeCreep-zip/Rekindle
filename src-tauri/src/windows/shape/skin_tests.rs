@@ -294,6 +294,7 @@ fn transparent_pixels_in_a_served_hit_target_take_input_and_other_holes_stay_ope
             art: None,
             text: None,
             label: None,
+            title_art: None,
             inset: None,
             target: Some(NodeTarget {
                 area: [-1, 0, 2, 1],

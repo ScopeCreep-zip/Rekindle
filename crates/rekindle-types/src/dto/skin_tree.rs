@@ -286,6 +286,9 @@ pub struct SkinNode {
     /// whose art is a clone of another tab's): never a pack's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<NodeLabel>,
+    /// The node whose bitmap carries this title's words, measured at serve time.
+    #[serde(skip)]
+    pub title_art: Option<String>,
     /// How far the pack's interactive siblings reach into a text field
     /// (plan SK5): the shell lays the field's text inside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -398,6 +401,9 @@ pub struct ShellNode {
     /// The Host's words over the node (rule N4), drawn by the shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<NodeLabel>,
+    /// The node whose bitmap carries this title's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_art: Option<String>,
     /// Accessible names for the engine menus this node opens, keyed by
     /// menu action argument. Independent of the node's painted label.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -549,6 +555,7 @@ impl SkinNode {
             disabled_by: self.disabled_by,
             disabled_reason: None,
             label: self.label.clone(),
+            title_art: self.title_art.clone(),
             menu_names: BTreeMap::new(),
             inset: self.inset,
             target: self.target,

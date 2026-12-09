@@ -58,6 +58,7 @@ pub(super) fn n(id: &str, role: NodeRole, x: NodeSpan, y: NodeSpan) -> SkinNode 
         art: None,
         text: None,
         label: None,
+        title_art: None,
         inset: None,
         target: None,
         fit: None,

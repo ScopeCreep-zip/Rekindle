@@ -267,6 +267,7 @@ fn fill(n: &mut SkinNode, slot: &Slot, donor: Option<&SkinNode>, from: Src) {
             art: None,
             text: None,
             label: None,
+            title_art: None,
             inset: None,
             target: None,
             fit: None,

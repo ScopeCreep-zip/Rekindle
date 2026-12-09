@@ -351,17 +351,25 @@ fn walk(
                         title_label(menu, None, false)
                     } else {
                         let own = own_or_part(n, b);
-                        let word = match own.as_ref().or(under) {
+                        let pic = own.as_ref().or(under);
+                        let word = match pic {
                             Some(pic) => word_box(pic, b, package)?,
                             None => None,
                         };
-                        title_label(menu, word, own.is_some() && b[2] <= 2 * b[3])
+                        let label = title_label(menu, word, own.is_some() && b[2] <= 2 * b[3]);
+                        n.title_art = pic.filter(|_| label.is_none()).map(|pic| pic.owner.clone());
+                        label
                     };
                 }
             }
             menu_text_layers(n);
         }
         let own = whole(n, b);
+        if let Some(pic) = own.as_ref().filter(|_| {
+            matches!(n.role, NodeRole::ViewTitle(_)) && n.label.is_none() && n.paint_art().is_some()
+        }) {
+            n.title_art = word_box(pic, b, package)?.map(|_| pic.owner.clone());
+        }
         walk(&mut n.children, b, own.as_ref().or(under), package)?;
     }
     Ok(())

@@ -320,6 +320,7 @@ fn shell(add: &mut impl FnMut(&str, Value)) {
         art: None,
         text: None,
         label: None,
+        title_art: None,
         inset: None,
         target: None,
         fit: None,

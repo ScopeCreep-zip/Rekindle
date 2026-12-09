@@ -247,6 +247,7 @@ fn button(id: &str, key: SkinAction) -> SkinNode {
         art: None,
         text: None,
         label: None,
+        title_art: None,
         inset: None,
         target: None,
         fit: None,

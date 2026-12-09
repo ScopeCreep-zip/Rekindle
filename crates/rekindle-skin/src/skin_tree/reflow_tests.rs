@@ -560,3 +560,25 @@ fn stealthx_serves_its_popup_send_button_disabled_with_its_caption() {
         assert!(!text.triggers.iter().any(NodeTrigger::presses));
     }
 }
+
+#[test]
+fn menu_titles_serve_the_node_that_paints_recognized_art() {
+    let (_, pack) = builtin::find("builtin:total-chaos").unwrap();
+    let canonical = validate::run(pack.bytes).unwrap();
+    let sheet = serve::stylesheet(&canonical.bytes, &canonical.address()).unwrap();
+    let main = sheet
+        .shells
+        .iter()
+        .find(|s| s.window == SkinWindow::Main && s.popup.is_none())
+        .unwrap();
+    let mut by_id = BTreeMap::new();
+    index(&main.root, &mut by_id);
+    for id in ["ToolsMenu", "HelpMenu"] {
+        let title = by_id[id];
+        assert_eq!(title.role, NodeRole::MenuTitle);
+        assert!(title.label.is_none());
+        let wire = serde_json::to_value(title).unwrap();
+        assert_eq!(wire["titleArt"], "MenuBg");
+    }
+    assert!(by_id["FileMenu"].title_art.is_none());
+}

@@ -161,8 +161,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     role().kind !== "drag" &&
     !drags() &&
     !holdsControls(n());
-  // Inside a menu bar every element is a menu title or presentational
-  // (ARIA menubar's required owned elements).
+  // A menu bar owns menu titles and presentational elements (ARIA menubar).
   const inBar = useContext(InBar);
 
   const attrs: Record<string, unknown> = {
@@ -171,6 +170,9 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     },
     get "data-skin-role"() {
       return roleAttr(n());
+    },
+    get "data-skin-title-art"() {
+      return n().titleArt;
     },
     get "data-skin-action"() {
       return actionAttr(press());
@@ -184,13 +186,11 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     get "data-state"() {
       return refusal.state();
     },
-    // Why the node shows its Disabled art: a refusal's cause, or
-    // `windowInactive` (the pack's unfocused-window look).
+    // Distinguish a refusal from the pack's `windowInactive` appearance.
     get "data-state-cause"() {
       return refusal.cause();
     },
-    // A text field's served inset (plan SK5): its text keeps clear of the
-    // pack's controls laid over it.
+    // The served inset keeps text clear of the pack's overlaid controls (SK5).
     get style() {
       const inset = insetStyle(n());
       return inset || art() ? { ...inset, ...art() } : undefined;

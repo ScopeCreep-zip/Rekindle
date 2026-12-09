@@ -322,6 +322,8 @@ export interface ShellNode {
   children?: ShellNode[];
   /** Words the Host draws on a node it placed (plan SK2-N4d): the Communities tab. */
   label?: NodeLabel;
+  /** The node whose bitmap carries this title's words. */
+  titleArt?: string;
   /** Host-supplied accessible names, keyed by the engine menu opened by this node. */
   menuNames?: Partial<Record<EngineMenu, string>>;
   /** How far the pack's interactive siblings reach into this text field from each edge at

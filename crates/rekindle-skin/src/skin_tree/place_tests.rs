@@ -171,6 +171,7 @@ fn bare(views_group: Option<u16>) -> WindowLayout {
         art: None,
         text: None,
         label: None,
+        title_art: None,
         inset: None,
         target: None,
         fit: None,

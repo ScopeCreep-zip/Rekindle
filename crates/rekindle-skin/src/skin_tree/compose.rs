@@ -201,6 +201,7 @@ pub(super) fn slot(id: String, key: SlotKey, y: NodeSpan, z: i16) -> SkinNode {
         art: None,
         text: None,
         label: None,
+        title_art: None,
         inset: None,
         target: None,
         fit: None,

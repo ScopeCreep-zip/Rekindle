@@ -18,6 +18,7 @@ import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
+import { titleInk } from "../../title-ink.ts";
 import {
   layAuthored,
   nativeWayland,
@@ -33,55 +34,43 @@ interface Titles {
   viewTitles: string[];
   /** Drawn titles whose words are blank or not painted. */
   blank: string[];
+  mark: string[];
+  art: string[];
   /** Menu triggers with no accessible name. */
   unnamed: string[];
 }
 
 async function titles(): Promise<Titles> {
-  return (await browser.execute(() => {
-    const shown = (e: Element): boolean =>
-      !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
-    // Painted: a box of at least 4 px inside the window, visible, opaque ink.
-    const painted = (e: HTMLElement): boolean => {
-      const r = e.getBoundingClientRect();
-      const cs = getComputedStyle(e);
-      return (
-        r.width >= 4 &&
-        r.height >= 4 &&
-        r.right > 0 &&
-        r.left < innerWidth &&
-        r.bottom > 0 &&
-        r.top < innerHeight &&
-        cs.visibility === "visible" &&
-        cs.opacity !== "0" &&
-        cs.color !== "rgba(0, 0, 0, 0)"
-      );
-    };
-    const words = (sel: string, blank: string[]): string[] =>
-      Array.from(document.querySelectorAll<HTMLElement>(sel))
-        .filter(shown)
-        .flatMap((n) => {
-          const text = n.querySelector<HTMLElement>(
-            ":scope > .skin-node-label .skin-node-label-text"
-          );
-          const said = (text?.textContent ?? "").trim();
-          if (!text || said === "" || !painted(text)) {
-            // A bitmap title draws its pack art instead (its name is the trigger's).
-            if (!text && getComputedStyle(n).backgroundImage.includes("skin://")) return [];
-            blank.push(`${n.dataset.skinNode} (${n.dataset.skinRole})`);
-            return [];
-          }
-          return [said];
-        });
-    const blank: string[] = [];
-    const menuTitles = words('.skin-tree [data-skin-role="menuTitle"]', blank);
-    const viewTitles = words('.skin-tree [data-skin-role^="viewTitle:"]', blank);
-    const unnamed = Array.from(document.querySelectorAll<HTMLElement>(".skin-tree .skin-menu"))
+  return (await browser.execute(`
+    var __name = function (fn) { return fn; };
+    return (${readTitles.toString()})(${titleInk.toString()});
+  `)) as Titles;
+}
+
+function readTitles(readInk: typeof titleInk): Titles {
+  const shown = (e: Element): boolean =>
+    !e.closest("[hidden]") && e.getBoundingClientRect().width > 0;
+  const blank: string[] = [];
+  const mark: string[] = [];
+  const art: string[] = [];
+  const words = (sel: string): string[] =>
+    Array.from(document.querySelectorAll<HTMLElement>(sel))
       .filter(shown)
-      .filter((t) => !(t.getAttribute("aria-label") ?? "").trim())
-      .map((t) => t.dataset.skinNode ?? "?");
-    return { menuTitles, viewTitles, blank, unnamed };
-  })) as Titles;
+      .flatMap((node) => {
+        const ink = readInk(node);
+        const name = `${node.dataset.skinNode} (${node.dataset.skinRole})`;
+        if (!ink) blank.push(name);
+        else if (ink.kind === "mark") mark.push(name);
+        else if (ink.kind === "art") art.push(name);
+        return ink?.words ? [ink.words] : [];
+      });
+  const menuTitles = words('.skin-tree [data-skin-role="menuTitle"]');
+  const viewTitles = words('.skin-tree [data-skin-role^="viewTitle:"]');
+  const unnamed = Array.from(document.querySelectorAll<HTMLElement>(".skin-tree .skin-menu"))
+    .filter(shown)
+    .filter((t) => !(t.getAttribute("aria-label") ?? "").trim())
+    .map((t) => t.dataset.skinNode ?? "?");
+  return { menuTitles, viewTitles, blank, mark, art, unnamed };
 }
 
 /** Apply `file`'s pack from Settings and come back to the buddy list showing it. */
