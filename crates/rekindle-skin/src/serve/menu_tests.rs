@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_action::{MenuRegistry, PackUrl, SkinAction};
+use rekindle_types::dto::skin_action::{EngineMenu, MenuRegistry, PackUrl, SkinAction};
+use rekindle_types::dto::skin_menu::MenuNode;
 use rekindle_types::dto::skin_tree::{NodeRole, ShellNode};
 
 use super::{pack_link, stylesheet};
@@ -17,7 +18,6 @@ use crate::{builtin, manifest, package, validate};
 /// items.
 #[test]
 fn a_served_shell_carries_its_windows_menus() {
-    use rekindle_types::dto::skin_action::EngineMenu;
     let mut linked = BTreeSet::new();
     for pack in &builtin::PACKS {
         let c = validate::run(pack.bytes).unwrap();
@@ -68,6 +68,34 @@ fn a_served_shell_carries_its_windows_menus() {
         }
     }
     assert_eq!(linked, BTreeSet::from(["spacecowboy", "total-chaos"]));
+}
+
+#[test]
+fn every_builtin_serves_cascades_for_its_main_menus() {
+    for pack in builtin::PACKS {
+        let address = blake3::hash(pack.bytes).to_hex().to_string();
+        let sheet = stylesheet(pack.bytes, &address).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.window == SkinWindow::Main) {
+            for (menu, expected) in [
+                (EngineMenu::File, &["Friends", "Communities", "Account"][..]),
+                (EngineMenu::Tool, &["Preferences", "Skin"][..]),
+            ] {
+                let cascades: Vec<_> = shell
+                    .menus
+                    .nodes(menu)
+                    .iter()
+                    .filter_map(|node| match node {
+                        MenuNode::Submenu { base, items } => {
+                            assert!(!items.is_empty(), "{}", base.label);
+                            Some(base.label.as_str())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(cascades, expected, "{} {menu:?}", pack.id);
+            }
+        }
+    }
 }
 
 /// The audit's naming defects: a buddy list's close box never runs (and
