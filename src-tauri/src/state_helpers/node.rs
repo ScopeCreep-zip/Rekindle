@@ -40,15 +40,6 @@ pub fn veilid_api(state: &Arc<AppState>) -> Option<veilid_core::VeilidAPI> {
     state.node.read().as_ref().map(|nh| nh.api.clone())
 }
 
-/// API plus the node's safe text routing context, if attached.
-pub fn safe_api_and_routing_context(
-    state: &Arc<AppState>,
-) -> Option<(veilid_core::VeilidAPI, veilid_core::RoutingContext)> {
-    let node = state.node.read();
-    let nh = node.as_ref().filter(|nh| nh.is_attached)?;
-    Some((nh.api.clone(), nh.routing_context.clone()))
-}
-
 /// The session's DHT record pool (plan C7): the transport's, which the
 /// Host's unlock starts (plan E1.1); an error while locked.
 pub fn record_pool(

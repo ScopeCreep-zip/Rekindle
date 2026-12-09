@@ -84,21 +84,12 @@ pub const ACK_TIMEOUT_NEW: Duration = Duration::from_secs(55);
 /// Unacked sends that make a route suspect (I2P streaming
 /// `DEFAULT_MAX_SENDS`, `ConnectionOptions.java#L88-134`; batch 12 S2).
 pub const SUSPECT_AFTER_SENDS: u32 = 8;
-/// How long a suspected route stays in the failure cache (Tor
-/// `HS_CACHE_CLIENT_INTRO_STATE_MAX_AGE`, `hs_cache.h#L22-24`).
-pub const FAILURE_CACHE: Duration = Duration::from_secs(120);
 /// At most one re-fetch of a peer's route per this (batch 12 S3, matched
 /// to the owner's [`PUBLISH_GAP`]).
 pub const REFETCH_GAP: Duration = Duration::from_secs(60);
 /// Suspect rounds after which the peer shows as unreachable (Arti
 /// `default_hs_max_attempts`, `tor-circmgr/src/config.rs#L220-241`).
 pub const UNREACHABLE_AFTER_ROUNDS: u32 = 6;
-/// The fast-path backoff while unreachable: 1 min growing ×1.2 to 10 min
-/// (Briar `TorPluginFactory.java` L45-47, `BackoffImpl.java` L26-31).
-pub const UNREACHABLE_BACKOFF_MIN: Duration = Duration::from_secs(60);
-/// The fast-path backoff's cap.
-pub const UNREACHABLE_BACKOFF_MAX: Duration = Duration::from_secs(600);
-
 /// The owner's view of our General route (plan RV1): when to rotate it on
 /// evidence that it is dead from outside, and when to republish.
 #[derive(Debug, Clone)]
@@ -348,13 +339,8 @@ pub struct PeerLiveness {
     rounds: u32,
     last_refetch: Option<Instant>,
     /// The highest route record seq read for the peer.
-    seen_seq: Option<u32>,
-    /// The route blob we suspected, and when (the failure cache).
-    failed: Option<(Vec<u8>, Instant)>,
+    seen_seq: std::collections::HashMap<String, u32>,
     unreachable: bool,
-    /// While unreachable, the next fast-path attempt and the backoff.
-    next_attempt: Option<Instant>,
-    backoff: Duration,
 }
 
 /// A re-read route record, against the seqs seen.
@@ -373,7 +359,7 @@ pub enum Fetched {
 pub enum Suspicion {
     /// Nothing: the route is not suspect, or a re-fetch ran too recently.
     None,
-    /// Drop the cached route and re-read the peer's route record (S2).
+    /// Re-read the peer's route record (S2).
     Refetch,
 }
 
@@ -391,7 +377,7 @@ impl PeerLiveness {
         *self = Self {
             proven: true,
             last_refetch: self.last_refetch,
-            seen_seq: self.seen_seq,
+            seen_seq: std::mem::take(&mut self.seen_seq),
             ..Self::default()
         };
         was
@@ -429,19 +415,14 @@ impl PeerLiveness {
         Suspicion::Refetch
     }
 
-    /// A suspect round began at `now` against the route `blob` we held:
-    /// it is failure-cached for [`FAILURE_CACHE`] and the counters start
-    /// over. Returns `true` when this round makes the peer unreachable (S4).
-    pub fn begin_round(&mut self, now: Instant, blob: Option<Vec<u8>>) -> bool {
+    /// Start a suspect round and return whether it makes the peer unreachable.
+    pub fn begin_round(&mut self, now: Instant) -> bool {
         self.last_refetch = Some(now);
         self.rounds += 1;
         self.unacked = 0;
         self.first_unacked = None;
-        self.failed = blob.map(|blob| (blob, now));
         if self.rounds >= UNREACHABLE_AFTER_ROUNDS && !self.unreachable {
             self.unreachable = true;
-            self.backoff = UNREACHABLE_BACKOFF_MIN;
-            self.next_attempt = Some(now + self.backoff);
             return true;
         }
         false
@@ -449,47 +430,17 @@ impl PeerLiveness {
 
     /// A re-read of the peer's route record found `seq` (S2): only a
     /// strictly higher seq than any seen is a new record; the same seq is
-    /// the record we hold (probe it once); a lower one is a lagging
+    /// the record we hold; a lower one is a lagging
     /// replica's, ignored.
-    pub fn observe(&mut self, seq: u32) -> Fetched {
-        match self.seen_seq {
+    pub fn observe(&mut self, record: &str, seq: u32) -> Fetched {
+        match self.seen_seq.get(record).copied() {
             Some(seen) if seq < seen => Fetched::Stale,
             Some(seen) if seq == seen => Fetched::Same,
             _ => {
-                self.seen_seq = Some(seq);
+                self.seen_seq.insert(record.to_owned(), seq);
                 Fetched::Newer
             }
         }
-    }
-
-    /// Whether `blob` is the route we suspected within [`FAILURE_CACHE`]:
-    /// not to be sent to again until a probe of it answers.
-    #[must_use]
-    pub fn failure_cached(&self, now: Instant, blob: &[u8]) -> bool {
-        self.failed
-            .as_ref()
-            .is_some_and(|(failed, at)| failed == blob && now.duration_since(*at) < FAILURE_CACHE)
-    }
-
-    /// A probe of the suspected route answered: it is usable again.
-    pub fn clear_failure(&mut self) {
-        self.failed = None;
-    }
-
-    /// Whether the fast path may be tried at `now`: always while the peer
-    /// is reachable; once per backoff step while it is not (S4), the
-    /// durable chain carrying the rest.
-    pub fn fast_path_allowed(&mut self, now: Instant) -> bool {
-        if !self.unreachable {
-            return true;
-        }
-        if self.next_attempt.is_some_and(|at| now < at) {
-            return false;
-        }
-        let grown = self.backoff.mul_f64(1.2);
-        self.backoff = grown.clamp(UNREACHABLE_BACKOFF_MIN, UNREACHABLE_BACKOFF_MAX);
-        self.next_attempt = Some(now + self.backoff);
-        true
     }
 
     /// Whether a send to the peer awaits its answer.

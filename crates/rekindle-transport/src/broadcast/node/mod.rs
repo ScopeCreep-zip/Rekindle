@@ -43,11 +43,7 @@ pub struct TransportNode {
 
 impl TransportNode {
     pub fn sender(&self) -> Sender {
-        Sender::new(
-            Arc::clone(&self.ports.messages),
-            Arc::clone(&self.ports.routes),
-            Arc::clone(&self.config),
-        )
+        Sender::new(Arc::clone(&self.ports.messages), Arc::clone(&self.config))
     }
 
     pub fn caller(&self) -> AppCaller {
@@ -55,7 +51,6 @@ impl TransportNode {
             Arc::clone(&self.ports.messages),
             Arc::clone(&self.ports.routes),
             Arc::clone(&self.config),
-            Arc::clone(&self.liveness),
         )
     }
 
@@ -155,13 +150,11 @@ impl TransportNode {
     }
 
     /// Veilid declared these imported routes (`RouteChange`'s remote
-    /// ids) dead: the importer forgets them and every peer whose cached
-    /// blob was one of them loses it. Returns those peers.
+    /// ids) dead: the importer forgets the ids and returns affected peers.
     pub fn on_dead_remote_routes(&self, dead: &[String]) -> Vec<String> {
         crate::subscriptions::dispatch::forget_dead_remote(
             self.ports.routes.as_ref(),
             &self.peer_registry,
-            &self.liveness,
             dead,
         )
     }

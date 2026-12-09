@@ -117,18 +117,18 @@ async fn a_detached_node_neither_sends_nor_receives() {
             "a detached node got {event:?}"
         );
     }
-    // A detached sender: its RPC processor is down (TryAgain → Send).
+    // A detached sender: its RPC processor is down (`TryAgain`).
     sim.fault(Fault::Detach {
         node: 0,
         detached: true,
     });
     assert!(matches!(
         messages.send(&target, &profile, vec![4]).await,
-        Err(PortError::Send(_))
+        Err(PortError::Unreachable(_))
     ));
     assert!(matches!(
         messages.call(&target, &profile, vec![5]).await,
-        Err(PortError::Send(_))
+        Err(PortError::Unreachable(_))
     ));
 }
 

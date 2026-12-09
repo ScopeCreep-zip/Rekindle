@@ -32,10 +32,10 @@ pub use rekindle_types::config::answer_wait as call_timeout;
 
 /// What a detached node's sends answer: its RPC processor is shut down
 /// (Veilid 0.5.8 `rpc_app_message.rs:18`, `rpc_app_call.rs:18`, `:165`: `TryAgain`
-/// "not started up"), which our Veilid port maps to `Send`
+/// "not started up"), which our Veilid port maps to `Unreachable`
 /// (`rekindle-protocol` `ports.rs` `send_error`).
 fn not_started() -> PortError {
-    PortError::Send("try again: not started up".into())
+    PortError::Unreachable("try again: not started up".into())
 }
 
 /// Whether a send under `profile` to `route` is lost on hops never proven
@@ -100,9 +100,8 @@ impl FakeMessages {
     /// unordered send crosses its unproven hops
     /// ([`crate::Fault::UnprovenUnorderedHops`]): what is sent is lost; `RouteUnusable` when this node's cache does not
     /// resolve it (Veilid's `NoConnection`, [`crate::routes`]) or the first
-    /// hop of its safety route fails ([`crate::Fault::RouteLinkFailure`], a
-    /// `Send` error: our side, the peer's route kept);
-    /// `Send` when this node is detached.
+    /// hop of its safety route fails ([`crate::Fault::RouteLinkFailure`]).
+    /// A detached node answers with the port's temporary error.
     fn route_owner(
         &self,
         target: &PeerTarget,
@@ -119,14 +118,12 @@ impl FakeMessages {
         }
         self.net.select_safety(self.node, profile);
         if self.pool_route_evicted() {
-            return Err(PortError::LocalRouteLost(
+            return Err(PortError::Routing(
                 "local safety route evicted before dispatch".into(),
             ));
         }
         if self.net.first_hop_failed(self.node) {
-            // Our side: the port keeps the peer's route (`rekindle-protocol`
-            // `ports.rs` `peer_route_unusable`, plan VU5).
-            return Err(PortError::Send(
+            return Err(PortError::RouteUnusable(
                 "no connection: the safety route's first hop failed".into(),
             ));
         }
@@ -290,7 +287,7 @@ impl AppMessagePort for FakeMessages {
         let tx = {
             let mut inner = self.net.inner.lock();
             if inner.faults.detached.contains(&self.node) {
-                return Err(not_started());
+                return Err(PortError::Send("app call reply: not started up".into()));
             }
             let call = inner.calls.remove(&call_id.0);
             if call

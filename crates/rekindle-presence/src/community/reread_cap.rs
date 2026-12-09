@@ -12,10 +12,8 @@
 //! member's next route reaches us by its ring watch or `HeadAdvanced` hint
 //! for subkey 6, and a value above the capped seq (observed by any read)
 //! lifts the cap at once. A re-read found no usable route when it read
-//! nothing, read the blob that just failed, or read one the transport
-//! knows dead (plan RV1g B1: Veilid released it). A verified held value
-//! can still be re-tested by the shared liveness probe without another
-//! DHT read.
+//! nothing or read the blob that just failed. A call can still use
+//! the verified publication during the read cap.
 //!
 //! Time is `tokio::time`'s monotonic clock, so the netsim's paused clock
 //! drives it.

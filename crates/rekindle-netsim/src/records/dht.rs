@@ -398,8 +398,8 @@ impl DhtBackend for SimDht {
             .remove(&(self.node, key.to_owned()))
         {
             return Err(error(
-                DhtErrorKind::LocalRouteLost,
-                "Internal: safety route not in cache",
+                DhtErrorKind::TryAgain,
+                "safety route temporarily unavailable",
             ));
         }
         let span = || self.read_span(key, Some(&[subkey]));

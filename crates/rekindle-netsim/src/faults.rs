@@ -199,9 +199,8 @@ pub enum Fault {
         failing: bool,
     },
     /// The first hop of the node's safety route fails on its next app
-    /// message or call: that send fails `NoConnection`, which our port
-    /// reports as a `Send` error (our side: the peer's route is kept,
-    /// `rekindle-protocol` `ports.rs` `peer_route_unusable`, plan VU5).
+    /// message or call: that send fails with `NoConnection`, which allows
+    /// one immediate retry after local re-import.
     /// Veilid 0.5.8 counts it as a send failure, which
     /// only recompiles the route (`route_stats.rs:19-35`: not
     /// `means_route_dead`, but `needs_recompile`, `route_compile.rs:672`):
@@ -209,7 +208,7 @@ pub enum Fault {
     /// out on the recompiled route ([`routes`](crate::routes)).
     RouteLinkFailure { node: usize },
     /// Evict the next `attempts` local pool routes selected for app sends
-    /// or calls. The eviction happens before the payload is dispatched.
+    /// or calls. Models the ambiguous stock `Internal` assembly error.
     PoolRouteEvicted { node: usize, attempts: u32 },
     /// Peer-info change clears the published bit on each allocated route.
     PeerInfoChanged { node: usize },

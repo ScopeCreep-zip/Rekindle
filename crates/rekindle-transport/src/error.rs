@@ -76,6 +76,10 @@ pub enum TransportError {
     #[error("call to {target} timed out: {reason}")]
     Timeout { target: String, reason: String },
 
+    /// Veilid temporarily could not dispatch to the target.
+    #[error("send to {target} can be retried: {reason}")]
+    TryAgain { target: String, reason: String },
+
     // ── Receive ──────────────────────────────────────────────────────
     /// The inbound frame header is invalid (too short, corrupt).
     #[error("invalid frame: {reason}")]
@@ -382,3 +386,14 @@ impl From<rekindle_records::port::PortError> for TransportError {
 
 /// Convenience alias used throughout this crate.
 pub type Result<T> = std::result::Result<T, TransportError>;
+
+impl TransportError {
+    /// Whether the app send or call contract permits retrying.
+    #[must_use]
+    pub fn retryable_dispatch(&self) -> bool {
+        matches!(
+            self,
+            Self::RouteUnusable { .. } | Self::Timeout { .. } | Self::TryAgain { .. }
+        )
+    }
+}

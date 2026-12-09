@@ -184,22 +184,12 @@ fn create_transport_impl(
     Option<Arc<rekindle_lifecycle::SessionScope>>,
 ) {
     let mut transport = rekindle_voice::transport::VoiceTransport::new(channel_id.to_string());
-    let api = state_helpers::veilid_api(state);
     let sender_key = hex::decode(self_voice_id).unwrap_or_default();
 
-    // Routes resolve through the process's one importer (plan C7.6).
-    let sender = match (api, state_helpers::route_imports(state)) {
-        (Some(api), Ok(imports)) => {
-            match super::frame_sender::VeilidVoiceFrameSender::new(&api, imports) {
-                Ok(sender) => Some(Arc::new(sender) as Arc<dyn rekindle_voice::VoiceFrameSender>),
-                Err(e) => {
-                    tracing::warn!(error = %e, "voice frame sender unavailable");
-                    None
-                }
-            }
-        }
-        _ => None,
-    };
+    let sender = state.transport.read().clone().map(|node| {
+        Arc::new(super::frame_sender::VeilidVoiceFrameSender(node))
+            as Arc<dyn rekindle_voice::VoiceFrameSender>
+    });
     let egress = sender.map(|sender| {
         // Each roster peer's egress driver runs here; the session's
         // teardown shuts the scope down (`take_loop_scopes_impl`).

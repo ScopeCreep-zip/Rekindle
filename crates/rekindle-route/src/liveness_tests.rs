@@ -110,29 +110,25 @@ fn eight_unacked_sends_or_one_ack_deadline_make_a_route_suspect() {
 fn a_refetch_runs_at_most_once_per_60_s_and_takes_only_a_higher_seq() {
     let start = Instant::now();
     let mut peer = PeerLiveness::default();
-    assert_eq!(peer.observe(4), Fetched::Newer);
+    assert_eq!(peer.observe("profile", 4), Fetched::Newer);
     for _ in 0..8 {
         peer.sent(start);
     }
-    assert!(!peer.begin_round(start, Some(b"old".to_vec())));
-    assert!(peer.failure_cached(at(start, 119), b"old"));
-    assert!(!peer.failure_cached(at(start, 120), b"old"));
-    assert!(!peer.failure_cached(at(start, 1), b"new"));
-    assert_eq!(peer.observe(4), Fetched::Same);
-    assert_eq!(peer.observe(3), Fetched::Stale);
-    assert_eq!(peer.observe(5), Fetched::Newer);
+    assert!(!peer.begin_round(start));
+    assert_eq!(peer.observe("profile", 4), Fetched::Same);
+    assert_eq!(peer.observe("profile", 3), Fetched::Stale);
+    assert_eq!(peer.observe("profile", 5), Fetched::Newer);
     assert_eq!(
-        peer.observe(4),
+        peer.observe("profile", 4),
         Fetched::Stale,
         "never back to an older record"
     );
+    assert_eq!(peer.observe("another profile", 1), Fetched::Newer);
     for _ in 0..8 {
         peer.sent(at(start, 10));
     }
     assert_eq!(peer.before_send(at(start, 59)), Suspicion::None);
     assert_eq!(peer.before_send(at(start, 60)), Suspicion::Refetch);
-    peer.clear_failure();
-    assert!(!peer.failure_cached(at(start, 61), b"old"));
 }
 
 #[test]
@@ -140,19 +136,12 @@ fn six_rounds_make_the_peer_unreachable_and_hearing_it_resets() {
     let start = Instant::now();
     let mut peer = PeerLiveness::default();
     for round in 1..=6 {
-        let became = peer.begin_round(at(start, 60 * round), None);
+        let became = peer.begin_round(at(start, 60 * round));
         assert_eq!(became, round == 6);
     }
     assert!(peer.unreachable());
-    let now = at(start, 360);
-    assert!(!peer.fast_path_allowed(now));
-    assert!(peer.fast_path_allowed(at(start, 420)));
-    // The next step is 1.2 min later.
-    assert!(!peer.fast_path_allowed(at(start, 491)));
-    assert!(peer.fast_path_allowed(at(start, 492)));
     assert!(peer.heard());
     assert!(!peer.unreachable());
-    assert!(peer.fast_path_allowed(at(start, 493)));
 }
 
 /// Plan RV1, the third evidence source: a friend's chain entry whose hint

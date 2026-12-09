@@ -108,8 +108,9 @@ impl VeilidRoutes {
 #[async_trait::async_trait]
 impl RoutePort for VeilidRoutes {
     fn import(&self, blob: &[u8]) -> Result<PeerTarget, PortError> {
-        Ok(PeerTarget::new(
+        Ok(PeerTarget::imported(
             self.imports.get_or_import(blob)?.to_string(),
+            blob,
         ))
     }
 
@@ -126,6 +127,10 @@ impl RoutePort for VeilidRoutes {
         if let Ok(id) = route_id(target.as_str()) {
             self.imports.invalidate_after_send_failure(&id);
         }
+    }
+
+    fn take_reimported(&self, target: &PeerTarget) -> bool {
+        route_id(target.as_str()).is_ok_and(|id| self.imports.take_reimported(&id))
     }
 
     fn own_blob(&self, class: RouteClass) -> Option<Vec<u8>> {
@@ -244,148 +249,18 @@ impl VeilidMessages {
     }
 }
 
-/// Veilid's text when a send's target route is not in its remote route
-/// cache (never imported, expired or pushed out): veilid-core 0.5.8
-/// `rpc_processor/destination.rs:362-371` `RPCError::network`, which
-/// reaches the API as `NoConnection` with this message
-/// (`rpc_processor/error.rs:49-51`, `:81`).
-const REMOTE_ROUTE_UNRESOLVED: &str = "could not get remote private route";
-
-/// Whether a send's error shows the **peer's** route unusable, so its blob
-/// is forgotten and the peer's current one fetched (plan C7.9e). Only an
-/// unresolved remote route is the peer's side. Every other `NoConnection`
-/// and `InvalidTarget` is **ours**, and the peer's route stays: a send
-/// failing at our safety route's first hop answers `NoConnection` and only
-/// recompiles our route (0.5.8 `rpc_processor/mod.rs:2126-2145`,
-/// `route_stats.rs:31-35`); "no routing domain" and missing own peer info
-/// are our node's state (`:2071-2079`, `:1135-1153`); `InvalidTarget` is a
-/// local `ServiceUnavailable` such as our node info not yet published
-/// (`types/error.rs:313`, `destination.rs:456-460`) or our released route
-/// (plan VU5, synthesis #9).
-#[must_use]
-pub fn peer_route_unusable(e: &VeilidAPIError) -> bool {
-    matches!(e, VeilidAPIError::NoConnection { message } if message == REMOTE_ROUTE_UNRESOLVED)
-}
-
-/// A send's Veilid error as the port reports it: `RouteUnusable` only for
-/// the peer's side ([`peer_route_unusable`]); a failure on our side is a
-/// send error that keeps the peer's route.
-fn send_error(e: &VeilidAPIError) -> PortError {
-    if peer_route_unusable(e) {
-        PortError::RouteUnusable(e.to_string())
-    } else if local_route_lost(e) {
-        PortError::LocalRouteLost(e.to_string())
-    } else if matches!(e, VeilidAPIError::Timeout) {
-        PortError::Timeout(e.to_string())
-    } else {
-        PortError::Send(e.to_string())
+/// Translate the app-message contract without inferring which leg failed.
+fn send_error(error: &VeilidAPIError) -> PortError {
+    let reason = error.to_string();
+    match error {
+        VeilidAPIError::NoConnection { .. } => PortError::RouteUnusable(reason),
+        VeilidAPIError::Timeout => PortError::Timeout(reason),
+        VeilidAPIError::TryAgain { .. } => PortError::Unreachable(reason),
+        VeilidAPIError::InvalidTarget { .. } | VeilidAPIError::Internal { .. } => {
+            PortError::Routing(reason)
+        }
+        _ => PortError::Send(reason),
     }
-}
-
-/// Exact stock 0.5.8 errors from route_assemble and route_compile.
-pub(crate) fn local_route_lost(error: &VeilidAPIError) -> bool {
-    matches!(
-        error,
-        VeilidAPIError::Internal { message } if matches!(
-            message.as_str(),
-            "Invalid target: route key does not exist"
-                | "Internal: route id does not exist"
-                | "Internal: safety route not in cache"
-        )
-    ) || matches!(
-        error,
-        // veilid-core 0.5.8 routing_table/route_spec_store/route_compile.rs:444
-        VeilidAPIError::TryAgain { message } if message == "safety route id missing, try again later"
-    )
-}
-
-async fn retry_local_route<T, E, F>(
-    message: Vec<u8>,
-    attempt: impl Fn(Vec<u8>) -> F,
-    local_loss: impl FnOnce(&E) -> bool,
-) -> Result<T, E>
-where
-    F: std::future::Future<Output = Result<T, E>>,
-{
-    let result = attempt(message.clone()).await;
-    if result.as_ref().is_err_and(local_loss) {
-        tracing::debug!("retrying after a local route release before dispatch");
-        attempt(message).await
-    } else {
-        result
-    }
-}
-
-/// Reselect once after stock Veilid confirms a local failure before dispatch.
-/// The attempt uses the same peer route and payload. A timeout may have delivered.
-///
-/// # Errors
-/// Veilid's error from the final attempt.
-pub async fn retry_local_selection<T, F>(
-    message: Vec<u8>,
-    attempt: impl Fn(Vec<u8>) -> F,
-) -> Result<T, VeilidAPIError>
-where
-    F: std::future::Future<Output = Result<T, VeilidAPIError>>,
-{
-    retry_local_route(message, attempt, local_route_lost).await
-}
-
-/// Apply the same pre-dispatch retry to a port that reports local route loss.
-///
-/// # Errors
-/// The final port error, with exhausted local route loss reported as a send failure.
-pub async fn retry_local_port_selection<T, F>(
-    message: Vec<u8>,
-    attempt: impl Fn(Vec<u8>) -> F,
-) -> Result<T, PortError>
-where
-    F: std::future::Future<Output = Result<T, PortError>>,
-{
-    retry_local_route(message, attempt, |error| {
-        matches!(error, PortError::LocalRouteLost(_))
-    })
-    .await
-    .map_err(|error| match error {
-        PortError::LocalRouteLost(reason) => PortError::Send(reason),
-        other => other,
-    })
-}
-
-/// Run a routed `app_message` with one reselection for a local failure
-/// before dispatch. The caller controls the total deadline.
-///
-/// # Errors
-/// Veilid's error from the final attempt.
-pub async fn app_message_on_route(
-    ctx: &RoutingContext,
-    route: &RouteId,
-    message: Vec<u8>,
-) -> Result<(), VeilidAPIError> {
-    retry_local_selection(message, |payload| {
-        let route = route.clone();
-        let ctx = ctx.clone();
-        async move { ctx.app_message(Target::RouteId(route), payload).await }
-    })
-    .await
-}
-
-/// Run a routed `app_call` with one reselection for a local failure
-/// before dispatch. The caller controls the total deadline.
-///
-/// # Errors
-/// Veilid's error from the final attempt.
-pub async fn app_call_on_route(
-    ctx: &RoutingContext,
-    route: &RouteId,
-    message: Vec<u8>,
-) -> Result<Vec<u8>, VeilidAPIError> {
-    retry_local_selection(message, |payload| {
-        let route = route.clone();
-        let ctx = ctx.clone();
-        async move { ctx.app_call(Target::RouteId(route), payload).await }
-    })
-    .await
 }
 
 #[async_trait::async_trait]
@@ -399,16 +274,9 @@ impl AppMessagePort for VeilidMessages {
         check_message_len(&message)?;
         let ctx = self.context(profile)?;
         let route = route_id(target.as_str())?;
-        retry_local_port_selection(message, |payload| {
-            let route = route.clone();
-            let ctx = &ctx;
-            async move {
-                ctx.app_message(Target::RouteId(route), payload)
-                    .await
-                    .map_err(|error| send_error(&error))
-            }
-        })
-        .await
+        ctx.app_message(Target::RouteId(route), message)
+            .await
+            .map_err(|error| send_error(&error))
     }
 
     async fn call(
@@ -420,16 +288,9 @@ impl AppMessagePort for VeilidMessages {
         check_message_len(&message)?;
         let ctx = self.context(profile)?;
         let route = route_id(target.as_str())?;
-        retry_local_port_selection(message, |payload| {
-            let route = route.clone();
-            let ctx = &ctx;
-            async move {
-                ctx.app_call(Target::RouteId(route), payload)
-                    .await
-                    .map_err(|error| send_error(&error))
-            }
-        })
-        .await
+        ctx.app_call(Target::RouteId(route), message)
+            .await
+            .map_err(|error| send_error(&error))
     }
 
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {
@@ -455,29 +316,23 @@ impl VeilidLifecycle {
 #[async_trait::async_trait]
 impl NodeLifecycle for VeilidLifecycle {
     async fn detach(&self) -> Result<(), PortError> {
-        detach_result(self.api.detach().await)
+        match self.api.detach().await {
+            Ok(()) => Ok(()),
+            Err(VeilidAPIError::Generic { .. })
+                if self.api.get_state().await.is_ok_and(|state| {
+                    state.attachment.state == veilid_core::AttachmentState::Detached
+                }) =>
+            {
+                Ok(())
+            }
+            Err(error) => Err(PortError::Node(format!("detach: {error}"))),
+        }
     }
 
     async fn shutdown(&self) {
         self.api.clone().shutdown().await;
     }
 }
-
-/// A detach's answer as the port reports it. Veilid 0.5.8 refuses a detach
-/// of a node already `Detached` with a generic "Not attached"
-/// (`attachment_manager/mod.rs:527-528`); the node is where the caller
-/// wants it, so that is success.
-fn detach_result(answer: veilid_core::VeilidAPIResult<()>) -> Result<(), PortError> {
-    match answer {
-        Ok(()) => Ok(()),
-        Err(VeilidAPIError::Generic { message }) if message == NOT_ATTACHED => Ok(()),
-        Err(e) => Err(PortError::Node(format!("detach: {e}"))),
-    }
-}
-
-/// Veilid's refusal of a detach of a detached node
-/// (0.5.8 `attachment_manager/mod.rs:528`).
-const NOT_ATTACHED: &str = "Not attached";
 
 /// A Veilid update as the transport dispatches it, or `None` for one it
 /// does not act on.

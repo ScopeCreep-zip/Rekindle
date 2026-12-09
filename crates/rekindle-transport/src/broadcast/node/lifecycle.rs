@@ -121,7 +121,8 @@ impl TransportNode {
         rng: Arc<dyn RandomSource>,
         sees_inbound: bool,
     ) -> (Self, mpsc::Receiver<()>) {
-        ports.messages = crate::broadcast::deadline::Bounded::wrap(ports.messages);
+        ports.messages =
+            crate::broadcast::deadline::Bounded::wrap(ports.messages, Arc::clone(&ports.routes));
         let config = Arc::new(config);
         let peer_registry = Arc::new(parking_lot::RwLock::new(PeerRegistry::new(
             config.route_cache_ttl_secs,

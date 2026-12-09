@@ -10,7 +10,6 @@ use rekindle_codec::capnp_codec::identity::{
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::{Fault, Netsim, Records, Writes};
 use rekindle_records::port::RouteClass;
-use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
 use rekindle_transport::operations::dm::route;
 use rekindle_types::dht_layout::prekeys::{slot_subkey, HEAD, SLOT_COUNT};
 use rekindle_types::dht_layout::profile::{PREKEY_RECORDS, ROUTE_BLOB};
@@ -327,7 +326,7 @@ async fn a_session_reset_request_keeps_the_route_wake_while_in_flight() {
 
 /// Let the friendship's chain traffic finish. Unanswered DM hints
 /// could independently probe or rotate a route during the reset.
-async fn drain_friendship_streams(sim: &Netsim, dee: &SimNode, bea: &SimNode) {
+pub(super) async fn drain_friendship_streams(sim: &Netsim, dee: &SimNode, bea: &SimNode) {
     for (sender, recipient) in [(dee, bea), (bea, dee)] {
         let db = sender.db.current().expect("sender's database");
         let stream = format!("dm:{}", key(recipient));
@@ -348,9 +347,9 @@ async fn drain_friendship_streams(sim: &Netsim, dee: &SimNode, bea: &SimNode) {
 
 /// A lost question and a lost remote test can leave a live General route
 /// declared dead only on the caller. Its unchanged profile must lead to
-/// a probe and a receipt before the dead mark would expire.
+/// an immediate re-import and receipt on the next attempt.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_caller() {
+async fn a_session_reset_request_reimports_a_route_evicted_only_by_the_caller() {
     let (sim, mut nodes) = start(2, 132).await;
     nodes[0].unlock_new_identity("Dee").await;
     nodes[1].unlock_new_identity("Bea").await;
@@ -414,7 +413,13 @@ async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_calle
         "the lost reset call exhausted its answer wait and was deferred"
     );
     assert!(sim.app_calls(dee.index) > calls_before, "Dee called Bea");
-    assert!(!transport.liveness().route_declared_dead(&fresh));
+    let released = || {
+        sim.trace()
+            .of(dee.index)
+            .filter(|event| *event == rekindle_netsim::RELEASES_PEER_ROUTE)
+            .count()
+    };
+    let previous_releases = released();
     sim.fault(Fault::RemoteTestLost {
         importer: dee.index,
         owner: bea.index,
@@ -422,7 +427,7 @@ async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_calle
     });
     assert!(
         eventually(&sim, Duration::from_secs(40), || async {
-            transport.liveness().route_declared_dead(&fresh)
+            released() > previous_releases
         })
         .await,
         "Dee marked Bea's fresh route dead after Veilid's remote test lost the answer"
@@ -437,15 +442,16 @@ async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_calle
         per_mille: 0,
     });
 
-    // One probe gap plus the outbox backoff step that crosses it.
-    let bound = REFETCH_GAP + Duration::from_secs(45);
-    assert!(bound < FAILURE_CACHE);
+    let policy = rekindle_outbox::StreamKind::FriendHandshake.unanswered_retry();
+    let bound =
+        super::dm_receipt_route::retry_step(policy, reset_attempts().await.unwrap_or(1) + 1)
+            + rekindle_transport::broadcast::deadline::app_call_deadline();
     assert!(
         eventually(&sim, bound, || async {
             holds_reset() && reset_attempts().await.is_none()
         })
         .await,
-        "Dee re-tested the unchanged route and Bea holds AcceptSessionReset"
+        "Dee re-imported the unchanged route and Bea holds AcceptSessionReset"
     );
     assert_eq!(published(), Some(fresh.clone()));
     assert_eq!(bea.routes.own_blob(RouteClass::General), Some(fresh));

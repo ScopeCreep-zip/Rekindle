@@ -87,14 +87,13 @@ pub async fn initialize_node(
             read_change_sink(app_handle),
         )),
         routes: Arc::new(rekindle_protocol::ports::VeilidRoutes::new(
-            Arc::clone(&route_imports),
+            route_imports,
             Arc::clone(&own_routes),
         )),
         messages: Arc::new(rekindle_protocol::ports::VeilidMessages::new(api.clone())),
         lifecycle: None,
     };
     *state.own_routes.write() = Some(own_routes);
-    *state.route_imports.write() = Some(route_imports);
 
     // W16.9b — an outbound-only TransportNode over the desktop's ports:
     // senders, record sessions, peer registry and the one route republisher

@@ -120,9 +120,6 @@ pub struct AppState {
     /// The personal sync record's watch lease, kept for the session
     /// (`cross_device_sync::watch`); closed by the pool at logout.
     pub personal_sync_lease: Mutex<Option<rekindle_records::lease::LeaseId>>,
-    /// The process's importer of peers' private routes (boot-scoped:
-    /// routes are imported before login too).
-    pub route_imports: RwLock<Option<Arc<rekindle_protocol::dht::route_imports::RouteImports>>>,
     /// `public_internet_ready`, as the attachment handler last saw it; the
     /// pool's retry layer waits on it.
     pub network_ready: tokio::sync::watch::Sender<bool>,
@@ -275,7 +272,6 @@ impl Default for AppState {
             clock,
             rng: Arc::new(rekindle_utils::OsRandom),
             personal_sync_lease: Mutex::new(None),
-            route_imports: RwLock::new(None),
             network_ready: tokio::sync::watch::Sender::new(false),
             meks: Mutex::new(HashMap::new()),
             dispatch_loop_handle: RwLock::new(None),

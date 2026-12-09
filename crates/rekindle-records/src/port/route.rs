@@ -11,19 +11,40 @@ use super::PortError;
 /// A peer's imported private route, by its route id text. Opaque: only a
 /// route port reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct PeerTarget(String);
+pub struct PeerTarget {
+    id: String,
+    blob: Option<std::sync::Arc<[u8]>>,
+}
 
 impl PeerTarget {
     /// The target for a route id's text, as a route port prints it.
     #[must_use]
     pub fn new(route_id: String) -> Self {
-        Self(route_id)
+        Self {
+            id: route_id,
+            blob: None,
+        }
+    }
+
+    /// Keep the publication with the target for a local re-import if this id is evicted.
+    #[must_use]
+    pub fn imported(id: String, blob: &[u8]) -> Self {
+        Self {
+            id,
+            blob: Some(blob.into()),
+        }
+    }
+
+    /// The publication from which this target was imported.
+    #[must_use]
+    pub fn blob(&self) -> Option<&[u8]> {
+        self.blob.as_deref()
     }
 
     /// The route id's text, for the route port that issued it.
     #[must_use]
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.id
     }
 }
 
@@ -125,6 +146,11 @@ pub trait RoutePort: Send + Sync {
     /// A send to `target` failed with no connection: forget it so the next
     /// send imports the peer's current blob.
     fn invalidate_after_send_failure(&self, target: &PeerTarget);
+
+    /// Claim the diagnostic for a route re-imported after a death report.
+    fn take_reimported(&self, _target: &PeerTarget) -> bool {
+        false
+    }
 
     /// Our live route of `class`, if any.
     fn own_blob(&self, class: RouteClass) -> Option<Vec<u8>>;

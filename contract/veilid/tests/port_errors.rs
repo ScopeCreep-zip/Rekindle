@@ -8,7 +8,7 @@ use rekindle_protocol::dht::backend::VeilidDht;
 use rekindle_protocol::dht::pool::{set_failed, to_port};
 use rekindle_protocol::error::ProtocolError;
 use rekindle_protocol::own_routes::private_route_spec;
-use rekindle_protocol::ports::{peer_route_unusable, VeilidPorts};
+use rekindle_protocol::ports::VeilidPorts;
 use rekindle_protocol::RekindleNode;
 use rekindle_records::port::{
     DhtBackend, DhtErrorKind, OpenIntent, PeerTarget, PortError, RecordSchema, RouteClass,
@@ -163,6 +163,23 @@ async fn sends_and_detach_through_the_ports() {
         rekindle_records::port::PortEvent::AppMessage { message, .. } if message == b"hello"
     ));
 
+    peer.api
+        .release_private_route(target.as_str().parse().expect("imported id"))
+        .expect("drop the mock import");
+    assert_eq!(
+        ports.routes.on_dead_remote(std::slice::from_ref(&target)),
+        std::slice::from_ref(&blob)
+    );
+    let reimported = ports.routes.import(&blob).expect("re-import the same blob");
+    assert_eq!(reimported, target);
+    assert!(ports.routes.take_reimported(&reimported));
+    assert!(!ports.routes.take_reimported(&reimported));
+    ports.messages.send(&reimported, &profile(), b"again".to_vec()).await.unwrap();
+    assert!(matches!(
+        peer.next_event().await,
+        rekindle_records::port::PortEvent::AppMessage { message, .. } if message == b"again"
+    ));
+
     let unknown = ports
         .messages
         .send(
@@ -172,61 +189,27 @@ async fn sends_and_detach_through_the_ports() {
         )
         .await
         .expect_err("unknown route");
-    assert!(matches!(unknown, PortError::Send(_)), "{unknown:?}");
+    assert!(matches!(unknown, PortError::Routing(_)), "{unknown:?}");
 
     let lifecycle = ports.lifecycle.as_ref().expect("a started node");
     lifecycle.detach().await.expect("detach");
     lifecycle.detach().await.expect("a detached node detaches");
     lifecycle.shutdown().await;
+    assert!(lifecycle.detach().await.is_err(), "a shut-down API still reports failure");
     drop(ready_tx);
 }
 
-/// `RouteUnusable` is only the peer's unresolved route: real veilid-core
-/// answers it as `NoConnection` "could not get remote private route"
-/// (`rpc_processor/destination.rs:369`, `rpc_processor/error.rs:49-51`).
-/// The mock cannot produce it (its unresolved route is `InvalidTarget`,
-/// `mock/app_messaging.rs:84-88`), so it is checked on the error itself.
-#[test]
-fn only_the_peers_unresolved_route_is_unusable() {
-    assert!(peer_route_unusable(&VeilidAPIError::no_connection(
-        "could not get remote private route"
-    )));
-    for ours in [
-        VeilidAPIError::no_connection("no routing domain"),
-        VeilidAPIError::invalid_target("unknown route"),
-        // These are surfaced as Internal by stock RPC's pre-dispatch
-        // route assembly and compile paths. The mock has no safety pool.
-        VeilidAPIError::internal("Invalid target: route key does not exist"),
-        VeilidAPIError::internal("Internal: safety route not in cache"),
-        VeilidAPIError::timeout(),
-    ] {
-        assert!(!peer_route_unusable(&ours), "{ours}");
-    }
-}
 
 #[test]
-fn dht_reads_only_classify_exact_local_assembly_losses_as_retryable() {
-    use rekindle_protocol::dht::backend::{dht_error, read_error};
+fn dht_errors_keep_their_kind_for_any_message() {
+    use rekindle_protocol::dht::backend::dht_error;
 
-    for message in [
-        "Invalid target: route key does not exist",
-        "Internal: route id does not exist",
-        "Internal: safety route not in cache",
-    ] {
-        let stock = VeilidAPIError::internal(message);
-        let mapped = read_error(&stock);
-        assert_eq!(mapped.kind, DhtErrorKind::LocalRouteLost, "{stock}");
-        assert_eq!(mapped.message, stock.to_string());
-        assert!(matches!(to_port(&mapped), PortError::LocalRouteLost(_)));
-        assert_eq!(dht_error(&stock).kind, DhtErrorKind::Internal);
+    for message in ["route key does not exist", "safety route id missing, try again later", "other"] {
+        assert_eq!(dht_error(&VeilidAPIError::try_again(message)).kind, DhtErrorKind::TryAgain);
+        let internal = VeilidAPIError::internal(message);
+        let mapped = dht_error(&internal);
+        assert_eq!(mapped.kind, DhtErrorKind::Internal);
+        assert_eq!(mapped.message, internal.to_string());
+        assert!(matches!(to_port(&mapped), PortError::Dht(_)));
     }
-    let stock = VeilidAPIError::try_again("safety route id missing, try again later");
-    assert_eq!(read_error(&stock).kind, DhtErrorKind::LocalRouteLost);
-    assert_eq!(dht_error(&stock).kind, DhtErrorKind::TryAgain);
-
-    let unrelated = VeilidAPIError::internal("Internal: route id does not exist in this record");
-    assert!(matches!(
-        to_port(&read_error(&unrelated)),
-        PortError::Dht(_)
-    ));
 }

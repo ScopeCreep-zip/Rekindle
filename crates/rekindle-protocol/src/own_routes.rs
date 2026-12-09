@@ -55,16 +55,10 @@ impl VeilidRouteAllocator {
 
 fn allocation_error(error: VeilidAPIError) -> AllocError {
     match error {
-        VeilidAPIError::TryAgain { message } => AllocError::TryAgain(message),
         // Stock Veilid can drop a route between testing it and returning a
         // published blob. These errors come from assemble_private_route_set
         // and mark_route_published. There is no live allocation to keep.
-        VeilidAPIError::InvalidTarget { message }
-            if matches!(
-                message.as_str(),
-                "route id does not exist" | "route does not exist"
-            ) =>
-        {
+        VeilidAPIError::TryAgain { message } | VeilidAPIError::InvalidTarget { message } => {
             AllocError::TryAgain(message)
         }
         error => AllocError::Fatal(error.to_string()),

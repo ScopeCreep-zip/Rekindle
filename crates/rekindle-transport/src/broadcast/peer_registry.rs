@@ -110,20 +110,13 @@ impl PeerRegistry {
         }
     }
 
-    /// Forget the peers whose cached blob is one of `dead` (routes Veilid
-    /// reported dead), so their next send fetches a fresh route. Returns
-    /// those peers' keys.
-    pub fn invalidate_blobs(&mut self, dead: &[Vec<u8>]) -> Vec<String> {
-        let gone: Vec<String> = self
-            .routes
+    /// Peers holding a blob whose import Veilid evicted.
+    pub fn peers_with_blobs(&self, blobs: &[Vec<u8>]) -> Vec<String> {
+        self.routes
             .iter()
-            .filter(|(_, cached)| dead.contains(&cached.blob))
+            .filter(|(_, cached)| blobs.contains(&cached.blob))
             .map(|(key, _)| key.clone())
-            .collect();
-        for key in &gone {
-            self.routes.remove(key);
-        }
-        gone
+            .collect()
     }
 
     /// Evict all stale routes and return the keys of evicted peers.

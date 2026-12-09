@@ -103,23 +103,10 @@ async fn a_landed_message_whose_acks_were_lost_is_hinted_again_until_delivered()
     assert_eq!(copies, 1, "Jon holds the message once");
 }
 
-/// A/B round 5 finding R5-1: the suspect round (plan RH1r-c S2) that the
-/// first send past the ack deadline runs never holds that send's hint
-/// behind its probe. Ida's "first" is hinted and Jon's acks are lost, so
-/// 30 s later Ida suspects Jon's route; her next send ("second") runs the
-/// round: a re-read of Jon's route record, then an `app_call` probe of the
-/// route we hold. The probe's answer never changes which route a hint
-/// takes (a newer record replaces it; with none the held route stays in
-/// use, answered or not), so the hint goes once the re-read is done and the
-/// probe runs beside it. Here every call to Jon hangs, so a probe ends only
-/// at our `app_call` deadline (11 s): live, the hint of the re-ask waited
-/// on it, and a lost DmText came back 42 s after its send instead of on the
-/// re-ask's cadence.
+/// A hint uses the held route while the sender refreshes the peer's profile.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_suspect_rounds_probe_never_holds_the_hint_back() {
-    use rekindle_netsim::latency::DEADLINE;
+async fn a_suspect_rounds_profile_read_never_holds_the_hint_back() {
     use rekindle_route::liveness::ACK_TIMEOUT_PROVEN;
-    use rekindle_transport::broadcast::deadline::app_call_deadline;
 
     let (sim, mut nodes) = start(2, 79).await;
     for (node, name) in nodes.iter_mut().zip(["Ida", "Jon"]) {
@@ -132,10 +119,6 @@ async fn a_suspect_rounds_probe_never_holds_the_hint_back() {
         eventually(&sim, LIMIT, || delivered(&nodes[0], &jon, "hello: 0 to 1")).await,
         "hello settled: Jon's route is proven"
     );
-    sim.fault(Fault::CallHangs {
-        node: 1,
-        hangs: true,
-    });
 
     send(&nodes[0], &jon, "first").await;
     assert!(
@@ -154,17 +137,22 @@ async fn a_suspect_rounds_probe_never_holds_the_hint_back() {
         per_mille: 0,
     });
 
-    // The round's re-read (one profile subkey read, bounded by the fanout
-    // deadline at worst), then the hint: well inside the probe's deadline.
-    let probe = app_call_deadline();
-    let bound = GET.max + MESSAGE.max * 2;
-    assert!(bound * 4 < probe, "a held hint would show");
-    assert!(GET.max < DEADLINE.min);
+    let bound = MESSAGE.max * 2;
+    let profile = crate::watch_fallback::profile_key(&nodes[1]).await;
+    let subkey = rekindle_types::dht_layout::profile::ROUTE_BLOB;
+    let reads = sim.app_gets_at(0, &profile, subkey);
     send(&nodes[0], &jon, "second").await;
     let sent = tokio::time::Instant::now();
     assert!(
         eventually(&sim, bound, || received(&nodes[1], &ida, "second")).await,
-        "Jon has the second within {bound:?}, not after the probe's {probe:?} (after {:?})",
+        "Jon has the second within {bound:?} (after {:?})",
         sent.elapsed()
+    );
+    assert!(
+        eventually(&sim, GET.max * 2, || async {
+            sim.app_gets_at(0, &profile, subkey) > reads
+        })
+        .await,
+        "the hint did not suppress the profile refresh"
     );
 }

@@ -12,20 +12,18 @@
 //!   receipted over it; the replacement is republished under the DHT's next
 //!   seq and the old route released once that lands (O3, O4).
 //! - **Sender** ([`peer`]): a peer's route is suspected from missing acks,
-//!   re-read from their profile at a bounded rate and probed, and the peer
+//!   re-read from their profile at a bounded rate, and the peer
 //!   shown unreachable after six rounds (S1–S5).
 //! - **Re-resolve** ([`resolve`]): one profile read in flight per peer
 //!   with no usable route, a 5 s backoff after a failed one (CR2).
 //!
 //! The probe is `'L'` ‖ 16 random bytes (`rekindle_codec::ingress`
-//! `LIVENESS_TAG`). Our dispatch answers every probe with a NAK, which tells
-//! a prober only that its call arrived. A probe is no evidence about our
+//! `LIVENESS_TAG`). An inbound probe is no evidence about our
 //! route (plan RV2): it names no sender, and Veilid names none for a call
 //! over a private route (0.5.8 `veilid_api/types/app_message_call.rs`,
 //! `sender` is `None` then), so anyone who read our published blob could
 //! send it and drain the route budget.
 
-pub mod dead;
 pub mod owner;
 pub mod peer;
 pub mod resolve;
@@ -52,9 +50,7 @@ pub enum ProbeAnswer {
     Refuse,
 }
 
-/// What to answer an inbound call `raw` that may be a liveness probe: every
-/// probe is a peer's (RV1 removed our own self-test probes, so none is ours)
-/// and is refused, unattributed and so never counted (plan RV2). It reads only the datagram, so it needs no node state.
+/// Reject the reserved anonymous probe shape before it counts as owner-route evidence.
 #[must_use]
 pub fn answer_probe(raw: &[u8]) -> ProbeAnswer {
     if raw.len() == LIVENESS_PROBE_LEN && raw.first() == Some(&LIVENESS_TAG) {
@@ -86,9 +82,6 @@ pub struct Liveness {
     sees_inbound: bool,
     /// One re-resolve of a peer's route in flight at a time (CR2).
     resolves: resolve::ResolveFlights,
-    /// Peers' route blobs known dead, never imported or called while
-    /// cached (RV1g B1–B3, [`dead`]).
-    dead: Mutex<rekindle_route::dead_routes::DeadRoutes>,
 }
 
 impl Liveness {
@@ -107,7 +100,6 @@ impl Liveness {
             rotated: AtomicBool::new(false),
             sees_inbound,
             resolves: resolve::ResolveFlights::default(),
-            dead: Mutex::new(rekindle_route::dead_routes::DeadRoutes::default()),
         })
     }
 
@@ -132,16 +124,6 @@ impl Liveness {
                 state.rules.heard(Instant::now());
             }
         }
-    }
-
-    /// A fresh probe datagram for a peer's route.
-    fn probe(&self) -> Vec<u8> {
-        let mut nonce = [0u8; 16];
-        self.rng.fill(&mut nonce);
-        let mut datagram = Vec::with_capacity(LIVENESS_PROBE_LEN);
-        datagram.push(LIVENESS_TAG);
-        datagram.extend_from_slice(&nonce);
-        datagram
     }
 
     /// A hint from friend `peer` arrived over our route (plan RV1, the
@@ -247,9 +229,6 @@ impl Liveness {
     }
 }
 
-#[cfg(test)]
-#[path = "dead_tests.rs"]
-mod dead_tests;
 #[cfg(test)]
 #[path = "receipt_tests.rs"]
 pub(crate) mod receipt_tests;

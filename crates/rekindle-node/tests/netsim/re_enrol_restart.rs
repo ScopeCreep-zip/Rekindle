@@ -11,7 +11,6 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::Fault;
 use rekindle_presence::community::REREAD_BACKOFF_MIN;
 use rekindle_records::port::RouteClass;
-use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
 use rekindle_transport::operations::direct::CALL_DEADLINE;
 use rekindle_transport::route_trace::blob_tag;
 use rekindle_types::dht_layout::member_record::{BEAT, CARD, GOV_HEAD, ROUTES};
@@ -170,7 +169,7 @@ async fn two_restarts_release_the_unlock_barriers_with_a_fresh_inert_device() {
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn re_enrol_restart_retests_dees_locally_dead_member_route() {
+async fn re_enrol_restart_reimports_dees_evicted_member_route() {
     let mut community = Community::create(3, 7035).await;
     community.join(DEE).await;
     let retired = hold_original_re_enrolment(&mut community).await;
@@ -212,57 +211,22 @@ async fn re_enrol_restart_retests_dees_locally_dead_member_route() {
     let publication = sim.network_get(&record, ROUTES).unwrap();
     assert!(publication.seq > prior.seq);
     lose_restarted_route(&community, &fresh, timeout_count).await;
-    let reads = || sim.app_gets_at(ARI, &record, ROUTES);
-    let dead_reads = reads();
-    let died = tokio::time::Instant::now();
+    assert_eq!(barrier.phase(), BarrierPhase::CatchingUp);
+    let imports = sim.route_imports(ARI);
     block_answers(&community, ARI, false);
     block_answers(&community, DEE, false);
 
     assert!(
-        eventually(sim, REFETCH_GAP.saturating_sub(CALL_DEADLINE), || async {
-            reads() > dead_reads
-        })
-        .await,
-        "Ari's one pre-gap re-read found the unchanged dead publication"
-    );
-    assert_eq!(barrier.phase(), BarrierPhase::CatchingUp);
-    // A mesh send failed on the same blob while the barrier was waiting.
-    // Its production recovery path shares the member call's D8 cap.
-    assert!(ari
-        .host
-        .governance()
-        .reread_member_route(&community.anchor, &author.to_hex(), &fresh)
-        .await
-        .is_none());
-    assert!(died.elapsed() < REFETCH_GAP);
-    let capped_reads = reads();
-    let bound = REFETCH_GAP + CALL_DEADLINE * 4;
-    assert!(bound < FAILURE_CACHE);
-    assert!(
-        eventually(sim, bound.saturating_sub(died.elapsed()), || async {
+        eventually(sim, REREAD_BACKOFF_MIN + CALL_DEADLINE * 4, || async {
             barrier.phase() == BarrierPhase::Passed
         })
         .await,
-        "Ari must get a ring answer before the dead mark expires"
+        "the next frontier rounds can call Dee's unchanged publication"
     );
-    assert_eq!(
-        ari_ring_passes(),
-        pass_count + 1,
-        "Ari passed with one actual ring answer"
-    );
-    let probes = crate::logs::logged(
-        ARI,
-        &["still published one re-fetch gap later", &blob_tag(&fresh)],
-    );
-    assert_eq!(
-        probes.len(),
-        1,
-        "one shared liveness probe for Dee's unchanged blob"
-    );
-    assert_eq!(
-        reads(),
-        capped_reads,
-        "the liveness probe did not re-read M/6"
+    assert_eq!(ari_ring_passes(), pass_count + 1);
+    assert!(
+        sim.route_imports(ARI) > imports,
+        "Dee's route was imported again"
     );
     assert!(
         eventually(sim, LIMIT, || async {
@@ -326,8 +290,13 @@ async fn lose_restarted_route(community: &Community, fresh: &[u8], earlier_timeo
         "Ari's first call to Dee's restarted M/6 timed out"
     );
     assert_eq!(phase(community, ARI), BarrierPhase::CatchingUp);
-    let transport = community.nodes[ARI].host.friend_host().node().unwrap();
-    assert!(!transport.liveness().route_declared_dead(fresh));
+    let released = || {
+        sim.trace()
+            .of(ARI)
+            .filter(|event| *event == rekindle_netsim::RELEASES_PEER_ROUTE)
+            .count()
+    };
+    let previous_releases = released();
     sim.fault(Fault::RemoteTestLost {
         importer: ARI,
         owner: DEE,
@@ -335,7 +304,7 @@ async fn lose_restarted_route(community: &Community, fresh: &[u8], earlier_timeo
     });
     assert!(
         eventually(sim, CALL_DEADLINE * 10, || async {
-            transport.liveness().route_declared_dead(fresh)
+            released() > previous_releases
         })
         .await,
         "Veilid on Ari alone declared Dee's fresh route dead"

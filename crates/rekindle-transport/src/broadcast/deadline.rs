@@ -31,8 +31,7 @@
 //! render and safety-route compile, `send_envelope` to the first hop:
 //! `rpc_processor/mod.rs:2196`) and has no answer wait at all, so a
 //! send is bounded at [`app_message_deadline`]. A send that hits it is a
-//! send error, `PortError::Send`, as Veilid's own send errors are, and its
-//! callers handle it as they handle those.
+//! timeout with unconfirmed dispatch.
 //!
 //! The port cannot see the moment Veilid starts waiting for the answer, so
 //! each call's pre-step time is logged at DEBUG from what it can see: a
@@ -44,8 +43,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rekindle_protocol::ports::retry_local_port_selection;
-use rekindle_records::port::{AppCallId, AppMessagePort, PeerTarget, PortError};
+use rekindle_records::port::{AppCallId, AppMessagePort, PeerTarget, PortError, RoutePort};
 use rekindle_types::config::SafetyProfile;
 use rekindle_types::message::CALL_TIMEOUT_MS;
 use tracing::{debug, warn};
@@ -77,11 +75,71 @@ pub fn app_message_deadline() -> Duration {
 /// and [`app_message_deadline`] on every send.
 pub(crate) struct Bounded {
     inner: Arc<dyn AppMessagePort>,
+    routes: Arc<dyn RoutePort>,
+}
+
+/// Record the first dispatch after re-import, including deadline cancellation.
+#[derive(Default)]
+struct ReimportDispatch {
+    reimported: bool,
+    succeeded: bool,
+}
+
+impl Drop for ReimportDispatch {
+    fn drop(&mut self) {
+        if self.reimported {
+            tracing::info!(
+                succeeded = self.succeeded,
+                "dispatch after re-importing peer route reported dead by Veilid"
+            );
+        }
+    }
 }
 
 impl Bounded {
-    pub(crate) fn wrap(inner: Arc<dyn AppMessagePort>) -> Arc<dyn AppMessagePort> {
-        Arc::new(Self { inner })
+    pub(crate) fn wrap(
+        inner: Arc<dyn AppMessagePort>,
+        routes: Arc<dyn RoutePort>,
+    ) -> Arc<dyn AppMessagePort> {
+        Arc::new(Self { inner, routes })
+    }
+
+    async fn dispatch<T, F>(
+        &self,
+        target: &PeerTarget,
+        message: Vec<u8>,
+        attempt: impl Fn(PeerTarget, Vec<u8>) -> F,
+    ) -> Result<T, PortError>
+    where
+        F: std::future::Future<Output = Result<T, PortError>>,
+    {
+        let mut log = ReimportDispatch {
+            reimported: self.routes.take_reimported(target),
+            ..ReimportDispatch::default()
+        };
+        let mut result = attempt(target.clone(), message.clone()).await;
+        if matches!(result, Err(PortError::RouteUnusable(_))) {
+            self.routes.invalidate_after_send_failure(target);
+            if let Some(blob) = target.blob() {
+                let retry = self.routes.import(blob)?;
+                log.reimported |= self.routes.take_reimported(&retry);
+                result = attempt(retry.clone(), message).await;
+                self.invalidate_failed(&retry, &result);
+            }
+        } else {
+            self.invalidate_failed(target, &result);
+        }
+        log.succeeded = result.is_ok();
+        result
+    }
+
+    fn invalidate_failed<T>(&self, target: &PeerTarget, result: &Result<T, PortError>) {
+        if matches!(
+            result,
+            Err(PortError::RouteUnusable(_) | PortError::Routing(_))
+        ) {
+            self.routes.invalidate_after_send_failure(target);
+        }
     }
 }
 
@@ -133,7 +191,7 @@ fn log_pre_steps(result: &Result<Vec<u8>, PortError>, elapsed: Duration, wait: D
     }
 }
 
-/// `send` within [`app_message_deadline`]; past it, a send error.
+/// `send` within [`app_message_deadline`]; past it, a timeout.
 async fn sent_within(
     send: impl std::future::Future<Output = Result<(), PortError>>,
 ) -> Result<(), PortError> {
@@ -145,7 +203,7 @@ async fn sent_within(
                 deadline_ms = deadline.as_millis(),
                 "app_message unresolved at our deadline: dispatch unconfirmed"
             );
-            Err(PortError::Send(format!(
+            Err(PortError::Timeout(format!(
                 "app message unresolved after {} ms (dispatch unconfirmed)",
                 deadline.as_millis()
             )))
@@ -160,9 +218,11 @@ impl AppMessagePort for Bounded {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<(), PortError> {
-        sent_within(retry_local_port_selection(message, |payload| {
-            self.inner.send(target, profile, payload)
-        }))
+        sent_within(
+            self.dispatch(target, message, |target, payload| async move {
+                self.inner.send(&target, profile, payload).await
+            }),
+        )
         .await
     }
 
@@ -172,9 +232,11 @@ impl AppMessagePort for Bounded {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError> {
-        within(retry_local_port_selection(message, |payload| {
-            self.inner.call(target, profile, payload)
-        }))
+        within(
+            self.dispatch(target, message, |target, payload| async move {
+                self.inner.call(&target, profile, payload).await
+            }),
+        )
         .await
     }
 

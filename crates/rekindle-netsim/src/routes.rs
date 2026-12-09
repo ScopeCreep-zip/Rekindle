@@ -353,7 +353,7 @@ impl RoutePort for FakeRoutes {
             self.net.import_route(self.node, &id);
             imports.insert(id.clone(), blob.to_vec());
         }
-        Ok(PeerTarget::new(id))
+        Ok(PeerTarget::imported(id, blob))
     }
 
     fn on_dead_remote(&self, dead: &[PeerTarget]) -> Vec<Vec<u8>> {
@@ -478,6 +478,7 @@ impl Network {
             let Some(slot) = inner.nodes.get_mut(node) else {
                 return;
             };
+            slot.route_imports += 1;
             let entry = slot
                 .imported
                 .entry(id.to_string())

@@ -1,8 +1,5 @@
-//! The sender side (plan RH1r-c S1–S6): a peer's route is suspected from
-//! missing answers, re-read from their profile at most once per 60 s, and
-//! probed when the record is the one we hold; after six rounds the peer is
-//! shown unreachable and the fast path backs off while the durable chain
-//! carries the traffic. Any authenticated frame from the peer resets it.
+//! Sender observations (RH1r-c S1–S5): missing replies prompt a paced
+//! profile re-read. Authenticated frames reset the reachability estimate.
 
 use rekindle_route::liveness::{Fetched, PeerLiveness, Suspicion};
 use tokio::time::Instant;
@@ -28,65 +25,20 @@ impl Liveness {
             .is_some_and(PeerLiveness::heard)
     }
 
-    /// Whether a suspect round is due for `peer` now (S2, S3).
-    #[must_use]
-    pub fn round_due(&self, peer: &str) -> bool {
-        self.peers
-            .lock()
-            .get(peer)
-            .is_some_and(|p| p.before_send(Instant::now()) == Suspicion::Refetch)
-    }
-
-    /// Begin a suspect round for `peer` against the route `blob` we held;
-    /// `true` when the peer now shows as unreachable (S4).
-    pub fn begin_round(&self, peer: &str, blob: Option<Vec<u8>>) -> bool {
-        self.peers
-            .lock()
-            .entry(peer.to_string())
-            .or_default()
-            .begin_round(Instant::now(), blob)
+    /// Start a due suspect round, returning whether reachability just changed.
+    pub fn begin_round(&self, peer: &str) -> Option<bool> {
+        let now = Instant::now();
+        let mut peers = self.peers.lock();
+        let state = peers.get_mut(peer)?;
+        (state.before_send(now) == Suspicion::Refetch).then(|| state.begin_round(now))
     }
 
     /// A read of `peer`'s route record found `seq`.
-    pub fn observe(&self, peer: &str, seq: u32) -> Fetched {
+    pub fn observe(&self, peer: &str, record: &str, seq: u32) -> Fetched {
         self.peers
             .lock()
             .entry(peer.to_string())
             .or_default()
-            .observe(seq)
-    }
-
-    /// Whether `blob` is `peer`'s suspected route, not to be used yet.
-    #[must_use]
-    pub fn failure_cached(&self, peer: &str, blob: &[u8]) -> bool {
-        self.peers
-            .lock()
-            .get(peer)
-            .is_some_and(|p| p.failure_cached(Instant::now(), blob))
-    }
-
-    /// A probe of `peer`'s suspected route answered.
-    pub fn probe_answered(&self, peer: &str) -> bool {
-        let mut peers = self.peers.lock();
-        let Some(state) = peers.get_mut(peer) else {
-            return false;
-        };
-        state.clear_failure();
-        state.heard()
-    }
-
-    /// Whether the fast path to `peer` may be tried now (S4).
-    pub fn fast_path_allowed(&self, peer: &str) -> bool {
-        self.peers
-            .lock()
-            .get_mut(peer)
-            .is_none_or(|p| p.fast_path_allowed(Instant::now()))
-    }
-
-    /// A liveness probe datagram for a peer's route: its answer, a NAK
-    /// included, proves the route delivers (S2).
-    #[must_use]
-    pub fn peer_probe(&self) -> Vec<u8> {
-        self.probe()
+            .observe(record, seq)
     }
 }

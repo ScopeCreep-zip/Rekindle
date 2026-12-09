@@ -22,6 +22,7 @@ pub(crate) struct OneRoute {
     id: Mutex<u32>,
     replaces: AtomicU32,
     imports: AtomicU32,
+    invalidations: AtomicU32,
     state: watch::Sender<RouteState>,
     paused: watch::Sender<Option<RoutePauseCause>>,
 }
@@ -32,6 +33,7 @@ impl OneRoute {
             id: Mutex::new(1),
             replaces: AtomicU32::new(0),
             imports: AtomicU32::new(0),
+            invalidations: AtomicU32::new(0),
             state: watch::channel(RouteState::Allocating).0,
             paused: watch::channel(None).0,
         })
@@ -45,6 +47,10 @@ impl OneRoute {
         self.replaces.load(Ordering::SeqCst)
     }
 
+    pub(crate) fn invalidations(&self) -> u32 {
+        self.invalidations.load(Ordering::SeqCst)
+    }
+
     /// How many imports reached the port.
     pub(crate) fn imports(&self) -> u32 {
         self.imports.load(Ordering::SeqCst)
@@ -53,14 +59,20 @@ impl OneRoute {
 
 #[async_trait::async_trait]
 impl RoutePort for OneRoute {
-    fn import(&self, _blob: &[u8]) -> Result<PeerTarget, PortError> {
+    fn import(&self, blob: &[u8]) -> Result<PeerTarget, PortError> {
         self.imports.fetch_add(1, Ordering::SeqCst);
-        Err(PortError::Routing("no imports here".into()))
+        let id = std::str::from_utf8(blob)
+            .map_err(|_| PortError::Routing("invalid test blob".into()))?;
+        Ok(PeerTarget::imported(id.to_owned(), blob))
     }
-    fn on_dead_remote(&self, _dead: &[PeerTarget]) -> Vec<Vec<u8>> {
-        Vec::new()
+    fn on_dead_remote(&self, dead: &[PeerTarget]) -> Vec<Vec<u8>> {
+        dead.iter()
+            .map(|target| target.as_str().as_bytes().to_vec())
+            .collect()
     }
-    fn invalidate_after_send_failure(&self, _target: &PeerTarget) {}
+    fn invalidate_after_send_failure(&self, _target: &PeerTarget) {
+        self.invalidations.fetch_add(1, Ordering::SeqCst);
+    }
     fn own_blob(&self, _class: RouteClass) -> Option<Vec<u8>> {
         None
     }

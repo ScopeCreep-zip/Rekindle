@@ -381,8 +381,8 @@ impl Drop for Setting<'_> {
 }
 
 impl crate::Netsim {
-    /// Evict the local route of the next network get for this record,
-    /// before the request is dispatched.
+    /// Evict the next network get's selected safety route before dispatch.
+    /// Models the stock `TryAgain` path in `route_compile.rs:444`.
     pub fn evict_next_get_route(&self, node: usize, key: &str) {
         self.net
             .inner

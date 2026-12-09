@@ -117,7 +117,7 @@ async fn an_import_expires_after_five_minutes_without_the_management_task() {
 }
 
 /// A send failing at the first hop of the sender's safety route fails
-/// `Send` (our side: the peer's route is kept), and our route lives: Veilid 0.5.8 recompiles it
+/// `NoConnection`, and the safety route lives: Veilid 0.5.8 recompiles it
 /// (`route_stats.rs:19-35`), reports nothing, and the next send goes out
 /// on it.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -137,7 +137,7 @@ async fn a_first_hop_failure_recompiles_and_kills_nothing() {
             .messages
             .send(&target, &profile, vec![1])
             .await,
-        Err(PortError::Send(_))
+        Err(PortError::RouteUnusable(_))
     ));
     nodes[0]
         .ports

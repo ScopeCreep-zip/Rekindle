@@ -1,8 +1,7 @@
 //! A first-hop link failure on a node's safety route (plan E2.B close-out,
 //! premise rewritten for Veilid 0.5.8 at VU2c): the send fails
-//! `NoConnection`, which our port reports as a send error on **our** side
-//! (plan VU5, synthesis #9: Wes keeps Xan's route, never forgets it and
-//! refetches it), and Veilid counts it as a send
+//! `NoConnection` once. The sender re-imports the route locally and
+//! Veilid selects its safety route again. Veilid counts the failed dispatch as a send
 //! failure, which only recompiles the route (`route_stats.rs:19-35`:
 //! `needs_recompile`, not `means_route_dead`; `route_compile.rs:672`). No
 //! `dead_routes` is reported and no route is reallocated: the message still
@@ -52,8 +51,8 @@ async fn a_first_hop_failure_recompiles_and_keeps_delivering() {
     );
     assert_eq!(
         forgets(&sim),
-        forgot,
-        "our first hop failed, not Xan's route: Wes kept it"
+        forgot + 1,
+        "the NoConnection produced exactly one local re-import"
     );
     let xan_warns = |c: &std::collections::BTreeMap<Option<usize>, logs::Counts>| {
         c.get(&Some(1)).copied().unwrap_or_default().warn

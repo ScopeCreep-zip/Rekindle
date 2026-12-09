@@ -35,7 +35,10 @@ impl AppMessagePort for Hung {
 
 #[tokio::test(start_paused = true)]
 async fn a_call_that_never_resolves_times_out_at_the_deadline() {
-    let port = Bounded::wrap(Arc::new(Hung));
+    let port = Bounded::wrap(
+        Arc::new(Hung),
+        crate::liveness::receipt_tests::OneRoute::new(),
+    );
     let target = PeerTarget::new("route".into());
     let profile = SafetyProfile::default_text();
     let started = tokio::time::Instant::now();
@@ -46,12 +49,15 @@ async fn a_call_that_never_resolves_times_out_at_the_deadline() {
 
 #[tokio::test(start_paused = true)]
 async fn local_route_send_deadline_reports_unconfirmed() {
-    let port = Bounded::wrap(Arc::new(Hung));
+    let port = Bounded::wrap(
+        Arc::new(Hung),
+        crate::liveness::receipt_tests::OneRoute::new(),
+    );
     let target = PeerTarget::new("route".into());
     let profile = SafetyProfile::default_text();
     let started = tokio::time::Instant::now();
     let sent = port.send(&target, &profile, vec![1]).await;
-    assert!(matches!(sent, Err(PortError::Send(ref m)) if m.contains("unconfirmed")));
+    assert!(matches!(sent, Err(PortError::Timeout(ref m)) if m.contains("unconfirmed")));
     assert_eq!(started.elapsed(), app_message_deadline());
 }
 
@@ -101,30 +107,52 @@ impl AppMessagePort for Scripted {
 }
 
 #[tokio::test]
-async fn local_route_retry_applies_at_send_and_call_entry_points() {
-    let lost = PortError::LocalRouteLost("released".into());
+async fn only_no_connection_reimports_once_at_send_and_call_entry_points() {
+    let lost = PortError::RouteUnusable("no connection".into());
+    let ambiguous = PortError::Routing("ambiguous internal error".into());
+    let temporary = PortError::Unreachable("try again".into());
     let timeout = PortError::Timeout("reply not received".into());
     for (results, expected) in [
         (vec![Err(lost.clone()), Ok(())], Ok(())),
         (
             vec![Err(lost.clone()), Err(lost.clone())],
-            Err(PortError::Send("released".into())),
+            Err(lost.clone()),
         ),
         (vec![Err(timeout.clone())], Err(timeout)),
+        (vec![Err(temporary.clone())], Err(temporary)),
+        (vec![Err(ambiguous.clone())], Err(ambiguous)),
+        (
+            vec![Err(PortError::Send("invalid argument".into()))],
+            Err(PortError::Send("invalid argument".into())),
+        ),
     ] {
         let inner = Arc::new(Scripted {
             results: parking_lot::Mutex::new(results.clone().into()),
         });
-        let port = Bounded::wrap(inner.clone());
-        let target = PeerTarget::new("peer-import".into());
+        let routes = crate::liveness::receipt_tests::OneRoute::new();
+        let port = Bounded::wrap(inner.clone(), routes.clone());
+        let target = PeerTarget::imported("peer-import".into(), b"peer-import");
+        let expected_imports = u32::from(results.len() == 2);
+        let invalidates = |outcome: &Result<(), PortError>| {
+            matches!(
+                outcome,
+                Err(PortError::RouteUnusable(_) | PortError::Routing(_))
+            )
+        };
+        let expected_invalidations =
+            u32::try_from(results.iter().filter(|result| invalidates(result)).count()).unwrap();
         let profile = SafetyProfile::default_text();
         assert_eq!(port.send(&target, &profile, vec![1, 2]).await, expected);
         assert!(inner.results.lock().is_empty());
+        assert_eq!(routes.imports(), expected_imports);
+        assert_eq!(routes.invalidations(), expected_invalidations);
         *inner.results.lock() = results.into();
         assert_eq!(
             port.call(&target, &profile, vec![1, 2]).await,
             expected.map(|()| vec![1, 2])
         );
         assert!(inner.results.lock().is_empty());
+        assert_eq!(routes.imports(), 2 * expected_imports);
+        assert_eq!(routes.invalidations(), 2 * expected_invalidations);
     }
 }

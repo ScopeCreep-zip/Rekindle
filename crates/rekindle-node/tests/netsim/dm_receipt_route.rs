@@ -29,7 +29,7 @@ async fn has_state(node: &SimNode, peer: &str, body: &str, state: SendState) -> 
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn delivery_receipt_retries_when_the_senders_route_recovers() {
+async fn receipt_and_hint_use_the_same_blob_immediately_after_a_failed_test() {
     let (sim, mut nodes) = start(2, 183).await;
     for (node, name) in nodes.iter_mut().zip(["Alice", "Bob"]) {
         node.unlock_new_identity(name).await;
@@ -41,6 +41,7 @@ async fn delivery_receipt_retries_when_the_senders_route_recovers() {
         node.ok(IpcRequest::SetReadReceiptsEnabled { enabled: true })
             .await;
     }
+    crate::pair::talk(&sim, alice, bob, "chain setup").await;
     send(alice, &bob_key, "warm up").await;
     assert!(
         eventually(&sim, LIMIT, || has_state(
@@ -70,7 +71,9 @@ async fn delivery_receipt_retries_when_the_senders_route_recovers() {
         "Bob's Veilid declared Alice's General route dead"
     );
 
-    let body = "received while the return route is dead";
+    let held = alice.routes.own_blob(RouteClass::General);
+    let imports = sim.route_imports(bob.index);
+    let body = "received after the return import was evicted";
     send(alice, &bob_key, body).await;
     assert!(
         eventually(&sim, LIMIT, || async {
@@ -85,48 +88,45 @@ async fn delivery_receipt_retries_when_the_senders_route_recovers() {
         node: alice.index,
         per_mille: 1000,
     });
-    tokio::time::sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5)).await;
+    let retry = retry_step(rekindle_outbox::StreamKind::FriendHandshake.policy(), 1);
+    let receipt_bound = Duration::from_millis(DM_ACK_DELAY_MAX_MS) + retry;
     assert!(
-        !has_state(alice, &bob_key, body, SendState::Delivered).await,
-        "the first receipt could not leave over the dead route"
-    );
-    let db = bob.db.current().expect("Bob's unlocked database");
-    let owner = bob_key.clone();
-    let stream = format!("friend_handshake:{alice_key}");
-    let pending = db
-        .call(move |conn| rekindle_db::repo::outbox::stream_rows(conn, &owner, &stream))
-        .await
-        .expect("Bob's outbox rows");
-
-    // Veilid tells Alice to replace her route, and her profile publishes
-    // the new blob. DHT publication works independently of dropped hints.
-    sim.fault(Fault::RouteDeath { node: alice.index });
-    assert!(
-        eventually(&sim, LIMIT, || has_state(
+        eventually(&sim, receipt_bound, || has_state(
             alice,
             &bob_key,
             body,
             SendState::Delivered
         ))
         .await,
-        "Bob's pending receipt reached Alice on the recovered route without Alice re-hinting"
+        "the next receipt uses the unchanged route within the ordinary retry"
     );
+    assert_eq!(alice.routes.own_blob(RouteClass::General), held);
+    assert_eq!(released(), before + 1);
+    assert_eq!(
+        sim.route_imports(bob.index),
+        imports + 1,
+        "the next send re-imported the blob once"
+    );
+
+    // Prevent Bob's DHT append so Alice can only see the next message via its hint.
+    sim.fault(Fault::DhtOffline {
+        node: bob.index,
+        offline: true,
+    });
+    let hint = "hint over the re-imported route";
+    send(bob, &alice_key, hint).await;
+    let hint_bound = retry_step(rekindle_outbox::StreamKind::Dm.policy(), 1);
     assert!(
-        pending.iter().any(|row| {
-            row.client_id.starts_with("DmAck:")
-                && row.state == SendState::Queued
-                && row.attempts > 0
-        }),
-        "Bob's outbox persisted the deferred receipt"
+        eventually(&sim, hint_bound, || async {
+            message(alice, &bob_key, hint).await.is_some()
+        })
+        .await,
+        "the next DM hint arrives within the ordinary retry"
     );
-    assert!(
-        !crate::logs::logged(
-            bob.index,
-            &["DM receipt deferred: no usable route", "DmAck"]
-        )
-        .is_empty(),
-        "Bob logged the deferred DmAck at INFO or higher"
-    );
+    sim.fault(Fault::DhtOffline {
+        node: bob.index,
+        offline: false,
+    });
 
     let rendered_through = message(bob, &alice_key, body)
         .await
@@ -151,4 +151,84 @@ async fn delivery_receipt_retries_when_the_senders_route_recovers() {
         .await,
         "Alice sees Read after Bob renders the message"
     );
+}
+
+/// Upper end of the ordinary equal-jitter retry step.
+pub(super) fn retry_step(policy: rekindle_outbox::OutboxRetry, attempts: u32) -> Duration {
+    let rekindle_outbox::OutboxRetry::Backoff { base, cap, floor } = policy;
+    floor + base.saturating_mul(1 << (attempts - 1)).min(cap)
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn unanswered_calls_to_an_unchanged_dead_route_follow_outbox_backoff() {
+    use rekindle_netsim::{Records, Writes};
+    use rekindle_transport::operations::dm::route;
+    use rekindle_types::dht_layout::profile::ROUTE_BLOB;
+
+    let (sim, mut nodes) = start(2, 133).await;
+    nodes[0].unlock_new_identity("Dee").await;
+    nodes[1].unlock_new_identity("Bea").await;
+    let (dee, bea) = (&nodes[0], &nodes[1]);
+    befriend(&sim, dee, bea).await;
+    super::prekeys::drain_friendship_streams(&sim, dee, bea).await;
+
+    let (profile, published) = super::requester_route_replaced::published_route(&sim, bea).await;
+    let transport = dee.host.friend_host().node().unwrap();
+    let peer = key(bea);
+    let blob = published.expect("published route");
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            route::cached(&transport, &peer).as_ref() == Some(&blob)
+        })
+        .await
+    );
+    transport.import_route(&blob).unwrap();
+    sim.fault(Fault::OutsideDead {
+        node: bea.index,
+        class: RouteClass::General,
+    });
+    sim.fault(Fault::WriteFails {
+        node: bea.index,
+        of: Writes::Subkey {
+            subkey: ROUTE_BLOB,
+            record: Some(Records::Key(profile.clone())),
+        },
+    });
+    let calls = sim.app_calls(dee.index);
+    let imports = sim.route_imports(dee.index);
+    dee.ok(IpcRequest::SessionResetStart {
+        public_key: peer.clone(),
+    })
+    .await;
+
+    let db = dee.db.current().unwrap();
+    let owner = key(dee);
+    let stream = format!("friend_handshake:{peer}");
+    let attempts = || async {
+        let (owner, stream) = (owner.clone(), stream.clone());
+        db.call(move |conn| rekindle_db::repo::outbox::prefix_rows(conn, &owner, &stream))
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|row| row.client_id.starts_with("SessionResetRequest:"))
+            .map_or(0, |row| row.attempts)
+    };
+    let policy = rekindle_outbox::StreamKind::FriendHandshake.unanswered_retry();
+    let round = rekindle_transport::broadcast::deadline::app_call_deadline();
+    let bound = round * 2 + retry_step(policy, 1);
+    assert!(
+        eventually(&sim, bound, || async { attempts().await >= 2 }).await,
+        "the outbox retained and retried the unanswered call"
+    );
+    assert_eq!(attempts().await, 2);
+    assert_eq!(
+        sim.app_calls(dee.index) - calls,
+        2,
+        "one call per outbox attempt"
+    );
+    assert!(
+        sim.route_imports(dee.index) - imports <= 2,
+        "local imports stay bounded by the attempts"
+    );
+    assert_eq!(sim.network_get(&profile, ROUTE_BLOB).unwrap().data, blob);
 }

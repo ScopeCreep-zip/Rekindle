@@ -7,7 +7,6 @@ use rekindle_codec::community::envelope::CommunityEnvelope;
 use rekindle_governance::state::GovernanceState;
 use rekindle_governance_runtime::deps::CommunityDhtOpenSetup;
 use rekindle_governance_runtime::GovernanceRuntimeError;
-use rekindle_route::dead_routes::DeadRouteVerdict;
 use rekindle_types::id::ChannelId;
 
 use super::{capability_words, HostGovernance};
@@ -138,17 +137,7 @@ impl HostGovernance {
             .map_err(|e| GovernanceRuntimeError::Adapter(format!("app_call: {e}")))
     }
 
-    /// [`Self::app_call_peer_impl`] keeping the transport's verdict on the
-    /// route (plan E3.4 S4): a blob that does not import or a peer route the
-    /// transport reports `RouteUnusable` (C9.1a; the transport has already
-    /// invalidated its import, `broadcast/send.rs` `send_failure`) is
-    /// [`RouteCallError::Unusable`], and a lost call is
-    /// [`RouteCallError::TimedOut`]; after either a member call re-reads
-    /// `M`/6 ([`RouteCallError::rereads_route`]). A blob Veilid declared dead
-    /// (`RouteChange`, plan RV1g B1) is refused at import as `Unusable`, with
-    /// no call. Timeouts declare nothing dead (B2 owed): an inviter that
-    /// answers no call keeps its live route unrepublished (netsim
-    /// `rejoin_after_kick`).
+    /// Call a verified publication, retaining retryable transport failures for M/6 refresh.
     pub(super) async fn call_route_typed(
         &self,
         target_route_blob: &[u8],
@@ -169,31 +158,10 @@ impl HostGovernance {
             rekindle_transport::TransportError::Timeout { reason, .. } => {
                 RouteCallError::TimedOut(reason)
             }
+            rekindle_transport::TransportError::TryAgain { reason, .. } => {
+                RouteCallError::TryAgain(reason)
+            }
             other => RouteCallError::Failed(other.to_string()),
-        })
-    }
-
-    /// Whether `blob` is a peer route the transport knows dead (plan RV1g
-    /// B1): no call is made into it while it is.
-    pub(crate) fn route_declared_dead(&self, blob: &[u8]) -> bool {
-        self.transport()
-            .is_ok_and(|node| node.liveness().route_declared_dead(blob))
-    }
-
-    /// A read of a peer's record returned route `blob` at DHT `seq`: a
-    /// strictly newer read of a dead blob makes it usable again (plan RV1g
-    /// B3), and the same seq one re-fetch gap after its death asks for a
-    /// probe (plan RH1r-c S2/S3, `route_probe`).
-    pub(super) fn route_read_at(
-        &self,
-        record: &str,
-        blob: &[u8],
-        seq: u64,
-        prior_seq: Option<u64>,
-    ) -> DeadRouteVerdict {
-        self.transport().map_or(DeadRouteVerdict::NotDead, |node| {
-            node.liveness()
-                .route_read_on_with_prior(record, blob, seq, prior_seq)
         })
     }
 
@@ -442,6 +410,9 @@ pub(crate) enum RouteCallError {
     /// (`route_spec_store/mod.rs:235-251`).
     #[error("the call timed out: {0}")]
     TimedOut(String),
+    /// Veilid temporarily could not dispatch.
+    #[error("try again: {0}")]
+    TryAgain(String),
     /// Any other failure.
     #[error("{0}")]
     Failed(String),
@@ -453,6 +424,6 @@ impl RouteCallError {
     /// route or a lost call. Any other failure keeps the route.
     #[must_use]
     pub(crate) fn rereads_route(&self) -> bool {
-        matches!(self, Self::Unusable | Self::TimedOut(_))
+        matches!(self, Self::Unusable | Self::TimedOut(_) | Self::TryAgain(_))
     }
 }

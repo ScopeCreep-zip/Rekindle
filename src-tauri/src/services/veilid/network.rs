@@ -395,7 +395,7 @@ pub fn handle_route_change(state: &Arc<AppState>, change: &veilid_core::VeilidRo
             .collect();
         let affected = state_helpers::on_dead_remote_routes(state, &dead);
         if !affected.is_empty() {
-            tracing::debug!(peers = affected.len(), "dropped dead remote routes");
+            tracing::debug!(peers = affected.len(), "forgot evicted remote route ids");
         }
     }
 }

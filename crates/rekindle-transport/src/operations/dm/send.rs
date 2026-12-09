@@ -126,12 +126,21 @@ pub fn hint_for(type_id: DmTypeId) -> ContentHint {
 }
 
 /// `datagram` over the peer's freshly fetched route.
-async fn refresh_and_send(host: &dyn FriendHost, to: &str, datagram: &[u8]) -> bool {
-    let Some(blob) = route::fetch_from_profile(host, to).await else {
-        return false;
-    };
+async fn refresh_and_send(
+    host: &dyn FriendHost,
+    to: &str,
+    datagram: &[u8],
+    failed: Option<&[u8]>,
+) -> bool {
     let Ok(node) = host.node() else {
         return false;
+    };
+    let blob = match route::cached(&node, to).filter(|blob| failed != Some(blob.as_slice())) {
+        Some(current) => current,
+        None => match route::fetch_from_profile(host, to).await {
+            Some(fresh) if failed != Some(fresh.as_slice()) => fresh,
+            _ => return false,
+        },
     };
     let Some(target) = route::import(&node, to, &blob) else {
         return false;
@@ -153,21 +162,22 @@ async fn resolve_and_send(
     to: &str,
     datagram: &[u8],
     kind: DmTypeId,
+    failed: Option<&[u8]>,
 ) -> bool {
     let wait = !matches!(kind, DmTypeId::DmVideoFragment | DmTypeId::Typing);
     match node
         .liveness()
-        .resolve(to, wait, || refresh_and_send(host, to, datagram))
+        .resolve(to, wait, || refresh_and_send(host, to, datagram, failed))
         .await
     {
         Resolve::Led(sent) => sent,
-        Resolve::Landed => match route::cached_target(node, to) {
-            Some(target) => node
+        Resolve::Landed => match route::cached_route(node, to) {
+            Some((blob, target)) if failed != Some(blob.as_slice()) => node
                 .sender()
                 .send_direct(&target, datagram.to_vec())
                 .await
                 .is_ok(),
-            None => false,
+            _ => false,
         },
         Resolve::NotResolved => false,
     }
@@ -260,9 +270,8 @@ pub async fn send_frame(
 }
 
 /// One send of `frame`: the cached route, then the route re-resolved from
-/// the peer's profile (live finding CR1: the cache's 900 s backstop age, a
-/// dead-route report or an unusable send empties it, and only a
-/// re-resolve fills it again), with a status probe when none was cached
+/// the peer's profile on a cache miss or retryable dispatch failure,
+/// with a status probe when none was cached
 /// and the kind is not ephemeral. Whether it left this device.
 ///
 /// # Errors
@@ -287,29 +296,16 @@ pub(super) async fn route_send_datagram(
 ) -> Result<bool, FriendError> {
     let datagram = datagram.to_vec();
     let node = host.node()?;
-    let failure = match route::cached_route(&node, to) {
+    let (failed_blob, failure) = match route::cached_route(&node, to) {
         Some((blob, target)) => match node.sender().send_direct(&target, datagram.clone()).await {
-            Ok(()) => {
-                tracing::debug!(to = %to, ?kind, "frame sent via veilid");
-                return Ok(true);
-            }
-            Err(e) => {
-                // Only the peer's unusable route goes (plan audit G10), so
-                // the next attempt fetches a fresh one; a send that failed
-                // for any other reason, our own safety route's included
-                // (plan VU5), keeps it.
-                // Only the blob that failed: one cached meanwhile stays
-                // (live finding CR2).
-                if matches!(e, crate::error::TransportError::RouteUnusable { .. }) {
-                    route::invalidate_blob(&node, to, &blob);
-                }
-                Some(e.to_string())
-            }
+            Ok(()) => return Ok(true),
+            Err(error) if error.retryable_dispatch() => (Some(blob), Some(error)),
+            Err(error) => return Err(FriendError::Failed(format!("app_message: {error}"))),
         },
-        None => None,
+        None => (None, None),
     };
-    if resolve_and_send(host, &node, to, &datagram, kind).await {
-        tracing::debug!(to = %to, ?kind, "frame sent via veilid (after inline route refresh)");
+    if resolve_and_send(host, &node, to, &datagram, kind, failed_blob.as_deref()).await {
+        tracing::debug!(?kind, "frame sent via Veilid after route refresh");
         return Ok(true);
     }
     // The status probe asks friends for a route for the next send; an
@@ -442,9 +438,12 @@ pub(super) async fn call_datagram_with_profile(
             // replaced only by the one they publish; a peer with no profile
             // we can read (a removal ack after the unfriend) keeps the
             // captured one for the next attempt (L-FR2, finding 62).
-            Err(e) => call_refreshed(host, to, datagram, cached.as_deref(), profile)
-                .await
-                .ok_or_else(|| FriendError::Failed(format!("app_call: {e}")))??,
+            Err(e) if e.retryable_dispatch() => {
+                call_refreshed(host, to, datagram, cached.as_deref(), profile)
+                    .await
+                    .ok_or_else(|| FriendError::Failed(format!("app_call: {e}")))??
+            }
+            Err(e) => return Err(FriendError::Failed(format!("app_call: {e}"))),
         },
         None => call_refreshed(host, to, datagram, None, profile)
             .await
@@ -471,14 +470,26 @@ async fn call_refreshed(
     stale: Option<&[u8]>,
     profile: Option<&str>,
 ) -> Option<Result<Vec<u8>, FriendError>> {
-    let blob = match profile {
-        Some(profile) => route::fetch_from_profile_key(host, to, profile).await?,
-        None => route::fetch_from_profile(host, to).await?,
-    };
-    if stale == Some(blob.as_slice()) {
-        return None;
-    }
     let node = host.node().ok()?;
+    let current = || route::cached(&node, to).filter(|blob| stale != Some(blob.as_slice()));
+    let blob = if let Some(blob) = current() {
+        blob
+    } else {
+        let resolved = node
+            .liveness()
+            .resolve(to, true, || async {
+                let read = match profile {
+                    Some(profile) => route::fetch_from_profile_key(host, to, profile).await,
+                    None => route::fetch_from_profile(host, to).await,
+                };
+                read.is_some_and(|blob| stale != Some(blob.as_slice()))
+            })
+            .await;
+        match resolved {
+            Resolve::Led(true) | Resolve::Landed => current()?,
+            Resolve::Led(false) | Resolve::NotResolved => return None,
+        }
+    };
     let target = route::import(&node, to, &blob)?;
     Some(
         node.caller()

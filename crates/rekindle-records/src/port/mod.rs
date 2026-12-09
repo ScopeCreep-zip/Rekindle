@@ -28,7 +28,7 @@ use std::sync::Arc;
 pub enum PortError {
     #[error("DHT operation failed: {0}")]
     Dht(String),
-    #[error("DHT record unreachable (retryable): {0}")]
+    #[error("temporarily unreachable (retryable): {0}")]
     Unreachable(String),
     #[error("routing error: {0}")]
     Routing(String),
@@ -37,10 +37,8 @@ pub enum PortError {
     /// Our safety or reply route was released before dispatch.
     #[error("local route lost before dispatch: {0}")]
     LocalRouteLost(String),
-    /// The **peer's** target route is unusable (not resolvable): forget it
-    /// and re-import the peer's current blob. A failure on our own side
-    /// (our safety route's first hop, our node's state) is `Send` and keeps
-    /// the peer's route (plan VU5).
+    /// Veilid returned `NoConnection`: the target could not be resolved or
+    /// a route selected for this dispatch could not connect.
     #[error("route unusable: {0}")]
     RouteUnusable(String),
     /// A call's answer did not come back in time: Veilid's `Timeout`

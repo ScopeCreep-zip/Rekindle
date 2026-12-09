@@ -227,7 +227,7 @@ async fn selected_route_released_before_use() {
         1
     );
     assert_eq!(sim.route_blobs(0), routes);
-    assert_eq!(invalidated_peer_routes(&sim), invalidations);
+    assert_eq!(invalidated_peer_routes(&sim), invalidations + 1);
     assert_eq!(persisted_route_spend(&nodes[0]).await, budget_spend);
     assert!(paused(&nodes[0]).is_none());
 }

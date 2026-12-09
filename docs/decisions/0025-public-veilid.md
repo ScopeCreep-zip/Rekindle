@@ -36,7 +36,7 @@ to four. The ordered-route counter's `if/else if` then credits only the safe
 bucket, preventing first readiness, which needs two routes in each bucket
 (`controller/private_route_management.rs:42–64`, `controller/state.rs:73–82`).
 
-Rekindle originates calls, messages, route liveness probes and DHT
+Rekindle originates calls, messages and DHT
 operations using [explicit four-hop safety](../../crates/rekindle-protocol/src/dht/backend.rs#L24),
 above the three-hop anonymity floor. The [record adapter](../../crates/rekindle-protocol/src/dht/backend.rs#L220)
 uses that selection for record opens and creates. Veilid selects the safety
@@ -54,9 +54,10 @@ after a peer-info change clears their published flag
 (`route_select.rs:308–319`, `route_spec_store_cache.rs:433–441`). An inbound
 call can reply through the route it arrived on (`route_validate.rs:43–50`).
 
-Import is local (`veilid_api/api.rs:870–887`). Rekindle liveness probes
-send an ordinary four-hop app call. Veilid's internal pool tests and
-remote-route maintenance can use the two-hop pool default
+Import is local (`veilid_api/api.rs:870–887`). One failed remote route test can
+evict the import (`routing_table/tasks/ping_validator.rs:684–752`). Rekindle keeps the
+publication and re-imports it for the next send. Veilid's internal pool tests
+and remote-route maintenance can use the two-hop pool default
 (`route_spec_store/route_test.rs:345–373`). The production context
 constructor is tested with the two-hop config, and the Veilid call boundary
 gate rejects other constructors and default-safety overrides.
@@ -74,10 +75,12 @@ vendored libdbus opens any file descriptors. The published libdbus
 package stays intact.
 
 Rekindle keeps its persisted route allocation budget and authenticated
-replacement signals. The message port retries once for a local assembly
-failure before dispatch, using the same peer route and payload. Retired receive routes drain for twice
-Veilid’s seven-second answer wait. Operation
-timeouts retain the existing receipt and recovery behavior. DHT leases,
+replacement signals. The bounded message port retries `NoConnection` once
+after locally re-importing the same blob. A route-target `Internal` or
+`InvalidTarget` fails the dispatch and clears the cached id for the next send.
+Retryable dispatch failures can refresh the peer's publication at the existing
+DHT read pace. Retired receive routes drain for twice Veilid’s seven-second
+answer wait. DHT leases,
 settled outcomes, and durable writes remain owned by the record pool.
 
 ## Cutover

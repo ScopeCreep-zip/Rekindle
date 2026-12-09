@@ -176,6 +176,12 @@ impl Netsim {
         self.net.inner.lock().nodes[node].app_calls
     }
 
+    /// How often the node imported a remote blob into its Veilid cache.
+    #[must_use]
+    pub fn route_imports(&self, node: usize) -> u64 {
+        self.net.inner.lock().nodes[node].route_imports
+    }
+
     /// Application set attempts at this record and subkey, including misses.
     #[must_use]
     pub fn app_sets_at(&self, node: usize, record: &str, subkey: u32) -> u64 {

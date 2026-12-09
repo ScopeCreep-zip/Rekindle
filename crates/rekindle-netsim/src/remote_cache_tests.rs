@@ -84,3 +84,55 @@ async fn an_answered_call_puts_off_the_next_remote_route_test() {
     );
     answering.abort();
 }
+
+/// The test removes only the import. The same blob immediately resolves again.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn one_failed_test_allows_immediate_reimport_of_the_same_live_blob() {
+    let (sim, mut nodes) = Netsim::nodes(2, 43);
+    let _pump = sim.start();
+    let blob = own_blob(&nodes[1]).await;
+    attached(&mut nodes[0]).await;
+    attached(&mut nodes[1]).await;
+    let target = nodes[0].ports.routes.import(&blob).unwrap();
+    sim.fault(Fault::RemoteTestLost {
+        importer: 0,
+        owner: 1,
+        class: RouteClass::General,
+    });
+    let limit = crate::loopback::ROUTE_MIN_IDLE + crate::RPC_TIMEOUT + Duration::from_secs(2);
+    let dead = tokio::time::timeout(limit, async {
+        loop {
+            let event = nodes[0].events.recv().await.expect("Veilid update stream");
+            match event {
+                PortEvent::RouteChange { dead_remote, .. } if !dead_remote.is_empty() => {
+                    break dead_remote
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the single failed test evicted the import");
+    assert_eq!(dead, [target.as_str()]);
+    assert_eq!(
+        nodes[0]
+            .ports
+            .routes
+            .on_dead_remote(std::slice::from_ref(&target)),
+        std::slice::from_ref(&blob)
+    );
+    let before = tokio::time::Instant::now();
+    let imported = nodes[0].ports.routes.import(&blob).unwrap();
+    assert_eq!(imported, target);
+    assert_eq!(before.elapsed(), Duration::ZERO);
+    assert_eq!(sim.route_imports(0), 2);
+    nodes[0]
+        .ports
+        .messages
+        .send(&imported, &SafetyProfile::default_text(), vec![1])
+        .await
+        .unwrap();
+    assert!(
+        matches!(nodes[1].events.recv().await, Some(PortEvent::AppMessage { message, .. }) if message == [1])
+    );
+}

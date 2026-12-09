@@ -1,11 +1,4 @@
-//! Plan RV1g B1 on the 1:1 path: a peer route Veilid declared dead
-//! (`RouteChange.dead_remote`, `ping_validator.rs:740-744`) never reaches
-//! the route port again from a 1:1 send, even when a cache write that took
-//! no verdict (a presence watch's subkey 6, a request's or an accept's
-//! route) put the blob back: `route::import` refuses it and forgets it.
-//!
-//! Fails when `route::import` imports through the port directly
-//! (`node.routes().import(blob)`) instead of `TransportNode::import_route`.
+//! Peer publications outlive Veilid import eviction.
 
 use std::sync::Arc;
 
@@ -67,26 +60,22 @@ fn node() -> (Arc<OneRoute>, TransportNode) {
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_one_to_one_send_never_imports_a_route_veilid_declared_dead() {
+async fn a_dead_report_retains_the_blob_for_the_very_next_send() {
     let (routes, node) = node();
-    // A live blob reaches the port (whose import fails, so it is forgotten).
-    cache(&node, "ola", b"live".to_vec());
-    assert!(cached_route(&node, "ola").is_none());
-    assert_eq!(routes.imports(), 1, "a live blob is imported");
-    assert_eq!(
-        cached(&node, "ola"),
-        None,
-        "a blob that did not import is forgotten"
-    );
+    let now = tokio::time::Instant::now();
+    cache(&node, "ola", b"old".to_vec());
+    assert_eq!(cached_route(&node, "ola").unwrap().1.as_str(), "old");
+    assert_eq!(node.on_dead_remote_routes(&["old".into()]), ["ola"]);
+    assert_eq!(cached(&node, "ola").as_deref(), Some(b"old".as_slice()));
+    assert_eq!(cached_route(&node, "ola").unwrap().1.as_str(), "old");
+    assert_eq!(routes.imports(), 2);
+    assert_eq!(now.elapsed(), std::time::Duration::ZERO);
 
-    // Veilid's remote route test declared Ola's route dead; a cache write
-    // that took no verdict put it back.
-    node.liveness().declare_dead_by_veilid(&[b"dead".to_vec()]);
-    cache(&node, "ola", b"dead".to_vec());
-    assert!(
-        cached_route(&node, "ola").is_none(),
-        "no target for a dead route"
-    );
-    assert_eq!(routes.imports(), 1, "the dead blob never reached the port");
-    assert_eq!(cached(&node, "ola"), None, "the dead blob is forgotten");
+    cache(&node, "ola", b"new".to_vec());
+    assert_eq!(cached_route(&node, "ola").unwrap().1.as_str(), "new");
+
+    cache(&node, "ola", vec![0xff]);
+    assert!(cached_route(&node, "ola").is_none());
+    assert_eq!(routes.imports(), 4);
+    assert_eq!(cached(&node, "ola"), None, "an invalid blob is forgotten");
 }

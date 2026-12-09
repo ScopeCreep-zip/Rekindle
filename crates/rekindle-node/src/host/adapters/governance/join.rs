@@ -130,6 +130,12 @@ impl HostGovernance {
             .map_err(|e| format!("community joined, member record not published: {e}"))?;
         self.store_own_member_row(&id, &pseudonym, joined_at)
             .await?;
+        // Publish the durable locator while the inviter's inbox watch is
+        // still armed. A live bootstrap can wait out its deadline while
+        // the inviter merges our published op and retires the inbox.
+        if let Err(error) = self.queue_join_inbox_locator(&id, &outcome).await {
+            tracing::warn!(community = %id, %error, "durable join locator was not queued");
+        }
         // Our `MemberJoined` is on `M` (or queued there): tell the inviter (it verifies and merges it), then continue
         // the walk from its frontier. The invite carries no community key
         // (D11): the inviter pushes it by `MekTransfer` once it merged our
@@ -171,9 +177,6 @@ impl HostGovernance {
                     .await;
                 self.announce_standing_join(&id, &outcome);
             }
-        }
-        if let Err(error) = self.queue_join_inbox_locator(&id, &outcome).await {
-            tracing::warn!(community = %id, %error, "durable join locator was not queued");
         }
         // The inviter's key drop (plan RV2d): the durable copy of our key,
         // watched until we hold one, whichever path brings it.

@@ -6,7 +6,7 @@ layer moved first:
 
 - network: Veilid attachment state and public-internet readiness;
 - routes: our own route (re)allocations, the peer's route updates,
-  "could not get remote private route" send failures, dropped Veilid events;
+  Rekindle route dispatch failures, dropped Veilid events;
 - session: media-ready, participants added / timed out;
 - transport: datagrams sent, feedback reports received, reported
   received / lost, estimate, video queue, send hand-off times;
@@ -35,7 +35,7 @@ EVENTS = [
     ("attach", r"network attachment changed state=(\S+) public_internet_ready=(\S+)"),
     ("own-route", r"own route allocated class=(\S+)"),
     ("peer-route", r"voice peer route updated"),
-    ("no-remote-route", r"could not get remote private route"),
+    ("route-unusable", r"route to \S+ unusable:|\bRouteUnusable\s*\{"),
     ("update-dropped", r"Veilid update channel full — dropped event event=\"?(\w+)"),
     ("media-ready", r"media-ready transition .*ready=(\w+) reason=(\S+)"),
     ("peer-added", r"added voice peer"),
@@ -79,7 +79,7 @@ def summarize(win):
         f"\n# summary: {len(rows)} windows | feedback>=15/5s in {good_fb:.0%} (median {median(fb):.0f}, good ~20)"
         f" | voice rx median {median(rx):.0f}/5s (good ~250 while talking)"
         f" | estimate median {median(est):.0f} kbps | video queue median {median(vq):.0f} ms"
-        f" | route failures {ev['no-remote-route']:.0f}, participant timeouts {ev['participant-timeout']:.0f},"
+        f" | route failures {ev['route-unusable']:.0f}, participant timeouts {ev['participant-timeout']:.0f},"
         f" dropped Veilid events {ev['update-dropped']:.0f}, own-route allocations {ev['own-route']:.0f},"
         f" peer route updates {ev['peer-route']:.0f}"
     )
@@ -116,7 +116,7 @@ def main():
                 e = re.search(pat, rest)
                 if e and name != "veilid-error":
                     w["ev:" + name] += 1
-                    if name not in ("no-remote-route", "send-failing", "participant-timeout"):
+                    if name not in ("route-unusable", "send-failing", "participant-timeout"):
                         events.append((t, name, " ".join(g for g in e.groups() if g)))
                     break
             if rest.startswith("media route"):
@@ -166,7 +166,7 @@ def main():
         if w.get("voice:m2e", 0) > 400:
             bad.append("M2E")
         evs = [f"{k[3:]}x{int(v)}" for k, v in w.items() if k.startswith("ev:")]
-        if any(e.startswith(("no-remote-route", "participant-timeout", "send-failing", "update-dropped")) for e in evs):
+        if any(e.startswith(("route-unusable", "participant-timeout", "send-failing", "update-dropped")) for e in evs):
             bad.append("ROUTE/SESSION")
         print(
             f"{clock(t)} | {w.get('route:estimate_kbps', 0):4.0f} {w.get('route:video_queue_ms', 0):4.0f}"

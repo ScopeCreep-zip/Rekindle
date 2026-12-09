@@ -14,28 +14,16 @@ use crate::crypto::envelope::{sign_payload, Addressing};
 use crate::error::{Result, TransportError};
 use crate::frame::{self, TypeId};
 
-/// A failed send as the transport reports it. An unusable peer route is
-/// forgotten first, so the next send imports the peer's current blob
-/// (plan C7.9e). The port reports `RouteUnusable` only for the peer's side;
-/// a `NoConnection` from our own safety route arrives as `Send` and keeps
-/// the peer's route (plan VU5, `rekindle-protocol` `peer_route_unusable`).
-fn send_failure(routes: &dyn RoutePort, target: &PeerTarget, e: PortError) -> TransportError {
+/// Map a dispatch error after the bounded port has handled the local import.
+pub(crate) fn send_failure(target: &PeerTarget, e: PortError) -> TransportError {
+    let target = target.as_str().to_string();
     match e {
-        PortError::RouteUnusable(reason) => {
-            routes.invalidate_after_send_failure(target);
-            TransportError::RouteUnusable {
-                target: target.as_str().to_string(),
-                reason,
-            }
+        PortError::RouteUnusable(reason) => TransportError::RouteUnusable { target, reason },
+        PortError::Timeout(reason) => TransportError::Timeout { target, reason },
+        PortError::Unreachable(reason) => TransportError::TryAgain { target, reason },
+        PortError::Send(reason) | PortError::Routing(reason) => {
+            TransportError::SendFailed { target, reason }
         }
-        PortError::Send(reason) => TransportError::SendFailed {
-            target: target.as_str().to_string(),
-            reason,
-        },
-        PortError::Timeout(reason) => TransportError::Timeout {
-            target: target.as_str().to_string(),
-            reason,
-        },
         other => other.into(),
     }
 }
@@ -52,21 +40,12 @@ pub struct BroadcastReport {
 /// Fire-and-forget message sender (app messages).
 pub struct Sender {
     messages: Arc<dyn AppMessagePort>,
-    routes: Arc<dyn RoutePort>,
     config: Arc<TransportConfig>,
 }
 
 impl Sender {
-    pub(crate) fn new(
-        messages: Arc<dyn AppMessagePort>,
-        routes: Arc<dyn RoutePort>,
-        config: Arc<TransportConfig>,
-    ) -> Self {
-        Self {
-            messages,
-            routes,
-            config,
-        }
+    pub(crate) fn new(messages: Arc<dyn AppMessagePort>, config: Arc<TransportConfig>) -> Self {
+        Self { messages, config }
     }
 
     /// Send an already-built 1:1 wire message (`operations::dm::wire`) to the
@@ -92,7 +71,7 @@ impl Sender {
         self.messages
             .send(target, profile, message)
             .await
-            .map_err(|e| send_failure(self.routes.as_ref(), target, e))
+            .map_err(|e| send_failure(target, e))
     }
 }
 
@@ -101,8 +80,6 @@ pub struct AppCaller {
     messages: Arc<dyn AppMessagePort>,
     routes: Arc<dyn RoutePort>,
     config: Arc<TransportConfig>,
-    /// The peer routes known dead, refused at import (plan RV1g B1).
-    liveness: Arc<crate::liveness::Liveness>,
 }
 
 impl AppCaller {
@@ -110,13 +87,11 @@ impl AppCaller {
         messages: Arc<dyn AppMessagePort>,
         routes: Arc<dyn RoutePort>,
         config: Arc<TransportConfig>,
-        liveness: Arc<crate::liveness::Liveness>,
     ) -> Self {
         Self {
             messages,
             routes,
             config,
-            liveness,
         }
     }
 
@@ -159,7 +134,7 @@ impl AppCaller {
                 frame_bytes,
             )
             .await
-            .map_err(|e| send_failure(self.routes.as_ref(), target, e))?;
+            .map_err(|e| send_failure(target, e))?;
 
         debug!(
             type_id = type_id as u8,
@@ -188,7 +163,7 @@ impl AppCaller {
         self.messages
             .call(target, profile, message)
             .await
-            .map_err(|e| send_failure(self.routes.as_ref(), target, e))
+            .map_err(|e| send_failure(target, e))
     }
 
     /// `app_call` a bare, unframed Cap'n Proto `CommunityEnvelope`.
@@ -242,7 +217,7 @@ impl AppCaller {
                         reason,
                     );
                 }
-                send_failure(self.routes.as_ref(), target, e)
+                send_failure(target, e)
             })?;
 
         debug!(
@@ -270,14 +245,9 @@ impl AppCaller {
     /// ([`AppMessagePort::send`]); a statement names no reply route.
     ///
     /// # Errors
-    /// The blob is a peer route known dead (`RouteUnusable`, plan RV1g B1),
-    /// or the import or the send failed.
+    /// The import or the send failed.
     pub async fn send_unframed_to_route(&self, route_blob: &[u8], data: Vec<u8>) -> Result<()> {
-        let target = crate::broadcast::node::routes::import_live(
-            self.routes.as_ref(),
-            &self.liveness,
-            route_blob,
-        )?;
+        let target = self.routes.import(route_blob)?;
         self.messages
             .send(
                 &target,
@@ -285,6 +255,6 @@ impl AppCaller {
                 data,
             )
             .await
-            .map_err(|e| send_failure(self.routes.as_ref(), &target, e))
+            .map_err(|e| send_failure(&target, e))
     }
 }
