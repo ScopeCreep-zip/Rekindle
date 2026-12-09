@@ -83,7 +83,10 @@
   }
 
   #root:has(> .toast-container .toast-item) {
+    /* Keep the viewport width for native skin geometry while the toast
+     * stack and frame can scroll together. The stack has its own scrollbar. */
     overflow: auto;
+    scrollbar-width: none;
   }
 
   #root:has(> .toast-container .toast-item) > .app-frame {

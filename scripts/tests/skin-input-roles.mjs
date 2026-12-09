@@ -45,3 +45,14 @@ test("authored community frame and tree clip without becoming scroll containers"
     /\.app-frame\[data-skin-window="community"\],\s*\.app-frame\[data-skin-window="community"\] > \.skin-tree\s*\{[^}]*overflow:\s*clip/
   );
 });
+
+test("a visible toast keeps the root scrollable at the full frame width", () => {
+  const css = readFileSync(
+    new URL("../../src/styles/theme/08-community-events.css", import.meta.url),
+    "utf8"
+  );
+  const root = css.match(/#root:has\(> \.toast-container \.toast-item\)\s*\{([^}]*)\}/);
+  assert.ok(root, "a toast keeps the frame reachable by scrolling");
+  assert.match(root[1], /overflow:\s*auto;/);
+  assert.match(root[1], /scrollbar-width:\s*none;/);
+});

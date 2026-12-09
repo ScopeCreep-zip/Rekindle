@@ -256,6 +256,35 @@ describe("layout of the real windows", () => {
     await postMessage(browser, me, LONG_URL);
     await postMessage(browser, me, longName("unbroken_", 300));
     for (let i = 3; i <= 40; i++) await postMessage(browser, me, `message ${i} of the layout run`);
+    const [[, minimum]] = await sizesIn(browser, COMMUNITY);
+    await sizeWindow(browser, minimum);
+    // Hold the toast open and measure its first layout in the same page task.
+    const widths = await browser.execute(() => {
+      const stack = document.querySelector<HTMLElement>(".toast-container");
+      const frame = document.querySelector<HTMLElement>(".app-frame");
+      const tree = frame?.querySelector<HTMLElement>(".skin-tree");
+      if (!stack || !frame || !tree) {
+        throw new Error("Missing toast stack or authored community frame");
+      }
+      const toast = document.createElement("div");
+      toast.className = "toast-item toast-info layout-test-toast";
+      toast.textContent = "Layout test notification";
+      const treeWidthBefore = tree.clientWidth;
+      stack.appendChild(toast);
+      return { viewport: window.innerWidth, frame: frame.clientWidth, tree: tree.clientWidth, treeWidthBefore };
+    });
+    try {
+      console.log(`[community minimum with toast] ${JSON.stringify(widths)}`);
+      await shot("community-min-with-toast");
+      expect(widths).toEqual({
+        viewport: minimum.width,
+        frame: minimum.width,
+        tree: widths.treeWidthBefore,
+        treeWidthBefore: widths.treeWidthBefore,
+      });
+    } finally {
+      await browser.execute(() => document.querySelector(".layout-test-toast")?.remove());
+    }
     await expect(await checkWindow(browser, COMMUNITY, { withData: true })).toEqual({});
     // 29 channel creates and 40 posts, each a real Host write.
   }).timeout(900_000);
