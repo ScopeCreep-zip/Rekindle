@@ -12,8 +12,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { browser } from "@wdio/globals";
 import { press, sleep, WAIT_MS, waitUntil } from "../walk/helpers.ts";
+import { imageDigest } from "./brand_digest.ts";
+import { inspectFrameBrand } from "./brand_probe.ts";
 import { voiceControlFindings, voiceControls } from "./chat_call_controls.ts";
 import { infoviewFindings } from "./infoview_checks.ts";
+import { painted } from "./painted.ts";
 import { shot } from "./shots.ts";
 import { ACCESSIBLE_VARIANT, BUILTIN_DIR, members } from "./skin-pack.ts";
 
@@ -28,8 +31,13 @@ interface PackNode {
   children?: PackNode[];
 }
 type Tree = { root?: PackNode[] };
+type Layout = {
+  tree?: Tree;
+  title?: { parts?: { role: string; image?: string }[] };
+  popups?: Record<string, { tree?: Tree }>;
+};
 interface PackManifest {
-  windows?: Record<string, { tree?: Tree; popups?: Record<string, { tree?: Tree }> }>;
+  windows?: Record<string, Layout>;
 }
 
 function flat(nodes: PackNode[]): PackNode[] {
@@ -48,7 +56,7 @@ function readPack(file: string) {
   const bytes = zip.get("manifest.json");
   if (!bytes) throw new Error(`${entry}: no manifest.json`);
   const manifest = JSON.parse(bytes.toString("utf8")) as PackManifest;
-  return { zip, windows: Object.values(manifest.windows ?? {}) };
+  return { zip, layouts: manifest.windows ?? {}, windows: Object.values(manifest.windows ?? {}) };
 }
 
 export function packPopupNames(file: string): string[] {
@@ -56,13 +64,12 @@ export function packPopupNames(file: string): string[] {
   return [...new Set(windows.flatMap((w) => Object.keys(w.popups ?? {})))];
 }
 
-/** The ids of every node of the built-in `file` that shows Xfire's mark, in any window or popup. */
-export function markNodes(file: string): string[] {
-  const { zip, windows } = readPack(file);
+/** The pack's original logo images, including byte-identical art under other paths. */
+export function packBrand(file: string) {
+  const { zip, windows, layouts } = readPack(file);
+  const roots = (tree?: Tree) => flat(tree?.root ?? []);
   const all = windows.flatMap((w) =>
-    [w.tree, ...Object.values(w.popups ?? {}).map((p) => p.tree)].flatMap((t) =>
-      flat(t?.root ?? [])
-    )
+    [w.tree, ...Object.values(w.popups ?? {}).map((p) => p.tree)].flatMap(roots)
   );
   const named = (n: PackNode): boolean =>
     n.role?.kind === "logo" || XFIRE_DECOR.includes(n.id.toLowerCase());
@@ -75,7 +82,129 @@ export function markNodes(file: string): string[] {
       const b = zip.get(p);
       return b !== undefined && marks.some((m) => m.equals(b));
     });
-  return [...new Set(all.filter((n) => named(n) || paintsMark(n)).map((n) => n.id))];
+  const ids = (tree?: Tree) =>
+    roots(tree)
+      .filter((n) => named(n) || paintsMark(n))
+      .map((n) => n.id);
+  const strip = windows.flatMap((w) =>
+    (w.title?.parts ?? []).flatMap((p) => (p.role === "logo" && p.image ? [p.image] : []))
+  );
+  const digest = (name: string): string => {
+    const bytes = zip.get(name);
+    if (!bytes) throw new Error(`${file}: missing original brand image ${name}`);
+    return imageDigest(bytes);
+  };
+  const forbidden = [...new Set([...marks.map(imageDigest), ...strip.map(digest)])];
+  const nodes = [...new Set(all.filter((n) => named(n) || paintsMark(n)).map((n) => n.id))];
+  const treeFor = (frame: string, popup?: string) => {
+    // compose::source takes the chat frame first, then the buddy list.
+    const layout =
+      layouts[frame] ?? (frame === "community" ? (layouts.chat ?? layouts.main) : undefined);
+    return popup ? layout?.popups?.[popup]?.tree : layout?.tree;
+  };
+  return {
+    nodes,
+    expected: (frame: string, popup?: string) => ids(treeFor(frame, popup)),
+    forbiddenIn: (frame: string, popup?: string) => {
+      const root = roots(treeFor(frame, popup));
+      // The built-in projection's brand_baked pass fills two source pieces.
+      // These pieces are judged in the tree where they underlie a logo:
+      // Symbiosis also uses the InfoBar corner in chat, away from the mark.
+      const baked = root.flatMap((n) => {
+        if (n.id === "InfoBar" && roots({ root: n.children }).some(named))
+          return n.art?.normal?.topLeft?.image ?? [];
+        if (n.id === "XfireTopRow" && root.some((node) => node.id === "InfoLogo"))
+          return n.art?.normal?.topRight?.image ?? [];
+        return [];
+      });
+      return [...forbidden, ...baked.map(digest)];
+    },
+  };
+}
+
+export function markNodes(file: string): string[] {
+  return packBrand(file).nodes;
+}
+
+export type PackBrand = ReturnType<typeof packBrand>;
+
+/** Checks the whole current webview, even when it uses the app's own frame. */
+export async function windowBrandFindings(
+  brand: PackBrand,
+  { popupOwner, scope = "body" }: { popupOwner?: string; scope?: string } = {}
+): Promise<string[]> {
+  const frame = await browser.execute(() => {
+    const root = document.querySelector(".app-frame");
+    return {
+      name: root?.getAttribute("data-skin-frame") ?? "",
+      mode: root?.getAttribute("data-skin-layout"),
+      popup: root?.getAttribute("data-skin-popup") ?? undefined,
+      visibleNodes: Array.from(document.querySelectorAll("[data-skin-node]"))
+        .filter((n) => n.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+        .map((n) => n.getAttribute("data-skin-node")),
+    };
+  });
+  const { findings, glyphs } = await browser.execute(
+    inspectFrameBrand,
+    brand.nodes,
+    brand.forbiddenIn(popupOwner ?? frame.name, frame.popup),
+    scope
+  );
+  if (scope === "body" && (frame.popup || (frame.name && frame.mode !== "reflowed"))) {
+    for (const id of brand.expected(popupOwner ?? frame.name, frame.popup)) {
+      if (!frame.visibleNodes.includes(id))
+        findings.push(`authored mark node ${id} is missing or hidden`);
+    }
+  }
+  if (scope === "body" && (frame.name || frame.popup)) {
+    const urls = await browser.execute(
+      async (owner, popup) => {
+        type Node = {
+          triggers?: { run: { kind: string; arg?: { url?: string } } }[];
+          children?: Node[];
+        };
+        type Shell = { window: string; popup?: { name: string }; root: Node[] };
+        const { __TAURI_INTERNALS__: tauri } = window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke(cmd: string, args: unknown): Promise<{ value: { shells: Shell[] } }>;
+          };
+        };
+        const { value } = await tauri.invoke("get_skin", { id: null });
+        const shell = value.shells?.find(
+          (item) => item.window === owner && (item.popup?.name ?? null) === popup
+        );
+        const links = (nodes: Node[]): string[] =>
+          nodes.flatMap((node) => [
+            ...(node.triggers ?? []).flatMap(({ run }) =>
+              run.kind === "launchUrl" && run.arg?.url && /xfire/i.test(run.arg.url)
+                ? [run.arg.url]
+                : []
+            ),
+            ...links(node.children ?? []),
+          ]);
+        return links(shell?.root ?? []);
+      },
+      popupOwner ?? frame.name,
+      frame.popup ?? null
+    );
+    findings.push(...urls.map((url) => `skin link points to ${url}`));
+  }
+  // Use a unique test attribute for the existing single-element pixel probe.
+  // Keep its assignment outside the captured window's appearance.
+  for (const index of glyphs) {
+    await browser.execute((i) => {
+      document.querySelectorAll(".skin-node-glyph-brand")[i]?.setAttribute("data-brand-probe", "");
+    }, index);
+    try {
+      const ink = await painted(browser, "[data-brand-probe]");
+      if (ink.changed === 0) findings.push(`Rekindle glyph ${index + 1} paints no visible ink`);
+    } finally {
+      await browser.execute(() =>
+        document.querySelector("[data-brand-probe]")?.removeAttribute("data-brand-probe")
+      );
+    }
+  }
+  return findings;
 }
 
 /**
@@ -316,11 +445,15 @@ export async function popupMarkFindings(
   marks: string[],
   checked: Checked,
   /** Each popup opened, as `<window label>:<popup name>`. */
-  opened: Set<string>
+  opened: Set<string>,
+  inspect: (owner: string, name: string) => Promise<string[]>
 ): Promise<string[]> {
   const found: string[] = [];
   await browser.switchToWindow(w.handle);
   const chat = w.label === "chat" || w.label === "group-chat";
+  const ownerFrame = await browser.execute(
+    () => document.querySelector(".app-frame")?.getAttribute("data-skin-frame") ?? ""
+  );
   const ownerVoice = chat ? await voiceControls(browser) : [];
   const popupVoice = new Map<string, string[]>();
   for (const id of await launchers()) {
@@ -354,6 +487,7 @@ export async function popupMarkFindings(
       await sleep(500);
       await shot(`${file}-${w.label}-popup-${name || id}`);
       opened.add(`${w.label}:${name}`);
+      found.push(...(await inspect(ownerFrame, name)).map((f) => `${w.label} popup ${name}: ${f}`));
       if (chat) popupVoice.set(name, await voiceControls(browser));
       // Every popup's refused buttons say why (CR1), in every pack: a
       // button the Host refuses here (a popup's Send away from its

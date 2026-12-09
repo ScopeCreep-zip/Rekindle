@@ -1,39 +1,52 @@
-// No Xfire branding anywhere the user sees (owner ruling 2026-11-23; plan BR,
-// CLAUDE.md "1:1 Xfire look, Rekindle brand"): in every built-in skin, the
-// buddy list and every menu its tree opens, and Settings' Appearance and
-// About tabs show no "Xfire" in their text, accessible names, tooltips or
-// placeholders, link to no xfire.com, and title no window "Xfire". The look
-// stays the pack's; only the name and the mark are Rekindle's: every node
-// that shows Xfire's mark (`markNodes`, by name or by the art it paints) in
-// the buddy list, the 1:1 chat, the group chat and the community window,
-// authored and reflowed, draws the Rekindle mark over its box and none of
-// the pack's art. Ari (the app) befriends the fleet's Cara and Dan so a chat
-// and a group of three open.
+// Branding across the app's window kinds and every built-in skin.
 import { browser, expect } from "@wdio/globals";
 import {
   byText,
+  gone,
+  NET_WAIT_MS,
   press,
+  resolveIntent,
   shown,
   sleep,
   switchTo,
   WAIT_MS,
   waitUntil,
 } from "../../../walk/helpers.ts";
-import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import { BUDDY, LOGIN, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import {
   controlsOutOfReach,
   markNodes,
   marksUnbranded,
+  type PackBrand,
+  packBrand,
   packPopupNames,
   popupMarkFindings,
   unopenedLaunches,
+  windowBrandFindings,
 } from "../../brand_marks.ts";
+import {
+  appWindowKinds,
+  openAuxiliaryWindows,
+  trayLabels,
+  withCallWindow,
+} from "../../brand_windows.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
-import { applySkin, createIdentity, newUser, skinShown, type User } from "../../journeys.ts";
+import {
+  applySkin,
+  createIdentity,
+  friendsView,
+  logOut,
+  newUser,
+  setLoginSkin,
+  skinShown,
+  type User,
+  unlock,
+} from "../../journeys.ts";
 import { floorBelowMin } from "../../pack-roles.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
+import { windowKind } from "../../skin-art.ts";
 import { builtinPacks } from "../../skin-pack.ts";
 import { befriendFleet } from "../../social.ts";
 import { squeezedSize } from "../../squeeze.ts";
@@ -83,17 +96,29 @@ async function xfireShown(): Promise<string[]> {
 }
 
 /** Each menu the buddy list's tree opens (a pack's menu titles), by its served action, with its items' Xfire words. */
-async function menusShowXfire(): Promise<string[]> {
+async function menusShowXfire(brand?: PackBrand, evidence?: string): Promise<string[]> {
   const out: string[] = [];
   const actions = (await browser.execute(() =>
-    Array.from(document.querySelectorAll<HTMLElement>(".skin-tree [data-skin-action^='menu:']"))
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ":is(.skin-tree, .skin-reflow) [data-skin-action^='menu:']"
+      )
+    )
       .filter((el) => el.checkVisibility())
       .map((el) => el.getAttribute("data-skin-action") ?? "")
   )) as string[];
   for (const action of [...new Set(actions)]) {
-    await press(browser, await shown(browser, `.skin-tree [data-skin-action="${action}"]`));
+    await press(
+      browser,
+      await shown(browser, `:is(.skin-tree, .skin-reflow) [data-skin-action="${action}"]`)
+    );
     await shown(browser, ".menu-dropdown");
     for (const found of await xfireShown()) out.push(`${action}: ${found}`);
+    if (brand && evidence) {
+      await shot(`${evidence}-${action.replace(":", "-")}`);
+      const faults = await windowBrandFindings(brand, { scope: ".menu-dropdown" });
+      out.push(...faults.map((f) => `${action}: ${f}`));
+    }
     await browser.keys("Escape");
     await sleep(300);
   }
@@ -153,12 +178,15 @@ async function groupHeaderFindings(): Promise<string[]> {
  * Wayland the window keeps its size (xdg-shell): it is checked once, in the
  * layout that size gives.
  */
-async function markFindings(w: SkinWindow, file: string, marks: string[]): Promise<string[]> {
+async function markFindings(w: SkinWindow, file: string, brand: PackBrand): Promise<string[]> {
   const found: string[] = [];
   const check = async (mode: string): Promise<void> => {
     await sleep(500);
     await shot(`${file}-${w.label}-marks-${mode}`);
-    for (const f of await marksUnbranded(marks)) found.push(`${w.label} ${mode}: ${f}`);
+    for (const f of await marksUnbranded(brand.nodes)) found.push(`${w.label} ${mode}: ${f}`);
+    for (const f of await windowBrandFindings(brand)) found.push(`${w.label} ${mode}: ${f}`);
+    const menus = await menusShowXfire(brand, `${file}-${w.label}-${mode}`);
+    found.push(...menus.map((f) => `${w.label} ${mode}: ${f}`));
     for (const f of await controlsOutOfReach()) found.push(`${w.label} ${mode}: ${f}`);
     if (w.label === "chat") {
       const unnamed = await browser.execute(
@@ -252,6 +280,66 @@ async function checkCommunityFrame(file: string, label: string, mark: number): P
   expect(fits).toEqual({ slots: true, inWindow: true, beside: true, under: true });
 }
 
+async function signedInFindings(
+  windows: SkinWindow[],
+  href: string,
+  file: string,
+  brand: PackBrand,
+  kinds: Set<string>,
+  community: string,
+  communityMark: number
+): Promise<string[]> {
+  const found: string[] = [];
+  // Inspect every mounted kind, including app-owned frames. The shared
+  // journey supplies handles for the conversations with layout checks.
+  for (const handle of await browser.getWindowHandles()) {
+    await browser.switchToWindow(handle);
+    await skinShown(browser, href);
+    const kind = await windowKind();
+    const w = windows.find((entry) => entry.handle === handle);
+    if (w && (await servesTree(browser))) {
+      found.push(...(await markFindings(w, file, brand)));
+      if (w.label === "community") await checkCommunityFrame(file, community, communityMark);
+    } else {
+      await shot(`${file}-${kind}-frame`);
+      for (const f of await windowBrandFindings(brand)) found.push(`${kind}: ${f}`);
+    }
+    kinds.add(kind);
+  }
+  return found;
+}
+
+async function dialogFindings(file: string, brand: PackBrand): Promise<string[]> {
+  await switchTo(browser, SETTINGS);
+  await (await byText(browser, ".form-tab", "About")).click();
+  await shown(browser, ".settings-about-text");
+  await shot(`${file}-settings-about`);
+  const findings = await windowBrandFindings(brand);
+  await switchTo(browser, BUDDY);
+  await friendsView(browser);
+  const dialog = '[role="dialog"]';
+  // Shared Modal and the app-wide shortcuts dialog both portal outside the frame.
+  const addFriend = await shown(
+    browser,
+    '[aria-label="Add Friend"], [data-skin-action="addFriend"]'
+  );
+  await press(browser, addFriend);
+  await shown(browser, dialog);
+  await shot(`${file}-add-friend-dialog`);
+  findings.push(...(await windowBrandFindings(brand, { scope: dialog })));
+  await browser.keys("Escape");
+  await gone(browser, dialog);
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  await browser.keys([mod, "/"]);
+  await browser.keys([mod]);
+  await shown(browser, ".shortcuts-help-chord");
+  await shot(`${file}-shortcuts-dialog`);
+  findings.push(...(await windowBrandFindings(brand, { scope: dialog })));
+  await browser.keys("Escape");
+  await gone(browser, dialog);
+  return findings;
+}
+
 describe("no Xfire branding where the user sees", function () {
   this.timeout(2_400_000);
   const me: User = { ...newUser("branding"), displayName: "Ari" };
@@ -265,6 +353,7 @@ describe("no Xfire branding where the user sees", function () {
     windows = await openSkinWindows(browser, me, { group: GROUP, community: COMMUNITY });
     await switchTo(browser, BUDDY);
     await openSettings(browser, "Appearance");
+    await openAuxiliaryWindows(peers[1].publicKey);
   });
 
   after(async () => {
@@ -337,9 +426,20 @@ describe("no Xfire branding where the user sees", function () {
     });
   }
 
+  const checkedKinds = new Map<string, Set<string>>();
+
+  it("the native tray menu and tooltip labels use Rekindle branding", () => {
+    const labels = trayLabels();
+    expect(labels).toContain("Show Rekindle");
+    expect(labels).toContain("Quit Rekindle");
+    expect(labels.filter((label) => /xfire/i.test(label))).toEqual([]);
+  });
+
   for (const pack of builtinPacks()) {
-    it(`${pack.file}: the chat, group chat and community windows and every pack popup draw the Rekindle mark on every Xfire mark`, async () => {
-      const marks = markNodes(pack.file);
+    it(`${pack.file}: signed-in frames, dialogs and pack popups use Rekindle branding`, async () => {
+      const brand = packBrand(pack.file);
+      const kinds = new Set<string>();
+      checkedKinds.set(pack.file, kinds);
       await switchTo(browser, BUDDY);
       await openSettings(browser, "Appearance");
       // The Host logs the window's own label (`community-<id>`), which is
@@ -349,14 +449,24 @@ describe("no Xfire branding where the user sees", function () {
       const communityMark = switchMark(community);
       const href = await applySkin(browser, me, pack.name);
       const found: string[] = [];
-      for (const w of windows.filter((x) => x.label !== "buddy-list")) {
-        await browser.switchToWindow(w.handle);
+      found.push(
+        ...(await signedInFindings(
+          windows,
+          href,
+          pack.file,
+          brand,
+          kinds,
+          community,
+          communityMark
+        ))
+      );
+      await withCallWindow(peers[0].publicKey, async () => {
         await skinShown(browser, href);
-        // A pack that skins no such window leaves it the app's own layout.
-        if (!(await servesTree(browser))) continue;
-        found.push(...(await markFindings(w, pack.file, marks)));
-        if (w.label === "community") await checkCommunityFrame(pack.file, community, communityMark);
-      }
+        await shot(`${pack.file}-call-frame`);
+        for (const f of await windowBrandFindings(brand)) found.push(`call: ${f}`);
+        kinds.add(await windowKind());
+      });
+      found.push(...(await dialogFindings(pack.file, brand)));
       // Each popup the four windows open (every pack that serves one), shot
       // while open and checked the same way.
       const checked = new Set<string>();
@@ -365,12 +475,69 @@ describe("no Xfire branding where the user sees", function () {
         await browser.switchToWindow(w.handle);
         await skinShown(browser, href);
         if (!(await servesTree(browser))) continue;
-        found.push(...(await popupMarkFindings(w, pack.file, marks, checked, opened)));
+        found.push(
+          ...(await popupMarkFindings(
+            w,
+            pack.file,
+            brand.nodes,
+            checked,
+            opened,
+            async (owner, name) => {
+              await skinShown(browser, href);
+              kinds.add(await windowKind());
+              return [
+                ...(await windowBrandFindings(brand, { popupOwner: owner })),
+                ...(await menusShowXfire(brand, `${pack.file}-${w.label}-popup-${name}`)),
+              ];
+            }
+          ))
+        );
       }
       for (const name of packPopupNames(pack.file)) {
         if (!checked.has(name)) found.push(`No launcher opened the manifest popup ${name}`);
       }
       found.push(...(await unopenedLaunches(windows, opened)));
+      expect(found).toEqual([]);
+    });
+  }
+  // Login releases the signed-in windows. Run these cases after frame coverage.
+  for (const pack of builtinPacks()) {
+    it(`${pack.file}: login, account picker and identity creation use Rekindle branding`, async () => {
+      await openSettings(browser, "Appearance");
+      const href = await applySkin(browser, me, pack.name);
+      await setLoginSkin(browser, me, pack.name);
+      await logOut(browser, me);
+      await skinShown(browser, href);
+      const brand = packBrand(pack.file);
+      const found = await windowBrandFindings(brand);
+      const loginKind = await windowKind();
+      await shot(`${pack.file}-login-unlock`);
+      await press(browser, await byText(browser, "button.form-btn-secondary", "Switch Account"));
+      await shown(browser, ".account-picker");
+      await shot(`${pack.file}-login-picker`);
+      found.push(...(await windowBrandFindings(brand)));
+      await press(browser, await shown(browser, ".account-bubble-delete"));
+      await shown(browser, ".intent-dialog", NET_WAIT_MS);
+      await shot(`${pack.file}-login-delete-review`);
+      found.push(...(await windowBrandFindings(brand, { scope: ".intent-dialog" })));
+      await resolveIntent(browser, { passphrase: me.passphrase, cancel: true });
+      await press(browser, await shown(browser, ".account-create-btn"));
+      await shown(browser, 'input[placeholder="Display Name (optional)"]');
+      await shot(`${pack.file}-login-create`);
+      found.push(...(await windowBrandFindings(brand)));
+      await press(browser, await byText(browser, "button.form-btn-secondary", "Back"));
+      await press(browser, await byText(browser, ".account-bubble-select", me.displayName));
+      await switchTo(browser, LOGIN);
+      await unlock(browser, me);
+
+      const kinds = checkedKinds.get(pack.file);
+      if (!kinds) throw new Error(`${pack.file}: signed-in frames were never checked`);
+      kinds.add(loginKind);
+      // Packs without declared popups do not open a popup webview.
+      const expected = appWindowKinds().filter(
+        (kind) => kind !== "popup" || packPopupNames(pack.file).length > 0
+      );
+      expect([...kinds].sort()).toEqual(expected.sort());
       expect(found).toEqual([]);
     });
   }

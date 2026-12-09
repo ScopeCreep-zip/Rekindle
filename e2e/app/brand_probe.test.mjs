@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { JSDOM } from "jsdom";
+import { imageDigest } from "./brand_digest.ts";
+import { inspectFrameBrand } from "./brand_probe.ts";
+
+test("a Community frame serving original pack art fails the branding probe", () => {
+  const digest = imageDigest(Buffer.from("original frame logo"));
+  const url = `skin://localhost/package/${digest}.png`;
+  const dom = new JSDOM(`<main data-skin-frame="community">
+    <div data-skin-node="TheChatX" style='background-image:url("${url}")'></div>
+    <img src="${url}" alt="">
+  </main>`);
+  // jsdom has no layout or compositor. Supply the boxes and visibility of
+  // a shown frame, while keeping the actual DOM, selectors and CSS values.
+  const win = dom.window;
+  const bounds = { x: 0, y: 0, width: 32, height: 16, left: 0, top: 0, right: 32, bottom: 16 };
+  win.Element.prototype.getBoundingClientRect = () => bounds;
+  win.Element.prototype.checkVisibility = () => true;
+  const globals = {
+    document: win.document,
+    HTMLInputElement: win.HTMLInputElement,
+    HTMLImageElement: win.HTMLImageElement,
+    SVGElement: win.SVGElement,
+    getComputedStyle: (el, pseudo) => (pseudo ? { content: "none" } : win.getComputedStyle(el)),
+  };
+  // The WebDriver callback also runs in a realm with these DOM globals.
+  const probe = Function(...Object.keys(globals), `return (${inspectFrameBrand.toString()})`);
+  try {
+    const inspect = probe(...Object.values(globals));
+    const { findings } = inspect(["TheChatX"], [digest]);
+    assert.ok(findings.includes("TheChatX draws no visible Rekindle mark"));
+    assert.ok(findings.includes(`TheChatX paints original pack branding (${digest})`));
+    assert.ok(findings.includes(`img paints original pack branding (${digest})`));
+
+    const logo = win.document.querySelector("[data-skin-node]");
+    logo.removeAttribute("style");
+    logo.innerHTML =
+      '<span class="skin-node-label"><svg class="skin-node-glyph-brand"></svg></span>';
+    win.document.querySelector("img").remove();
+    assert.deepEqual(inspect(["TheChatX"], [digest]), { findings: [], glyphs: [0] });
+  } finally {
+    win.close();
+  }
+});
+
+test("asset addresses match BLAKE3 across block and chunk boundaries", () => {
+  const data = Buffer.from(Array.from({ length: 1025 }, (_, n) => n % 251));
+  assert.equal(
+    imageDigest(data),
+    "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444"
+  );
+});
