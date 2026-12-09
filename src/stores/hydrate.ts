@@ -14,6 +14,7 @@ import {
 import type { UserStatus } from "./auth.store";
 import { setAuthState } from "./auth.store";
 import {
+  applyJoinWithdrawal,
   communityState,
   markMembersFailed,
   setCommunityMembers,
@@ -69,13 +70,17 @@ export async function hydrateState(): Promise<void> {
     const marks = deviceReEnrolMarks();
     const details = await commands.getCommunityDetails();
     const snapshot = transformCommunityMap(details);
-    for (const [id, row] of Object.entries(snapshot)) {
+    for (const [id, detail] of Object.entries(snapshot)) {
+      const row = applyJoinWithdrawal(detail);
       const current = communityState.communities[id];
-      if (current?.withdrawn || communityState.leftPostingReasons[id]) {
+      if (!row || current?.withdrawn || communityState.leftPostingReasons[id]) {
         delete snapshot[id];
-      } else if (current && !row.withdrawn && deviceReEnrolMark(id) !== (marks.get(id) ?? 0)) {
-        row.catchUp = current.catchUp;
-        row.deviceReEnrol = current.deviceReEnrol;
+      } else {
+        if (current && !row.withdrawn && deviceReEnrolMark(id) !== (marks.get(id) ?? 0)) {
+          row.catchUp = current.catchUp;
+          row.deviceReEnrol = current.deviceReEnrol;
+        }
+        snapshot[id] = row;
       }
     }
     setCommunityState("communities", snapshot);
@@ -97,7 +102,7 @@ export async function hydrateState(): Promise<void> {
           console.error("Failed to hydrate community members");
           markMembersFailed(c.id, errorMessage(e));
         });
-      if (c.withdrawn) continue;
+      if (snapshot[c.id].withdrawn) continue;
       commands
         .listExpressions(c.id)
         .then((expressions) => {

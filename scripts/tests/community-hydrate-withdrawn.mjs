@@ -22,6 +22,9 @@ const stubs = {
   `,
   commands: `
     let failure;
+    let snapshot;
+    export function nextSnapshot(value) { snapshot = value; }
+    export function resetFailure() { failure = undefined; }
     export function failReads(message) { failure = message; }
     function withdrawn(reason) {
       if (failure) throw new Error(failure);
@@ -30,7 +33,7 @@ const stubs = {
     export const commands = {
       getIdentity: async () => null,
       getFriends: async () => [],
-      getCommunityDetails: async () => [{
+      getCommunityDetails: async () => snapshot ? await snapshot : [{
         id: ${JSON.stringify(id)},
         name: "Withdrawn community",
         channels: [],
@@ -67,6 +70,9 @@ let selectCommunity;
 let loadMessages;
 let toasts;
 let failReads;
+let resetFailure;
+let nextSnapshot;
+let membership;
 
 before(async () => {
   vite = await createServer({
@@ -85,7 +91,7 @@ before(async () => {
             : source.endsWith("/stores/toast.store")
               ? "toasts"
               : source;
-          if ((hydrate || action) && Object.hasOwn(stubs, key)) {
+          if ((hydrate || action || importer?.includes("/src/handlers/community/")) && Object.hasOwn(stubs, key)) {
             // Vite hands these imports to Node, where the hook serves the stub.
             return { id: `${stubRoot}${encodeURIComponent(key)}`, external: true };
           }
@@ -103,7 +109,10 @@ before(async () => {
     "/src/actions/community/messages.ts"
   ));
   ({ toasts } = await import(`${stubRoot}toasts`));
-  ({ failReads } = await import(`${stubRoot}commands`));
+  ({ failReads, resetFailure, nextSnapshot } = await import(`${stubRoot}commands`));
+  ({ reduceSubscriptionMembership: membership } = await vite.ssrLoadModule(
+    "/src/handlers/community/dispatcher_members.ts"
+  ));
   ({ communityState } = await vite.ssrLoadModule("/src/stores/community.store.ts"));
 });
 
@@ -136,4 +145,20 @@ test("failed member and message reads still toast", async () => {
     "Failed to load members",
     "Failed to load messages",
   ]);
+});
+
+
+test("withdrawal arriving before a live hydration reply stays visible", async () => {
+  resetFailure();
+  const community = "pending-community";
+  let resolve;
+  nextSnapshot(new Promise((done) => { resolve = done; }));
+  const hydration = hydrateState();
+  await new Promise(setImmediate);
+  membership({ membership: { joinWithdrawn: {
+    community, reasonText, op: "11".repeat(32), postingDisabledReason: reasonText,
+  } } });
+  resolve([{ id: community, name: "Pending", channels: [] }]);
+  await hydration;
+  assert.equal(communityState.communities[community]?.withdrawn?.reasonText, reasonText);
 });

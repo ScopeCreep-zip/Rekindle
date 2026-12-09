@@ -394,6 +394,36 @@ const [communityState, setCommunityState] = createStore<CommunityState>({
 
 export { communityState, setCommunityState };
 
+// Keep membership notices even when the window's first snapshot is still in flight.
+const joinWithdrawals = new Map<string, { view: NonNullable<Community["withdrawn"]>; retain: boolean }>();
+
+export function recordJoinWithdrawal(
+  id: string,
+  view: NonNullable<Community["withdrawn"]>,
+  retain: boolean
+): void {
+  joinWithdrawals.set(id, { view, retain });
+  if (!retain) {
+    dropCommunity(id);
+  } else if (communityState.communities[id]) {
+    setCommunityState("communities", id, withdrawnFields(view));
+  }
+}
+
+export function clearJoinWithdrawal(id: string): void {
+  joinWithdrawals.delete(id);
+}
+
+export function applyJoinWithdrawal(row: Community): Community | undefined {
+  const notice = joinWithdrawals.get(row.id);
+  if (!notice) return row;
+  return notice.retain ? { ...row, ...withdrawnFields(notice.view) } : undefined;
+}
+
+function withdrawnFields(withdrawn: NonNullable<Community["withdrawn"]>) {
+  return { withdrawn, catchUp: null, deviceReEnrol: null, keyStatus: null };
+}
+
 /**
  * Write a re-read of `community`'s member list from the Host (MM1). The
  * rows are reconciled by pseudonym key, so a member already listed keeps

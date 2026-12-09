@@ -3,7 +3,13 @@ import { handleLoadExpressions } from "../../actions/community/lifecycle";
 import type { CommunityEvent } from "../../ipc/channels";
 import type { CommunitySubscriptionEvent } from "../../ipc/channels/community_subscription_events";
 import { commands } from "../../ipc/commands";
-import { communityState, dropCommunity, setCommunityState } from "../../stores/community.store";
+import {
+  clearJoinWithdrawal,
+  communityState,
+  dropCommunity,
+  recordJoinWithdrawal,
+  setCommunityState,
+} from "../../stores/community.store";
 import {
   applyJoinProgress,
   type JoinStageStatus,
@@ -217,6 +223,7 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
     return;
   }
   if ("selfJoined" in m) {
+    clearJoinWithdrawal(m.selfJoined.community);
     setCommunityState("leftPostingReasons", m.selfJoined.community, undefined);
     return;
   }
@@ -228,20 +235,9 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
   if ("joinWithdrawn" in m) {
     const { community, reasonText, op, postingDisabledReason } = m.joinWithdrawn;
     resetJoinProgress();
-    if (notices) {
-      dropCommunity(community);
-      addToast(reasonText, "error");
-    } else if (communityState.communities[community]) {
-      // The open window retains the row. Its key wait ends with the Host's
-      // withdrawal event.
-      setCommunityState("communities", community, {
-        withdrawn: { reasonText, op, postingDisabledReason },
-        catchUp: null,
-        deviceReEnrol: null,
-        keyStatus: null,
-      });
-      refreshCommunityMembers(community);
-    }
+    recordJoinWithdrawal(community, { reasonText, op, postingDisabledReason }, !notices);
+    if (notices) addToast(reasonText, "error");
+    else refreshCommunityMembers(community);
     return;
   }
   if ("joinProgress" in m) {

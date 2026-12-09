@@ -5,6 +5,7 @@ import {
 } from "../../actions/community/lifecycle";
 import { commands } from "../../ipc/commands";
 import {
+  applyJoinWithdrawal,
   communityState,
   setCommunityMembers,
   setCommunityState,
@@ -32,12 +33,16 @@ function rereadCommunity(community: string): Promise<boolean> {
       const detail = details.find((d) => d.id === community);
       // Not one of ours: the event is not this window's to apply.
       if (!detail) return false;
-      setCommunityState("communities", community, transformCommunityDetail(detail));
+      const row = applyJoinWithdrawal(transformCommunityDetail(detail));
+      if (!row) return false;
+      setCommunityState("communities", community, row);
       const members = await commands.getCommunityMembers(community);
       setCommunityMembers(community, members);
-      void handleLoadExpressions(community);
-      void handleLoadAutoModRules(community);
-      void handleResolveCommunityImageDataUrls(community);
+      if (!row.withdrawn) {
+        void handleLoadExpressions(community);
+        void handleLoadAutoModRules(community);
+        void handleResolveCommunityImageDataUrls(community);
+      }
       return true;
     })
     .catch(() => {
