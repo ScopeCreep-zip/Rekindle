@@ -151,7 +151,7 @@ is authorized and the per-origin prompt was granted
 To test camera on macOS, use the dev-bundle wrapper — it runs the SAME
 dev binary `tauri dev` runs (Vite dev server, frontend hot-reload)
 inside a minimal `.app` shell so macOS attributes camera access to a
-bundle:
+bundle. Built-in skins are embedded. The helper validates imported skins.
 
 ```bash
 pnpm dev:mac        # scripts/mac-dev-app.sh

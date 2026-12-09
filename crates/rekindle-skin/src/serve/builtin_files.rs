@@ -38,8 +38,7 @@ impl BuiltinFiles {
         Some(slot.get()?.as_ref().map_err(Clone::clone))
     }
 
-    /// Prepare the files once for the helper-validated built-in at `address`.
-    /// Returns `None` until the source package has passed the helper check.
+    /// Prepare the files once for the embedded built-in at `address`.
     ///
     /// # Errors
     /// The verified package cannot be rendered.
@@ -47,10 +46,7 @@ impl BuiltinFiles {
         let Some((slot, index)) = source(address) else {
             return Ok(None);
         };
-        let Some(pack) = builtin::cached(index) else {
-            return Ok(None);
-        };
-        slot.get_or_init(|| Self::build(index, pack.bytes, address))
+        slot.get_or_init(|| Self::build(index, builtin::PACKS[index].bytes, address))
             .as_ref()
             .map(Some)
             .map_err(Clone::clone)

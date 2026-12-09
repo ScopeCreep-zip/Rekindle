@@ -18,7 +18,7 @@ use rekindle_types::dto::skin_library::{SkinApplied, SkinFrames, SkinServed};
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
 use super::ids::{self, DEV, PKG};
-use super::{failed, helper_opts, login, not_found, Answer};
+use super::{failed, login, not_found, Answer};
 use crate::daemon::dispatch::DaemonContext;
 
 /// A canonical package and its address.
@@ -28,23 +28,12 @@ struct Held {
     cache: Cache,
 }
 
-/// The built-in `id`'s helper-validated canonical package: for the
+/// The built-in `id`'s embedded canonical package: for the
 /// accessible alternate (plan SK14), Symbiosis's, at the alternate's own
 /// address ([`conform::address`]), which serves it re-laid.
-async fn builtin_package(ctx: &DaemonContext, id: &str) -> Answer<Held> {
+fn builtin_package(id: &str) -> Answer<Held> {
     let skin = conform::pack_id(id);
-    let (index, _) = builtin::find(skin).ok_or_else(|| not_found(id))?;
-    let pack = if let Some(pack) = builtin::cached(index) {
-        pack
-    } else {
-        let opts = helper_opts(ctx)?;
-        let skin = skin.to_owned();
-        rekindle_lifecycle::run_blocking(move || builtin::validated(&skin, &opts))
-            .await
-            .map_err(|e| failed("skin helper task", e))?
-            .map_err(|e| failed("built-in skin not validated", e))?
-            .ok_or_else(|| not_found(id))?
-    };
+    let (index, pack) = builtin::find(skin).ok_or_else(|| not_found(id))?;
     Ok(Held {
         address: if id == conform::ID {
             conform::address()
@@ -115,7 +104,7 @@ pub(super) async fn resolved(ctx: &DaemonContext) -> Answer<String> {
 /// The package a skin id names.
 async fn package_of(ctx: &DaemonContext, id: &str) -> Answer<Held> {
     if id.starts_with(builtin::PREFIX) {
-        return builtin_package(ctx, id).await;
+        return builtin_package(id);
     }
     let held = if let Some(hash) = id.strip_prefix(DEV) {
         login_copy(ctx, hash)?
@@ -181,7 +170,7 @@ pub(super) async fn get(ctx: &DaemonContext, id: Option<String>) -> Answer<SkinA
 }
 
 /// `SkinFrames`: the shown skin's window frames, each tile's mask decoded
-/// from the helper-validated package off the async workers (plan SK0 S3).
+/// from the canonical package off the async workers (plan SK0 S3).
 pub(super) async fn frames(ctx: &DaemonContext) -> Answer<SkinFrames> {
     let id = resolved(ctx).await?;
     let held = package_of(ctx, &id).await?;
@@ -212,26 +201,19 @@ pub(crate) async fn file(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> 
 
 async fn file_answer(ctx: &DaemonContext, path: &str) -> Answer<SkinServed> {
     let (address, file) = serve::parse_path(path).ok_or_else(missing_file)?;
-    // Preparation includes the helper check. A ready built-in request is
-    // just an indexed lookup and a copy of the one response body.
+    // A ready built-in request is an indexed lookup and a copy of the body.
     if let Some(ready) = BuiltinFiles::ready(address) {
         let files = ready.map_err(|e| failed("skin file", e))?;
         return served(files.body(file), file, Cache::Immutable);
     }
-    let builtin_id = if address == conform::address() {
-        Some(conform::ID.to_owned())
-    } else {
-        builtin::by_address(address).map(|(_, pack)| format!("{}{}", builtin::PREFIX, pack.id))
-    };
-    if let Some(id) = builtin_id {
-        let held = builtin_package(ctx, &id).await?;
+    if address == conform::address() || builtin::by_address(address).is_some() {
         let path = path.to_owned();
         return rekindle_lifecycle::run_blocking(move || {
-            let (_, file) = serve::parse_path(&path).ok_or_else(missing_file)?;
+            let (address, file) = serve::parse_path(&path).ok_or_else(missing_file)?;
             served(
-                prepared_builtin(&held.address)?.body(file),
+                prepared_builtin(address)?.body(file),
                 file,
-                held.cache,
+                Cache::Immutable,
             )
         })
         .await

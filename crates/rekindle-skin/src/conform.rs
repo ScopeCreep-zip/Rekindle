@@ -6,9 +6,8 @@
 //! under 24 x 24 px (SC 2.5.8). The picker shows every skin's count
 //! ([`short_targets`]); an imported pack is not vouched for.
 //!
-//! The alternate is never a pack of its own: [`crate::builtin::validated`]
-//! refuses any bytes but a committed pack's, so it is derived at serve time
-//! from Symbiosis's committed bytes. It has its own `skin://` address
+//! The alternate is derived at serve time from Symbiosis's committed
+//! bytes. It has its own `skin://` address
 //! ([`address`]: BLAKE3 in derive-key mode over Symbiosis's address under
 //! [`DOMAIN`]), so the webview never confuses the two stylesheets, and
 //! [`served`] lays it whenever a package is served at that address.

@@ -34,15 +34,10 @@ fn file(path: String) -> IpcRequest {
 }
 
 #[tokio::test]
-async fn the_login_skin_serves_fresh_css_and_immutable_images() {
+async fn the_login_skin_serves_fresh_css_and_immutable_images_without_a_helper() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
     let canonical = validate::run(builtin::PACKS[0].bytes).unwrap();
-    host.ctx
-        .skin
-        .helper
-        .set(stand_in(&dir, &Ok(canonical.clone())))
-        .unwrap();
     let applied: SkinApplied = data(
         host.call(Caller::shell(), IpcRequest::SkinGet { id: None })
             .await,
@@ -161,11 +156,8 @@ async fn a_library_skin_is_announced_and_served_no_store() {
     ));
 }
 
-/// The built-in cache is process-wide, so a host's helper must not define
-/// the built-ins another host serves: a stand-in answering another package
-/// for XGlow is refused, nothing is kept, and a second host with an honest
-/// helper serves XGlow's own committed bytes. XGlow is the pack no other
-/// test of this process validates, so the first answer is the stand-in's.
+/// Hosts serve the embedded package even when an import helper would
+/// answer with another package. Test the first file lookup and the cache.
 #[tokio::test]
 async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
     let xglow = format!("{}{}", builtin::PREFIX, builtin::PACKS[10].id);
@@ -182,8 +174,14 @@ async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
     let get = |id: &str| IpcRequest::SkinGet {
         id: Some(id.to_owned()),
     };
-    let refused = lying.call(Caller::shell(), get(&xglow)).await;
-    assert!(matches!(refused, IpcResponse::Error { .. }), "{refused:?}");
+    let a = canonical.address();
+    let tokens = format!("/{a}/tokens.css");
+    let first: SkinServed = data(lying.call(Caller::shell(), file(tokens.clone())).await);
+    let expected = serve::stylesheet(&canonical.bytes, &a).unwrap();
+    assert_eq!(first.bytes, expected.css.into_bytes());
+    assert_eq!(first.cache_control, serve::Cache::NoStore.header());
+    let first_applied: SkinApplied = data(lying.call(Caller::shell(), get(&xglow)).await);
+    assert_eq!(first_applied.tokens_href, serve::tokens_href(&a));
 
     let honest_dir = tempfile::tempdir().unwrap();
     let honest = offline_host(&honest_dir).await;
@@ -194,13 +192,9 @@ async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
         .set(stand_in(&honest_dir, &Ok(canonical.clone())))
         .unwrap();
     let applied: SkinApplied = data(honest.call(Caller::shell(), get(&xglow)).await);
-    let a = canonical.address();
     assert_eq!(applied.tokens_href, serve::tokens_href(&a));
-    let css: SkinServed = data(
-        honest
-            .call(Caller::shell(), file(format!("/{a}/tokens.css")))
-            .await,
-    );
+    let css: SkinServed = data(honest.call(Caller::shell(), file(tokens)).await);
+    assert_eq!(css.bytes, first.bytes);
     assert_eq!(css.cache_control, serve::Cache::NoStore.header());
     // What the process keeps is the committed pack, so the lying host now
     // serves XGlow's own bytes too, never its helper's answer.
@@ -209,46 +203,31 @@ async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
 }
 
 #[tokio::test]
-async fn skin_frames_are_the_shown_skins_validated_layouts() {
-    // Another test may already have validated the default in this process.
-    // Use a pack no other Host fixture loads and an explicitly missing helper.
-    let cold_dir = tempfile::tempdir().unwrap();
-    let cold = offline_host(&cold_dir).await;
-    crate::host::skin::login::set_builtin(cold.root(), "builtin:onyx").unwrap();
-    cold.ctx
+async fn skin_frames_match_the_embedded_layouts_without_a_helper() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    host.ctx
         .skin
         .helper
         .set(rekindle_skin::helper::HelperOpts {
-            path: cold_dir.path().join("missing-helper"),
+            path: dir.path().join("missing-helper"),
             timeout: rekindle_skin::helper::HELPER_TIMEOUT,
             footprint_cap: rekindle_skin::helper::FOOTPRINT_BYTES,
         })
         .unwrap();
-    let refused = cold.call(Caller::shell(), IpcRequest::SkinFrames).await;
-    assert!(matches!(refused, IpcResponse::Error { code: 500, .. }));
-
-    let dir = tempfile::tempdir().unwrap();
-    let host = offline_host(&dir).await;
-    let canonical = validate::run(builtin::PACKS[0].bytes).unwrap();
-    host.ctx
-        .skin
-        .helper
-        .set(stand_in(&dir, &Ok(canonical.clone())))
-        .unwrap();
-    let shown: SkinFrames = data(host.call(Caller::shell(), IpcRequest::SkinFrames).await);
-    assert_eq!(shown.id, builtin::DEFAULT);
-    assert!(
-        !shown.windows.is_empty(),
-        "the default skin frames its windows"
-    );
-    // Compared as the wire carries them: a node's served refusal copy
-    // (`NodeArt::refused`, DIS3) is `#[serde(skip)]`, so the Host never sends
-    // it over IPC and the shell draws it from the served stylesheet instead.
-    let expected = serve::frames(&canonical.bytes, &canonical.address()).unwrap();
-    assert_eq!(
-        serde_json::to_value(&shown.windows).unwrap(),
-        serde_json::to_value(&expected).unwrap()
-    );
+    for id in ["builtin:onyx", builtin::DEFAULT] {
+        crate::host::skin::login::set_builtin(host.root(), id).unwrap();
+        let shown: SkinFrames = data(host.call(Caller::shell(), IpcRequest::SkinFrames).await);
+        assert_eq!(shown.id, id);
+        assert!(!shown.windows.is_empty(), "{id} frames its windows");
+        let canonical = validate::run(builtin::find(id).unwrap().1.bytes).unwrap();
+        let expected = serve::frames(&canonical.bytes, &canonical.address()).unwrap();
+        // Refusal art is omitted on the wire and drawn from the stylesheet.
+        assert_eq!(
+            serde_json::to_value(&shown.windows).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+    }
 }
 
 #[tokio::test]
