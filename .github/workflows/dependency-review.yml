@@ -61,5 +61,14 @@ jobs:
           # CC-BY-4.0. It is never bundled into the shipped app, so the
           # attribution licence does not reach a distributed artifact. Scoped
           # to this one package; CC-BY-4.0 stays off the global allow-list.
-          allow-dependencies-licenses: pkg:npm/caniuse-lite
+          #
+          # DeterminateSystems/nix-installer-action is LGPL-2.1. It is a CI
+          # step that installs Nix on the runner for the Nix lint job
+          # (lint.yml); nothing of it is linked into, bundled with or
+          # distributed alongside the app, so the licence's terms for
+          # distributing the library do not reach an artifact we ship. Scoped
+          # to this one action; LGPL stays off the global allow-list.
+          allow-dependencies-licenses: >-
+            pkg:npm/caniuse-lite,
+            pkg:githubactions/DeterminateSystems/nix-installer-action
           comment-summary-in-pr: on-failure
