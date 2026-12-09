@@ -9,6 +9,7 @@ mod helper;
 mod images;
 mod list_roles;
 mod manifest;
+mod menu_roles;
 mod output;
 mod pack_link;
 mod pack_roles;

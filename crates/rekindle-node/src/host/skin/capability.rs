@@ -141,6 +141,12 @@ pub(crate) struct SkinWorld {
     /// The joined communities, by id, with their voice channels and game
     /// servers (a community window's capabilities, `super::community`).
     pub community_views: BTreeMap<String, super::community::SkinCommunity>,
+    /// Our status (the Status radio's selection).
+    pub status: Option<rekindle_types::presence::SessionStatus>,
+    /// The identity's skin choice (the Skin radio's selection).
+    pub skin: Option<String>,
+    /// The library's skins, as (id, shown name).
+    pub library: Vec<(String, String)>,
 }
 
 /// A community window's verdict on `capability` (`community::verdict`):

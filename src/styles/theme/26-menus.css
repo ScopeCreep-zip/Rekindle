@@ -1,0 +1,144 @@
+@layer components {
+
+  /* Every menu (plan item 14; menu audit §4, menu sweep F1–F4, D3): a menu
+   * bar title's dropdown (`.menu-dropdown`), a context menu, a cascade and
+   * the status menus, one look drawn from the skin's menu roles. Xfire's
+   * menus were square, in the pack's menu text (`MenuTextCG`) with the
+   * system highlight. The menus have roles of their own, derived from the
+   * menu bar's: `menu.bg` (the pack's menu-bar colour) and `menu.text` (its
+   * `MenuTextCG`), moved in lightness, the ground first, only as far as the
+   * ink (7:1) and the refused ink (`menu.text-disabled`, 4.5:1) need to read
+   * on it; the menu bar's titles keep the pack's exact colours. A role the skin does not serve yet
+   * keeps these tokens: the art hooks below (`--skin-menu-*`) are absent
+   * until the Host serves the pack's piece.
+   *
+   * The panel stays in flow inside Kobalte's positioner (`position:
+   * relative` only lifts it): an out-of-flow panel leaves the positioner
+   * 0 × 0, which never flips, slides or scrolls, and ran off a 407 × 301
+   * window. It takes at most the height the positioner leaves it and
+   * scrolls inside (`components/menu/menu_place.ts`). */
+  .context-menu,
+  .menu-dropdown {
+    position: relative;
+    z-index: var(--z-context-menu);
+    box-sizing: border-box;
+    min-width: min(144px, var(--kb-popper-content-available-width));
+    max-width: var(--kb-popper-content-available-width);
+    max-height: var(--kb-popper-content-available-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 0;
+    background-color: var(--color-xfire-menu-bg);
+    background-image: var(--skin-menu-panel-image, none);
+    background-size: 100% 100%;
+    border: 1px solid var(--color-xfire-border);
+    border-radius: 0;
+    box-shadow: 2px 2px 0 color-mix(in srgb, var(--color-xfire-shadow) 40%, transparent);
+    font-family: var(--font-family-xfire);
+    font-size: 11px;
+  }
+
+  /* Focus sits on the panel until an item is highlighted: a thin ring
+   * inside it, not the 2px outset ring that read as an accent border, in
+   * the menu's own ink, which reads on the menu ground on every pack (the
+   * skin's focus blue measured 1.32:1 on Classic's grey menu). */
+  .context-menu:focus-visible,
+  .menu-dropdown:focus-visible {
+    outline: 1px solid var(--color-xfire-menu-text);
+    outline-offset: -1px;
+  }
+
+  .context-menu-item,
+  .menu-dropdown-item {
+    color: var(--color-xfire-menu-text);
+    cursor: default;
+  }
+
+  .menu-row {
+    display: flex;
+    align-items: center;
+    min-height: 20px;
+    padding: 2px 16px 2px 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Pointer and keyboard alike (Kobalte marks the item it focuses). */
+  .context-menu-item[data-highlighted],
+  .menu-dropdown-item[data-highlighted] {
+    background-color: var(--color-xfire-accent);
+    background-image: var(--skin-menu-highlight-image, none);
+    background-size: 100% 100%;
+    color: var(--color-xfire-selection-text);
+  }
+
+  /* A destructive item keeps the menu's own ink, as Win32 menus drew every
+   * item: the Host's intent review is its cue, shown before anything happens.
+   * A red ink on the pack's menubar ground had no settled pair on every pack
+   * (Classic: 1.35:1, no lightness of either passes). The `-danger` class
+   * stays as the item's mark for tests. */
+
+  /* A refused item stays listed (never-hide), in the menu's refused ink
+   * (4.5:1 on the menu ground, dimmer than its ink). Its cue that is not
+   * colour (WCAG 1.4.1) is the italic label, on every refused row, and the
+   * Host's words after it where the Host gives a reason. */
+  .context-menu-item[data-disabled],
+  .menu-dropdown-item[data-disabled] {
+    color: var(--color-xfire-menu-text-disabled);
+    font-style: italic;
+  }
+
+  .menu-row-label {
+    flex: 1 1 auto;
+  }
+
+  .menu-row-reason {
+    margin-left: 8px;
+    font-style: italic;
+  }
+
+  .menu-row-reason::before {
+    content: "(";
+  }
+
+  .menu-row-reason::after {
+    content: ")";
+  }
+
+  /* The mark column every row keeps, so labels align: a checkbox's check, a
+   * radio option's dot. A served mark (`--skin-menu-check-mark`, an image
+   * or a glyph) replaces the drawn one. */
+  .menu-row-mark {
+    display: inline-flex;
+    flex: 0 0 18px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .menu-mark-check::before {
+    content: var(--skin-menu-check-mark, "✓");
+  }
+
+  .menu-mark-radio::before {
+    content: var(--skin-menu-radio-mark, "●");
+    font-size: 8px;
+  }
+
+  /* A cascade's arrow. */
+  .menu-row-arrow {
+    margin-left: 12px;
+    margin-right: -10px;
+  }
+
+  .menu-row-arrow::before {
+    content: var(--skin-menu-arrow-mark, "▸");
+  }
+
+  .context-menu-separator,
+  .menu-dropdown-separator {
+    height: 1px;
+    margin: 3px 1px;
+    background-color: color-mix(in srgb, var(--color-xfire-menu-text) 35%, transparent);
+    background-image: var(--skin-menu-separator-image, none);
+    background-size: 100% 100%;
+  }
+}

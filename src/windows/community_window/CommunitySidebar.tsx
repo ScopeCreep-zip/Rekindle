@@ -10,6 +10,7 @@ import SkinGlyph from "../../components/common/SkinGlyph";
 import CategoryHeader from "../../components/community/CategoryHeader";
 import ChannelList from "../../components/community/ChannelList";
 import CommunityList from "../../components/community/CommunityList";
+import { callHandler, RowMenu } from "../../components/menu/RowMenu";
 import VoicePanel from "../../components/voice/VoicePanel";
 import { commands } from "../../ipc/commands";
 import { voiceState } from "../../stores/voice.store";
@@ -51,9 +52,24 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
           vm.handleSelectCommunity(id);
           vm.setShowSettings(true);
         }}
+        // The row's own community, not the selected one (menu audit §1).
+        onLeave={(id) => void handleLeaveCommunity(id)}
       />
       <Show when={vm.activeCommunity()}>
-        <div class="community-sidebar-header">
+        <RowMenu
+          attrs={{ class: "community-sidebar-header", tabIndex: 0 }}
+          label="Channels"
+          nodes={[
+            {
+              kind: "action",
+              id: "category.create",
+              label: "Create Category…",
+              refusal: vm.denied("manageChannels"),
+              run: () => vm.setShowCreateCategory(true),
+            },
+          ]}
+          run={callHandler}
+        >
           <span class="community-sidebar-title">Channels</span>
           <span class="header-btn-group">
             <button
@@ -77,7 +93,7 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
               <SkinGlyph name="plus-box" />
             </button>
           </span>
-        </div>
+        </RowMenu>
         <ChannelList
           channels={vm.activeCommunity()!.channels}
           categories={vm.activeCommunity()!.categories}

@@ -6,6 +6,7 @@
     "buddy-list"
   ],
   "permissions": [
+    "core:window:allow-set-always-on-top",
     "allow-skin-layout",
     "allow-wait-skin-open",
     "allow-get-own-presence",
@@ -28,6 +29,7 @@
     "allow-group-dm-accept",
     "allow-group-dm-decline",
     "allow-group-dm-list",
+    "allow-group-dm-leave",
     "allow-group-dm-invite",
     "allow-get-friend-code",
     "allow-rotate-friend-token",

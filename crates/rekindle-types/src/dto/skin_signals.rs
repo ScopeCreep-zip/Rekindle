@@ -104,4 +104,8 @@ pub struct SkinSignalSet {
     pub disabled_reasons: BTreeMap<DisableCause, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub community_action_refusal: Option<CommunityActionRefusal>,
+    /// The live values of the window's menus (plan item 14): the status
+    /// and skin chosen, the window's Always on Top, the skins to choose
+    /// from. A menu item's refusal is its `needs` capability's reason above.
+    pub menu: crate::dto::skin_menu_node::MenuLive,
 }

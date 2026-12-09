@@ -243,59 +243,6 @@ fn every_builtin_validates_and_serves_a_balanced_sheet() {
     }
 }
 
-/// Design §2.6: a pressed menu's items come from the served shell, so
-/// every shell a built-in serves carries Rekindle's menu registry for
-/// that pack (plan SK10: with "<pack>'s website" in Help when the pack
-/// declares a link, as Total Chaos's logo does; Rekindle's menus
-/// unchanged otherwise).
-#[test]
-fn a_served_shell_carries_the_registry_menus() {
-    use rekindle_types::dto::skin_action::{EngineMenu, MenuEntry};
-    let registry = MenuRegistry::rekindle();
-    assert_ne!(registry.menus.len(), 0);
-    let mut linked = Vec::new();
-    for pack in &builtin::PACKS {
-        let c = validate::run(pack.bytes).unwrap();
-        let m = manifest::served(&package::read(&c.bytes).unwrap()).unwrap();
-        let want = MenuRegistry::for_pack(&m.name, pack_link(&m).as_ref());
-        let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
-        assert!(!sheet.shells.is_empty(), "{}", pack.id);
-        for shell in &sheet.shells {
-            assert_eq!(shell.menus, want, "{} {:?}", pack.id, shell.window);
-        }
-        let help = want.items(EngineMenu::Help);
-        let site = help.iter().find_map(|entry| match entry {
-            MenuEntry::Action(item) if item.label.ends_with("'s website") => Some(item),
-            _ => None,
-        });
-        if let Some(site) = site {
-            linked.push((pack.id, site.label.clone(), site.run.clone()));
-        } else {
-            assert_eq!(want, registry, "{}: a menu without a link", pack.id);
-        }
-    }
-    // The real set (design `br`): Total Chaos's `TCLink` and Space
-    // Cowboy's `SCLogo`; the packs whose logo ran xfire.com serve none.
-    let mut ids: Vec<&str> = linked.iter().map(|(id, ..)| *id).collect();
-    ids.sort_unstable();
-    assert_eq!(ids, ["spacecowboy", "total-chaos"]);
-    for (id, _, run) in &linked {
-        let SkinAction::LaunchUrl(u) = run else {
-            panic!("{id}: the website item runs {run:?}");
-        };
-        assert!(!crate::skin_tree::brand::is_xfire_url(&u.url), "{id}");
-    }
-    let chaos = linked.iter().find(|(id, ..)| *id == "total-chaos");
-    let (_, label, run) = chaos.expect("Total Chaos's Help menu serves its website");
-    assert_eq!(label, "Total Chaos's website");
-    assert_eq!(
-        *run,
-        SkinAction::LaunchUrl(PackUrl {
-            url: "http://www.totalchaos.org.uk/".to_owned()
-        })
-    );
-}
-
 #[test]
 fn only_built_ins_are_immutable() {
     assert!(Cache::Immutable.header().contains("immutable"));

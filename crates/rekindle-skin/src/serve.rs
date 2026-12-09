@@ -36,6 +36,7 @@ use crate::regions::labels::label_css;
 use crate::regions::title::title_css;
 use crate::registry::{resolve, Base, TokenEntry, ENTRIES};
 use crate::shape;
+use crate::skin_tree::owners;
 use crate::tokens;
 
 mod builtin_files;
@@ -206,6 +207,7 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
     css.push_str(&skin_css(m, &images, &base).ok_or_else(|| unreadable("regions"))?);
     css.push_str(&title_css(m, &images, &resolved));
     css.push_str(&label_css(m, &images, &resolved));
+    css.push_str(&crate::skin_tree::menu_art::root_css(m, &images, &base));
     let (frames, trees) =
         shape::frame_parts(m, &images, &base).ok_or_else(|| unreadable("frame"))?;
     let shared = sheet_images(&css, &base);
@@ -256,7 +258,7 @@ fn shells(
             .filter(|h| !shared.contains(h))
             .collect()
     };
-    let menus = MenuRegistry::for_pack(&m.name, pack_link(m).as_ref());
+    let site = pack_link(m);
     trees
         .iter()
         .map(|t| {
@@ -310,8 +312,13 @@ fn shells(
                 }
             };
             notifications_inbox(&mut shell.root);
+            if t.window == SkinWindow::Main {
+                owners::close_closes(&mut shell.root);
+            }
+            owners::name_launchers(&mut shell.root, &layout.popups);
             crate::skin_tree::menu_names::serve(&mut shell.root);
-            shell.menus = menus.clone();
+            let owns = owners::owns(&shell.root);
+            shell.menus = MenuRegistry::for_window(t.window, &m.name, site.as_ref(), &owns);
             Ok(shell)
         })
         .collect()
@@ -372,7 +379,7 @@ fn notifications_inbox(nodes: &mut [ShellNode]) {
 /// The pack's own link (plan SK10): the first `LaunchUrl` a node of its
 /// trees runs (Total Chaos's logo, `AppLaunchUrl(http://www.totalchaos.org.uk/)`),
 /// in window then document order; the Help menu serves it as
-/// "<pack>'s website" ([`MenuRegistry::for_pack`]).
+/// "<pack> website" ([`MenuRegistry::for_window`]).
 fn pack_link(m: &SkinManifest) -> Option<PackUrl> {
     fn find(nodes: &[SkinNode]) -> Option<PackUrl> {
         nodes.iter().find_map(|n| {

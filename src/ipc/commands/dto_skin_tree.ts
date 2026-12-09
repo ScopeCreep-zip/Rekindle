@@ -6,6 +6,7 @@ import type { NodeGlyph, NodeLabel } from "./dto_skin_label";
 
 export type { GlyphFaces, NodeGlyph, NodeLabel } from "./dto_skin_label";
 
+import type { MenuNode } from "./dto_skin_menu";
 import type { SessionStatus } from "./types";
 
 export type ViewKey =
@@ -147,6 +148,7 @@ export type SkinAction =
   | { kind: "enableOverlay" | "disableOverlay"; arg: OverlayPart }
   | { kind: "showSettings"; arg: SkinSettingsTab }
   | { kind: "setStatus"; arg: SessionStatus }
+  | { kind: "useSkin"; arg: { id: string } }
   | {
       kind:
         | "dragWindow"
@@ -218,7 +220,8 @@ export type SkinAction =
         | "openNotifications"
         | "openCommunity"
         | "leaveCommunity"
-        | "startCommunity";
+        | "startCommunity"
+        | "alwaysOnTop";
     };
 
 /** `Capability`: what the selection allows (`OnAppCan<X>`). */
@@ -327,6 +330,9 @@ export interface ShellNode {
   label?: NodeLabel;
   /** Host-supplied accessible names, keyed by the engine menu opened by this node. */
   menuNames?: Partial<Record<EngineMenu, string>>;
+  /** The Host's accessible name for an art-only control its action alone
+   *  would not tell apart (two popup launchers: "Show menus", "Show info"). */
+  name?: string;
   /** How far the pack's interactive siblings reach into this text field from each edge at
    *  the window's served minimum (plan SK5): its text keeps inside them. Absent: none do. */
   inset?: NodeInset;
@@ -367,27 +373,18 @@ interface NodeInset {
   top?: number;
 }
 
-/** `MenuItem`: an actionable item of an engine menu. */
-export interface MenuItem {
-  label: string;
-  run: SkinAction;
-  /** A separator above the item. */
-  apart?: boolean;
-  /** A destructive item, drawn as such. */
-  danger?: boolean;
-}
-
-export type MenuEntry = MenuItem | { label: string; items: MenuEntry[]; apart?: boolean };
-
-/** `EngineMenuItems`: one engine menu's items. */
+/** One engine menu and its served action tree. */
 interface EngineMenuItems {
   menu: EngineMenu;
-  items: MenuEntry[];
+  nodes: MenuNode[];
 }
 
 /** `MenuRegistry`: Rekindle's items for each engine menu a pack opens. */
 interface MenuRegistry {
   menus: EngineMenuItems[];
+  /** A chat shell's menus as a group conversation shows them (resource 420),
+   *  in place of `menus`' (resource 1233); absent elsewhere. */
+  group?: EngineMenuItems[];
 }
 
 export type CallControl =

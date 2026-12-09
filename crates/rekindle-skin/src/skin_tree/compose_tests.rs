@@ -82,6 +82,9 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 chat.floor_height = community.floor_height;
             }
         }
+        for (source, community) in source.iter_mut().zip(&community) {
+            source.menus.clone_from(&community.menus);
+        }
         assert_eq!(community, source, "{id}: shells");
         assert!(
             sheet.css.contains("[data-skin-window=\"community\"]"),

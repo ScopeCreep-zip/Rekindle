@@ -23,7 +23,7 @@ fn a_mapped_press_names_its_run_and_never_its_ids() {
     let line = press(SkinAction::CancelVoiceChat).line(Some(&kind), &IpcResponse::ok(&run));
     assert_eq!(
         line,
-        "skin action window=group-chat-1 node=CancelButton action=cancelVoiceChat \
+        "skin action window=group-chat-1 node=CancelButton action=cancelVoiceChat declared=toggles \
              mapped=shell call leaveGroup outcome=ok"
     );
     assert!(!line.contains("secretgroupid"), "{line}");
@@ -39,7 +39,7 @@ fn a_refused_press_names_the_refusal() {
     let line = press(SkinAction::CancelVoiceChat).line(None, &refused);
     assert_eq!(
         line,
-        "skin action window=group-chat-1 node=CancelButton action=cancelVoiceChat mapped=- \
+        "skin action window=group-chat-1 node=CancelButton action=cancelVoiceChat declared=toggles mapped=- \
              outcome=refused 409: CancelVoiceChat acts on the window's call: none is held"
     );
 }
@@ -71,7 +71,7 @@ fn trace_logs_the_press_line_at_info() {
     assert!(logged.contains("INFO"), "{logged}");
     assert!(
         logged.contains(
-            "window=group-chat-1 node=CancelButton action=cancelVoiceChat mapped=- \
+            "window=group-chat-1 node=CancelButton action=cancelVoiceChat declared=toggles mapped=- \
                  outcome=refused 409: no call is held"
         ),
         "{logged}"

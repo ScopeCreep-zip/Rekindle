@@ -133,15 +133,22 @@ fn unbuilt_actions_yield_not_built_yet() {
             }
         );
     }
-    let menu = rekindle_types::dto::skin_action::MenuRegistry::FEATURE_GAPS[0];
-    let gap_menu = A::Menu(menu);
-    assert_eq!(
-        run(&gap_menu),
-        SkinRun::NotBuiltYet {
-            action: gap_menu.clone(),
-            message: format!("The {menu:?} menu isn't in Rekindle yet (plan E7.2 G9)"),
-        }
-    );
+    // The five G9 menus are built (plan item 14 (d)): each opens.
+    for menu in [
+        EngineMenu::CwActions,
+        EngineMenu::CwHelp,
+        EngineMenu::GcSystem,
+        EngineMenu::GcActions,
+        EngineMenu::GcHelp,
+    ] {
+        assert_eq!(
+            run(&A::Menu(menu)),
+            SkinRun::Shell(ShellOp::OpenMenu {
+                menu,
+                context: false
+            })
+        );
+    }
 }
 
 /// `ShowVoiceWindow` (plan E7.2 G-item A) shows the window the Host read

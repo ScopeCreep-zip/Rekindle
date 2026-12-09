@@ -158,10 +158,9 @@
 '.message-input:disabled::placeholder' = { on = ["--color-xfire-bg-input"] }
 '.message-input-emoji-btn:disabled' = { on = ["--color-xfire-bg-input"] }
 '.status-bar' = { on = ["--color-xfire-bg-status"] }
-'.context-menu-item' = { on = ["--color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 30% over --color-xfire-bg-panel"] }
-'.context-menu-item-danger' = { on = ["--color-xfire-bg-panel"], on_hover = ["--color-xfire-busy 12% over --color-xfire-bg-panel"] }
-'.context-menu-item[data-disabled]' = { on = ["--color-xfire-bg-panel"] }
-'.context-menu-item-reason' = { on = ["--color-xfire-bg-panel"] }
+'.context-menu-item' = { on = ["--color-xfire-menu-bg"] }
+'.context-menu-item[data-disabled]' = { on = ["--color-xfire-menu-bg"] }
+'.context-menu-item[data-highlighted]' = { on = ["--color-xfire-accent"] }
 '.login-title' = { on = ["--color-xfire-bg-dark"] }
 '.login-subtitle' = { on = ["--color-xfire-bg-dark"] }
 '.account-picker-subtitle' = { on = ["--color-xfire-bg-dark"] }
@@ -454,9 +453,9 @@
 '.menu-bar-item:hover' = { on = ["--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
 '.menu-bar-item:focus-visible' = { on = ["--color-xfire-overlay 8% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
 '.menu-bar-item[data-expanded]' = { on = ["--color-xfire-overlay 12% over --color-xfire-overlay 10% over --color-xfire-bg-dark"] }
-'.menu-dropdown-item' = { on = ["--color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 25% over --color-xfire-bg-panel"] }
-'.menu-dropdown-item-disabled' = { on = ["--color-xfire-bg-panel"] }
-'.menu-dropdown-item-danger' = { on = ["--color-xfire-bg-panel"], on_hover = ["--color-xfire-busy 12% over --color-xfire-bg-panel"] }
+'.menu-dropdown-item' = { on = ["--color-xfire-menu-bg"] }
+'.menu-dropdown-item[data-disabled]' = { on = ["--color-xfire-menu-bg"] }
+'.menu-dropdown-item[data-highlighted]' = { on = ["--color-xfire-accent"] }
 '.identity-bar-status-msg' = { on = ["--color-xfire-bg-dark"] }
 '.identity-bar-status-msg:hover' = { on = ["--color-xfire-bg-dark"] }
 '.identity-bar-status-msg-edit' = { on = ["--color-xfire-bg-input"] }
@@ -739,6 +738,9 @@
 '.skip-link:focus' = { on = ["--color-xfire-bg-dark"] }
 # The tree-laid buddy list's controls (plan SK2-S2): title-strip menus,
 # buttons and the status list beside the strip and the views' bg-dark.
+# The menu panels' inset ring (theme/26-menus.css), in the menu ink, sits on the panel's own ground.
+'.context-menu:focus-visible' = { on = ["--color-xfire-menu-bg"] }
+'.menu-dropdown:focus-visible' = { on = ["--color-xfire-menu-bg"] }
 '.skin-tree-button:focus-visible' = { on = ["--color-xfire-titlebar-start", "--color-xfire-titlebar-end", "--color-xfire-bg-dark"] }
 # The reflowed window's controls (ADR 0024): on the pack's ground.
 '.skin-reflow [data-skin-node]:focus-visible' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-secondary"] }
@@ -767,7 +769,6 @@
 '.notification-item-read' = { dims = [".notification-title", ".notification-body", ".notification-time"] }
 '.event-card-cancelled' = { dims = [".event-card-title", ".event-card-description", ".event-card-meta"] }
 '.thread-archived' = { dims = [".thread-list-item-name", ".thread-list-item-meta"] }
-'.context-menu-icon' = { dims = [".context-menu-item", ".context-menu-item-danger"], graphic = true }
 '.buddy-voice-icon' = { dims = ["body"], graphic = true }
 '.emoji-picker-tab' = { dims = ["body"], graphic = true }
 '.loading-button-spinner' = { dims = [".form-btn-primary", ".form-btn-secondary"], graphic = true }

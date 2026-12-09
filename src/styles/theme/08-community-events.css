@@ -59,12 +59,6 @@
   }
 
   /* Context menu icon */
-  .context-menu-icon {
-    font-size: 12px;
-    margin-right: 6px;
-    opacity: 0.7;
-  }
-
   /* Toast notifications */
   .toast-container {
     display: flex;
@@ -238,66 +232,6 @@
   .menu-bar-item[data-expanded] {
     background: color-mix(in srgb, var(--color-xfire-overlay) 12%, transparent);
     color: var(--color-xfire-text);
-  }
-
-  .menu-dropdown {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    min-width: 160px;
-    background: var(--color-xfire-bg-panel);
-    border: 1px solid var(--color-xfire-border);
-    border-radius: 4px;
-    box-shadow: var(--shadow-elevated);
-    z-index: var(--z-context-menu);
-    padding: 4px 0;
-  }
-
-  .menu-dropdown-item {
-    padding: 5px 14px;
-    font-size: 11px;
-    color: var(--color-xfire-text);
-    cursor: pointer;
-    font-family: var(--font-family-xfire);
-    transition: background var(--motion-duration-fast);
-  }
-
-  .menu-dropdown-item:hover {
-    background: color-mix(in srgb, var(--color-xfire-accent) 25%, transparent);
-  }
-
-
-  .menu-submenu-trigger {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    column-gap: 12px;
-  }
-
-  .menu-submenu-trigger::after {
-    content: "";
-    width: 0;
-    height: 0;
-    border-block: 4px solid transparent;
-    border-inline-start: 4px solid currentcolor;
-  }
-
-  .menu-dropdown-item-disabled {
-    color: var(--color-xfire-text-dim);
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .menu-dropdown-item-disabled:hover {
-    background: transparent;
-  }
-
-  .menu-dropdown-item-danger {
-    color: var(--color-xfire-danger-text);
-  }
-
-  .menu-dropdown-item-danger:hover {
-    background: color-mix(in srgb, var(--color-xfire-busy) 12%, transparent);
   }
 
   /* Identity bar two-row layout */

@@ -21,8 +21,6 @@ import { shownSkin } from "../../hooks/useSkin";
 import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
-  MenuEntry,
-  MenuItem,
   ShellNode,
   SkinAction,
   SkinShell,
@@ -66,7 +64,14 @@ import {
   type TreeState,
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
-import { buttonName, hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
+import {
+  buttonName,
+  hostMenuName,
+  LabelsAbove,
+  shellMenus,
+  TreeCtx,
+  useTree,
+} from "./tree_context";
 import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
 import { treeRunner } from "./tree_runner";
@@ -281,7 +286,7 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
     const m = rightMenu(n());
     return m && tree.menus(m).length > 0 ? m : undefined;
   };
-  const runItem = (item: MenuItem): void => tree.run(n().id, item.run);
+  const runItem = (action: SkinAction): void => tree.run(n().id, action);
 
   return (
     <Switch
@@ -299,7 +304,6 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
             name={hostMenuName(n(), press())}
             items={tree.menus(menu())}
             run={runItem}
-            refusal={tree.actionRefusal}
           >
             {children()}
           </PackMenu>
@@ -312,7 +316,6 @@ const SkinNodeView: Component<{ node: ShellNode }> = (props) => {
             name={n().menuNames?.[menu()]}
             items={tree.menus(menu())}
             run={runItem}
-            refusal={tree.actionRefusal}
           >
             {children()}
           </PackContextMenu>
@@ -503,8 +506,6 @@ const SkinTreeWindow: Component<{
   // The operations the Host hands back that act on this tree.
   onCleanup(registerShellRunner(treeRunner(treeOp, () => setNameEdits((c) => c + 1))));
 
-  const menus = (menu: EngineMenu): MenuEntry[] =>
-    props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
   const parent = createMemo(() => parents(props.shell.root));
   const flow = createMemo(() => {
     const reflow = props.shell.reflow;
@@ -535,7 +536,7 @@ const SkinTreeWindow: Component<{
         get parent() {
           return parent();
         },
-        menus,
+        menus: shellMenus(() => props.shell, actionRefusal),
         run,
         actionRefusal,
         nameEdits,

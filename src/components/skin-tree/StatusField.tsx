@@ -9,6 +9,7 @@ import {
   trackNetworkStatus,
 } from "../../stores/network.store";
 import { returnFocusToTrigger } from "../../utils/dialog_focus";
+import { MENU_FIT } from "../menu/menu_place";
 import StatusDot from "../status/StatusDot";
 import { handleSelectStatus, statusOptions } from "../status/StatusPicker";
 
@@ -80,7 +81,7 @@ export const StatusList: Component<{ attrs: Record<string, unknown>; children: J
   // Closing the list puts focus back on the arrow, its ring a keyboard user's only.
   const back = returnFocusToTrigger();
   return (
-    <DropdownMenu placement="bottom-end">
+    <DropdownMenu placement="bottom-end" {...MENU_FIT}>
       <DropdownMenu.Trigger
         ref={back.trigger}
         class="skin-status-list"
@@ -91,17 +92,20 @@ export const StatusList: Component<{ attrs: Record<string, unknown>; children: J
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          class="context-menu status-picker-dropdown"
+          class="context-menu menu-panel status-picker-dropdown"
           onCloseAutoFocus={back.onCloseAutoFocus}
         >
           <DropdownMenu.RadioGroup value={authState.status} onChange={handleSelectStatus}>
             <For each={statusOptions}>
               {(option) => (
                 <DropdownMenu.RadioItem
-                  class="context-menu-item"
+                  class="context-menu-item menu-row"
                   value={option.value}
                   closeOnSelect
                 >
+                  <span class="menu-row-mark" aria-hidden="true">
+                    <DropdownMenu.ItemIndicator class="menu-mark menu-mark-radio" />
+                  </span>
                   <StatusDot status={option.value} />
                   <span class="status-picker-label">{option.label}</span>
                 </DropdownMenu.RadioItem>

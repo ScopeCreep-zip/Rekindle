@@ -6,6 +6,7 @@
     "popup-*"
   ],
   "permissions": [
+    "core:window:allow-set-always-on-top",
     "core:window:allow-start-resize-dragging",
     "allow-activity-list",
     "allow-add-favourite-server",

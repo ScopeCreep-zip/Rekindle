@@ -1,11 +1,13 @@
 import { createContext, type JSX, useContext } from "solid-js";
+import { bindMenu, type MenuNode } from "../../ipc/commands/dto_skin_menu";
 import type {
   EngineMenu,
-  MenuEntry,
   ReflowNode,
   ShellNode,
   SkinAction,
+  SkinShell,
 } from "../../ipc/commands/dto_skin_tree";
+import { skinSignals } from "../../stores/skin-signals.store";
 import type { TreeState } from "./signalEffects";
 import type { TreePieces } from "./tree_pieces";
 
@@ -22,7 +24,8 @@ export interface Tree {
   state: TreeState;
   /** Each node's parent, for a control group's pages. */
   parent: Map<string, ShellNode>;
-  menus: (menu: EngineMenu) => MenuEntry[];
+  /** One engine menu's tree (`dto_skin_menu.ts`): the Host's, or built from its flat rows. */
+  menus: (menu: EngineMenu) => MenuNode[];
   /** Run one trigger's action for a node: a tree operation here, anything
    *  else through the dispatcher. */
   run: (node: string, action: SkinAction) => void;
@@ -39,6 +42,24 @@ export interface Tree {
 }
 
 export const TreeCtx = createContext<Tree>();
+
+/** Bind the Host's menu tree to the active window's live values and refusals. */
+export const shellMenus =
+  (shell: () => SkinShell, actionRefusal: (action: SkinAction) => string | undefined) =>
+  (menu: EngineMenu): MenuNode[] => {
+    const signals = skinSignals();
+    const registry = shell().menus;
+    const menus =
+      signals?.menu?.target?.kind === "group" && registry.group ? registry.group : registry.menus;
+    const nodes = menus.find((entry) => entry.menu === menu)?.nodes ?? [];
+    return bindMenu(
+      nodes,
+      signals?.menu,
+      (capability) =>
+        signals?.cannot.includes(capability) ? signals.disabledReasons[capability] : undefined,
+      actionRefusal
+    );
+  };
 
 export function useTree(): Tree {
   const ctx = useContext(TreeCtx);
@@ -66,6 +87,7 @@ export function buttonName(
   return (
     hostMenuName(node, press) ??
     node.label?.text ??
+    node.name ??
     tree.served()?.get(node.id)?.label ??
     (node.disabledReason !== undefined
       ? node.children?.find((child) => child.label)?.label?.text

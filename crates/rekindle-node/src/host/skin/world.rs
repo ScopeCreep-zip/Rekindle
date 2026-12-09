@@ -26,18 +26,38 @@ pub(crate) async fn load_world(ctx: &DaemonContext) -> SkinWorld {
         world.communities = session.communities.len();
     }
     world.community_views = super::community::load(ctx, None).await;
-    world.own_game = ctx.own_presence.view().game.map(|g| g.game_id);
+    let own = ctx.own_presence.view();
+    world.own_game = own.game.map(|g| g.game_id);
+    world.status = Some(own.status);
     world.records_held = ctx.friend_stores.own_records.get()
         == rekindle_transport::operations::friend::OwnRecordsStage::Held;
+    match super::serve::resolved(ctx).await {
+        Ok(skin) => world.skin = Some(skin),
+        Err(error) => tracing::warn!(?error, "skin signals: skin choice unread"),
+    }
     let (Ok(db), Ok(owner)) = (ctx.require_db(), ctx.require_owner()) else {
         return world;
     };
     let now = ctx.clock.now_ms_i64();
     let read = db
         .call(move |conn| {
+            use rekindle_db::repo::skins;
             use rekindle_db::repo::{
                 favourite_servers, group_dm_invites, group_dms, group_lobby, transfers,
             };
+            let library: Vec<(String, String)> = skins::list(conn, &owner)?
+                .into_iter()
+                .map(|row| {
+                    let name = serde_json::from_str::<serde_json::Value>(&row.manifest_json)
+                        .ok()
+                        .and_then(|m| m.get("name")?.as_str().map(str::to_owned))
+                        .unwrap_or_default();
+                    (
+                        format!("{}{}", super::ids::PKG, row.hash),
+                        rekindle_skin::skin_tree::brand::name(&name),
+                    )
+                })
+                .collect();
             let favourites = favourite_servers::list(conn, &owner)?;
             let groups = group_dms::list(conn, &owner)?;
             let invites = group_dm_invites::list(conn, &owner, now)?;
@@ -77,11 +97,12 @@ pub(crate) async fn load_world(ctx: &DaemonContext) -> SkinWorld {
                 .into_iter()
                 .map(|t| (t.attachment_id.clone(), t))
                 .collect();
-            Ok((favourites, groups, attached, transfers))
+            Ok((favourites, groups, attached, transfers, library))
         })
         .await;
     match read {
-        Ok((favourites, groups, attached, transfers)) => {
+        Ok((favourites, groups, attached, transfers, library)) => {
+            world.library = library;
             world.favourites = favourites;
             world.groups = groups;
             world.attached = attached;

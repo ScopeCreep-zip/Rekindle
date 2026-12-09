@@ -234,6 +234,13 @@ fn sync() -> Vec<Sample> {
                     )]
                     .into(),
                     community_action_refusal: None,
+                    menu: rekindle_types::dto::skin_menu_node::MenuLive {
+                        checked: [("alwaysOnTop".to_owned(), true)].into(),
+                        target: Some(rekindle_types::dto::skin_menu_node::MenuTarget::Friend {
+                            key: "bobkey".into(),
+                        }),
+                        ..Default::default()
+                    },
                 },
             },
         ),

@@ -1,6 +1,8 @@
 import { type Component, createSignal, For, type JSX, Show } from "solid-js";
 import { handleRenameFriendGroup } from "../../actions/buddy.actions";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import type { Friend } from "../../stores/friends.store";
+import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
 import BuddyItem from "./BuddyItem";
 
 interface BuddyGroupProps {
@@ -57,11 +59,34 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
     }
   }
 
-  function handleGroupContextMenu(e: MouseEvent): void {
-    e.preventDefault();
-    if (props.groupId === null) return;
-    setRenameValue(props.name);
-    setRenaming(true);
+  /** The header's menu (plan item 14 (c)): fold or unfold, and rename our
+   *  own group; the default group and the request list are not ours to
+   *  rename, said in the item's words. */
+  function groupMenu(): MenuNode<Handler>[] {
+    const target = { kind: "group" as const, id: String(props.groupId ?? props.name) };
+    return [
+      {
+        kind: "action",
+        id: "group.fold",
+        label: collapsed() ? "Expand Group" : "Collapse Group",
+        target,
+        run: handleToggle,
+      },
+      {
+        kind: "action",
+        id: "group.rename",
+        label: "Rename Group…",
+        refusal:
+          props.groupId === null
+            ? "This list is Rekindle's own; only your groups can be renamed."
+            : null,
+        target,
+        run: () => {
+          setRenameValue(props.name);
+          setRenaming(true);
+        },
+      },
+    ];
   }
 
   async function commitRename(): Promise<void> {
@@ -145,22 +170,23 @@ const BuddyGroup: Component<BuddyGroupProps> = (props) => {
           </div>
         }
       >
-        <div
-          class="buddy-group-header"
-          classList={{ "buddy-group-header-selected": !!props.groupSelected }}
-          role="treeitem"
-          tabIndex={-1}
-          aria-level={1}
-          aria-expanded={!collapsed()}
-          aria-selected={!!props.groupSelected}
-          onClick={activateHeader}
-          onKeyDown={handleHeaderKeyDown}
-          onContextMenu={handleGroupContextMenu}
-        >
-          <span class="buddy-group-disclosure" aria-hidden="true" />
-          <span class="buddy-group-name">{props.name}</span>
-          <span class="buddy-group-count">({props.friends.length})</span>
-        </div>
+        <RowMenu nodes={groupMenu()} run={callHandler} label={`${props.name} group`}>
+          <div
+            class="buddy-group-header"
+            classList={{ "buddy-group-header-selected": !!props.groupSelected }}
+            role="treeitem"
+            tabIndex={-1}
+            aria-level={1}
+            aria-expanded={!collapsed()}
+            aria-selected={!!props.groupSelected}
+            onClick={activateHeader}
+            onKeyDown={handleHeaderKeyDown}
+          >
+            <span class="buddy-group-disclosure" aria-hidden="true" />
+            <span class="buddy-group-name">{props.name}</span>
+            <span class="buddy-group-count">({props.friends.length})</span>
+          </div>
+        </RowMenu>
       </Show>
       <Show when={!collapsed()}>
         <Show when={isPendingGroup()} fallback={<For each={ordered()}>{renderBuddy}</For>}>

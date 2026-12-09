@@ -84,6 +84,9 @@ export type SkinTokenId =
   | "chat.peer.link"
   | "menubar.bg"
   | "menubar.text"
+  | "menu.bg"
+  | "menu.text"
+  | "menu.text-disabled"
   | "progress.bg"
   | "progress.fill"
   | "progress.outline"
@@ -206,6 +209,9 @@ const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "chat.peer.link": "--color-xfire-chat-peer-link",
   "menubar.bg": "--color-xfire-menubar-bg",
   "menubar.text": "--color-xfire-menubar-text",
+  "menu.bg": "--color-xfire-menu-bg",
+  "menu.text": "--color-xfire-menu-text",
+  "menu.text-disabled": "--color-xfire-menu-text-disabled",
   "progress.bg": "--color-xfire-progress-bg",
   "progress.fill": "--color-xfire-progress-fill",
   "progress.outline": "--color-xfire-progress-outline",

@@ -1,8 +1,11 @@
-import { ContextMenu } from "@kobalte/core/context-menu";
 import { Menubar } from "@kobalte/core/menubar";
-import { type Component, createContext, For, type JSX, Show, useContext } from "solid-js";
-import type { EngineMenu, MenuEntry, MenuItem } from "../../ipc/commands/dto_skin_tree";
+import { type Component, createContext, type JSX, Show, useContext } from "solid-js";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
+import type { EngineMenu, SkinAction } from "../../ipc/commands/dto_skin_tree";
 import { returnFocusToTrigger } from "../../utils/dialog_focus";
+import { BAR_LOOK, MenuEntries } from "../menu/MenuEntries";
+import { MENU_FIT } from "../menu/menu_place";
+import { RowMenu } from "../menu/RowMenu";
 
 /** Whether a menu sits inside the pack's menu bar (one Kobalte `Menubar`,
  *  so hover moves between open menus). */
@@ -17,59 +20,19 @@ export const PackMenuBar: Component<{ attrs: Record<string, unknown>; children: 
   </Menubar>
 );
 
-interface MenuEntriesProps {
-  parts: Pick<
-    typeof Menubar,
-    "Item" | "Portal" | "Separator" | "Sub" | "SubContent" | "SubTrigger"
-  >;
-  panelClass: string;
-  itemClass: string;
-  items: MenuEntry[];
-  run: (item: MenuItem) => void;
-  refusal: (action: MenuItem["run"]) => string | undefined;
-}
-
-/** Render the Host's tree using the primitives of the menu that owns it. */
-const MenuEntries: Component<MenuEntriesProps> = (props) => {
-  const { Item, Portal, Separator, Sub, SubContent, SubTrigger } = props.parts;
-  return (
-    <For each={props.items}>
-      {(entry) => (
-        <>
-          <Show when={entry.apart}>
-            <Separator class="menu-dropdown-separator" />
-          </Show>
-          {"items" in entry ? (
-            <Sub>
-              <SubTrigger class={`${props.itemClass} menu-submenu-trigger`}>
-                {entry.label}
-              </SubTrigger>
-              <Portal>
-                <SubContent class={props.panelClass}>
-                  <MenuEntries {...props} items={entry.items} />
-                </SubContent>
-              </Portal>
-            </Sub>
-          ) : (
-            <Item
-              classList={{
-                [props.itemClass]: true,
-                "menu-dropdown-item-danger": entry.danger,
-                "menu-dropdown-item-disabled": props.refusal(entry.run) !== undefined,
-              }}
-              disabled={props.refusal(entry.run) !== undefined}
-              aria-description={props.refusal(entry.run)}
-              title={props.refusal(entry.run)}
-              onSelect={() => props.run(entry)}
-            >
-              {entry.label}
-            </Item>
-          )}
-        </>
-      )}
-    </For>
-  );
-};
+/** The served items of one engine menu (the Host's `MenuRegistry`), each
+ *  run through the window's dispatcher. */
+const BarItems: Component<{
+  items: MenuNode[];
+  run: (action: SkinAction) => void;
+  onCloseAutoFocus: (e: Event) => void;
+}> = (props) => (
+  <Menubar.Portal>
+    <Menubar.Content class="menu-dropdown menu-panel" onCloseAutoFocus={props.onCloseAutoFocus}>
+      <MenuEntries nodes={props.items} run={props.run} look={BAR_LOOK} />
+    </Menubar.Content>
+  </Menubar.Portal>
+);
 
 interface MenuProps {
   attrs: Record<string, unknown>;
@@ -80,10 +43,8 @@ interface MenuProps {
    * label (NodeLabelView), served separately.
    */
   name: string | undefined;
-  items: MenuEntry[];
-  run: (item: MenuItem) => void;
-  /** The Host's reason an item's action is refused now (membership ended), if any. */
-  refusal: (action: MenuItem["run"]) => string | undefined;
+  items: MenuNode[];
+  run: (action: SkinAction) => void;
   children: JSX.Element;
 }
 
@@ -91,7 +52,7 @@ const Menu: Component<MenuProps> = (props) => {
   // Closing the menu puts focus back on its title, its ring a keyboard user's only.
   const back = returnFocusToTrigger();
   return (
-    <Menubar.Menu>
+    <Menubar.Menu {...MENU_FIT}>
       <Menubar.Trigger
         ref={back.trigger}
         class="skin-menu"
@@ -100,18 +61,7 @@ const Menu: Component<MenuProps> = (props) => {
       >
         {props.children}
       </Menubar.Trigger>
-      <Menubar.Portal>
-        <Menubar.Content class="menu-dropdown" onCloseAutoFocus={back.onCloseAutoFocus}>
-          <MenuEntries
-            parts={Menubar}
-            panelClass="menu-dropdown"
-            itemClass="menu-dropdown-item"
-            items={props.items}
-            run={props.run}
-            refusal={props.refusal}
-          />
-        </Menubar.Content>
-      </Menubar.Portal>
+      <BarItems items={props.items} run={props.run} onCloseAutoFocus={back.onCloseAutoFocus} />
     </Menubar.Menu>
   );
 };
@@ -133,30 +83,10 @@ export const PackMenu: Component<MenuProps> = (props) => (
 
 /** A node the pack opens a menu on with a right-click (`ContextMenu<Name>`,
  *  XGlow's right-click `MenuTool`): the node itself is the trigger. */
-export const PackContextMenu: Component<Omit<MenuProps, "menu">> = (props) => {
-  const back = returnFocusToTrigger();
-  return (
-    <ContextMenu>
-      <ContextMenu.Trigger ref={back.trigger} as="div" {...props.attrs}>
-        {props.children}
-      </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        {/* The menu's own name; the trigger keeps its primary action's. */}
-        <ContextMenu.Content
-          class="context-menu"
-          aria-label={props.name}
-          onCloseAutoFocus={back.onCloseAutoFocus}
-        >
-          <MenuEntries
-            parts={ContextMenu}
-            panelClass="context-menu"
-            itemClass="context-menu-item"
-            items={props.items}
-            run={props.run}
-            refusal={props.refusal}
-          />
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
-    </ContextMenu>
-  );
-};
+export const PackContextMenu: Component<Omit<MenuProps, "menu">> = (props) => (
+  // The menu's own name; the trigger keeps its primary action's. RowMenu
+  // puts focus back on the node when the menu closes.
+  <RowMenu attrs={props.attrs} nodes={props.items} run={props.run} label={props.name}>
+    {props.children}
+  </RowMenu>
+);

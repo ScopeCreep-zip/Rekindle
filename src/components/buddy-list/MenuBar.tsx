@@ -7,6 +7,7 @@ import {
   openSettingsTab,
 } from "../../actions/app_menu.actions";
 import { setBuddyListUI } from "../../stores/buddylist-ui.store";
+import { MENU_FIT } from "../menu/menu_place";
 
 /**
  * Plan GC4 (live, once): the Rekindle menu's dropdown did not show right
@@ -34,7 +35,7 @@ function menuDebug(menu: string, what: string): void {
 const MenuBar: Component = () => {
   return (
     <Menubar class="menu-bar">
-      <Menubar.Menu onOpenChange={(o) => menuDebug("Rekindle", o ? "open" : "close")}>
+      <Menubar.Menu {...MENU_FIT} onOpenChange={(o) => menuDebug("Rekindle", o ? "open" : "close")}>
         <Menubar.Trigger
           class="menu-bar-item"
           onPointerDown={() => menuDebug("Rekindle", "pointerdown")}
@@ -79,7 +80,7 @@ const MenuBar: Component = () => {
       </Menubar.Menu>
 
       {/* Wave 12 W12.10 — group call entry point. */}
-      <Menubar.Menu onOpenChange={(o) => menuDebug("Calls", o ? "open" : "close")}>
+      <Menubar.Menu {...MENU_FIT} onOpenChange={(o) => menuDebug("Calls", o ? "open" : "close")}>
         <Menubar.Trigger
           class="menu-bar-item"
           onPointerDown={() => menuDebug("Calls", "pointerdown")}
@@ -98,7 +99,7 @@ const MenuBar: Component = () => {
         </Menubar.Portal>
       </Menubar.Menu>
 
-      <Menubar.Menu onOpenChange={(o) => menuDebug("Help", o ? "open" : "close")}>
+      <Menubar.Menu {...MENU_FIT} onOpenChange={(o) => menuDebug("Help", o ? "open" : "close")}>
         <Menubar.Trigger
           class="menu-bar-item"
           onPointerDown={() => menuDebug("Help", "pointerdown")}

@@ -1,4 +1,3 @@
-import { ContextMenu } from "@kobalte/core/context-menu";
 import { Popover } from "@kobalte/core/popover";
 import {
   type Component,
@@ -20,6 +19,7 @@ import {
 } from "../../actions/community.actions";
 import { useMembersOnScreen } from "../../hooks/useMembersOnScreen";
 import type { MemberGroup } from "../../ipc/commands/dto";
+import type { MenuNode } from "../../ipc/commands/dto_skin_menu";
 import {
   communityState,
   type Member,
@@ -30,6 +30,7 @@ import {
 import { focusAs, keyboardLast } from "../../utils/focus_visible";
 import { rovingList } from "../../utils/roving_list";
 import SkinGlyph from "../common/SkinGlyph";
+import { callHandler, type Handler, RowMenu } from "../menu/RowMenu";
 import StatusDot from "../status/StatusDot";
 import CommunityProfileEditor from "./CommunityProfileEditor";
 import MemberProfilePopup from "./MemberProfilePopup";
@@ -167,124 +168,109 @@ const MemberList: Component<MemberListProps> = (props) => {
     return heads;
   });
 
-  function memberMenu(member: Member): JSX.Element {
+  function memberMenu(member: Member): MenuNode<Handler>[] {
     // Never-hide: every action is drawn; one the Host would refuse for
     // this member is disabled with its reason (`member.moderation`: rank,
     // permission, self, not in a voice channel), never a rank compared here.
-    // Every read is an accessor (MM1): the row outlives the Host's
+    // Read each time the menu draws (MM1): the row outlives the Host's
     // re-reads, so the menu follows the verdicts as they change.
-    const mod = () => member.moderation;
-    const voiceChannelId = () => memberVoiceChannelId(member);
+    const mod = member.moderation;
+    const voiceChannelId = memberVoiceChannelId(member);
+    const key = member.pseudonymKey;
+    const target = { kind: "member" as const, communityId: props.communityId, pseudonymKey: key };
+    const blockedNow = blocked().has(key.toLowerCase());
+    // Grouped as the room menus were (menu audit §4): roles and timeout,
+    // voice, moderation, then our own block.
+    return [
+      {
+        kind: "action",
+        id: "member.roles",
+        label: "Roles…",
+        refusal: mod.manageRoles,
+        target,
+        run: () => props.onOpenRoles(key),
+      },
+      {
+        kind: "submenu",
+        id: "member.timeout",
+        label: "Timeout",
+        refusal: mod.timeout,
+        target,
+        items: TIMEOUT_PRESETS.map((t) => ({
+          kind: "action" as const,
+          id: `member.timeout.${t.seconds}`,
+          label: t.label,
+          target,
+          run: () => handleTimeoutMember(props.communityId, key, t.seconds, null),
+        })),
+      },
+      { kind: "separator", id: "member.sep.voice" },
+      {
+        kind: "action",
+        id: "member.mute",
+        label: "Server Mute",
+        refusal: mod.mute,
+        target,
+        // No known channel goes as null: the Host's refusal says why.
+        run: () => handleServerMuteMember(props.communityId, voiceChannelId, key, true),
+      },
+      {
+        kind: "action",
+        id: "member.deafen",
+        label: "Server Deafen",
+        refusal: mod.deafen,
+        target,
+        run: () => handleServerDeafenMember(props.communityId, voiceChannelId, key, true),
+      },
+      { kind: "separator", id: "member.sep.moderation" },
+      {
+        kind: "action",
+        id: "member.kick",
+        label: "Kick Member",
+        danger: true,
+        refusal: mod.kick,
+        target,
+        run: () => void handleRemoveCommunityMember(props.communityId, key),
+      },
+      {
+        kind: "action",
+        id: "member.ban",
+        label: "Ban Member",
+        danger: true,
+        refusal: mod.ban,
+        target,
+        run: () => void handleBanMember(props.communityId, key),
+      },
+      { kind: "separator", id: "member.sep.block" },
+      {
+        kind: "action",
+        id: "member.block",
+        label: blockedNow ? "Unblock" : "Block",
+        danger: true,
+        target,
+        run: () => void toggleBlock(key),
+      },
+    ];
+  }
 
-    return (
-      <ContextMenu.Portal>
-        <ContextMenu.Content class="context-menu">
-          {/* Never-hide: drawn always, disabled with this member's reason. */}
-          <ContextMenu.Item
-            class="context-menu-item"
-            data-menu-id="member.roles"
-            disabled={mod().manageRoles !== null}
-            title={mod().manageRoles ?? undefined}
-            onSelect={() => props.onOpenRoles(member.pseudonymKey)}
-          >
-            <SkinGlyph name="shield" class="context-menu-icon" />
-            Roles…
-          </ContextMenu.Item>
-
-          {/* Never-hide. */}
-          <ContextMenu.Sub>
-            <ContextMenu.SubTrigger
-              class="context-menu-item"
-              disabled={mod().timeout !== null}
-              title={mod().timeout ?? undefined}
-            >
-              <SkinGlyph name="timeout" class="context-menu-icon" />
-              Timeout
-            </ContextMenu.SubTrigger>
-            <ContextMenu.Portal>
-              <ContextMenu.SubContent class="context-menu">
-                <For each={TIMEOUT_PRESETS}>
-                  {(t) => (
-                    <ContextMenu.Item
-                      class="context-menu-item"
-                      onSelect={() =>
-                        handleTimeoutMember(props.communityId, member.pseudonymKey, t.seconds, null)
-                      }
-                    >
-                      {t.label}
-                    </ContextMenu.Item>
-                  )}
-                </For>
-              </ContextMenu.SubContent>
-            </ContextMenu.Portal>
-          </ContextMenu.Sub>
-
-          {/* Never-hide. */}
-          <ContextMenu.Item
-            class="context-menu-item"
-            disabled={mod().mute !== null}
-            title={mod().mute ?? undefined}
-            onSelect={() =>
-              // No known channel goes as null: the Host's refusal says why.
-              handleServerMuteMember(props.communityId, voiceChannelId(), member.pseudonymKey, true)
-            }
-          >
-            <SkinGlyph name="mic.off" class="context-menu-icon" />
-            Server Mute
-          </ContextMenu.Item>
-          {/* Never-hide. */}
-          <ContextMenu.Item
-            class="context-menu-item"
-            disabled={mod().deafen !== null}
-            title={mod().deafen ?? undefined}
-            onSelect={() =>
-              // No known channel goes as null: the Host's refusal says why.
-              handleServerDeafenMember(
-                props.communityId,
-                voiceChannelId(),
-                member.pseudonymKey,
-                true
-              )
-            }
-          >
-            <SkinGlyph name="speaker.off" class="context-menu-icon" />
-            Server Deafen
-          </ContextMenu.Item>
-
-          {/* Never-hide. */}
-          <ContextMenu.Item
-            class="context-menu-item context-menu-item-danger"
-            disabled={mod().kick !== null}
-            title={mod().kick ?? undefined}
-            onSelect={() =>
-              void handleRemoveCommunityMember(props.communityId, member.pseudonymKey)
-            }
-          >
-            <SkinGlyph name="account-remove" class="context-menu-icon" />
-            Kick Member
-          </ContextMenu.Item>
-
-          {/* Never-hide. */}
-          <ContextMenu.Item
-            class="context-menu-item context-menu-item-danger"
-            disabled={mod().ban !== null}
-            title={mod().ban ?? undefined}
-            onSelect={() => void handleBanMember(props.communityId, member.pseudonymKey)}
-          >
-            <SkinGlyph name="ban" class="context-menu-icon" />
-            Ban Member
-          </ContextMenu.Item>
-
-          <ContextMenu.Item
-            class="context-menu-item context-menu-item-danger"
-            onSelect={() => void toggleBlock(member.pseudonymKey)}
-          >
-            <SkinGlyph name="ban" class="context-menu-icon" />
-            {blocked().has(member.pseudonymKey.toLowerCase()) ? "Unblock" : "Block"}
-          </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
-    );
+  /** Our own row's menu: our community profile, then the roles we may
+   *  assign ourselves (the Host's verdict, as for any member). */
+  function selfMenu(member: Member): MenuNode<Handler>[] {
+    const [roles] = memberMenu(member);
+    return [
+      {
+        kind: "action",
+        id: "member.editProfile",
+        label: "Edit Community Profile…",
+        target: {
+          kind: "member",
+          communityId: props.communityId,
+          pseudonymKey: member.pseudonymKey,
+        },
+        run: () => editOwnProfile(member.pseudonymKey),
+      },
+      ...(roles ? [{ kind: "separator" as const, id: "member.sep.roles" }, roles] : []),
+    ];
   }
 
   function renderMember(member: Member): JSX.Element {
@@ -353,13 +339,16 @@ const MemberList: Component<MemberListProps> = (props) => {
       </Popover>
     );
 
+    // Our own row's menu edits our profile and roles; another member's
+    // carries the moderation items (plan item 14 (c)).
     return (
-      <Show when={!isSelf()} fallback={popover()}>
-        <ContextMenu>
-          <ContextMenu.Trigger as="div">{popover()}</ContextMenu.Trigger>
-          {memberMenu(member)}
-        </ContextMenu>
-      </Show>
+      <RowMenu
+        nodes={isSelf() ? selfMenu(member) : memberMenu(member)}
+        run={callHandler}
+        label={member.displayName}
+      >
+        {popover()}
+      </RowMenu>
     );
   }
 

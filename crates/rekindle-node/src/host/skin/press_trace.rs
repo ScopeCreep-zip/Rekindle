@@ -17,6 +17,8 @@ pub(crate) struct Press {
     window: String,
     node: String,
     action: String,
+    /// The action's declared outcome (`outcomes::outcome`).
+    declared: &'static str,
 }
 
 impl Press {
@@ -34,6 +36,7 @@ impl Press {
             window: window.clone(),
             node: node.clone(),
             action: kinds(serde_json::to_value(action).as_ref().ok()),
+            declared: super::outcomes::outcome(action).name(),
         })
     }
 
@@ -51,9 +54,10 @@ impl Press {
             &self.node
         };
         format!(
-            "skin action window={} node={node} action={} mapped={} outcome={outcome}",
+            "skin action window={} node={node} action={} declared={} mapped={} outcome={outcome}",
             self.window,
             self.action,
+            self.declared,
             mapped.unwrap_or("-"),
         )
     }

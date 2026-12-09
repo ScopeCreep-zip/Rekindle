@@ -119,52 +119,6 @@
     color: var(--color-xfire-text-status);
   }
 
-  /* Context menu */
-  .context-menu {
-    position: fixed;
-    z-index: var(--z-context-menu);
-    background: var(--color-xfire-bg-panel);
-    border: 1px solid var(--color-xfire-border);
-    border-radius: 0.25rem;
-    box-shadow: 0 10px 15px -3px color-mix(in srgb, var(--color-xfire-shadow) 30%, transparent);
-    padding: 4px 0;
-    min-width: 144px;
-  }
-
-  .context-menu-item {
-    padding: 4px 12px;
-    font-size: 12px;
-    color: var(--color-xfire-text);
-    cursor: pointer;
-  }
-
-  .context-menu-item:hover {
-    background: color-mix(in srgb, var(--color-xfire-accent) 30%, transparent);
-  }
-
-  .context-menu-item-danger {
-    color: var(--color-xfire-danger-text);
-  }
-
-  /* A menu item the Host says cannot run now stays listed, with why. */
-  .context-menu-item[data-disabled] {
-    color: var(--color-xfire-text-disabled);
-    cursor: default;
-  }
-  .context-menu-item[data-disabled]:hover {
-    background: transparent;
-  }
-  .context-menu-item-reason {
-    margin-left: 6px;
-    color: var(--color-xfire-text-disabled);
-  }
-
-  /* A danger item's hover is its own tint: the accent hover under red text
-   * reads 3.86:1 (plan E7.7.0b). */
-  .context-menu-item-danger:hover {
-    background: color-mix(in srgb, var(--color-xfire-busy) 12%, transparent);
-  }
-
   /* Login — must claim the flex-1 slot inside `.app-frame` so the
    * titlebar stays at the top instead of overflowing. `min-height: 0`
    * lets the inner content scroll if the form ever overflows. */

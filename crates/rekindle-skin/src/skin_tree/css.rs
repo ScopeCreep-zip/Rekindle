@@ -32,6 +32,9 @@ use super::span_css::{axis, target_len};
 use super::validate::{stack_z, text_sized};
 use crate::regions::css::href;
 
+/// A node's Down-state selector: pressed, or inside an open menu's title.
+pub(crate) const DOWN: &str = ":is(:active, [data-expanded], [data-expanded] *)";
+
 /// The roles the shell draws as an `<input>` in the node's box: the name
 /// while it is edited and the status line.
 const fn is_input(role: NodeRole) -> bool {
@@ -305,7 +308,10 @@ fn node(
             .filter_map(|(state, set)| {
                 let pseudo = match state {
                     RegionState::Hover => ":hover",
-                    RegionState::Down => ":active",
+                    // Pressed, or open: an open menu's title (and the parts
+                    // inside it) keeps its pressed art while its menu shows
+                    // (Kobalte's `data-expanded` on the trigger; finding F3).
+                    RegionState::Down => DOWN,
                     // The shell's `data-state="disabled"` (SkinTreeWindow.tsx),
                     // set for a refusal and for the pack's unfocused-window look
                     // alike; `aria-disabled` marks only a refusal (CR1, lead

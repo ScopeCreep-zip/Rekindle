@@ -90,5 +90,7 @@ pub(super) fn action_label(action: &SkinAction) -> &'static str {
         A::OpenCommunity => "Open community",
         A::LeaveCommunity => "Leave community",
         A::StartCommunity => "Start community",
+        A::AlwaysOnTop => "Always on top",
+        A::UseSkin(_) => "Use skin",
     }
 }

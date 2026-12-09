@@ -2480,6 +2480,17 @@
           },
           "disconnected": false,
           "focused": true,
+          "menu": {
+            "checked": {
+              "alwaysOnTop": true
+            },
+            "choices": {},
+            "selected": {},
+            "target": {
+              "key": "bobkey",
+              "kind": "friend"
+            }
+          },
           "newNotification": true,
           "talking": false,
           "userTyping": true,

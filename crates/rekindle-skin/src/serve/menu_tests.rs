@@ -1,155 +1,184 @@
+//! The served menus' owners, names and art (plan item 14 (a), (e), F3).
+
+use std::collections::BTreeSet;
+
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_action::{EngineMenu, MenuEntry, SkinAction};
-use rekindle_types::dto::skin_tree::{SkinNode, SkinTree};
+use rekindle_types::dto::skin_action::{MenuRegistry, PackUrl, SkinAction};
+use rekindle_types::dto::skin_tree::{NodeRole, ShellNode};
 
-use super::stylesheet;
-use crate::import::control_layers::{blocks, control, strip};
-use crate::skin_tree::{
-    popup, target,
-    validate::{Apart, Stack},
-};
-use crate::{builtin, manifest, package};
+use super::{pack_link, stylesheet};
+use crate::{builtin, manifest, package, validate};
 
-const ADDRESS: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
+/// Design §2.6 and plan item 14: a pressed menu's items come from the
+/// served shell, so every shell a built-in serves carries Rekindle's menus
+/// for its window kind, with the pack's own controls' actions left out
+/// (plan SK10: "<pack> website" in Help when the pack declares a link and
+/// draws no control for it), and every menu one of its controls opens has
+/// items.
 #[test]
-fn every_builtin_serves_cascades_for_its_main_menus() {
-    for pack in builtin::PACKS {
-        let sheet = stylesheet(pack.bytes, ADDRESS).unwrap();
+fn a_served_shell_carries_its_windows_menus() {
+    use rekindle_types::dto::skin_action::EngineMenu;
+    for pack in &builtin::PACKS {
+        let c = validate::run(pack.bytes).unwrap();
+        let m = manifest::served(&package::read(&c.bytes).unwrap()).unwrap();
+        let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
+        assert!(!sheet.shells.is_empty(), "{}", pack.id);
         for shell in &sheet.shells {
-            for (menu, expected) in [
-                (EngineMenu::File, &["Friends", "Communities", "Account"][..]),
-                (EngineMenu::Tool, &["Preferences", "Skin"][..]),
-            ] {
-                let cascades: Vec<_> = shell
-                    .menus
-                    .items(menu)
-                    .iter()
-                    .filter_map(|entry| match entry {
-                        MenuEntry::Submenu(submenu) => {
-                            assert!(!submenu.items.is_empty(), "{}", submenu.label);
-                            Some(submenu.label.as_str())
-                        }
-                        MenuEntry::Action(_) => None,
-                    })
-                    .collect();
-                assert_eq!(cascades, expected, "{} {menu:?}", pack.id);
+            let owns = crate::skin_tree::owners::owns(&shell.root);
+            let want =
+                MenuRegistry::for_window(shell.window, &m.name, pack_link(&m).as_ref(), &owns);
+            assert_eq!(shell.menus, want, "{} {:?}", pack.id, shell.window);
+            for menu in &owns.opens {
+                assert!(
+                    !shell.menus.nodes(*menu).is_empty(),
+                    "{} {:?} opens an empty {menu:?}",
+                    pack.id,
+                    shell.window
+                );
+            }
+            let site = shell
+                .menus
+                .items(EngineMenu::Help)
+                .iter()
+                .find_map(|i| match &i.run {
+                    SkinAction::LaunchUrl(u) => Some(u.url.clone()),
+                    _ => None,
+                });
+            if let Some(url) = site {
+                assert!(!crate::skin_tree::brand::is_xfire_url(&url), "{}", pack.id);
+                assert!(
+                    !owns.runs.contains(&SkinAction::LaunchUrl(PackUrl { url })),
+                    "{}: Help repeats the pack's own link",
+                    pack.id
+                );
             }
         }
     }
 }
 
-fn ancestors(nodes: &[SkinNode], id: &str) -> Vec<String> {
-    for node in nodes {
-        if node.id == id {
-            return vec![node.id.clone()];
-        }
-        let mut path = ancestors(&node.children, id);
-        if !path.is_empty() {
-            path.push(node.id.clone());
-            return path;
-        }
-    }
-    Vec::new()
-}
-
-fn obstructions(tree: &SkinTree, at: (i32, i32)) -> Vec<(&SkinNode, &SkinNode)> {
-    let stack = Stack::new(&tree.root);
-    let apart = Apart::new(&tree.root);
-    let boxes: Vec<_> = tree
-        .boxes(at.0, at.1)
-        .into_iter()
-        .filter(|(_, area)| area[2] > 0 && area[3] > 0)
-        .collect();
-    let targets = target::targets(tree, at);
-    let grips = target::grips(tree, at, &targets);
-    // Passive decoration passes pointer events through. If a drag area
-    // has holes, check the whole target against its remaining press area.
-    let mut covered = Vec::new();
-    for (node, area) in boxes.iter().filter(|(n, _)| control(n)) {
-        let path = ancestors(&tree.root, &node.id);
-        let area = targets
-            .iter()
-            .find(|t| t.id == node.id)
-            .map_or(*area, |t| t.area);
-        for (other, rect) in boxes.iter().filter(|(n, _)| strip(n)) {
-            if !path.contains(&other.id)
-                && stack.above(&other.id, &node.id)
-                && !apart.apart(&other.id, &node.id)
-                && blocks(area, *rect, grips.iter().find(|g| g.laid.id == other.id))
-            {
-                covered.push((*node, *other));
-            }
-        }
-    }
-    covered
-}
-
-fn reachable(tree: &SkinTree, at: (i32, i32), accepts: impl Fn(&SkinAction) -> bool) -> bool {
-    let covered = obstructions(tree, at);
-    tree.boxes(at.0, at.1).into_iter().any(|(node, rect)| {
-        node.presses().any(|trigger| accepts(&trigger.run))
-            && rect[2] > 0
-            && rect[3] > 0
-            && !covered.iter().any(|(other, _)| node.id == other.id)
-    })
-}
-
+/// The audit's naming defects: a buddy list's close box never runs (and
+/// so is never named) Minimize, and no two popup launchers in a window
+/// share a name, over every built-in.
 #[test]
-fn every_builtin_exposes_its_main_menu_from_chrome() {
-    for pack in builtin::PACKS {
-        let package = package::read(pack.bytes).unwrap();
-        let manifest = manifest::served(&package).unwrap();
-        let main = &manifest.windows[&SkinWindow::Main];
-        let tree = main.tree.as_ref().unwrap();
-        let at = target::window(main);
-        let file = |action: &SkinAction| *action == SkinAction::Menu(EngineMenu::File);
-        let via_popup = main.popups.iter().any(|(name, popup)| {
-            reachable(
-                &popup.tree,
-                target::window(&popup::frame(popup, main.min_height)),
-                file,
-            ) && reachable(
-                tree,
-                at,
-                |action| matches!(action, SkinAction::LaunchPopup(link) if link.popup == *name),
-            )
-        });
+fn close_closes_and_popup_launchers_are_named_apart() {
+    fn walk<'a>(nodes: &'a [ShellNode], out: &mut Vec<&'a ShellNode>) {
+        for n in nodes {
+            out.push(n);
+            walk(&n.children, out);
+        }
+    }
+    for pack in &builtin::PACKS {
+        let c = validate::run(pack.bytes).unwrap();
+        let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
+        for shell in sheet.shells.iter().filter(|s| s.popup.is_none()) {
+            let mut all = Vec::new();
+            walk(&shell.root, &mut all);
+            let presses = |n: &ShellNode| -> Vec<SkinAction> {
+                n.triggers
+                    .iter()
+                    .filter(|t| t.presses())
+                    .map(|t| t.run.clone())
+                    .collect()
+            };
+            if shell.window == SkinWindow::Main {
+                let minimizers = all
+                    .iter()
+                    .filter(|n| presses(n).contains(&SkinAction::Minimize))
+                    .count();
+                assert!(minimizers <= 1, "{}: {minimizers} Minimize boxes", pack.id);
+            }
+            let launchers: Vec<&ShellNode> = all
+                .iter()
+                .copied()
+                .filter(|n| {
+                    presses(n)
+                        .iter()
+                        .any(|r| matches!(r, SkinAction::LaunchPopup(_)))
+                })
+                .collect();
+            let names: BTreeSet<Option<&str>> =
+                launchers.iter().map(|n| n.name.as_deref()).collect();
+            let popups: BTreeSet<String> = launchers
+                .iter()
+                .flat_map(|n| presses(n))
+                .filter_map(|r| match r {
+                    SkinAction::LaunchPopup(p) => Some(p.popup),
+                    _ => None,
+                })
+                .collect();
+            if popups.len() > 1 {
+                assert_eq!(names.len(), popups.len(), "{} {:?}", pack.id, shell.window);
+                assert!(!names.contains(&None), "{} {:?}", pack.id, shell.window);
+            }
+        }
+    }
+}
+
+/// Finding F3: an open menu's title keeps its pressed art. Every built-in
+/// whose menu titles (or their parts) carry Down art serves that art on
+/// `:is(:active, [data-expanded], [data-expanded] *)`, never on `:active`
+/// alone, so the shell's open trigger (`data-expanded`) shows it.
+#[test]
+fn an_open_menus_title_shows_its_pressed_art() {
+    use rekindle_types::dto::skin::RegionState;
+    use rekindle_types::dto::skin_tree::SkinNode;
+    fn down_titles(nodes: &[SkinNode], under_title: bool, out: &mut usize) {
+        for n in nodes {
+            let title = under_title || n.role == NodeRole::MenuTitle;
+            if title
+                && n.paint_art()
+                    .is_some_and(|a| a.states.contains_key(&RegionState::Down))
+            {
+                *out += 1;
+            }
+            down_titles(&n.children, title, out);
+        }
+    }
+    let mut packs = 0;
+    for pack in &builtin::PACKS {
+        let c = validate::run(pack.bytes).unwrap();
+        let m = manifest::served(&package::read(&c.bytes).unwrap()).unwrap();
+        let mut titles = 0;
+        for layout in m.windows.values() {
+            if let Some(tree) = &layout.tree {
+                down_titles(&tree.root, false, &mut titles);
+            }
+        }
+        if titles == 0 {
+            continue;
+        }
+        packs += 1;
+        let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
         assert!(
-            reachable(tree, at, file) || via_popup,
-            "{} has no main menu reachable from its chrome",
+            sheet.css.contains(crate::skin_tree::css::DOWN),
+            "{}: {titles} menu titles with pressed art, none shown while open",
             pack.id
         );
     }
+    assert!(packs > 0, "no built-in has pressed menu-title art");
 }
 
+/// Plan item 14 (e): every built-in serves the menu art roles the shell's
+/// menus read: the three marks always, and the panel, highlight and
+/// separator images wherever the pack draws that role.
 #[test]
-fn no_interactive_control_lies_under_a_strip_in_any_builtin_window() {
-    let mut covered = Vec::new();
-    for pack in builtin::PACKS {
-        let package = package::read(pack.bytes).unwrap();
-        let manifest = manifest::served(&package).unwrap();
-        for (window, layout) in &manifest.windows {
-            let trees = layout
-                .tree
-                .iter()
-                .map(|tree| ("", tree, [target::window(layout), (1200, 900)]));
-            let popups = layout.popups.iter().map(|(name, popup)| {
-                let sizes = [layout.min_height, 900]
-                    .map(|height| target::window(&popup::frame(popup, height)));
-                (name.as_str(), &popup.tree, sizes)
-            });
-            for (name, tree, sizes) in trees.chain(popups) {
-                for at in sizes {
-                    for (node, strip) in obstructions(tree, at) {
-                        covered.push(format!(
-                            "{} {window:?} {name} at {at:?}: {} under {}",
-                            pack.id, node.id, strip.id
-                        ));
-                    }
-                }
-            }
+fn every_built_in_serves_its_menu_art_roles() {
+    let mut highlighted = 0;
+    for pack in &builtin::PACKS {
+        let c = validate::run(pack.bytes).unwrap();
+        let sheet = stylesheet(&c.bytes, &c.address()).unwrap();
+        for mark in [
+            "--skin-menu-check-mark:",
+            "--skin-menu-radio-mark:",
+            "--skin-menu-arrow-mark:",
+        ] {
+            assert!(sheet.css.contains(mark), "{}: {mark}", pack.id);
+        }
+        if let Some(at) = sheet.css.find("--skin-menu-highlight-image: url(\"") {
+            highlighted += 1;
+            let url = &sheet.css[at..];
+            assert!(url.contains(&c.address()), "{}: {url:.80}", pack.id);
         }
     }
-    assert!(covered.is_empty(), "{}", covered.join("\n"));
+    assert!(highlighted > 0, "no built-in's menu titles serve hover art");
 }

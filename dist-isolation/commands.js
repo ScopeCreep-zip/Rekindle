@@ -205,6 +205,7 @@ const REKINDLE_ISOLATION_COMMANDS = Object.freeze([
   "plugin:window|hide",
   "plugin:window|internal_toggle_maximize",
   "plugin:window|minimize",
+  "plugin:window|set_always_on_top",
   "plugin:window|start_dragging",
   "plugin:window|start_resize_dragging",
   "plugin:window|toggle_maximize",

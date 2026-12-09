@@ -354,13 +354,6 @@
     white-space: nowrap;
   }
 
-  .context-menu-separator,
-  .menu-dropdown-separator {
-    background: color-mix(in srgb, var(--color-xfire-offline) 20%, transparent);
-    height: 1px;
-    margin: 4px 0;
-  }
-
   .role-picker-item {
     color: var(--color-xfire-text);
     cursor: pointer;

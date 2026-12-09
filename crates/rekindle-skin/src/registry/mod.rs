@@ -45,7 +45,7 @@ const BASE_AND_TITLE: [TokenEntry; table::BASE.len() + 2] =
 pub static ENTRIES: &[TokenEntry] = &EVERY_ROW;
 const BASE_THEN_DIALOG: [TokenEntry; table::BASE.len() + DIALOG.len()] =
     concat(table::BASE, DIALOG);
-static EVERY_ROW: [TokenEntry; BASE_THEN_DIALOG.len() + mark::MARK.len()] =
+static EVERY_ROW: [TokenEntry; table::BASE.len() + DIALOG.len() + mark::MARK.len()] =
     concat(&BASE_THEN_DIALOG, &mark::MARK);
 
 const fn concat<const N: usize>(a: &[TokenEntry], b: &[TokenEntry]) -> [TokenEntry; N] {

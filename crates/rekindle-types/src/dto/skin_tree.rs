@@ -383,6 +383,11 @@ pub struct ShellNode {
     /// menu action argument. Independent of the node's painted label.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub menu_names: BTreeMap<super::skin_action::EngineMenu, String>,
+    /// The Host's accessible name for an art-only control whose action
+    /// alone would not tell it from another (two popup launchers: "Show
+    /// menus" and "Show info"). Independent of the painted label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// How far the pack's interactive siblings reach into a text field
     /// (plan SK5): the shell lays the field's text inside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -531,6 +536,7 @@ impl SkinNode {
             disabled_reason: None,
             label: self.label.clone(),
             menu_names: BTreeMap::new(),
+            name: None,
             inset: self.inset,
             target: self.target,
             triggers: self.triggers.clone(),
@@ -550,7 +556,12 @@ impl SkinTree {
             popup: None,
             root: self.root.iter().map(SkinNode::shell).collect(),
             reflow: None,
-            menus: super::skin_action::MenuRegistry::rekindle(),
+            menus: super::skin_action::MenuRegistry::for_window(
+                window,
+                "",
+                None,
+                &super::skin_action::ShellOwns::default(),
+            ),
             min_width: min.0,
             min_height: min.1,
             floor_width: min.0,
