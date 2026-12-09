@@ -123,6 +123,7 @@ export const COMMUNITY: WindowCase = {
   def: { width: 900, height: 650 },
   min: { width: 750, height: 500 },
   spacing: [".xfire-titlebar", ".community-sidebar-header"],
+  treeSpacing: [".community-sidebar-header"],
   spacingWithData: [
     ".channel-list",
     ".member-list",

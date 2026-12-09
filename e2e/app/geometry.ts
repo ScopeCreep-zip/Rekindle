@@ -32,6 +32,7 @@ import {
   footerGap,
   geometryLib,
   horizontalOverflow,
+  type LayoutSpacing,
   overlaps,
   spacingOffScale,
   targetsMet,
@@ -66,7 +67,7 @@ return (${check.toString()})(root, ${JSON.stringify(arg)});`;
 /** What a window case declares beyond its root (E7.12's `WindowCase`). */
 export interface GeometryOptions {
   /** Containers whose declared gaps must sit on the spacing grid. */
-  spacing: string[];
+  spacing: string[] | LayoutSpacing;
   /** Content panes that must never scroll sideways. */
   panes: string[];
   /** More overlays this case shows on purpose (a menu held open). */

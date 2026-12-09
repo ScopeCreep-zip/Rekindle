@@ -484,7 +484,21 @@ export function focusIndicators(
  * grid: whole multiples of `--layout-grid` (`src/styles/global.css`). The
  * step is read from the page, never written here.
  */
-export function spacingOffScale(rootEl: Element, containers: string[]): string[] {
+export interface LayoutSpacing {
+  authored: string[];
+  reflowed: string[];
+  unframed: string[];
+}
+
+export function spacingOffScale(rootEl: Element, spacing: string[] | LayoutSpacing): string[] {
+  // Choose and measure in the same page task. Native maximize can deliver
+  // a new skin layout between WebDriver commands.
+  const layout = rootEl.getAttribute("data-skin-layout");
+  const containers = Array.isArray(spacing)
+    ? spacing
+    : layout === "authored" || layout === "reflowed"
+      ? spacing[layout]
+      : spacing.unframed;
   const raw = getComputedStyle(document.documentElement).getPropertyValue("--layout-grid").trim();
   if (!raw) return ["--layout-grid is not defined"];
   const probe = document.createElement("div");
