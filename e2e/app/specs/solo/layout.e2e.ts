@@ -9,7 +9,13 @@
 
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, byText, shown, switchTo, waitForHandle } from "../../../walk/helpers.ts";
-import { LOGIN as LOGIN_LABEL, SETTINGS as SETTINGS_LABEL, expectOnlySelectedTab, openSettings } from "../../../walk/nav.ts";
+import {
+  closeSettings,
+  expectOnlySelectedTab,
+  LOGIN as LOGIN_LABEL,
+  openSettings,
+  SETTINGS as SETTINGS_LABEL,
+} from "../../../walk/nav.ts";
 import { createCommunity, createIdentity, createTextChannel, newUser, openCommunity, postMessage, selectChannel, type User } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
 import {
@@ -113,6 +119,68 @@ describe("layout of the real windows", () => {
       releasedOnExit: true,
       moved: true,
     });
+  });
+
+  it("keeps Minimize focused after the minimum-size menubar audit sequence", async function () {
+    if (nativeWayland(browser)) this.skip();
+    await openSettings(browser, "Profile");
+    await closeSettings(browser);
+    const minimum = (await sizesIn(browser, BUDDY_LIST)).find(([name]) => name === "min");
+    if (!minimum) throw new Error("Missing buddy list minimum");
+    await sizeWindow(browser, minimum[1]);
+    await skinLayoutShown(browser, "authored", "buddy list at its minimum");
+    const result = await browser.execute(async () => {
+      const titleSelector = '.skin-tree [role="menubar"] .skin-menu[role="menuitem"]';
+      const minimizeSelector = '.skin-tree [data-skin-action="minimize"]';
+      const titles = Array.from(document.querySelectorAll<HTMLElement>(titleSelector));
+      const minimize = document.querySelector<HTMLElement>(minimizeSelector);
+      if (titles.length < 2 || !minimize) throw new Error("Missing menu titles or Minimize");
+      const controls = [...titles, minimize];
+      const name = (el: HTMLElement) => el.getAttribute("aria-label") || el.textContent?.trim();
+      const trace: string[] = [];
+      const record = (event: Event) => {
+        const target = controls.find((el) => el === event.target);
+        if (target) trace.push(`${event.type} ${name(target)}`);
+      };
+      const visit = (el: HTMLElement) => {
+        el.scrollIntoView({ block: "nearest", inline: "nearest" });
+        el.focus({ focusVisible: true } as FocusOptions);
+        return document.activeElement === el;
+      };
+      document.addEventListener("focusin", record);
+      document.addEventListener("focusout", record);
+      try {
+        const titlesStayedClosed = titles.map((title) => {
+          const focused = visit(title);
+          return focused && title.getAttribute("aria-expanded") === "false";
+        });
+        const movedAfterTitles = visit(minimize);
+        // Kobalte's outside-focus handler also schedules a close on the next turn.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const style = getComputedStyle(minimize);
+        return {
+          titlesStayedClosed,
+          movedAfterTitles,
+          heldFocus: document.activeElement === minimize,
+          indicator: style.outlineStyle === "solid" && Number.parseFloat(style.outlineWidth) > 0,
+          documentOrder: Array.from(
+            document.querySelectorAll<HTMLElement>(`${titleSelector}, ${minimizeSelector}`),
+            name
+          ),
+          lastTitle: name(titles[titles.length - 1]),
+          windowFocused: document.hasFocus(),
+          trace,
+        };
+      } finally {
+        document.removeEventListener("focusin", record);
+        document.removeEventListener("focusout", record);
+      }
+    });
+    console.log("[minimum menubar audit]", result);
+    await shot("buddy-list-minimize-after-menubar-audit");
+    expect(result).toMatchObject({ movedAfterTitles: true, heldFocus: true, indicator: true });
+    expect(result.titlesStayedClosed.every(Boolean)).toBe(true);
+    expect(result.trace.slice(-2)).toEqual([`focusout ${result.lastTitle}`, "focusin Minimize"]);
   });
 
   for (const [tab, w] of [["Profile", SETTINGS_PROFILE], ["Privacy", SETTINGS_PRIVACY], ["Appearance", SETTINGS_APPEARANCE]] as const) {

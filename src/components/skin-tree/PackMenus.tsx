@@ -1,6 +1,15 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { Menubar, useMenubarContext } from "@kobalte/core/menubar";
-import { type Component, createContext, For, type JSX, Show, useContext } from "solid-js";
+import {
+  batch,
+  type Component,
+  createContext,
+  createUniqueId,
+  For,
+  type JSX,
+  Show,
+  useContext,
+} from "solid-js";
 import type { EngineMenu, MenuEntry, MenuItem } from "../../ipc/commands/dto_skin_tree";
 import { returnFocusToTrigger } from "../../utils/dialog_focus";
 
@@ -91,18 +100,37 @@ const Menu: Component<MenuProps> = (props) => {
   // Closing the menu puts focus back on its title, its ring a keyboard user's only.
   const back = returnFocusToTrigger();
   const menubar = useMenubarContext();
+  const value = createUniqueId();
+  let trigger: HTMLElement | undefined;
+  const onCloseAutoFocus = (event: Event) => {
+    // Selecting an item closes its popup but leaves Kobalte's hover-to-open mode on.
+    // A different current title means the user is still moving between open menus.
+    if (
+      menubar.value() === value &&
+      menubar.autoFocusMenu() &&
+      trigger?.getAttribute("aria-expanded") === "false"
+    ) {
+      if (document.activeElement === trigger) menubar.setAutoFocusMenu(false);
+      else batch(menubar.closeMenu);
+    }
+    back.onCloseAutoFocus(event);
+  };
   const leave: JSX.EventHandler<HTMLElement, FocusEvent> = (event) => {
     const bar = event.currentTarget.closest('[role="menubar"]');
     if (!bar || (event.relatedTarget instanceof Node && bar.contains(event.relatedTarget))) return;
     // An open menu's content is portaled. Let Kobalte handle its focus.
     if (bar.querySelector('[role="menuitem"][aria-expanded="true"]')) return;
-    // Clear before the next control's focusin, which Kobalte uses to detect exit.
-    menubar.closeMenu();
+    // Clear both signals together. Turning off auto-focus while a title is
+    // still current reruns Kobalte's focus effect during this focus transfer.
+    batch(menubar.closeMenu);
   };
   return (
-    <Menubar.Menu>
+    <Menubar.Menu value={value}>
       <Menubar.Trigger
-        ref={back.trigger}
+        ref={(element) => {
+          trigger = element;
+          back.trigger(element);
+        }}
         class="skin-menu"
         {...props.attrs}
         aria-label={props.name}
@@ -111,7 +139,7 @@ const Menu: Component<MenuProps> = (props) => {
         {props.children}
       </Menubar.Trigger>
       <Menubar.Portal>
-        <Menubar.Content class="menu-dropdown" onCloseAutoFocus={back.onCloseAutoFocus}>
+        <Menubar.Content class="menu-dropdown" onCloseAutoFocus={onCloseAutoFocus}>
           <MenuEntries
             parts={Menubar}
             panelClass="menu-dropdown"
