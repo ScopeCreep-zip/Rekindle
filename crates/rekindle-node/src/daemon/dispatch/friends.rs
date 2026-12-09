@@ -19,7 +19,7 @@ fn failed(e: &FriendError) -> IpcResponse {
         FriendError::Conflict(_) => 409,
         FriendError::Locked => 423,
         FriendError::NotReady(_) => 503,
-        FriendError::Failed(_) => 500,
+        FriendError::DispatchRejected | FriendError::Failed(_) => 500,
     };
     IpcResponse::error(code, e.to_string())
 }

@@ -232,3 +232,43 @@ async fn unanswered_calls_to_an_unchanged_dead_route_follow_outbox_backoff() {
     );
     assert_eq!(sim.network_get(&profile, ROUTE_BLOB).unwrap().data, blob);
 }
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_rejected_receipt_does_not_remain_queued_for_another_attempt() {
+    let (sim, mut nodes) = start(2, 183).await;
+    for (node, name) in nodes.iter_mut().zip(["Alice", "Bob"]) {
+        node.unlock_new_identity(name).await;
+    }
+    let (alice, bob) = (&nodes[0], &nodes[1]);
+    let (alice_key, bob_key) = (key(alice), key(bob));
+    befriend(&sim, alice, bob).await;
+    crate::pair::talk(&sim, alice, bob, "warm routes").await;
+    super::prekeys::drain_friendship_streams(&sim, alice, bob).await;
+    sim.fault(Fault::RejectAppMessages { node: bob.index });
+    let body = "the receipt is permanently rejected";
+    send(alice, &bob_key, body).await;
+    assert!(
+        eventually(&sim, LIMIT, || std::future::ready(
+            !crate::logs::logged(bob.index, &["DM receipt", "attempt failed", "DmAck"]).is_empty()
+                || !crate::logs::logged(bob.index, &["DM receipt", "dispatch rejected", "DmAck"])
+                    .is_empty()
+        ))
+        .await,
+        "Bob attempted a receipt and dispatch rejected it"
+    );
+    let db = bob.db.current().unwrap();
+    let stream = format!("friend_handshake:{alice_key}");
+    assert!(
+        eventually(&sim, Duration::from_secs(2), || async {
+            let (owner, stream) = (bob_key.clone(), stream.clone());
+            db.call(move |conn| rekindle_db::repo::outbox::stream_rows(conn, &owner, &stream))
+                .await
+                .unwrap()
+                .iter()
+                .all(|row| !row.client_id.starts_with("DmAck:"))
+        })
+        .await,
+        "the rejected receipt was settled instead of deferred"
+    );
+    assert!(!has_state(alice, &bob_key, body, SendState::Delivered).await);
+}

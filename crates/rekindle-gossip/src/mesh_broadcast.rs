@@ -16,7 +16,7 @@ use rekindle_codec::community::envelope::{self, CommunityEnvelope, SignedEnvelop
 use rekindle_codec::dedup::message_dedup_key;
 use rekindle_codec::ingress::gossip_datagram;
 
-use crate::deps::{GossipDeps, GossipError, PeerInfo};
+use crate::deps::{GossipDeps, GossipError, GossipSendError, PeerInfo};
 use crate::mesh::fanout_degree;
 use crate::peer_select::sort_peers_by_reliability;
 
@@ -202,7 +202,7 @@ pub(crate) async fn send_to_one_peer<D: GossipDeps>(
         // Peer published presence before its route allocation finished
         // (the registry warns "our_route_blob is None" on that path).
         // An empty blob can never import — skip straight to re-resolve.
-        Err("empty route blob in peer cache".to_string())
+        Err(GossipSendError::RouteUnavailable)
     } else {
         deps.send_app_message(&peer.route_blob, data.clone()).await
     };
@@ -213,6 +213,10 @@ pub(crate) async fn send_to_one_peer<D: GossipDeps>(
     }
 
     deps.record_peer_reliability(&community_id, &peer.pseudonym_key, false);
+    if first == Err(GossipSendError::Rejected) {
+        tracing::warn!("gossip dispatch rejected");
+        return;
+    }
 
     // Single-flight: one task leads the DHT re-resolution per
     // (community, peer); concurrent failures (a queued-broadcast drain

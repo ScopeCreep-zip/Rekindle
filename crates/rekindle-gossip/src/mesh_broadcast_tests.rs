@@ -13,7 +13,8 @@ struct MockState {
     peers: Option<Vec<PeerInfo>>,
     scores: HashMap<String, f64>,
     statuses: HashMap<String, String>,
-    send_results: VecDeque<Result<(), String>>,
+    send_results: VecDeque<Result<(), GossipSendError>>,
+    route_reads: usize,
     fresh_routes: HashMap<String, Vec<u8>>,
     sent_payloads: Vec<(Vec<u8>, Vec<u8>)>,
     reliability: Vec<(String, String, bool)>,
@@ -94,12 +95,18 @@ impl GossipDeps for MockDeps {
         peer: &str,
         _failed_blob: &[u8],
     ) -> Option<Vec<u8>> {
-        self.state.lock().fresh_routes.get(peer).cloned()
+        let mut state = self.state.lock();
+        state.route_reads += 1;
+        state.fresh_routes.get(peer).cloned()
     }
     fn resolve_gate(&self) -> &crate::resolve_gate::ResolveGate {
         &self.resolve_gate
     }
-    async fn send_app_message(&self, route_blob: &[u8], data: Vec<u8>) -> Result<(), String> {
+    async fn send_app_message(
+        &self,
+        route_blob: &[u8],
+        data: Vec<u8>,
+    ) -> Result<(), GossipSendError> {
         let mut state = self.state.lock();
         state.sent_payloads.push((route_blob.to_vec(), data));
         state.send_results.pop_front().unwrap_or(Ok(()))
@@ -209,7 +216,7 @@ async fn failure_then_fresh_route_succeeds_and_updates_route() {
     deps.state
         .lock()
         .send_results
-        .push_back(Err("stale".into()));
+        .push_back(Err(GossipSendError::RouteUnavailable));
     deps.state.lock().send_results.push_back(Ok(()));
     deps.state
         .lock()
@@ -247,7 +254,10 @@ async fn failure_with_no_fresh_route_records_nothing_extra() {
         pseudonym_key: "carol".to_string(),
         route_blob: vec![3, 3, 3],
     }]);
-    deps.state.lock().send_results.push_back(Err("dead".into()));
+    deps.state
+        .lock()
+        .send_results
+        .push_back(Err(GossipSendError::RouteUnavailable));
 
     send_to_mesh_raw(Arc::clone(&deps), "c1", fake_signed(b"y")).unwrap();
     for _ in 0..40 {
@@ -364,4 +374,26 @@ fn fanout_constants_match_pre_port() {
     assert_eq!(fanout_degree(60), 6);
     assert_eq!(fanout_degree(61), 8);
     assert_eq!(MAX_PENDING_MESH, 100);
+}
+
+#[tokio::test]
+async fn a_rejected_datagram_does_not_refresh_or_send_again() {
+    let deps = Arc::new(MockDeps::new());
+    deps.state
+        .lock()
+        .send_results
+        .push_back(Err(GossipSendError::Rejected));
+    deps.state.lock().fresh_routes.insert("bob".into(), vec![2]);
+    let peer = PeerInfo {
+        pseudonym_key: "bob".into(),
+        route_blob: vec![1],
+    };
+    send_to_one_peer(Arc::clone(&deps), "c1".into(), peer, vec![42]).await;
+    let state = deps.state.lock();
+    assert_eq!(state.route_reads, 0);
+    assert_eq!(
+        state.route_updates,
+        [] as [(String, String, String, Vec<u8>); 0]
+    );
+    assert_eq!(state.sent_payloads, vec![(vec![1], vec![42])]);
 }

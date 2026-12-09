@@ -53,9 +53,7 @@ pub use node::{
     spawn_in_login_with_token, veilid_api,
 };
 pub use owner_keys::{load_owner, persist_owner};
-pub use routes::{
-    call_route_blob, friend_host, message_route_blob, on_dead_remote_routes, peer_label, peer_route,
-};
+pub use routes::{call_route_blob, friend_host, on_dead_remote_routes, peer_label, peer_route};
 pub(crate) use voice::voice_session_state_for;
 pub use voice::{
     current_voice_scope, media_live_peers, media_roster_for, note_media_live,

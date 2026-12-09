@@ -19,6 +19,9 @@ pub enum FriendError {
     /// The network is not ready yet; retry shortly (503).
     #[error("{0}")]
     NotReady(String),
+    /// The app-message port refused the datagram.
+    #[error("dispatch rejected")]
+    DispatchRejected,
     /// It failed (500).
     #[error("{0}")]
     Failed(String),

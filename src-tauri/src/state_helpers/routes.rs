@@ -61,19 +61,3 @@ pub async fn call_route_blob(
         .await
         .map_err(|e| e.to_string())
 }
-
-/// Send a payload over the transport's bounded message port.
-pub async fn message_route_blob(
-    state: &Arc<AppState>,
-    route_blob: &[u8],
-    payload: Vec<u8>,
-) -> Result<(), String> {
-    let node = state.transport.read().clone().ok_or("not attached")?;
-    node.send_route_blob(
-        route_blob,
-        rekindle_types::message::MessageClass::Text,
-        payload,
-    )
-    .await
-    .map_err(|e| e.to_string())
-}

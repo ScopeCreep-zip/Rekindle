@@ -20,6 +20,7 @@ pub(crate) mod receipts;
 pub mod route;
 pub(crate) mod route_health;
 mod send;
+mod send_route;
 pub mod stream;
 mod typing;
 

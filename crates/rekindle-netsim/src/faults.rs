@@ -18,6 +18,8 @@ pub enum Fault {
     TryAgain { node: usize, calls: u32 },
     /// The next app message from the node fails before dispatch with TryAgain.
     SendTryAgainOnce { node: usize },
+    /// Reject all app messages from this node before dispatch.
+    RejectAppMessages { node: usize },
     /// Add latency to network gets of one replica value.
     GetStalls {
         node: usize,
@@ -315,6 +317,14 @@ impl Netsim {
             }
             Fault::SendTryAgainOnce { node } => {
                 self.net.inner.lock().faults.send_try_again.insert(node);
+            }
+            Fault::RejectAppMessages { node } => {
+                self.net
+                    .inner
+                    .lock()
+                    .faults
+                    .reject_app_messages
+                    .insert(node);
             }
             Fault::GetStalls {
                 node,

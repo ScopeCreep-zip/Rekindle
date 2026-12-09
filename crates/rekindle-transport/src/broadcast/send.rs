@@ -267,8 +267,16 @@ impl AppCaller {
     ///
     /// # Errors
     /// The import or the send failed.
-    pub async fn send_unframed_to_route(&self, route_blob: &[u8], data: Vec<u8>) -> Result<()> {
-        let target = self.routes.import(route_blob)?;
+    pub async fn send_unframed_to_route(
+        &self,
+        route_blob: &[u8],
+        data: Vec<u8>,
+    ) -> std::result::Result<(), rekindle_gossip::GossipSendError> {
+        use rekindle_gossip::GossipSendError;
+        let target = self
+            .routes
+            .import(route_blob)
+            .map_err(|_| GossipSendError::RouteUnavailable)?;
         self.messages
             .send(
                 &target,
@@ -276,7 +284,13 @@ impl AppCaller {
                 data,
             )
             .await
-            .map_err(|error| send_failure(&error))
+            .map_err(|error| {
+                if send_failure(&error).retryable_dispatch() {
+                    GossipSendError::RouteUnavailable
+                } else {
+                    GossipSendError::Rejected
+                }
+            })
     }
 }
 

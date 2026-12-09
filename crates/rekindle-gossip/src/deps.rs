@@ -46,6 +46,15 @@ pub enum GossipError {
     EncodeFailed(#[from] rekindle_codec::CodecError),
 }
 
+/// Whether refreshing the peer's route can help this send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum GossipSendError {
+    #[error("peer route unavailable")]
+    RouteUnavailable,
+    #[error("gossip dispatch rejected")]
+    Rejected,
+}
+
 /// Bag of operations the crate needs from its host. Implemented
 /// in src-tauri by `GossipAdapter` against the live `AppState` +
 /// `AppHandle` + `Db`.
@@ -120,7 +129,10 @@ pub trait GossipDeps: Send + Sync + 'static {
 
     // === Transport (async) ===
     /// Import the remote private route and send the payload via
-    /// `app_message`. Returns `Err` if the send fails for any reason
-    /// (route stale, network drop, peer offline).
-    async fn send_app_message(&self, route_blob: &[u8], data: Vec<u8>) -> Result<(), String>;
+    /// `app_message`. A rejected datagram cannot be repaired by a route refresh.
+    async fn send_app_message(
+        &self,
+        route_blob: &[u8],
+        data: Vec<u8>,
+    ) -> Result<(), GossipSendError>;
 }

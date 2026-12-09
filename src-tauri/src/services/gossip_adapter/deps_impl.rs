@@ -97,8 +97,18 @@ impl GossipDeps for GossipAdapter {
         &self.state.gossip_resolve_gate
     }
 
-    async fn send_app_message(&self, route_blob: &[u8], data: Vec<u8>) -> Result<(), String> {
-        state_helpers::message_route_blob(&self.state, route_blob, data).await
+    async fn send_app_message(
+        &self,
+        route_blob: &[u8],
+        data: Vec<u8>,
+    ) -> Result<(), rekindle_gossip::GossipSendError> {
+        let node = self
+            .state
+            .transport
+            .read()
+            .clone()
+            .ok_or(rekindle_gossip::GossipSendError::Rejected)?;
+        node.caller().send_unframed_to_route(route_blob, data).await
     }
 }
 

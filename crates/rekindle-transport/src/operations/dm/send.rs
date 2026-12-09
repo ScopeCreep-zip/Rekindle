@@ -1,5 +1,6 @@
-//! Sending one 1:1 frame: the cached route, an inline route refresh from
-//! the peer's profile and a status probe (§13.5). Nothing here queues: a
+//! Sending one 1:1 frame: try the cached route first. Chain hints refresh
+//! the peer's profile in the background. Other sends can resolve a route
+//! inline and ask for the peer's status (§13.5). Nothing here queues: a
 //! send that must arrive is an outbox row (plan E2.5, D22: `dm::outbox`,
 //! `dm::handshake`), and a send that finds no route fails visibly. Every send goes through the node's ports; the
 //! bytes are [`frame::wire`]. The Strand Relay fallback (§13.3) returns at
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use super::frame::{self, Nonce};
 use super::route;
-use crate::broadcast::node::TransportNode;
+use super::send_route::{dispatch, resolve_and_send};
 use crate::liveness::resolve::Resolve;
 use crate::operations::direct::frame::Opened;
 use crate::operations::friend::{FriendError, FriendHost};
@@ -122,64 +123,6 @@ pub fn hint_for(type_id: DmTypeId) -> ContentHint {
         DmTypeId::DmText => ContentHint::Resendable,
         DmTypeId::Typing => ContentHint::Implicit,
         _ => ContentHint::Default,
-    }
-}
-
-/// `datagram` over the peer's freshly fetched route.
-async fn refresh_and_send(
-    host: &dyn FriendHost,
-    to: &str,
-    datagram: &[u8],
-    failed: Option<&[u8]>,
-) -> bool {
-    let Ok(node) = host.node() else {
-        return false;
-    };
-    let blob = match route::cached(&node, to).filter(|blob| failed != Some(blob.as_slice())) {
-        Some(current) => current,
-        None => match route::fetch_from_profile(host, to).await {
-            Some(fresh) if failed != Some(fresh.as_slice()) => fresh,
-            _ => return false,
-        },
-    };
-    let Some(target) = route::import(&node, to, &blob) else {
-        return false;
-    };
-    node.sender()
-        .send_direct(&target, datagram.to_vec())
-        .await
-        .is_ok()
-}
-
-/// The peer's route re-resolved once for every send that needs it now
-/// (live finding CR2): one send leads (profile read, import, send); a
-/// durable kind waits up to 10 s for it and sends over the route it
-/// cached; DM video and typing fail fast meanwhile, and a failed lead
-/// backs the peer off for 5 s (`Liveness::resolve`). Whether it sent.
-async fn resolve_and_send(
-    host: &dyn FriendHost,
-    node: &TransportNode,
-    to: &str,
-    datagram: &[u8],
-    kind: DmTypeId,
-    failed: Option<&[u8]>,
-) -> bool {
-    let wait = !matches!(kind, DmTypeId::DmVideoFragment | DmTypeId::Typing);
-    match node
-        .liveness()
-        .resolve(to, wait, || refresh_and_send(host, to, datagram, failed))
-        .await
-    {
-        Resolve::Led(sent) => sent,
-        Resolve::Landed => match route::cached_route(node, to) {
-            Some((blob, target)) if failed != Some(blob.as_slice()) => node
-                .sender()
-                .send_direct(&target, datagram.to_vec())
-                .await
-                .is_ok(),
-            _ => false,
-        },
-        Resolve::NotResolved => false,
     }
 }
 
@@ -294,26 +237,24 @@ pub(super) async fn route_send_datagram(
     datagram: &[u8],
     kind: DmTypeId,
 ) -> Result<bool, FriendError> {
-    let datagram = datagram.to_vec();
     let node = host.node()?;
-    let (failed_blob, failure) = match route::cached_route(&node, to) {
-        Some((blob, target)) => match node.sender().send_direct(&target, datagram.clone()).await {
-            Ok(()) => return Ok(true),
-            Err(error) if error.retryable_dispatch() => (Some(blob), Some(error)),
-            Err(error) => return Err(FriendError::Failed(format!("app_message: {error}"))),
-        },
-        None => (None, None),
+    let failed = match route::cached_route(&node, to) {
+        Some((blob, target)) => {
+            if dispatch(&node, &target, datagram).await? {
+                return Ok(true);
+            }
+            Some(blob)
+        }
+        None => None,
     };
-    if resolve_and_send(host, &node, to, &datagram, kind, failed_blob.as_deref()).await {
+    if resolve_and_send(host, &node, to, datagram, kind, failed.as_deref()).await? {
         tracing::debug!(?kind, "frame sent via Veilid after route refresh");
         return Ok(true);
     }
-    // The status probe asks friends for a route for the next send; an
-    // ephemeral frame has no next send to wait for.
-    if failure.is_none() && !kind.is_ephemeral() {
+    if failed.is_none() && !kind.is_ephemeral() {
         probe_in_background(host, to);
     }
-    tracing::debug!(to = %to, error = ?failure, "no usable route for peer");
+    tracing::debug!(?kind, "no usable route for peer");
     Ok(false)
 }
 
@@ -327,11 +268,12 @@ pub(super) async fn route_send_hint(
     use super::route_health::Refresh;
     let node = host.node()?;
     let reason = match route::cached_route(&node, to) {
-        Some((blob, target)) => match node.sender().send_direct(&target, datagram.to_vec()).await {
-            Ok(()) => return Ok(true),
-            Err(error) if error.retryable_dispatch() => Refresh::Failed(blob),
-            Err(error) => return Err(FriendError::Failed(format!("app_message: {error}"))),
-        },
+        Some((blob, target)) => {
+            if dispatch(&node, &target, datagram).await? {
+                return Ok(true);
+            }
+            Refresh::Failed(blob)
+        }
         None => Refresh::Missing,
     };
     super::route_health::refresh_in_background(host, to, reason);

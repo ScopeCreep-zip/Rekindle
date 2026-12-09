@@ -61,6 +61,10 @@ pub(super) async fn attempt(
             tracing::info!(%peer, receipt_id = %id, ?kind, "DM receipt deferred: session or transport unavailable");
             Attempt::Deferred
         }
+        Err(FriendError::DispatchRejected) => {
+            tracing::warn!(%peer, ?kind, "DM receipt dispatch rejected");
+            Attempt::Superseded("DM receipt dispatch rejected".into())
+        }
         Err(FriendError::Invalid(_)) => {
             tracing::warn!(%peer, receipt_id = %id, ?kind, "invalid DM receipt");
             Attempt::Superseded("invalid DM receipt".into())

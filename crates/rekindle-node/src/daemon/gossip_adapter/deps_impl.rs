@@ -91,11 +91,14 @@ impl GossipDeps for DaemonGossipAdapter {
 
     // ---------- Transport ----------
 
-    async fn send_app_message(&self, route_blob: &[u8], data: Vec<u8>) -> Result<(), String> {
-        let node = self.transport().ok_or_else(|| "not attached".to_string())?;
-        node.caller()
-            .send_unframed_to_route(route_blob, data)
-            .await
-            .map_err(|e| e.to_string())
+    async fn send_app_message(
+        &self,
+        route_blob: &[u8],
+        data: Vec<u8>,
+    ) -> Result<(), rekindle_gossip::GossipSendError> {
+        let node = self
+            .transport()
+            .ok_or(rekindle_gossip::GossipSendError::Rejected)?;
+        node.caller().send_unframed_to_route(route_blob, data).await
     }
 }
