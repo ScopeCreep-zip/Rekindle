@@ -188,7 +188,20 @@ fn declared(sheet: &str, selector: &str, prop: &str) -> Vec<String> {
             continue;
         };
         let head = head.rsplit(['{', ';']).next().unwrap_or(head);
-        if !head.split(',').any(|s| s.trim() == selector) {
+        let mut parens = 0;
+        let mut selectors = head.split(|ch| match ch {
+            '(' => {
+                parens += 1;
+                false
+            }
+            ')' => {
+                parens -= 1;
+                false
+            }
+            ',' => parens == 0,
+            _ => false,
+        });
+        if !selectors.any(|s| s.trim() == selector) {
             continue;
         }
         found.extend(
