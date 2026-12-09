@@ -4,7 +4,7 @@
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::dto::local_search::LocalSearchScope;
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_action::{EngineMenu, EngineView, MenuEntry, SkinAction as A};
+use rekindle_types::dto::skin_action::{EngineMenu, EngineView, SkinAction as A};
 use rekindle_types::dto::skin_run::{ShellOp, ShellPanel, SkinRun, SkinSelection};
 use rekindle_types::dto::skin_tree::ShellNode;
 
@@ -60,6 +60,9 @@ fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
             .iter()
             .find(|item| item.run == A::OpenNotifications);
         let own = press_for(&shell.root, &|a| *a == A::OpenNotifications);
+        if pack.id == "symbiosis" {
+            assert_eq!(own.as_deref(), Some("ButtonNotificationsTab"));
+        }
         assert!(
             item.is_some() != own.is_some(),
             "{}: the inbox needs exactly one owner (menu {}, pack {:?})",
