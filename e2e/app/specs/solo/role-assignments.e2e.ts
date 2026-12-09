@@ -29,6 +29,7 @@ import {
   skinShown,
 } from "../../journeys.ts";
 import { shot } from "../../shots.ts";
+import { sizeWindow, treeLimits } from "../../windows.ts";
 
 const community = `Role Editor ${Date.now() % 100000}`;
 const role = "Raiders";
@@ -65,25 +66,48 @@ describe("Member roles editor", function () {
     await closeModal(browser);
 
     const row = await shown(browser, rowSelector);
-    await contextMenu(browser, row, "Timeout");
+    const opening = await browser.execute(() => ({ width: innerWidth, height: innerHeight }));
+    const minimum = (await treeLimits(browser))?.min;
+    if (!minimum) throw new Error("the community window has no served minimum size");
     const submenu = '[aria-label="Timeout duration"]';
-    await shown(browser, submenu);
-    const fits = await browser.execute((selector) => {
-      const menu = document.querySelector(selector);
-      const rect = menu?.getBoundingClientRect();
-      const rail = document.querySelector(".member-list")?.getBoundingClientRect();
-      return (
-        !!menu && !!rect && !!rail &&
-        rect.left >= 0 && rect.top >= 0 &&
-        rect.right <= rail.right + 1 && rect.bottom <= innerHeight + 1 &&
-        menu.scrollHeight <= menu.clientHeight + 1
-      );
-    }, submenu);
-    await shot("timeout-submenu");
-    expect(fits).toBe(true);
-    await browser.keys("Escape");
-    await browser.keys("Escape");
-    await gone(browser, ".community-member-menu");
+    for (const size of ["default", "minimum"] as const) {
+      if (size === "minimum") await sizeWindow(browser, minimum);
+      await contextMenu(browser, row, "Timeout", true);
+      await shown(browser, submenu);
+      const fits = await browser.execute((selector) => {
+        const menu = document.querySelector(selector);
+        const rect = menu?.getBoundingClientRect();
+        const rail = document.querySelector(".member-list")?.getBoundingClientRect();
+        if (!menu || !rect || !rail) return false;
+        const items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+        return (
+          rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth + 1 &&
+          rect.right <= rail.right + 1 && rect.bottom <= innerHeight + 1 &&
+          menu.scrollHeight <= menu.clientHeight + 1 &&
+          menu.scrollWidth <= menu.clientWidth + 1 &&
+          items.length > 0 &&
+          items.every((item) => {
+            const r = item.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.left >= rect.left - 1 && r.right <= rect.right + 1 &&
+              r.top >= rect.top - 1 && r.bottom <= rect.bottom + 1 && item.contains(hit);
+          })
+        );
+      }, submenu);
+      await shot(size === "default" ? "timeout-submenu" : "timeout-submenu-minimum");
+      expect(fits).toBe(true);
+      if (size === "default") {
+        await browser.keys("Escape");
+        await browser.keys("Escape");
+      } else {
+        await press(browser, await byText(browser, `${submenu} [role="menuitem"]`, "5 minutes"), true);
+        await resolveIntent(browser, { passphrase: user.passphrase });
+        await shown(browser, `${rowSelector} .timeout-indicator`, NET_WAIT_MS);
+        await shot("timeout-applied");
+      }
+      await gone(browser, ".community-member-menu");
+    }
+    await sizeWindow(browser, opening);
 
     await browser.execute((el) => {
       const target = el as HTMLElement;

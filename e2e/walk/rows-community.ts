@@ -33,16 +33,18 @@ export async function inCommunity(b: Browser, name: string): Promise<void> {
   await shown(b, ".community-sidebar", NET_WAIT_MS);
 }
 
-export async function contextMenu(b: Browser, el: Awaited<ReturnType<Browser["$"]>>, item: string): Promise<void> {
-  await b.execute((node: HTMLElement) => {
+export async function contextMenu(b: Browser, el: Awaited<ReturnType<Browser["$"]>>, item: string, verifyHit = false): Promise<void> {
+  await b.execute((node: HTMLElement, verify: boolean) => {
     const r = node.getBoundingClientRect();
-    node.dispatchEvent(
+    const target = verify ? document.elementFromPoint(r.x + 5, r.y + 5) : node;
+    if (!target || !node.contains(target)) throw new Error("the context menu opener is blocked");
+    target.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.x + 5, clientY: r.y + 5 }),
     );
-  }, el as unknown as HTMLElement);
+  }, el as unknown as HTMLElement, verifyHit);
   await shown(b, ".context-menu");
   await menuHasItems(b);
-  await press(b, await byText(b, ".context-menu .context-menu-item", item));
+  await press(b, await byText(b, ".context-menu .context-menu-item", item), verifyHit);
 }
 
 /**

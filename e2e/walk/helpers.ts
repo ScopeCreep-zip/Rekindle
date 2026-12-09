@@ -190,14 +190,14 @@ export async function byText(
  * server's element click does not send, and its W3C pointer actions timed
  * out as async scripts in the first walk (2026-11-17).
  */
-export async function press(b: Browser, el: El): Promise<void> {
+export async function press(b: Browser, el: El, verifyHit = false): Promise<void> {
   // The page's own scrollIntoView, not webdriverio's: its version
   // (webdriverio 10.1.0 build/node.js:13730) waits for two stable
   // requestAnimationFrame callbacks in an async script, and a window behind
   // another (the buddy list while Settings is open) runs no frames, so every
   // press stalled to the 60 s script timeout ("execute/async" in walk 4).
   await b.execute(
-    (node: HTMLElement) => {
+    (node: HTMLElement, verify: boolean) => {
       node.scrollIntoView({ block: "center" });
       const r = node.getBoundingClientRect();
       const at = {
@@ -208,14 +208,17 @@ export async function press(b: Browser, el: El): Promise<void> {
         clientY: r.y + r.height / 2,
         button: 0,
       };
+      const target = verify ? document.elementFromPoint(at.clientX, at.clientY) : node;
+      if (!target || !node.contains(target)) throw new Error("the control is blocked at its centre");
       const pointer = { ...at, pointerId: 1, pointerType: "mouse", isPrimary: true };
-      node.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 1 }));
-      node.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1 }));
-      node.dispatchEvent(new PointerEvent("pointerup", pointer));
-      node.dispatchEvent(new MouseEvent("mouseup", at));
-      node.dispatchEvent(new MouseEvent("click", at));
+      target.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, buttons: 1 }));
+      target.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1 }));
+      target.dispatchEvent(new PointerEvent("pointerup", pointer));
+      target.dispatchEvent(new MouseEvent("mouseup", at));
+      target.dispatchEvent(new MouseEvent("click", at));
     },
-    el as unknown as HTMLElement
+    el as unknown as HTMLElement,
+    verifyHit
   );
 }
 
