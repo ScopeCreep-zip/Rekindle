@@ -21,11 +21,13 @@ const SkinPopupWindow: Component = () => {
   const unlisteners: Promise<UnlistenFn>[] = [];
   onMount(() => {
     unlisteners.push(subscribeSkinSignals(setSkinSignals));
-    // Close shuts the popup (its opener stays).
+    // Some packs put the same toggle on the popup and its launcher.
     unlisteners.push(
       Promise.resolve(
         registerShellRunner((op) => {
-          if (op.kind !== "close") return false;
+          if (op.kind !== "close" && !(op.kind === "launchPopup" && op.arg.popup === name)) {
+            return false;
+          }
           handleClose();
           return true;
         })
@@ -33,9 +35,7 @@ const SkinPopupWindow: Component = () => {
     );
     // The groups the pack popups' trees serve (shell_runners): the menus
     // a main-menu popup carries, a friend's profile and chat, downloads,
-    // and a call started or ended. No mute: no popup lays one. A popup's
-    // LaunchPopup is not run here: `open_skin_popup` takes only a skin
-    // window as launcher, so it says it has no handler in this window.
+    // and a call started or ended.
     for (const run of [menuOps, friendOps, chatOpenOps, transferOps, callOps]) {
       unlisteners.push(Promise.resolve(registerShellRunner(run)));
     }
