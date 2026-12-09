@@ -171,6 +171,34 @@ test("a background profile can commit a skin while unrelated frame art stays pen
   assert.deepEqual(fixture.finishes.at(-1), ["2", nextSkin.tokensHref]);
 });
 
+test("an open Settings window switches palette without loading frame art", async () => {
+  await openDocument("settings-switch", "settings");
+  const requested = [];
+  fixture.decodeImage = (href) => {
+    requested.push(href);
+    return Promise.resolve();
+  };
+  const skin = {
+    ...nextSkin,
+    base: "light",
+    frameImages: {
+      main: ["skin://new/main.png"],
+      chat: ["skin://new/chat.png"],
+      community: ["skin://new/community.png"],
+    },
+  };
+  await apply(skin);
+  assert.deepEqual(requested, []);
+  assert.equal(committed(), skin.tokensHref);
+  assert.equal(document.documentElement.dataset.skinBase, "light");
+  assert.deepEqual(fixture.layoutCommits.at(-1), {
+    href: skin.tokensHref,
+    paired: null,
+    sheet: skin.tokensHref,
+    media: undefined,
+  });
+});
+
 test("a failed switch stays visible on an open profile until a skin commits", async () => {
   await openDocument("watchdog");
   fixture.apply(nextSkin);

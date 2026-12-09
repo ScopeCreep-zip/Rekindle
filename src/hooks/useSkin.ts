@@ -289,8 +289,7 @@ async function commitSkin(
   // Held until the commit, so the decoded images stay in this document's cache.
   let images: HTMLImageElement[] = [];
   if (!sameSheet) {
-    const path = window.location.pathname;
-    const frameArt = path === "/settings" || path === "/profile" ? "community" : frame;
+    const frameArt = window.location.pathname === "/profile" ? "community" : frame;
     const hrefs = [
       ...new Set([
         ...skin.images,

@@ -162,11 +162,9 @@ fn window_rules(
     Some(())
 }
 
-/// Settings and Profile share the pack's conversation frame. The Host
-/// leaves room for the form and its controls when choosing the width and
-/// height at which the authored frame can appear. At smaller dimensions
-/// the existing rectangular chrome uses the same pack's palette and regions.
-pub(crate) fn companion_css(
+/// Profile can borrow the community frame when its form fits inside it.
+/// Settings keeps its own chrome and uses the pack's theme tokens.
+pub(crate) fn profile_frame_css(
     manifest: &SkinManifest,
     images: &BTreeMap<String, Vec<u8>>,
     base: &str,
@@ -180,17 +178,20 @@ pub(crate) fn companion_css(
     }
     let (min_width, min_height) = min_window(layout)?;
     let (_, _, inset_width, inset_height) = super::content_area(layout, 0, 0);
-    for (role, content_width, content_height) in [("settings", 320, 280), ("profile", 250, 240)] {
-        let width = i64::from(min_width).max(content_width - inset_width);
-        let height = i64::from(min_height).max(content_height - inset_height);
-        let root = format!(".app-frame[data-skin-companion=\"{role}\"]");
-        let _ = writeln!(
-            out,
-            "@layer shape {{\n @media (min-width: {width}px) and (min-height: {height}px) {{"
-        );
-        window_rules(&mut out, &root, layout, images, base)?;
-        out.push_str(" }\n}\n");
-    }
+    let width = i64::from(min_width).max(250 - inset_width);
+    let height = i64::from(min_height).max(240 - inset_height);
+    let _ = writeln!(
+        out,
+        "@layer shape {{\n @media (min-width: {width}px) and (min-height: {height}px) {{"
+    );
+    window_rules(
+        &mut out,
+        ":where(:root[data-window=\"profile\"]) .app-frame[data-skin-companion=\"profile\"]",
+        layout,
+        images,
+        base,
+    )?;
+    out.push_str(" }\n}\n");
     Some(out)
 }
 
@@ -221,6 +222,16 @@ pub struct TreeSheet {
 /// window (no `data-skin-window`).
 fn title_root(window: SkinWindow) -> String {
     format!(".app-frame[data-skin-window=\"{}\"]", window_attr(window))
+}
+
+/// Match the document's window kind as well as its authored frame slot.
+fn frame_root(window: SkinWindow) -> String {
+    let kinds = match window {
+        SkinWindow::Main => "[data-window=\"buddy-list\"]",
+        SkinWindow::Chat => "[data-window=\"chat\"], [data-window=\"group-chat\"]",
+        SkinWindow::Community => "[data-window=\"community\"]",
+    };
+    format!(":where(:root:is({kinds})) {}", title_root(window))
 }
 
 /// The frame rules of every window kind `manifest` lays, images under
@@ -277,7 +288,7 @@ pub fn frame_parts(
     // the pack's chat strip (plan SK5).
     for (&window, layout) in &manifest.windows {
         let mut tiles = String::new();
-        window_rules(&mut tiles, &title_root(window), layout, images, base)?;
+        window_rules(&mut tiles, &frame_root(window), layout, images, base)?;
         let title = if let Some(title) = &layout.title {
             let top = layout.outsets.top.saturating_add(layout.content.top);
             super::title::title_css(&title_root(window), title, top, images, base)?

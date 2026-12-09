@@ -35,12 +35,12 @@ test("Appearance gives the skin list its own bounded scroll area", () => {
   assert.match(list, /overflow-y\s*:\s*auto/);
 });
 
-test("Settings and Profile mount the served companion frame", () => {
-  for (const name of ["Settings", "Profile"]) {
-    const window = src(`windows/${name}Window.tsx`);
-    assert.match(window, /data-skin-companion/);
-    assert.match(window, /<SkinFrame\s*\/>/);
-  }
+test("only Profile mounts the served companion frame", () => {
+  const profile = src("windows/ProfileWindow.tsx");
+  assert.match(profile, /data-skin-companion="profile"/);
+  assert.match(profile, /<SkinFrame\s*\/>/);
+  const settings = src("windows/SettingsWindow.tsx");
+  assert.doesNotMatch(settings, /data-skin-(companion|frame|window)|<SkinFrame\b/);
 });
 
 test("the compact login-skin action keeps its accessible name", () => {

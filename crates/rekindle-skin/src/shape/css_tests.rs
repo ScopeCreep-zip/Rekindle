@@ -25,10 +25,7 @@ fn pack(id: &str) -> (SkinManifest, BTreeMap<String, Vec<u8>>) {
 fn slots(id: &str, window: SkinWindow) -> Vec<String> {
     let (m, files) = pack(id);
     let css = frame_css(&m, &files, BASE).unwrap();
-    let root = format!(
-        "  .app-frame[data-skin-window=\"{}\"] > .skin-frame > :nth-child(",
-        window_attr(window)
-    );
+    let root = format!("  {} > .skin-frame > :nth-child(", frame_root(window));
     let mut out = Vec::new();
     for (n, chunk) in css.split(&root).skip(1).enumerate() {
         let (slot, body) = chunk.split_once(") {\n    ").unwrap();
@@ -371,37 +368,36 @@ fn stacked_frame_keeps_its_rows_and_ornaments_in_reflow() {
 }
 
 #[test]
-fn utility_windows_reuse_the_community_frame_tiles_with_room_for_controls() {
+fn profile_reuses_the_community_frame_tiles_with_room_for_controls() {
     for builtin in builtin::PACKS {
         let p = package::read(builtin.bytes).unwrap();
         let m = manifest::served(&p).unwrap();
         let files = crate::serve::files(&p);
-        let css = companion_css(&m, &files, BASE).unwrap();
+        let css = profile_frame_css(&m, &files, BASE).unwrap();
         let layout = &m.windows[&SkinWindow::Community];
         let (width, height) = min_window(layout).unwrap();
         let (_, _, inset_w, inset_h) = crate::shape::content_area(layout, 0, 0);
-        for (role, w, h) in [("settings", 320, 280), ("profile", 250, 240)] {
-            let root = format!("[data-skin-companion=\"{role}\"]");
-            if layout.tiles.is_empty() {
-                assert!(!css.contains(&root), "{}", builtin.id);
-                continue;
-            }
-            let want_w = i64::from(width).max(w - inset_w);
-            let want_h = i64::from(height).max(h - inset_h);
+        let root = "[data-skin-companion=\"profile\"]";
+        assert!(!css.contains("[data-skin-companion=\"settings\"]"));
+        if layout.tiles.is_empty() {
+            assert!(!css.contains(root), "{}", builtin.id);
+            continue;
+        }
+        let want_w = i64::from(width).max(250 - inset_w);
+        let want_h = i64::from(height).max(240 - inset_h);
+        assert!(
+            css.contains(&format!(
+                "@media (min-width: {want_w}px) and (min-height: {want_h}px)"
+            )),
+            "{}",
+            builtin.id,
+        );
+        for slot in 1..=layout.tiles.len() {
             assert!(
-                css.contains(&format!(
-                    "@media (min-width: {want_w}px) and (min-height: {want_h}px)"
-                )),
-                "{} {role}",
+                css.contains(&format!("{root} > .skin-frame > :nth-child({slot})")),
+                "{} profile tile {slot}",
                 builtin.id,
             );
-            for slot in 1..=layout.tiles.len() {
-                assert!(
-                    css.contains(&format!("{root} > .skin-frame > :nth-child({slot})")),
-                    "{} {role} tile {slot}",
-                    builtin.id,
-                );
-            }
         }
     }
 }

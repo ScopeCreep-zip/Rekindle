@@ -1,8 +1,10 @@
 //! Plan E7.7: a pack's art paints only the windows the pack skins
 //! (`regions::css::scope`). Every built-in's served sheet is walked rule by
-//! rule: a rule that draws pack art (a `skin://` image, or a region or
+//! rule: a rule that draws pack art (a served image, or a region or
 //! icon property) must be scoped to a skinned window's root or a dedicated
 //! companion frame tile. Settings' controls stay outside the pack's art rules.
+
+use std::collections::BTreeSet;
 
 use rekindle_skin::regions::css::scope::{skinned_windows, PACK_WINDOWS, UNSKINNED_WINDOWS};
 use rekindle_skin::{builtin, serve, validate};
@@ -37,7 +39,7 @@ fn leaf_rules(css: &str) -> Vec<(String, String)> {
 
 /// Whether a rule body draws pack art.
 fn is_art(body: &str) -> bool {
-    body.contains("skin://")
+    body.contains(serve::origin())
         || body.lines().any(|l| {
             let l = l.trim_start();
             let color_alias = "--skin-region-titlebar-band: var(--skin-region-titlebar-backing);";
@@ -84,11 +86,10 @@ fn scoped(part: &str) -> bool {
             ".app-frame[data-skin-frame=\"{kind}\"] .skin-reflow > .skin-frame > :nth-child("
         ))
     });
-    let companion_tile = ["settings", "profile"].iter().any(|kind| {
-        part.starts_with(&format!(
-            ".app-frame[data-skin-companion=\"{kind}\"] > .skin-frame > :nth-child("
-        ))
-    });
+    let companion_tile = part.starts_with(concat!(
+        ":where(:root[data-window=\"profile\"]) ",
+        ".app-frame[data-skin-companion=\"profile\"] > .skin-frame > :nth-child("
+    ));
     let ks = kinds(part);
     compact_tile
         || companion_tile
@@ -106,6 +107,7 @@ fn the_kind_table_leaves_settings_unskinned() {
 
 #[test]
 fn builtin_art_stays_in_skinned_windows_and_dedicated_frame_tiles() {
+    let mut framed_kinds = BTreeSet::new();
     for pack in &builtin::PACKS {
         let c = validate::run(pack.bytes).unwrap_or_else(|e| panic!("{}: {e:?}", pack.id));
         let sheet = serve::stylesheet(&c.bytes, &c.address()).expect("a stylesheet");
@@ -116,6 +118,19 @@ fn builtin_art_stays_in_skinned_windows_and_dedicated_frame_tiles() {
         assert!(!art.is_empty(), "{}: no art", pack.id);
         for (sel, _) in &art {
             for part in parts(sel) {
+                if part.contains(" > .skin-frame > ") && !part.contains(" .skin-reflow > ") {
+                    let (slot, roles) = [
+                        ("data-skin-window=\"main\"", &["buddy-list"][..]),
+                        ("data-skin-window=\"chat\"", &["chat", "group-chat"][..]),
+                        ("data-skin-window=\"community\"", &["community"][..]),
+                        ("data-skin-companion=\"profile\"", &["profile"][..]),
+                    ]
+                    .into_iter()
+                    .find(|(slot, _)| part.contains(*slot))
+                    .unwrap_or_else(|| panic!("{}: unexpected frame slot `{part}`", pack.id));
+                    assert_eq!(kinds(part), roles, "{}: frame scope for {slot}", pack.id);
+                    framed_kinds.extend(roles.iter().copied());
+                }
                 assert!(scoped(part), "{}: unscoped art rule `{part}`", pack.id);
                 assert!(!kinds(part).contains(&"settings"), "{}: `{part}`", pack.id);
             }
@@ -126,5 +141,12 @@ fn builtin_art_stays_in_skinned_windows_and_dedicated_frame_tiles() {
                 .any(|(sel, _)| parts(sel).iter().any(|p| kinds(p).contains(&kind)));
             assert!(found, "{}: no art reaches {kind}", pack.id);
         }
+    }
+    for kind in skinned_windows().chain(UNSKINNED_WINDOWS) {
+        let framed = matches!(
+            kind,
+            "buddy-list" | "chat" | "group-chat" | "community" | "profile"
+        );
+        assert_eq!(framed_kinds.contains(kind), framed, "{kind}");
     }
 }

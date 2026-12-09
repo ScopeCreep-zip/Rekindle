@@ -88,6 +88,9 @@ lies on a kept row’s art; the Host budgets the window floor the same way
 controls, paints complete compact icons and draws the Host’s words. On a
 skin switch a floating window requests the new pack’s preferred size. A
 pack without a frame for the window kind uses the rectangular shell.
+Settings keeps the application's chrome and takes only the pack's theme
+tokens, including when Appearance switches packs in the open window.
+Profile can borrow the community frame when the form fits inside it.
 
 ## Window catalogue
 

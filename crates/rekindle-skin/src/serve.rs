@@ -223,8 +223,8 @@ pub fn stylesheet(bytes: &[u8], address: &str) -> Result<Stylesheet, SkinError> 
         .collect();
     css.push_str(&shape::layered(&frames, &trees));
     css.push_str(
-        &shape::css::companion_css(m, &images, &base)
-            .ok_or_else(|| unreadable("companion frame"))?,
+        &shape::css::profile_frame_css(m, &images, &base)
+            .ok_or_else(|| unreadable("profile frame"))?,
     );
     shape::chat_strip::css(&mut css);
     Ok(Stylesheet {
