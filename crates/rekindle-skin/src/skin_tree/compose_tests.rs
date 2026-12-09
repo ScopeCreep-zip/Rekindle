@@ -71,6 +71,20 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 .and_then(|s| s.reflow.as_ref()),
         ) {
             r.budget.clone_from(&c.budget);
+            if r.tight != c.tight {
+                // The different apertures can select different densities.
+                // Check the tighter view against the same source before
+                // comparing the shells at the Community density.
+                let (regular, tight) = if r.tight { (c, &*r) } else { (&*r, c) };
+                let mut expected = regular.clone();
+                super::reflow::tighten(&mut expected);
+                let tree = layout.tree.as_ref().unwrap();
+                let at = super::target::window(layout);
+                use super::css::reflow_frame::{extents, tight_tiles};
+                expected.stacks = extents(tree, &tight_tiles(tree, at), at);
+                assert_eq!(tight, &expected, "{id}: tighter Community or Chat reflow");
+                r.clone_from(c);
+            }
         }
         // The community InfoView needs room for more sections than a
         // chat InfoView. Its popup keeps the source's tree and placement.

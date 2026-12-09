@@ -98,6 +98,7 @@ pub struct Flow<'a> {
     pub served: BTreeMap<&'a str, &'a ReflowNode>,
     /// Whether the window has resize grips (its body is inset by them).
     pub grips: bool,
+    tight: bool,
     /// The kept frame stacks the head sections and actions lie within.
     pub stacks: Option<rekindle_types::dto::skin_reflow::ReflowStacks>,
 }
@@ -156,11 +157,11 @@ pub fn flow_of<'a>(window: SkinWindow, reflow: &'a SkinReflow, root: &'a [ShellN
         sections,
         served,
         grips,
+        tight: reflow.tight,
         stacks: reflow.stacks,
     }
 }
 
-/// The compact layout's sizes (`skin-reflow.css`), CSS px.
 #[path = "reflow_rows_size.rs"]
 pub mod size;
 
@@ -274,12 +275,20 @@ impl Flow<'_> {
                 if let Some(art) = &r.art {
                     one(
                         i32::from(art.normal.width).max(size::TARGET),
-                        i32::from(art.normal.height).clamp(size::TARGET, size::SEND_ART_MAX),
+                        i32::from(art.normal.height).clamp(size::TARGET, self.edit_height()),
                     )
                 } else {
-                    mount(self.window, n, avail)
+                    mount(self.window, n, avail, self.tight)
                 }
             }
+        }
+    }
+
+    fn edit_height(&self) -> i32 {
+        if self.tight {
+            size::TIGHT_EDIT
+        } else {
+            size::EDIT.1
         }
     }
 
@@ -315,6 +324,12 @@ impl Flow<'_> {
         let mut sections = Vec::new();
         let mut wrapped = Vec::new();
         let mut cut = Vec::new();
+
+        let title_pad = if self.tight {
+            size::TIGHT_TITLE_PAD
+        } else {
+            size::SECTION_PAD
+        };
         let controls = self.items(ReflowSection::Controls, body_w);
         let controls_w = if controls.is_empty() {
             0
@@ -328,11 +343,18 @@ impl Flow<'_> {
         if !title.is_empty() || !controls.is_empty() {
             let (t, _) = rows(&title, title_w - 2 * size::SECTION_PAD);
             let c = controls.iter().map(|i| i.h).max().unwrap_or(0);
-            sections.push((ReflowSection::Title, t.max(c) + 2 * size::SECTION_PAD));
+            sections.push((ReflowSection::Title, t.max(c) + 2 * title_pad));
         }
+        let shared_footer = self.tight && self.window != SkinWindow::Main;
         for &section in &FLOW_SECTIONS[2..] {
+            if shared_footer && section == ReflowSection::Actions {
+                continue;
+            }
             let avail = body_w - 2 * size::SECTION_PAD;
-            let items = self.items(section, avail);
+            let mut items = self.items(section, avail);
+            if shared_footer && section == ReflowSection::Composer {
+                items.extend(self.items(ReflowSection::Actions, avail));
+            }
             if items.is_empty() {
                 continue;
             }
@@ -369,10 +391,8 @@ impl Flow<'_> {
 }
 
 impl Flow<'_> {
-    /// The body's block size less its padding: the head sections (title
-    /// row, tabs) laid within the kept head stack, the actions within the
-    /// foot stack, and the content and composer between
-    /// (`.skin-reflow-head`, `.skin-reflow-foot`, `skin-reflow.css`).
+    /// The body less its padding, with the semantic rows inside their
+    /// served frame stacks (`skin-reflow.css`).
     fn stacked(&self, sections: &[(ReflowSection, i32)]) -> i32 {
         let sum = |pick: &dyn Fn(ReflowSection) -> bool| {
             sections
@@ -383,7 +403,13 @@ impl Flow<'_> {
         };
         let head = sum(&|s| matches!(s, ReflowSection::Title | ReflowSection::Tabs));
         let foot = sum(&|s| s == ReflowSection::Actions);
-        let middle = sum(&|s| matches!(s, ReflowSection::Content | ReflowSection::Composer));
+        let composer = sum(&|s| s == ReflowSection::Composer);
+        let content = sum(&|s| s == ReflowSection::Content);
+        let (foot, middle) = if self.tight && self.window != SkinWindow::Main {
+            (foot + composer, content)
+        } else {
+            (foot, content + composer)
+        };
         // Each stack reaches from the window's edge; the body starts past
         // the window's inset and its own padding.
         let within = |reach: u16| i32::from(reach) - self.inset() - size::BODY_PAD;
@@ -395,7 +421,7 @@ impl Flow<'_> {
 }
 
 /// A mount's box: the shell's own content at its compact floor.
-fn mount(window: SkinWindow, n: &ShellNode, avail: i32) -> Option<Item> {
+fn mount(window: SkinWindow, n: &ShellNode, avail: i32, tight: bool) -> Option<Item> {
     use rekindle_types::dto::skin_tree::NodeRole;
     use rekindle_types::dto::skin_tree_role::SlotKey;
 
@@ -419,10 +445,18 @@ fn mount(window: SkinWindow, n: &ShellNode, avail: i32) -> Option<Item> {
         NodeRole::Slot(SlotKey::TypingNotice) => whole(0),
         NodeRole::Slot(SlotKey::ChatEdit) => Some(Item {
             w: size::EDIT.0,
-            h: size::EDIT.1,
+            h: if tight {
+                size::TIGHT_EDIT
+            } else {
+                size::EDIT.1
+            },
             whole_row: false,
         }),
-        NodeRole::Views => whole(size::VIEW_MIN),
+        NodeRole::Views => whole(if tight {
+            i32::from(crate::shape::content_minimum(window).1)
+        } else {
+            size::VIEW_MIN
+        }),
         // The compact status input has no border (skin-tree.css) and
         // takes the same 24 px line as its picker.
         NodeRole::StatusText => Some(Item {
@@ -510,21 +544,25 @@ pub fn tabs_on_one_row(b: &Budget) -> bool {
     !b.wrapped.contains(&ReflowSection::Tabs)
 }
 
-/// Whether the flow of `window` is usable at `width`: no control cut at
-/// its row's edge, the tabs on one row, and the content section holding
-/// the Host's [`content_minimum`](crate::shape::content_minimum) across
-/// (the app's aperture in the reflowed body). `Some` window height it then
-/// needs: the body, its content section raised to the content minimum's
-/// height, and the window's inset on each side; else `None`.
+/// The height a usable flow needs at this width, including content and
+/// grip insets. A usable flow keeps the aperture and every row in bounds.
 #[must_use]
 pub fn usable_height(
     flow: &Flow<'_>,
     window: rekindle_types::dto::skin::SkinWindow,
     width: u16,
 ) -> Option<u16> {
-    let (content_w, _) = crate::shape::content_minimum(window);
+    let content_w = i32::from(crate::shape::content_minimum(window).0);
     let room = 2 * (flow.inset() + size::BODY_PAD + size::SECTION_PAD);
-    if i32::from(width) - room < i32::from(content_w) {
+    // Tight chat chrome wraps into a 352 px pane, including between the
+    // community's fixed rails. The whole window still keeps its kind's
+    // content minimum across.
+    let aperture = if flow.tight && window != SkinWindow::Main {
+        content_w - size::TIGHT_CONVERSATION_REDUCTION
+    } else {
+        content_w
+    };
+    if i32::from(width) < content_w.max(aperture + room) {
         return None;
     }
     let b = flow.budget(i32::from(width));
@@ -534,24 +572,19 @@ pub fn usable_height(
     u16::try_from(b.height + content_short(&b, window) + 2 * flow.inset()).ok()
 }
 
-/// One pack's window floor (lead ruling on PR 54 item 2): the smallest
-/// size the desktop lets `window` take while it wears the pack whose
-/// authored minimum is `authored` and whose reflowed flow is `flow`. The
-/// floor exists only for reflow below the authored minimum (ADR 0024), so
-/// it is the authored minimum unless the flow is usable smaller
-/// ([`usable_height`], which keeps the Host's content minimum): then the
-/// narrowest width at which the flow is usable at a height within the
-/// authored minimum's, with that height.
+/// The narrowest usable reflow within the authored minimum and smaller on
+/// at least one axis (ADR 0024). If no such size fits, use the authored minimum.
 #[must_use]
 pub fn pack_floor(
     window: rekindle_types::dto::skin::SkinWindow,
     authored: (u16, u16),
     flow: &Flow<'_>,
 ) -> (u16, u16) {
-    (0..authored.0)
+    let max_width = authored.0.saturating_sub(u16::from(!flow.tight));
+    (0..=max_width)
         .find_map(|w| {
             let h = usable_height(flow, window, w)?;
-            (h <= authored.1).then_some((w, h))
+            (h <= authored.1 && (w < authored.0 || h < authored.1)).then_some((w, h))
         })
         .unwrap_or(authored)
 }

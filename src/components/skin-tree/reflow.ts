@@ -86,6 +86,7 @@ export interface Flow {
   served: Map<string, ReflowNode>;
   /** The kept frame stacks the head sections and actions lie within. */
   stacks?: ReflowStacks;
+  tight?: boolean;
   /** The content section's block size in the Host's budget, CSS px. */
   contentMin?: number;
 }
@@ -150,6 +151,7 @@ export function flowOf(
     elsewhere: new Set([...grips.map((g) => g.node.id), ...moved]),
     served,
     stacks: reflow.stacks,
+    tight: reflow.tight,
     contentMin: reflow.budget?.sections.find((s) => s.section === "content")?.height,
   };
 }

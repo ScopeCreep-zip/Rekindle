@@ -409,6 +409,25 @@ pub(crate) fn serve(
         nodes,
         budget: None,
         stacks: super::css::reflow_frame::stacks(tree, at),
+        tight: false,
+    }
+}
+
+/// Use shorter action captions in the tighter layout.
+pub(crate) fn tighten(reflow: &mut SkinReflow) {
+    reflow.tight = true;
+    for node in &mut reflow.nodes {
+        if node.section != ReflowSection::Actions {
+            continue;
+        }
+        if let Some(label) = node.label.as_mut() {
+            match label.as_str() {
+                "Chat friend" => *label = "Chat".into(),
+                "Profile friend" => *label = "Profile".into(),
+                "Join friend’s game" => *label = "Join game".into(),
+                _ => {}
+            }
+        }
     }
 }
 

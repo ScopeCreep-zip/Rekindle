@@ -4,7 +4,7 @@ use super::{axis, layers};
 use crate::skin_tree::span_css::nested_axis;
 use rekindle_types::dto::skin::Insets;
 use rekindle_types::dto::skin_reflow::ReflowStacks;
-use rekindle_types::dto::skin_tree::{NodeRole, NodeSpan, SkinNode, SkinTree, SlotKey};
+use rekindle_types::dto::skin_tree::{Anchor, NodeRole, NodeSpan, SkinNode, SkinTree, SlotKey};
 use std::{collections::BTreeMap, fmt::Write as _};
 
 fn frame_art(node: &SkinNode) -> bool {
@@ -130,6 +130,44 @@ pub(crate) fn tiles(tree: &SkinTree, at: (i32, i32)) -> Vec<Tile<'_>> {
     out
 }
 
+/// Keep the edge trim and stretch the backdrop between the surviving bands.
+/// Fixed advertising and oversized artwork give up their space when the
+/// same semantic controls need a tighter layout.
+pub(crate) fn tight_tiles(tree: &SkinTree, at: (i32, i32)) -> Vec<Tile<'_>> {
+    const TRIM: i32 = 52;
+    let top = tree.outsets.top;
+    let bottom = tree.outsets.bottom;
+    tiles(tree, at)
+        .into_iter()
+        .filter_map(|mut t| {
+            if t.row.role == NodeRole::AdArea {
+                return None;
+            }
+            t.stack = match &t.row.y {
+                NodeSpan::Stretch { .. } => {
+                    if std::ptr::eq(t.node, t.row) {
+                        t.y = format!(
+                            "top: max(0px, calc(var(--reflow-head, 0px) - {top}px)); \
+                             bottom: max(0px, calc(var(--reflow-foot, 0px) - {bottom}px));"
+                        );
+                    }
+                    None
+                }
+                NodeSpan::Fixed {
+                    at: Anchor::Start(offset),
+                    size,
+                } if i32::from(*offset) + i32::from(*size) <= TRIM => Some(Stack::Head),
+                NodeSpan::Fixed {
+                    at: Anchor::End(offset),
+                    size,
+                } if i32::from(*offset) + i32::from(*size) <= TRIM => Some(Stack::Foot),
+                _ => return None,
+            };
+            Some(t)
+        })
+        .collect()
+}
+
 /// The block extent (top, bottom) of the pack's authored content in `at`,
 /// in its frame's coordinates: its views, transcript and composer mounts.
 fn content(tree: &SkinTree, at: (i32, i32)) -> Option<(i32, i32)> {
@@ -199,14 +237,39 @@ pub fn rules(
     } = tree.outsets;
     let root = format!("{root} .skin-reflow > .skin-frame");
     let mut out = String::new();
-    let kept = tiles(tree, at);
+    for (density, kept) in [
+        (":not(.skin-reflow[data-reflow-tight] *)", tiles(tree, at)),
+        (
+            ":is(.skin-reflow[data-reflow-tight] *)",
+            tight_tiles(tree, at),
+        ),
+    ] {
+        write_tiles(&mut out, &root, density, &kept, images, base)?;
+        if !kept.is_empty() {
+            let _ = writeln!(
+                out,
+                "  {root}{density} {{ display: block; inset: {top}px {right}px {bottom}px {left}px; }}"
+            );
+        }
+    }
+    Some(out)
+}
+
+fn write_tiles(
+    out: &mut String,
+    root: &str,
+    density: &str,
+    kept: &[Tile<'_>],
+    images: &BTreeMap<String, Vec<u8>>,
+    base: &str,
+) -> Option<()> {
     for (i, t) in kept.iter().enumerate() {
         let Some(art) = t.node.paint_art() else {
             continue;
         };
         let slot = i + 1;
         let (main, over) = layers(&art.normal, images, base, "border-box", [0; 4])?;
-        let sel = format!("{root} > :nth-child({slot})");
+        let sel = format!("{root} > :nth-child({slot}){density}");
         let stack = t
             .stack
             .map_or(String::new(), |s| format!(" --reflow-stack: {};", s.name()));
@@ -219,13 +282,7 @@ pub fn rules(
             let _ = writeln!(out, "  {sel}::after {{ {over} }}");
         }
     }
-    if !kept.is_empty() {
-        let _ = writeln!(
-            out,
-            "  {root} {{ display: block; inset: {top}px {right}px {bottom}px {left}px; }}"
-        );
-    }
-    Some(out)
+    Some(())
 }
 
 #[cfg(test)]

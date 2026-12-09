@@ -443,8 +443,7 @@ const Children: Component<{ node: ShellNode }> = (props) => {
 /**
  * The window as the skin's component tree (plan SK2-S2, SK2-A5; design
  * §2.6): one element per served node, nested in the pack's document order.
- * Every box comes from the Host's rules under `.skin-tree`; what a node
- * does is its triggers, run through the one dispatcher.
+ * The Host supplies boxes and triggers, which the shell dispatches.
  */
 const SkinTreeWindow: Component<{
   shell: SkinShell;
@@ -588,6 +587,7 @@ const SkinTreeWindow: Component<{
         {(f) => (
           <ReflowLayout
             flow={f()}
+            window={props.shell.window}
             node={(node) => <SkinNodeView node={node} />}
             attrs={signalAttrs()}
           />

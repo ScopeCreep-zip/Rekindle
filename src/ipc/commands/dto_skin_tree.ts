@@ -579,6 +579,8 @@ export interface SkinReflow {
   budget?: ReflowBudget;
   /** How far the pack's kept frame rows reach into the window (`reflow_frame`). */
   stacks?: ReflowStacks;
+  /** The Host uses tighter role dimensions and keeps the frame edge trim. */
+  tight?: boolean;
 }
 
 /**

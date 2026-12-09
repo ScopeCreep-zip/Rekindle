@@ -1,5 +1,5 @@
 import { type Component, For, type JSX, Show } from "solid-js";
-import type { ReflowSection, ShellNode } from "../../ipc/commands/dto_skin_tree";
+import type { ReflowSection, ShellNode, SkinShell } from "../../ipc/commands/dto_skin_tree";
 import SkinFrame from "../common/SkinFrame";
 import type { Flow } from "./reflow";
 
@@ -22,12 +22,14 @@ const STACKED = new Set<ReflowSection>([...TITLE_ROW, "tabs", "actions"]);
  */
 const ReflowLayout: Component<{
   flow: Flow;
+  window: SkinShell["window"];
   node: (n: ShellNode) => JSX.Element;
   /** The tree root's signal attributes, as the authored tree carries them. */
   attrs: Record<string, string>;
 }> = (props) => {
   const of = (section: ReflowSection): ShellNode[] =>
     props.flow.sections.find((s) => s.section === section)?.nodes ?? [];
+  const sharedFooter = () => props.flow.tight && props.window !== "main";
   const title = () => of("title");
   const controls = () => of("controls");
   const stacks = (): JSX.CSSProperties => ({
@@ -44,8 +46,16 @@ const ReflowLayout: Component<{
       </div>
     </Show>
   );
+  const actions = () => (
+    <div class="skin-reflow-foot">{section({ section: "actions", nodes: of("actions") })}</div>
+  );
   return (
-    <div class="skin-reflow" {...props.attrs} style={stacks()}>
+    <div
+      class="skin-reflow"
+      {...props.attrs}
+      data-reflow-tight={props.flow.tight ? "" : undefined}
+      style={stacks()}
+    >
       <SkinFrame />
       <div class="skin-reflow-body">
         <div class="skin-reflow-head">
@@ -64,8 +74,18 @@ const ReflowLayout: Component<{
           </Show>
           {section({ section: "tabs", nodes: of("tabs") })}
         </div>
-        <For each={props.flow.sections.filter((s) => !STACKED.has(s.section))}>{section}</For>
-        <div class="skin-reflow-foot">{section({ section: "actions", nodes: of("actions") })}</div>
+        <For
+          each={props.flow.sections.filter(
+            (s) => !STACKED.has(s.section) && !(sharedFooter() && s.section === "composer")
+          )}
+        >
+          {section}
+        </For>
+        <Show when={sharedFooter()} fallback={actions()}>
+          <div class="skin-reflow-foot">
+            {section({ section: "composer", nodes: [...of("composer"), ...of("actions")] })}
+          </div>
+        </Show>
       </div>
       <For each={props.flow.grips}>
         {(g) => (

@@ -83,6 +83,9 @@ pub struct SkinReflow {
     /// stack and its content between, never over a kept row's art.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stacks: Option<ReflowStacks>,
+    /// Uses content-sized lists and composer, and keeps only the frame's edge trim.
+    #[serde(default)]
+    pub tight: bool,
 }
 
 /// The kept frame stacks' reach, window CSS px (outsets included): the

@@ -1,7 +1,7 @@
 //! The compact frame's kept stacks (ADR 0024): what the Host serves the
 //! flow is where the kept rows lie, in every built-in window with a tree.
 
-use super::{extents, tiles};
+use super::{extents, tight_tiles, tiles};
 use crate::{builtin, manifest, package};
 
 /// Every built-in window with a tree serves its kept stacks' reach, and
@@ -20,7 +20,11 @@ fn served_stacks_are_the_kept_rows_extents_at_every_size() {
             let layout = &m.windows[&shell.window];
             let tree = layout.tree.as_ref().unwrap();
             let at = crate::skin_tree::target::window(layout);
-            let kept = tiles(tree, at);
+            let kept = if shell.reflow.as_ref().is_some_and(|r| r.tight) {
+                tight_tiles(tree, at)
+            } else {
+                tiles(tree, at)
+            };
             let served = shell.reflow.as_ref().and_then(|r| r.stacks);
             let floor = (i32::from(shell.floor_width), i32::from(shell.floor_height));
             let authored = i32::from(shell.min_height);

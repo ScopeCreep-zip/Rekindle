@@ -270,28 +270,17 @@ fn shells(
                     if t.window == SkinWindow::Chat {
                         shell.call_controls = crate::skin_tree::call_controls::authored(layout);
                     }
-                    let at = crate::skin_tree::target::window(layout);
-                    let reflow =
-                        crate::skin_tree::reflow::serve((tree, at), &layout.popups, base, images);
+                    let (reflow, floor) =
+                        fit_reflow(t.window, layout, tree, min, &shell, base, images);
                     for href in reflow.images() {
                         if !shared.contains(href) && !shell.images.contains(href) {
                             shell.images.push(href.clone());
                         }
                     }
+                    (shell.floor_width, shell.floor_height) = floor;
                     shell.reflow = Some(reflow);
                     (shell.max_width, shell.max_height) =
                         shape::max_size(t.window, min, &layout.size_hints);
-                    if let Some(reflow) = &shell.reflow {
-                        let flow =
-                            crate::skin_tree::reflow_rows::flow_of(t.window, reflow, &shell.root);
-                        let floor = crate::skin_tree::reflow_rows::pack_floor(t.window, min, &flow);
-                        let budget =
-                            crate::skin_tree::reflow_rows::served(&flow, t.window, floor.0);
-                        (shell.floor_width, shell.floor_height) = floor;
-                        if let Some(r) = shell.reflow.as_mut() {
-                            r.budget = Some(budget);
-                        }
-                    }
                     shell
                 }
                 Some(name) => {
@@ -460,12 +449,37 @@ fn window_floor(
         return Ok(min);
     };
     let shell = tree.shell(window, min, Vec::new());
+    Ok(fit_reflow(window, layout, tree, min, &shell, base, images).1)
+}
+
+/// Choose the first density that fits below the authored extent. The
+/// same semantic controls are served at both densities.
+fn fit_reflow(
+    window: SkinWindow,
+    layout: &WindowLayout,
+    tree: &rekindle_types::dto::skin_tree::SkinTree,
+    min: (u16, u16),
+    shell: &SkinShell,
+    base: &str,
+    images: &BTreeMap<String, Vec<u8>>,
+) -> (rekindle_types::dto::skin_reflow::SkinReflow, (u16, u16)) {
+    use crate::skin_tree::css::reflow_frame;
+    use crate::skin_tree::reflow_rows::{flow_of, pack_floor, served};
+
     let at = crate::skin_tree::target::window(layout);
-    let reflow = crate::skin_tree::reflow::serve((tree, at), &layout.popups, base, images);
-    let flow = crate::skin_tree::reflow_rows::flow_of(window, &reflow, &shell.root);
-    Ok(crate::skin_tree::reflow_rows::pack_floor(
-        window, min, &flow,
-    ))
+    let mut reflow = crate::skin_tree::reflow::serve((tree, at), &layout.popups, base, images);
+    let mut floor = pack_floor(window, min, &flow_of(window, &reflow, &shell.root));
+    if floor == min {
+        crate::skin_tree::reflow::tighten(&mut reflow);
+        reflow.stacks = reflow_frame::extents(tree, &reflow_frame::tight_tiles(tree, at), at);
+        floor = pack_floor(window, min, &flow_of(window, &reflow, &shell.root));
+    }
+    reflow.budget = Some(served(
+        &flow_of(window, &reflow, &shell.root),
+        window,
+        floor.0,
+    ));
+    (reflow, floor)
 }
 
 /// `file` of the canonical package `bytes` at `address`; `Ok(None)` for

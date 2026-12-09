@@ -113,18 +113,9 @@ fn every_floor_is_within_its_authored_minimum_and_above_the_content_minimum() {
     assert_eq!(wrong, Vec::<String>::new());
 }
 
-/// The lead (PR 54 item 2): XGlow's buddy list lays authored at 287 x 379,
-/// and a per-kind floor of 287 x 472 kept it from being sized down to it.
-/// Each built-in window's floor, pinned: the packs whose reflow is usable
-/// below their authored minimum come down to that size (Symbiosis's buddy
-/// list to 240 x 382), and the others stop at their authored minimum
-/// (XGlow's buddy list at 287 x 379; Symbiosis's chat at its 407 x 357:
-/// narrower, its reflowed body would not hold the conversation's 380 px
-/// content minimum). The head sections and actions lie within the pack's
-/// kept frame stacks (`Flow::stacked`, Linux #83), so Total Chaos's buddy
-/// list stops at its 470 x 380: its 181 px head stack, 168 px of content
-/// and 94 px of actions (its 61 px foot stack holds 49 px of them) need
-/// 455 px at 470 px wide; and Alloy's at its 376 x 430 (431 px needed).
+/// Pin the served floors against their authored minima. Reflow keeps the
+/// usual frame stacks where its semantic rows fit. Tighter windows share
+/// bands and reduce space reserved for art and content to fit their controls.
 #[test]
 fn every_builtin_floor_is_pinned() {
     let floors: Vec<String> = shells()
@@ -142,38 +133,38 @@ fn every_builtin_floor_is_pinned() {
 /// Each built-in window's floor of its authored minimum, in pack order.
 const PINNED: [&str; 33] = [
     "symbiosis Main 240x382 of 368x555",
-    "symbiosis Chat 407x357 of 407x357",
-    "symbiosis Community 777x701 of 777x701",
+    "symbiosis Chat 384x352 of 407x357",
+    "symbiosis Community 754x617 of 777x701",
     "xfire-classic Main 268x412 of 371x430",
     "xfire-classic Chat 412x323 of 435x341",
     "xfire-classic Community 782x667 of 805x771",
     "combat Main 240x442 of 340x490",
-    "combat Chat 605x328 of 605x328",
+    "combat Chat 384x292 of 605x328",
     "combat Community 782x673 of 975x758",
-    "onyx Main 388x320 of 388x320",
-    "onyx Chat 396x298 of 396x298",
-    "onyx Community 766x642 of 766x642",
+    "onyx Main 271x314 of 388x320",
+    "onyx Chat 384x292 of 396x298",
+    "onyx Community 754x608 of 766x642",
     "spacecowboy Main 240x530 of 345x555",
     "spacecowboy Chat 412x329 of 438x370",
     "spacecowboy Community 782x673 of 808x714",
     "stealthx Main 240x258 of 400x400",
-    "stealthx Chat 543x300 of 543x300",
-    "stealthx Community 913x608 of 913x608",
-    "total-chaos Main 470x380 of 470x380",
+    "stealthx Chat 384x292 of 543x300",
+    "stealthx Community 754x608 of 913x608",
+    "total-chaos Main 284x372 of 470x380",
     "total-chaos Chat 412x340 of 480x380",
     "total-chaos Community 782x684 of 850x860",
     "xslimfire Main 243x470 of 342x492",
     "xslimfire Chat 412x318 of 416x330",
-    "xslimfire Community 786x659 of 786x659",
-    "alloy Main 376x430 of 376x430",
-    "alloy Chat 418x314 of 418x314",
-    "alloy Community 788x658 of 788x658",
-    "simple-x Main 374x270 of 374x270",
-    "simple-x Chat 419x304 of 419x304",
-    "simple-x Community 789x648 of 789x648",
-    "xglow Main 287x379 of 287x379",
-    "xglow Chat 407x348 of 407x348",
-    "xglow Community 777x675 of 777x675",
+    "xslimfire Community 754x608 of 786x659",
+    "alloy Main 240x404 of 376x430",
+    "alloy Chat 384x292 of 418x314",
+    "alloy Community 754x608 of 788x658",
+    "simple-x Main 358x254 of 374x270",
+    "simple-x Chat 384x299 of 419x304",
+    "simple-x Community 754x615 of 789x648",
+    "xglow Main 240x316 of 287x379",
+    "xglow Chat 384x292 of 407x348",
+    "xglow Community 754x608 of 777x675",
 ];
 
 /// Linux crit49 T38: at the buddy list's floor the Communities tab stood
@@ -295,4 +286,56 @@ fn every_served_budget_is_the_body_its_floor_was_decided_from() {
         }
     }
     assert_eq!(drift, Vec::<String>::new());
+}
+
+/// Every window can enter reflow at its floor, with the rows and controls
+/// that are applicable there. A tab that scrolls into view and a control
+/// on an inactive page are both part of the flow.
+#[test]
+fn every_builtin_window_reflows_at_a_floor_that_keeps_its_controls() {
+    use rekindle_types::dto::skin_tree::{NodeRole, SlotKey};
+
+    let mut faults = Vec::new();
+    for (pack, shell) in shells() {
+        let (w, h) = (shell.floor_width, shell.floor_height);
+        let flow = flow_at(&shell);
+        let name = format!("{pack} {:?}", shell.window);
+        if w >= shell.min_width && h >= shell.min_height {
+            faults.push(format!("{name}: {w}x{h} cannot enter reflow"));
+        }
+        if super::usable_height(&flow, shell.window, w).is_none_or(|need| need > h) {
+            faults.push(format!("{name}: rows overflow {w}x{h}"));
+        }
+
+        let mut rendered = std::collections::BTreeSet::new();
+        let mut pending: Vec<_> = flow
+            .sections
+            .iter()
+            .flat_map(|(_, ns)| ns.iter().copied())
+            .collect();
+        while let Some(n) = pending.pop() {
+            if rendered.insert(n.id.as_str()) {
+                pending.extend(n.children.iter().filter(|c| {
+                    flow.served
+                        .get(c.id.as_str())
+                        .is_some_and(|r| r.show != super::ReflowShow::None)
+                }));
+            }
+        }
+        let mut authored: Vec<_> = shell.root.iter().collect();
+        while let Some(n) = authored.pop() {
+            authored.extend(&n.children);
+            // The direct-chat toolbar is an authored duplicate of the
+            // app's status row, which mounts in the transcript in reflow.
+            if n.role == NodeRole::Slot(SlotKey::DirectChatToolbar) || super::resizes(n) {
+                continue;
+            }
+            if (n.role.interactive(&n.triggers) || matches!(n.role, NodeRole::Slot(_)))
+                && !rendered.contains(n.id.as_str())
+            {
+                faults.push(format!("{name}: {} is missing", n.id));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
 }

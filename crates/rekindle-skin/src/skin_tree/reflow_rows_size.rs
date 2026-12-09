@@ -32,7 +32,9 @@ pub const DRAG_BASIS: i32 = 64;
 /// block size is the textarea's two rows (2 x 18 px lines, 6 px padding and
 /// a 1 px border each side), the height it lays at.
 pub const EDIT: (i32, i32) = (160, 50);
-/// A composer art piece's tallest box (`clamp(24px, var(--reflow-art-h),
-/// 50px)` on the Send slot): never taller than the field (`EDIT.1`), so a
-/// pack's send art never makes the composer row taller than its field.
-pub const SEND_ART_MAX: i32 = EDIT.1;
+/// A compact composer still holds one text line and the native 34 px buttons.
+pub const TIGHT_EDIT: i32 = 34;
+/// The tight caption band retains its targets with less vertical padding.
+pub const TIGHT_TITLE_PAD: i32 = 2;
+/// Difference between the authored 380 px and the tight 352 px conversation.
+pub const TIGHT_CONVERSATION_REDUCTION: i32 = 28;

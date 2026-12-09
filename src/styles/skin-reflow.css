@@ -7,11 +7,8 @@
  * its intrinsic size, in a box never smaller than 24 x 24 CSS px (WCAG 2.2
  * 2.5.8); one vertical scroll reveals every control and its focus ring.
  *
- * The Host budgets this flow in CSS px (`rekindle-skin`'s
- * `skin_tree/reflow_rows_size.rs`), and the sizes below mirror its
- * constants. They are written in px, never rem: the app's root font is
- * 12 px (`global.css`), so a rem here is 12 px, not the 16 px the budget
- * counts, and every rem-sized box laid at three quarters of its budget. */
+ * The Host and stylesheet share CSS pixel dimensions
+ * (`skin_tree/reflow_rows_size.rs`). */
 @layer components {
   /* The frame: the window's edge in the pack's tokens, its resize grips
    * and the scrolling body. */
@@ -40,6 +37,17 @@
     --reflow-grip-edge: 4px;
     /* Where the body starts inside the window: the frame's edge. */
     --reflow-edge: 1px;
+    --reflow-edit-height: 50px;
+    --reflow-view-height: 160px;
+  }
+
+  .skin-reflow[data-reflow-tight] {
+    --reflow-edit-height: 34px;
+    --reflow-view-height: 96px;
+  }
+
+  .skin-reflow[data-reflow-tight] [data-skin-role="slot:chatEdit"] .message-input-field {
+    block-size: var(--reflow-edit-height);
   }
 
   /* A resizable window keeps its grips in the frame's border zone, and its
@@ -127,6 +135,11 @@
     flex: 1 1 0;
   }
 
+  .skin-reflow[data-reflow-tight] [data-reflow-section="title"],
+  .skin-reflow[data-reflow-tight] [data-reflow-section="controls"] {
+    padding-block: 2px; /* TIGHT_TITLE_PAD */
+  }
+
   /* The tabs stand on one row that scrolls across, never wrapping (Linux
    * crit49 T38: wrapped boxed tabs at the buddy list's floor); a focused
    * tab scrolls into view (`scroll-margin`). The Host budgets the row as
@@ -162,7 +175,7 @@
    * border each side), so the field never lays taller than its budget. */
   .skin-reflow [data-skin-role="slot:chatEdit"] {
     flex: 1 1 160px;
-    min-block-size: 50px;
+    min-block-size: var(--reflow-edit-height);
   }
 
   .skin-reflow [data-skin-role="slot:typingNotice"] {
@@ -332,7 +345,7 @@
   /* An Info launcher retains its full image inside the Host's worded
    * target. Its words still size the target and name it for accessibility. */
   .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] {
-    min-block-size: clamp(24px, var(--reflow-art-h), 50px); /* SEND_ART_MAX */
+    min-block-size: clamp(24px, var(--reflow-art-h), var(--reflow-edit-height));
     background-size: auto min(100%, var(--reflow-art-h));
   }
 
@@ -482,7 +495,7 @@
     position: static;
     inset: auto;
     flex: 1 1 auto;
-    min-block-size: 160px; /* VIEW_MIN */
+    min-block-size: var(--reflow-view-height);
   }
 
   /* A node with neither art nor a label of its own: the Host's flow label. */
