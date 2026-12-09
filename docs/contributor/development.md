@@ -314,7 +314,8 @@ IPC (see [`testing.md`](testing.md)):
   `e2e/app/specs/peers/`). Each app gets its own temp data root, port
   and token (`e2e/app/launcher.ts`).
 - `pnpm test:app:devices` runs the camera/microphone specs
-  (`e2e/app/specs/devices/`); on macOS run it from your own terminal.
+  (`e2e/app/specs/devices/` and `e2e/app/specs/device-peers/`);
+  on macOS run it from your own terminal.
 - `pnpm walk` runs the older real-app row walk (`e2e/walk/`).
 - The suite needs a desktop session, so CI does not run it.
 

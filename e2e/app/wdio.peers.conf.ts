@@ -12,5 +12,7 @@ const user = { capabilities: { [APP_CAPABILITY]: { window: "login", display: "na
 export const config: WebdriverIO.MultiRemoteConfig = {
   ...base,
   specs: ["./specs/peers/**/*.e2e.ts"],
+  // The game lobby fixture depends on the Linux scanner and process name.
+  exclude: process.platform === "linux" ? [] : ["./specs/peers/game-lobby.e2e.ts"],
   capabilities: { alice: user, bob: structuredClone(user) },
 };

@@ -184,7 +184,7 @@ WebDriver server embedded in it. The mechanism:
 | Config | Specs | What runs |
 | --- | --- | --- |
 | `e2e/app/wdio.conf.ts` | `e2e/app/specs/solo/` | One user: identity, window layout, the friends list |
-| `e2e/app/wdio.peers.conf.ts` | `e2e/app/specs/peers/` | Multiremote `alice` and `bob`, two apps talking to each other |
+| `e2e/app/wdio.peers.conf.ts` | `e2e/app/specs/peers/` | Multiremote `alice` and `bob`, two apps talking to each other. Game lobby runs on Linux only. |
 
 Lists whose rows are other people use headless real peers
 (`e2e/app/fleet.ts`): each is a `rekindled` with its own HOME, driven by
@@ -200,9 +200,9 @@ window at once; `e2e/app/windows.ts` opens each window.
 
 ### Devices (`pnpm test:app:devices`)
 
-`e2e/app/wdio.devices.conf.ts` runs the specs in
-`e2e/app/specs/devices/` that need a camera or microphone (calls). It
-runs on Linux, and on macOS only from the owner's own terminal: macOS
+The suite runs camera and microphone specs from `e2e/app/specs/devices/`
+(one app) and `e2e/app/specs/device-peers/` (multiple apps). It runs on Linux,
+and on macOS only from the owner's own terminal: macOS
 TCC grants device access to the launching app and refuses an app a
 Claude session launched. The suite never raises a permission prompt,
 and a refused device fails the spec loudly; it is never skipped.
