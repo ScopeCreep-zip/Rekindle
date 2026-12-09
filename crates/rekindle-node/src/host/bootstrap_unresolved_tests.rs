@@ -209,3 +209,71 @@ async fn a_join_with_every_dep_held_that_the_merge_refuses_is_refused_with_its_r
     assert!(!holds(&host, &joiner).await, "nothing is stored");
     host.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn refused_retry_diagnostics_omit_the_community_anchor() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use tracing::instrument::WithSubscriber;
+    use tracing_subscriber::layer::{Context, SubscriberExt};
+    use tracing_subscriber::Layer;
+
+    #[derive(Default)]
+    struct Diagnostics {
+        seen: AtomicBool,
+        has_anchor: AtomicBool,
+    }
+
+    struct Capture(Arc<Diagnostics>);
+    impl<S: tracing::Subscriber> Layer<S> for Capture {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            let metadata = event.metadata();
+            if metadata.target().ends_with("::join_bootstrap") {
+                self.0.seen.store(true, Ordering::Relaxed);
+                if metadata.fields().field("community").is_some() {
+                    self.0.has_anchor.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (host, chain) = host_holding(&dir, 3).await;
+    // Retry withdrawal tears down its transport resources before recording the refusal.
+    let (sim, mut nodes) = rekindle_netsim::Netsim::nodes(1, 82);
+    let _pump = sim.start();
+    let transport = rekindle_transport::TransportNode::adopt_outbound(
+        rekindle_types::config::TransportConfig {
+            storage_dir: dir.path().join("veilid").display().to_string(),
+            ..rekindle_types::config::TransportConfig::default()
+        },
+        nodes.remove(0).ports,
+        Arc::clone(&host.ctx.session),
+    );
+    *host.ctx.transport.write() = Some(Arc::new(transport));
+    let governance = host.governance();
+    let joiner = joiner_citing(&chain[2]);
+    host.ctx
+        .communities
+        .map()
+        .write()
+        .get_mut("c1")
+        .unwrap()
+        .my_pseudonym_key = Some(joiner.pseudonym);
+    let op = rekindle_governance_runtime::op_log::held_from_encoded(
+        &joiner.member_joined,
+        joiner.member_joined_op,
+    )
+    .unwrap();
+    governance.store_governance_op("c1", &op).await.unwrap();
+    let diagnostics = Arc::<Diagnostics>::default();
+    let subscriber = tracing_subscriber::registry().with(Capture(Arc::clone(&diagnostics)));
+    governance
+        .withdraw_refused_join("c1", &op.hash.0, &JoinRefusal::InviteNoLongerValid)
+        .with_subscriber(subscriber)
+        .await;
+    assert!(host.ctx.communities.withdrawn_reason("c1").is_some());
+    assert!(diagnostics.seen.load(Ordering::Relaxed));
+    assert!(!diagnostics.has_anchor.load(Ordering::Relaxed));
+    host.shutdown().await.unwrap();
+}

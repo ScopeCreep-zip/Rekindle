@@ -70,16 +70,12 @@ impl HostGovernance {
             return false;
         };
         let id = community.to_owned();
-        match db
-            .call(move |conn| rekindle_db::repo::communities::join::confirmed(conn, &owner, &id))
+        db.call(move |conn| rekindle_db::repo::communities::join::confirmed(conn, &owner, &id))
             .await
-        {
-            Ok(confirmed) => confirmed,
-            Err(error) => {
-                tracing::warn!(community, %error, "join confirmation not read");
+            .unwrap_or_else(|_| {
+                tracing::warn!("join confirmation not read");
                 false
-            }
-        }
+            })
     }
 
     /// Do we hold `community`, not removed from it (plan E3.2 S9: a removed
@@ -139,10 +135,7 @@ impl HostGovernance {
             .map(|op| op.hash().0)
             != Some(*refused_hash)
         {
-            tracing::info!(
-                community,
-                "refused join superseded by a later one: not withdrawn"
-            );
+            tracing::info!("refused join superseded by a later one: not withdrawn");
             return;
         }
         if self.join_confirmed(community).await {
@@ -151,16 +144,17 @@ impl HostGovernance {
         // Every frontend hears why the community it held is gone (ADR 0019's
         // outcome rule): the withdrawal's drop of the store entry publishes
         // `JoinWithdrawn` and nothing else (`HoldEnd::JoinWithdrawn`).
-        if let Err(error) = self
+        if self
             .withdraw_locally(
                 community,
                 super::HoldEnd::JoinWithdrawn(*refused, *refused_hash),
             )
             .await
+            .is_err()
         {
-            tracing::warn!(community, %error, "refused join not withdrawn");
+            tracing::warn!("refused join not withdrawn");
         } else {
-            tracing::info!(community, reason = %refused, "refused join withdrawn");
+            tracing::info!(reason = %refused, "refused join withdrawn");
         }
     }
 
@@ -222,12 +216,7 @@ impl HostGovernance {
         {
             Ok(walked) => walked,
             Err(GovernanceRuntimeError::BootstrapRefused(reason)) => {
-                tracing::debug!(
-                    community,
-                    source = "BootstrapRefused",
-                    ?reason,
-                    "join refused"
-                );
+                tracing::debug!(source = "BootstrapRefused", ?reason, "join refused");
                 return Exchange::Refused(reason);
             }
             Err(e) => return Exchange::Unanswered(e.to_string()),
