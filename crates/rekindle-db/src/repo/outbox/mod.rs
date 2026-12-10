@@ -122,6 +122,39 @@ pub fn enqueue_once(conn: &Connection, row: &NewRow<'_>) -> rusqlite::Result<Opt
     Ok(Some(seq))
 }
 
+/// Replace the payload of our kept row `client_id` with `payload` when
+/// `replaceable` accepts its stored one: a repeated [`enqueue_once`] that
+/// carries what the first lacked (the joiner's route behind a key row the
+/// merge queued without one, plan E3.2 D16). Returns whether it replaced.
+///
+/// # Errors
+/// The read or write failed; nothing changed.
+pub fn fill_payload(
+    conn: &Connection,
+    owner_key: &str,
+    client_id: &str,
+    payload: &[u8],
+    replaceable: impl FnOnce(&[u8]) -> bool,
+) -> rusqlite::Result<bool> {
+    let tx = conn.unchecked_transaction()?;
+    let stored: Option<Vec<u8>> = tx
+        .query_row(
+            "SELECT payload FROM outbox WHERE owner_key = ?1 AND client_id = ?2",
+            params![owner_key, client_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if !stored.is_some_and(|stored| replaceable(&stored)) {
+        return Ok(false);
+    }
+    tx.execute(
+        "UPDATE outbox SET payload = ?3 WHERE owner_key = ?1 AND client_id = ?2",
+        params![owner_key, client_id, payload],
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
 /// Store `row` at the end of its stream, with its local echo if any (written
 /// `queued` under the row's client id and seq), inside the caller's
 /// transaction (a friend's removal stores its `Unfriended` row with the

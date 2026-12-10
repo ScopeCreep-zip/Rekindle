@@ -170,7 +170,7 @@ async fn a_key_of_another_generation_than_named_is_refused() {
 /// The inviter's side of a key transfer (D16, D22; review S7m part 1 F2,
 /// F3): a host whose community `c1` admits a joiner, holding the key at
 /// generation 3, with the joiner's row queued. Returns the joiner.
-async fn queued_for_a_joiner(host: &Host, owner: &str) -> String {
+pub(super) async fn queued_for_a_joiner(host: &Host, owner: &str) -> String {
     use rekindle_governance::op::OpStamp;
     use rekindle_types::id::PseudonymKey;
 
@@ -423,102 +423,6 @@ async fn a_leave_discards_every_key_transfer_of_the_community() {
     host.shutdown().await.unwrap();
 }
 
-/// The membership events about `c1` the journal holds from `from` that
-/// pass `filter`.
-fn membership_events_about_c1(
-    host: &Host,
-    from: rekindle_types::subscription_events::Cursor,
-    filter: &rekindle_types::subscription_events::SubscriptionFilter,
-) -> Vec<rekindle_types::subscription_events::MembershipEvent> {
-    use rekindle_types::subscription_events::{MembershipEvent, StreamFrame, SubscriptionEvent};
-    host.ctx
-        .journal
-        .replay(from)
-        .into_iter()
-        .filter_map(|frame| match frame {
-            StreamFrame::Event(sequenced) if filter.matches(&sequenced.event) => {
-                match sequenced.event {
-                    SubscriptionEvent::Membership(
-                        m @ (MembershipEvent::Forgotten { .. }
-                        | MembershipEvent::JoinWithdrawn { .. }),
-                    ) => Some(m),
-                    _ => None,
-                }
-            }
-            _ => None,
-        })
-        .filter(|m| match m {
-            MembershipEvent::Forgotten { community, .. }
-            | MembershipEvent::JoinWithdrawn { community, .. } => community == "c1",
-            _ => false,
-        })
-        .collect()
-}
-
-/// Lead ruling (one event per cause): a withdrawn join's local side drops
-/// the store entry and publishes exactly one `JoinWithdrawn` and no
-/// `Forgotten`, so a community window holding it keeps it (plan JW).
-#[tokio::test]
-async fn a_withdrawn_join_publishes_only_join_withdrawn() {
-    use rekindle_types::join_refusal::JoinRefusal;
-    use rekindle_types::subscription_events::{EventCategory, MembershipEvent, SubscriptionFilter};
-    let dir = tempfile::tempdir().unwrap();
-    let host = offline_host(&dir).await;
-    let owner = create_ann(&host).await.public_key;
-    queued_for_a_joiner(&host, &owner).await;
-    let from = host.ctx.journal.head();
-    let refused = JoinRefusal::InviteUsedUp;
-    host.governance()
-        .forget_left_community(
-            "c1",
-            crate::host::adapters::governance::HoldEnd::JoinWithdrawn(refused, [0; 32]),
-        )
-        .await
-        .expect("withdrawn");
-    let all = SubscriptionFilter {
-        categories: Some(vec![EventCategory::Membership]),
-        community_scope: None,
-    };
-    let events = membership_events_about_c1(&host, from, &all);
-    assert!(
-        matches!(events.as_slice(), [MembershipEvent::JoinWithdrawn { reason, reason_text, .. }]
-            if *reason == refused && *reason_text == refused.withdrawn_text()),
-        "one JoinWithdrawn and no Forgotten: {events:?}"
-    );
-    assert!(
-        host.ctx.communities.map().read().get("c1").is_none(),
-        "the store entry is gone"
-    );
-    host.shutdown().await.unwrap();
-}
-
-/// Our leave's local side (`forget_left_community` with `HoldEnd::Left`)
-/// publishes exactly one `Forgotten` and no `JoinWithdrawn`, which a
-/// subscriber filtered to another community still receives.
-#[tokio::test]
-async fn a_leave_publishes_one_forgotten_past_every_community_filter() {
-    use rekindle_types::subscription_events::{EventCategory, MembershipEvent, SubscriptionFilter};
-    let dir = tempfile::tempdir().unwrap();
-    let host = offline_host(&dir).await;
-    let owner = create_ann(&host).await.public_key;
-    queued_for_a_joiner(&host, &owner).await;
-    let from = host.ctx.journal.head();
-    host.governance()
-        .forget_left_community("c1", crate::host::adapters::governance::HoldEnd::Left)
-        .await
-        .expect("forgotten");
-    let other = SubscriptionFilter {
-        categories: Some(vec![EventCategory::Membership]),
-        community_scope: Some("another".into()),
-    };
-    let events = membership_events_about_c1(&host, from, &other);
-    assert!(
-        matches!(events.as_slice(), [MembershipEvent::Forgotten { .. }]),
-        "one Forgotten (no JoinWithdrawn) reaches another community's filter: {events:?}"
-    );
-    host.shutdown().await.unwrap();
-}
-
 /// Review S7m part 1 F5: a member the merge removed before its row's
 /// attempt (its departure not yet forgotten here) is sent nothing: the
 /// row settles unsent, and its bootstrap queues nothing more.
@@ -544,4 +448,71 @@ async fn a_non_reader_s_key_transfer_settles_unsent() {
         "nothing more is queued for a non-reader"
     );
     host.shutdown().await.unwrap();
+}
+
+/// The route a row's payload carries (`route length (u32 BE) ‖ route ‖
+/// sealed`).
+fn row_route(row: &rekindle_outbox::OutboxRow) -> Vec<u8> {
+    let len = u32::from_be_bytes(row.payload[..4].try_into().unwrap()) as usize;
+    row.payload[4..4 + len].to_vec()
+}
+
+/// Review of #122: the merge queues a joiner's key with no route, and the
+/// joiner's bootstrap then queues the same (member, generation) with the
+/// route it sent. The kept row takes that route, so the sender's fallback
+/// for a joiner whose record holds none yet calls it; a row that already
+/// has a route keeps it.
+#[tokio::test]
+async fn a_route_arriving_after_the_merge_queued_the_key_goes_on_the_kept_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    let owner = create_ann(&host).await.public_key;
+    seed_registry_community(&host, &owner).await;
+    let transfers = host.ctx.outbox.mek_transfers().expect("unlocked");
+    let client_id = "MekTransfer:c1:joiner:3";
+    assert!(
+        transfers
+            .queue("c1", "joiner", client_id, &[], b"sealed by the merge")
+            .await
+            .expect("queued"),
+        "the merge's row is queued"
+    );
+    assert!(
+        !transfers
+            .queue(
+                "c1",
+                "joiner",
+                client_id,
+                b"bootstrap route",
+                b"sealed again"
+            )
+            .await
+            .expect("repeat"),
+        "the repeat queues no second row"
+    );
+    let rows = transfers.rows("c1").await.expect("rows");
+    assert_eq!(rows.len(), 1, "one row per member and generation");
+    assert_eq!(
+        row_route(&rows[0]),
+        b"bootstrap route",
+        "the kept row took the route"
+    );
+
+    assert!(!transfers
+        .queue(
+            "c1",
+            "joiner",
+            client_id,
+            b"inbox route",
+            b"sealed a third time"
+        )
+        .await
+        .expect("repeat"),);
+    let rows = transfers.rows("c1").await.expect("rows");
+    assert_eq!(
+        row_route(&rows[0]),
+        b"bootstrap route",
+        "a row with a route keeps it"
+    );
+    host.shutdown().await.expect("the host stops");
 }
