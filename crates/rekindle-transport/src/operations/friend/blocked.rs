@@ -39,12 +39,18 @@ pub async fn block(host: &dyn FriendHost, public_key: &str) -> Result<(), Friend
     // echo, so a message shows failed rather than vanishing), the sessions
     // and the block: one transaction (plan audit D-1).
     let list = super::list_record::list_write(host);
+    // Under our chain's gate, as a removal (defect 53): an append already
+    // writing to them finishes first, and none writes after the block.
+    let gate = super::ParticipantGate::lock(host, public_key).await;
     let failed = state::db_call!(host, "block user", move |conn| {
         rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
             rekindle_db::repo::friends::block(conn, &owner, &pk, &name, now)
         })
     })
     .await?;
+    // Their row went with the block: so does our chain to them.
+    host.forget_participant_writer(&gate);
+    drop(gate);
     state::echo_failed(host, public_key, failed, "the user was blocked");
 
     state::take(host, public_key);

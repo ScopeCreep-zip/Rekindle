@@ -44,7 +44,8 @@ pub fn rotate_peer(
     tx.execute_batch("PRAGMA defer_foreign_keys = ON;")?;
     let moved = tx.execute(
         "UPDATE friends SET public_key = ?3, mailbox_dht_key = NULL \
-         WHERE owner_key = ?1 AND public_key = ?2",
+         WHERE owner_key = ?1 AND public_key = ?2 \
+           AND friendship_state IN ('pending_out', 'accepted')",
         params![owner_key, old_key, new_key],
     )? > 0;
     if moved {

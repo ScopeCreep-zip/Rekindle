@@ -133,7 +133,10 @@ pub async fn create(
     };
     let group_id = rekindle_dm::group::new_group_id(host.rng());
     let gid = rekindle_dm::group::group_id_hex(&group_id);
-    let chain = host.group_chain_writer(&gid).await?;
+    // The group's gate across its chain and its store (G1): nothing below
+    // takes it again, and no leave can run before the group exists.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, &gid).await;
+    let chain = host.group_chain_writer(&gate, false).await?;
     let deps = host.group_dm()?;
     let mint = mint_rendezvous(host, &gid).await?;
     let created = rekindle_dm::create(
@@ -147,6 +150,9 @@ pub async fn create(
     )
     .await
     .map_err(|e| friend_error(&e))?;
+    // Stored: released before any send, which may take a member's gate
+    // (no conversation gate is ever taken while a group's is held).
+    drop(gate);
     host.sync_group_rendezvous().await;
     send_each(host, created.invites, DirectBody::GroupDmInvite).await?;
     Ok(gid)
@@ -291,11 +297,28 @@ fn friend_members(
 /// No such invite, the chain record, storage, or a member's row.
 pub async fn accept(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendError> {
     let id = parse_group_id(group_id)?;
-    let chain = host.group_chain_writer(group_id).await?;
     let deps = host.group_dm()?;
+    // The group's gate across the invite check, our chain and the accept
+    // (G2, finding 4 of the third #113 review): no chain record is made,
+    // written or saved for an invite that is gone (a repeated or late
+    // accept, an accept after a leave); a leave takes the same gate.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
+    let invited = deps
+        .invites()
+        .await
+        .map_err(|e| friend_error(&e))?
+        .iter()
+        .any(|pending| pending.invite.group_id == id);
+    if !invited {
+        return Err(FriendError::NotFound(
+            "This group invite is no longer pending".into(),
+        ));
+    }
+    let chain = host.group_chain_writer(&gate, false).await?;
     let out = rekindle_dm::accept(deps.as_ref(), &id, &chain.record_key)
         .await
         .map_err(|e| friend_error(&e))?;
+    drop(gate);
     host.sync_group_rendezvous().await;
     send_pairwise(host, out, DirectBody::GroupDmAccept).await
 }
@@ -323,9 +346,14 @@ async fn send_departure(
 /// No such invite, storage, or a recipient's row.
 pub async fn decline(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendError> {
     let deps = host.group_dm()?;
+    // Under the group's gate (finding 5 of the fourth #113 review): an
+    // accept checks the invite, makes its chain and accepts under it, so
+    // a decline never consumes the invite between its check and its chain.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
     let out = rekindle_dm::decline(deps.as_ref(), &parse_group_id(group_id)?)
         .await
         .map_err(|e| friend_error(&e))?;
+    drop(gate);
     tracing::info!(
         recipients = out.to.len(),
         "group DM invite declined locally"
@@ -341,9 +369,17 @@ pub async fn decline(host: &dyn FriendHost, group_id: &str) -> Result<(), Friend
 /// No such group, storage, or a member's row.
 pub async fn leave(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendError> {
     let deps = host.group_dm()?;
-    let out = rekindle_dm::leave(deps.as_ref(), &parse_group_id(group_id)?)
+    let id = parse_group_id(group_id)?;
+    // Under the group chain's gate: an append already writing finishes
+    // first, and none starts after the group is gone (defect 53).
+    let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
+    let out = rekindle_dm::leave(deps.as_ref(), &id)
         .await
         .map_err(|e| friend_error(&e))?;
+    // Our chain in it goes with it, its re-sends cancelled (decision 67
+    // item 2): the vault entry shares the dm variant, keyed by group id.
+    host.forget_participant_writer(&gate);
+    drop(gate);
     tracing::info!(recipients = out.to.len(), "group DM left locally");
     // The group is gone: our column's watch goes with its row, and, as its
     // creator, the writers we minted (plan decision 67 item 3).

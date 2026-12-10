@@ -84,6 +84,11 @@ pub async fn apply(
             super::pairwise::forget_stale_departure_session(host, sender, base_key).await;
         }
     }
+    // A member added (or added again) is on our roster only from here; a
+    // refused grow logs below as a refused frame.
+    if reply.is_ok() && matches!(body, DirectBody::GroupDmRosterGrow(_)) {
+        tracing::info!("group DM roster grow applied");
+    }
     match reply {
         Ok(None) => {
             member_key_held(host, sender, body).await;

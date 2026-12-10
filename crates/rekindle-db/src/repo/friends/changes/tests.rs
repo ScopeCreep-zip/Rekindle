@@ -1,5 +1,6 @@
 use super::*;
 use crate::repo::fixture::{conn, OWNER};
+use crate::repo::friends::set_state;
 
 const BOB: &str = "bb";
 
@@ -52,7 +53,7 @@ async fn ending_a_friendship_erases_nothing_and_truncates_nothing() {
             forget_removed(c, OWNER).map(drop)
         }),
         ("expiry", pending, |c| {
-            super::super::delete_pending_out_before(c, OWNER, 5).map(drop)
+            super::super::delete_pending_out_before(c, OWNER, &[BOB.to_string()], 5).map(drop)
         }),
         ("insert_accepted", removing, |c| {
             insert_accepted(c, OWNER, BOB, "Bob", 3).map(drop)
@@ -94,6 +95,24 @@ async fn ending_a_friendship_erases_nothing_and_truncates_nothing() {
 
 fn pending(c: &Connection) -> rusqlite::Result<()> {
     super::super::insert_pending_out(c, OWNER, BOB, "Bob", 1).map(drop)
+}
+
+/// Bob's friend request, held for our answer.
+fn requested(c: &Connection) -> rusqlite::Result<()> {
+    let request = crate::repo::pending_requests::Incoming {
+        public_key: BOB,
+        display_name: "Bob",
+        message: "hi",
+        received_at: 1,
+        profile_dht_key: "p",
+        route_blob: &[],
+        mailbox_dht_key: "m",
+        invite_id: None,
+        reply_inbox_key: "r",
+        reply_writer: "w",
+        chain_record_key: "VLD0:chain",
+    };
+    crate::repo::pending_requests::upsert(c, OWNER, &request).map(drop)
 }
 
 fn accepted(c: &Connection) -> rusqlite::Result<()> {
@@ -227,7 +246,7 @@ fn every_ending_change_fails_its_rows_in_its_own_commit() {
             deadline: i64::MAX,
             depends_on: None,
         };
-        mark_removing(c, OWNER, BOB, &row)
+        mark_removing(c, OWNER, BOB, &row).map(|r| r.expect("the friend is marked removing"))
     };
     let none: Setup = |_| Ok(());
     // (name, setup, change, the rows to Bob left after it: (dm, handshake))
@@ -235,7 +254,7 @@ fn every_ending_change_fails_its_rows_in_its_own_commit() {
         (
             "cancel_request",
             pending,
-            |c| cancel_request(c, OWNER, BOB),
+            |c| cancel_request(c, OWNER, BOB).map(|r| r.expect("the request is cancelled")),
             (0, 0),
         ),
         (
@@ -247,22 +266,26 @@ fn every_ending_change_fails_its_rows_in_its_own_commit() {
         (
             "unfriended",
             accepted,
-            |c| unfriended(c, OWNER, BOB),
+            |c| unfriended(c, OWNER, BOB).map(|r| r.expect("the friend is forgotten")),
             (0, 0),
         ),
         (
             "expiry",
             pending,
             |c| {
-                let expired = super::super::delete_pending_out_before(c, OWNER, 5)?;
+                let expired =
+                    super::super::delete_pending_out_before(c, OWNER, &[BOB.to_string()], 5)?;
                 Ok(expired.into_iter().flat_map(|(_, rows)| rows).collect())
             },
             (0, 0),
         ),
         (
             "accept_request",
-            none,
-            |c| accept_request(c, OWNER, BOB, "Bob", 2, RecordKeys::default()),
+            requested,
+            |c| {
+                accept_request(c, OWNER, BOB, "Bob", 2, RecordKeys::default())
+                    .map(|r| r.expect("the held request is accepted"))
+            },
             (1, 0),
         ),
         (
@@ -286,7 +309,9 @@ fn every_ending_change_fails_its_rows_in_its_own_commit() {
         (
             "add_by_code",
             none,
-            |c| add_by_code(c, OWNER, BOB, "Bob", 2, "p"),
+            |c| {
+                add_by_code(c, OWNER, BOB, "Bob", 2, "p").map(|r| r.expect("the request is stored"))
+            },
             (1, 0),
         ),
         (
@@ -295,7 +320,12 @@ fn every_ending_change_fails_its_rows_in_its_own_commit() {
             |c| reject_request(c, OWNER, BOB),
             (0, 1),
         ),
-        ("forget", accepted, |c| forget(c, OWNER, BOB), (0, 1)),
+        (
+            "forget",
+            accepted,
+            |c| forget(c, OWNER, BOB).map(|r| r.expect("the friend is forgotten")),
+            (0, 1),
+        ),
         ("mark_removing", accepted, unfriended_row, (0, 1)),
         (
             "forget_removed",
@@ -359,7 +389,8 @@ fn a_friend_list_change_and_its_row_commit_together() {
     assert_eq!(rows(&conn), 1, "the later change superseded the row");
     // The expiry tick that expires nothing queues nothing.
     conn.execute("DELETE FROM outbox", []).unwrap();
-    expire_pending_out(&conn, OWNER, 5, list(3)).unwrap();
+    let due = crate::repo::friends::pending_out_before(&conn, OWNER, 5).unwrap();
+    expire_pending_out(&conn, OWNER, &due, 5, list(3)).unwrap();
     assert_eq!(rows(&conn), 0);
 }
 
@@ -381,9 +412,12 @@ fn a_continuing_friendship_keeps_its_rows() {
             insert_accepted(&conn, OWNER, BOB, "Bob", 2).unwrap().len(),
             0
         );
+        // Their crossing request, held: accepting it continues the friendship.
+        requested(&conn).unwrap();
         assert_eq!(
             accept_request(&conn, OWNER, BOB, "Bob", 2, RecordKeys::default())
                 .unwrap()
+                .expect("the held request is accepted")
                 .len(),
             0
         );

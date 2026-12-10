@@ -2,6 +2,7 @@ use super::*;
 use crate::repo::fixture::{self, OWNER};
 
 const G: &str = "0123456789abcdef0123456789abcdef";
+const S: &str = "group_dm:0123456789abcdef0123456789abcdef";
 
 fn member(n: char) -> GroupDmRosterMember {
     GroupDmRosterMember {
@@ -75,13 +76,13 @@ fn chains_are_kept_by_member_and_go_with_the_group() {
     let conn = fixture::conn();
     let (a, b) = ("a".repeat(64), "b".repeat(64));
     assert!(
-        put_chain(&conn, OWNER, G, &a, "VLD0:x").is_err(),
+        put_chain(&conn, OWNER, G, &a, "VLD0:x", S).is_err(),
         "no such group"
     );
     insert(&conn, OWNER, &group()).unwrap();
-    put_chain(&conn, OWNER, G, &a, "VLD0:x").unwrap();
-    put_chain(&conn, OWNER, G, &a, "VLD0:y").unwrap();
-    put_chain(&conn, OWNER, G, &b, "VLD0:z").unwrap();
+    put_chain(&conn, OWNER, G, &a, "VLD0:x", S).unwrap();
+    put_chain(&conn, OWNER, G, &a, "VLD0:y", S).unwrap();
+    put_chain(&conn, OWNER, G, &b, "VLD0:z", S).unwrap();
     assert_eq!(
         chains(&conn, OWNER, G).unwrap(),
         vec![(a.clone(), "VLD0:y".into()), (b.clone(), "VLD0:z".into())]
@@ -89,6 +90,101 @@ fn chains_are_kept_by_member_and_go_with_the_group() {
     assert_eq!(delete_chain(&conn, OWNER, G, &a).unwrap(), 1);
     delete(&conn, OWNER, G).unwrap();
     assert_eq!(chains(&conn, OWNER, G).unwrap().len(), 0, "cascade");
+}
+
+/// The cursor on a member belongs to the record it reads: a new chain
+/// (a member added again after their removal deleted the row, or a
+/// replaced announcement) is read from its start; the same record again
+/// keeps it (the #113 rejoin defect).
+#[test]
+fn a_changed_chain_resets_the_cursor_on_its_member_and_the_same_one_keeps_it() {
+    use crate::repo::stream_cursors;
+    let conn = fixture::conn();
+    let (a, b) = ("a".repeat(64), "b".repeat(64));
+    insert(&conn, OWNER, &group()).unwrap();
+    assert!(put_chain(&conn, OWNER, G, &a, "VLD0:x", S).unwrap());
+    stream_cursors::advance(&conn, OWNER, S, &a, 1, 1).unwrap();
+    stream_cursors::advance(&conn, OWNER, S, &a, 2, 1).unwrap();
+    stream_cursors::step(&conn, OWNER, S, &a, 5, 1).unwrap();
+    stream_cursors::advance(&conn, OWNER, S, &b, 1, 1).unwrap();
+    assert!(!put_chain(&conn, OWNER, G, &a, "VLD0:x", S).unwrap());
+    assert_eq!(
+        stream_cursors::get(&conn, OWNER, S, &a).unwrap(),
+        2,
+        "same record"
+    );
+
+    assert!(put_chain(&conn, OWNER, G, &a, "VLD0:y", S).unwrap());
+    assert_eq!(
+        stream_cursors::get(&conn, OWNER, S, &a).unwrap(),
+        0,
+        "a new chain"
+    );
+    let applied: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM stream_applied WHERE owner_key = ?1 AND stream = ?2 AND writer = ?3",
+            params![OWNER, S, a],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(applied, 0, "the seqs past its gaps go with it");
+    assert_eq!(
+        stream_cursors::get(&conn, OWNER, S, &b).unwrap(),
+        1,
+        "another member's stays"
+    );
+
+    stream_cursors::advance(&conn, OWNER, S, &a, 3, 1).unwrap();
+    delete_chain(&conn, OWNER, G, &a).unwrap();
+    assert!(put_chain(&conn, OWNER, G, &a, "VLD0:z", S).unwrap());
+    assert_eq!(
+        stream_cursors::get(&conn, OWNER, S, &a).unwrap(),
+        0,
+        "added again after the removal: none held is a change"
+    );
+}
+
+/// A reset cursor reads a chain again from its start; an entry already
+/// stored comes back under the same author and message id and is not
+/// stored (or shown, or counted unread) twice: the group sink publishes
+/// only an inserted row.
+#[test]
+fn an_entry_read_again_after_a_reset_is_not_stored_twice() {
+    use crate::repo::messages::NewDm;
+    use rekindle_types::message::{ConversationType, SendState};
+    let conn = fixture::conn();
+    let a = "a".repeat(64);
+    insert(&conn, OWNER, &group()).unwrap();
+    put_chain(&conn, OWNER, G, &a, "VLD0:x", S).unwrap();
+    let dm = NewDm {
+        owner_key: OWNER,
+        peer_key: G,
+        conversation_type: ConversationType::GroupDm,
+        sender_key: &a,
+        body: "hello",
+        timestamp: 10,
+        is_read: false,
+        message_id: "m-1",
+        reply_to: None,
+        send_state: SendState::Delivered,
+        stream_seq: Some(1),
+        expire_seconds: 0,
+        expire_at: None,
+    };
+    let (first, _) = crate::repo::received_dm::insert_received(&conn, &dm, 10, 60_000).unwrap();
+    assert!(first.inserted);
+    assert!(put_chain(&conn, OWNER, G, &a, "VLD0:y", S).unwrap());
+    let (again, _) = crate::repo::received_dm::insert_received(&conn, &dm, 20, 60_000).unwrap();
+    assert!(!again.inserted, "the same author and message id");
+    assert_eq!(again.id, first.id);
+    let (rows, unread): (i64, i64) = conn
+        .query_row(
+            "SELECT COUNT(*), SUM(is_read = 0) FROM messages WHERE owner_key = ?1 AND sender_key = ?2",
+            params![OWNER, a],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((rows, unread), (1, 1), "one row, unread once");
 }
 
 #[test]
