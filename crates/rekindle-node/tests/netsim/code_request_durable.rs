@@ -35,7 +35,7 @@ fn requested(event: &FriendEvent) -> Option<&str> {
 
 /// `owner`'s friend code, and the code slot its Host issued once its
 /// profile was held.
-async fn issue(sim: &Netsim, owner: &SimNode) -> (FriendCodeView, String) {
+pub(crate) async fn issue(sim: &Netsim, owner: &SimNode) -> (FriendCodeView, String) {
     let code: FriendCodeView =
         serde_json::from_value(owner.ok(IpcRequest::FriendCode).await).expect("the code");
     (code, only_slot(sim, owner.index).await)
@@ -56,7 +56,7 @@ async fn only_slot(sim: &Netsim, node: usize) -> String {
         .expect("one slot")
 }
 
-async fn add(requester: &SimNode, code: &FriendCodeView) {
+pub(crate) async fn add(requester: &SimNode, code: &FriendCodeView) {
     requester
         .ok(IpcRequest::FriendAddFromCode {
             code: code.url.clone(),

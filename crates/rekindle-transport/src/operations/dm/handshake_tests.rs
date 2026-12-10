@@ -162,3 +162,61 @@ fn co_creator_answers_withdrawals_and_join_links_wait_for_their_receipt() {
         assert!(receipted(kind));
     }
 }
+
+#[test]
+fn a_local_call_rejection_is_terminal_without_impersonating_a_peer_refusal() {
+    for kind in [
+        DmTypeId::FriendRequest,
+        DmTypeId::FriendAccept,
+        DmTypeId::GroupDmLeave,
+    ] {
+        let rejected = send::call_failure(crate::TransportError::SendFailed {
+            target: "the peer".into(),
+            reason: "invalid argument".into(),
+        });
+        assert_eq!(
+            answered(kind, &Err(rejected), Rejection::NotOurs),
+            Answered::DispatchRejected
+        );
+    }
+    let temporary = send::call_failure(crate::TransportError::TryAgain {
+        target: "the peer".into(),
+        reason: "dispatch temporarily unavailable".into(),
+    });
+    assert_eq!(
+        answered(DmTypeId::FriendRequest, &Err(temporary), Rejection::NotOurs),
+        Answered::Again
+    );
+}
+
+/// The node shutting down (a logout, lock or restart) defers the row: a
+/// request, accept or departure in flight is sent again once it runs.
+#[test]
+fn a_call_while_the_node_is_not_running_defers() {
+    let stopped = send::call_failure(crate::TransportError::NotStarted);
+    assert!(matches!(stopped, FriendError::NotReady(_)));
+    for kind in [DmTypeId::FriendRequest, DmTypeId::GroupDmLeave] {
+        assert_eq!(
+            answered(
+                kind,
+                &Err(send::call_failure(crate::TransportError::NotStarted)),
+                Rejection::NotOurs
+            ),
+            Answered::Again
+        );
+    }
+}
+
+/// A stream record our transport rejected settles and holds back no row
+/// behind it; the node not running defers it.
+#[test]
+fn a_rejected_stream_record_settles_without_holding_back_the_rows_behind_it() {
+    use super::super::outbox::{push_stops, record_outcome, Attempt};
+    let settled = record_outcome(Err(FriendError::DispatchRejected));
+    assert!(matches!(settled, Attempt::Superseded(_)));
+    assert!(!push_stops(&mut Vec::new(), settled));
+    assert!(matches!(
+        record_outcome(Err(send::call_failure(crate::TransportError::NotStarted))),
+        Attempt::Deferred
+    ));
+}

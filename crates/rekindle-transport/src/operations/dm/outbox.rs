@@ -358,22 +358,39 @@ async fn record_call(
     datagram: Vec<u8>,
     type_id: DmTypeId,
 ) -> Attempt {
-    match send::call_datagram_answer(host, to, datagram).await {
-        Ok(send::CallAnswer::Receipt) => {
-            super::route_health::sent(host, to, type_id);
-            Attempt::Sent
-        }
+    let answer = send::call_datagram_answer(host, to, datagram).await;
+    if !matches!(
+        answer,
+        Err(FriendError::Locked
+            | FriendError::NotReady(_)
+            | FriendError::Conflict(_)
+            | FriendError::DispatchRejected)
+    ) {
+        super::route_health::sent(host, to, type_id);
+    }
+    record_outcome(answer)
+}
+
+/// What a stream record's call came to. A rejection before dispatch can
+/// never be sent: it settles (the next `StreamRecord` announces again) and
+/// holds back no row behind it, where a wedge would hold back every later
+/// row to the peer.
+pub(super) fn record_outcome(answer: Result<send::CallAnswer, FriendError>) -> Attempt {
+    match answer {
+        Ok(send::CallAnswer::Receipt) => Attempt::Sent,
         Ok(_) => {
-            super::route_health::sent(host, to, type_id);
-            tracing::debug!(to = %to, "stream record not receipted — sent again soon");
+            tracing::debug!("stream record not receipted — sent again soon");
             Attempt::Unanswered
+        }
+        Err(FriendError::DispatchRejected) => {
+            tracing::info!("stream record rejected before dispatch — not sent");
+            Attempt::Superseded("stream record rejected before dispatch".into())
         }
         Err(e @ (FriendError::Locked | FriendError::NotReady(_) | FriendError::Conflict(_))) => {
             attempt_of(e)
         }
         Err(e) => {
-            super::route_health::sent(host, to, type_id);
-            tracing::debug!(to = %to, error = %e, "stream record call unanswered — sent again soon");
+            tracing::debug!(error = %e, "stream record call unanswered — sent again soon");
             Attempt::Unanswered
         }
     }

@@ -18,7 +18,7 @@
 //! the one-time writer key, never our identity; and the record pool reaches
 //! the DHT over our safety route.
 
-use super::handshake::{attempt_call, attempt_inbox, INBOX_TAKEN};
+use super::handshake::{attempt_inbox, judged_call, INBOX_TAKEN};
 use super::outbox::Attempt;
 use super::send::Framed;
 use crate::operations::friend::{FriendError, FriendHost};
@@ -124,15 +124,15 @@ async fn attempt_as(
     writer: &str,
     kind: DmTypeId,
 ) -> Attempt {
-    let call = attempt_call(host, to, datagram.to_vec(), kind);
+    let call = judged_call(host, to, datagram.to_vec(), kind);
     let write = attempt_inbox(host, record_key, writer, datagram);
     tokio::pin!(call, write);
     let (mut called, mut written) = (None, None);
     loop {
         tokio::select! {
             outcome = &mut call, if called.is_none() => {
-                if matches!(outcome, Attempt::Receipted) {
-                    return outcome;
+                if matches!(outcome.attempt, Attempt::Receipted) {
+                    return outcome.attempt;
                 }
                 called = Some(outcome);
             }
@@ -140,6 +140,12 @@ async fn attempt_as(
         }
         // Each future is polled until it completes, never after.
         if let (Some(called), Some(written)) = (&called, &written) {
+            // Our call rejected before dispatch shows only when the durable
+            // copy did not land either.
+            if called.rejected && !matches!(written, Attempt::Sent) {
+                crate::operations::prekeys::unsendable(host, to, kind);
+            }
+            let called = &called.attempt;
             return match written {
                 Attempt::Sent => {
                     tracing::info!(?kind, "first contact landed in the durable inbox");

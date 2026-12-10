@@ -51,6 +51,10 @@ pub(super) async fn attempt_receipted(
         Answered::Rejected | Answered::Refused => {
             Attempt::Superseded(format!("{kind:?} refused by {to}"))
         }
+        Answered::DispatchRejected => {
+            tracing::info!(?kind, "group departure rejected before dispatch — not sent");
+            Attempt::Superseded(format!("{kind:?} rejected before dispatch"))
+        }
         Answered::Again | Answered::Undelivered => return Attempt::Deferred,
     };
     crate::operations::group_dm::drop_sessions(host, &[to.to_owned()]).await;

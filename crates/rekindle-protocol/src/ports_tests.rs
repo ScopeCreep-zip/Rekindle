@@ -88,6 +88,22 @@ fn send_error_uses_only_the_veilid_variant() {
 }
 
 #[test]
+fn a_node_not_running_is_closed_never_a_permanent_send_failure() {
+    assert!(matches!(
+        send_error(&VeilidAPIError::not_initialized()),
+        PortError::Closed
+    ));
+    assert!(matches!(
+        send_error(&VeilidAPIError::shutdown()),
+        PortError::Closed
+    ));
+    assert!(matches!(
+        send_error(&VeilidAPIError::generic("anything")),
+        PortError::Send(_)
+    ));
+}
+
+#[test]
 fn only_confirmed_detachment_turns_a_generic_failure_into_success() {
     assert!(super::detach_result(Ok(()), false).is_ok());
     assert!(super::detach_result(Err(VeilidAPIError::generic("Not attached")), true).is_ok());

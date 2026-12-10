@@ -311,6 +311,10 @@ enum Answered {
     /// row showing a generic "couldn't deliver, will retry"
     /// (`first_contact::request_undelivered`), never "did not accept".
     Undelivered,
+    /// Our own transport rejected the call before dispatch
+    /// ([`send::call_failure`]): it can never be sent, and it is no
+    /// refusal of theirs.
+    DispatchRejected,
     /// No answer, their "retry later" (RV5 M2), a friend request's reply
     /// (no answer a request defines), or our own failure applying a reply:
     /// attempted again until the row's deadline.
@@ -333,6 +337,7 @@ fn answered(
         // (RV5 R5): attempted again.
         Ok(send::CallAnswer::Reply(_)) if rejection == Rejection::Failed => Answered::Again,
         Ok(send::CallAnswer::Reply(_) | send::CallAnswer::Refused) => Answered::Refused,
+        Err(FriendError::DispatchRejected) => Answered::DispatchRejected,
         // Their "retry later" is their own fault, said at once (review RV5
         // M2): attempted again as a timeout is.
         Ok(send::CallAnswer::RetryLater) | Err(_) => Answered::Again,
@@ -445,6 +450,14 @@ pub async fn attempt(
             tracing::debug!(to = %to, ?kind, reason = %e, "handshake row deferred");
             Attempt::Deferred
         }
+        // Never sendable, and no wedge holding back the rows behind it.
+        Err(FriendError::DispatchRejected) => {
+            tracing::info!(
+                ?kind,
+                "handshake message rejected before dispatch — not sent"
+            );
+            Attempt::Superseded(format!("{kind:?} rejected before dispatch"))
+        }
         Err(e) => Attempt::Wedged(e.to_string()),
     }
 }
@@ -457,6 +470,30 @@ pub(super) async fn attempt_call(
     datagram: Vec<u8>,
     kind: DmTypeId,
 ) -> Attempt {
+    let called = judged_call(host, to, datagram, kind).await;
+    // A request's call goes alone only once its durable copy is in the
+    // code's slot (`first_contact_durable::code_request`): it was sent.
+    if called.rejected && kind != DmTypeId::FriendRequest {
+        crate::operations::prekeys::unsendable(host, to, kind);
+    }
+    called.attempt
+}
+
+/// A call's [`Attempt`], and whether our own transport rejected it before
+/// dispatch: a caller whose durable copy went beside the call shows it
+/// unsendable only when that copy did not land either
+/// (`first_contact_durable::attempt_as`); [`attempt_call`] shows it at once.
+pub(super) struct Called {
+    pub(super) attempt: Attempt,
+    pub(super) rejected: bool,
+}
+
+pub(super) async fn judged_call(
+    host: &dyn FriendHost,
+    to: &str,
+    datagram: Vec<u8>,
+    kind: DmTypeId,
+) -> Called {
     let answer = send::call_datagram_answer(host, to, datagram).await;
     let applied = match &answer {
         Ok(send::CallAnswer::Reply(reply)) if kind != DmTypeId::FriendRequest => {
@@ -464,7 +501,8 @@ pub(super) async fn attempt_call(
         }
         _ => Rejection::NotOurs,
     };
-    match answered(kind, &answer, applied) {
+    let rejected = matches!(answered(kind, &answer, applied), Answered::DispatchRejected);
+    let attempt = match answered(kind, &answer, applied) {
         Answered::Receipt => {
             if kind == DmTypeId::FriendRequest {
                 crate::operations::prekeys::request_delivered(host, to);
@@ -482,6 +520,10 @@ pub(super) async fn attempt_call(
                 crate::operations::prekeys::refused(host, to, kind);
             }
             Attempt::Superseded(format!("{kind:?} refused by {to}"))
+        }
+        Answered::DispatchRejected => {
+            tracing::info!(?kind, "handshake frame rejected before dispatch — not sent");
+            Attempt::Superseded(format!("{kind:?} rejected before dispatch"))
         }
         Answered::Undelivered => {
             tracing::debug!(to = %to, "friend request answered with a NAK — attempted again");
@@ -509,7 +551,8 @@ pub(super) async fn attempt_call(
             }
             Attempt::Deferred
         }
-    }
+    };
+    Called { attempt, rejected }
 }
 
 /// Whether a frame sent over the route stays unsettled until the peer

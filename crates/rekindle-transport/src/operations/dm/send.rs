@@ -406,7 +406,7 @@ pub(super) async fn call_datagram_with_profile(
                     .await
                     .ok_or_else(|| FriendError::Failed(format!("app_call: {e}")))??
             }
-            Err(e) => return Err(FriendError::Failed(format!("app_call: {e}"))),
+            Err(e) => return Err(call_failure(e)),
         },
         None => call_refreshed(host, to, datagram, None, profile)
             .await
@@ -421,6 +421,23 @@ pub(super) async fn call_datagram_with_profile(
     } else {
         CallAnswer::Reply(reply)
     })
+}
+
+/// A call's failure, typed as a send's is (`send_route::dispatch`): the
+/// node not running defers; a rejection before dispatch (the payload, or
+/// Veilid's `InvalidArgument`, `Generic`, `ParseError`, `Unimplemented`:
+/// `rekindle_protocol::ports::send_error`) can never succeed and settles;
+/// the rest (no answer, the route) is attempted again. `ParseError` also
+/// covers a malformed reply from the peer, terminal all the same.
+pub(super) fn call_failure(error: crate::TransportError) -> FriendError {
+    use crate::TransportError;
+    match error {
+        TransportError::NotStarted => FriendError::NotReady("transport not started".into()),
+        TransportError::SendFailed { .. } | TransportError::PayloadTooLarge { .. } => {
+            FriendError::DispatchRejected
+        }
+        error => FriendError::Failed(format!("app_call: {error}")),
+    }
 }
 
 /// `app_call` `datagram` to `to` over the route their profile holds, when
@@ -458,7 +475,7 @@ async fn call_refreshed(
         node.caller()
             .call_direct(&target, datagram)
             .await
-            .map_err(|e| FriendError::Failed(format!("app_call: {e}"))),
+            .map_err(call_failure),
     )
 }
 

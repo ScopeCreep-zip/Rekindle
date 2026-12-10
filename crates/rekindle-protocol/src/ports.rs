@@ -259,6 +259,10 @@ fn send_error(error: &VeilidAPIError) -> PortError {
         VeilidAPIError::InvalidTarget { .. } | VeilidAPIError::Internal { .. } => {
             PortError::Routing(reason)
         }
+        // The node is not running (before start-up, or shutting down at a
+        // logout, lock or restart): nothing about the target, so the
+        // caller defers and sends again once it runs, never settles.
+        VeilidAPIError::NotInitialized | VeilidAPIError::Shutdown => PortError::Closed,
         _ => PortError::Send(reason),
     }
 }

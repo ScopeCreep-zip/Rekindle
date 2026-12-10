@@ -177,6 +177,26 @@ pub(crate) fn request_delivered(host: &dyn FriendHost, peer: &str) {
     });
 }
 
+/// What a handshake frame our own transport rejected before dispatch
+/// shows: never "did not accept" (they never saw it).
+pub(crate) const UNSENDABLE: &str = "couldn't send";
+
+/// Our `kind` to `peer` was rejected by our own transport before dispatch
+/// (`dm::send::call_failure`) and its row settled: the friend's row shows
+/// [`UNSENDABLE`], not retrying, and the failure is published, never a
+/// request or session left showing as pending. A first contact keeps
+/// Retry ([`retry`]); a request is sent again by adding them again.
+/// Other kinds (a group frame, a departure) show nothing on a friend's row.
+pub(crate) fn unsendable(host: &dyn FriendHost, peer: &str, kind: DmTypeId) {
+    match kind {
+        DmTypeId::FriendRequest => show_failed(host, peer, UNSENDABLE.to_string()),
+        DmTypeId::FriendAccept | DmTypeId::SessionResetAccept => {
+            failed(host, peer, kind, UNSENDABLE.to_string());
+        }
+        _ => {}
+    }
+}
+
 /// Finding 46: the peer refused our first contact `kind` with a bare NAK
 /// (an established session, admission): not a refused prekey, which they
 /// answer with their `PreKeyRejected` as the call's reply

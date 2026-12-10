@@ -21,6 +21,7 @@ pub(crate) struct Faults {
     /// Per node: how many more DHT calls answer "try again".
     pub try_again: HashMap<usize, u32>,
     pub reject_app_messages: HashSet<usize>,
+    pub reject_app_calls: HashSet<usize>,
     pub send_try_again: HashSet<usize>,
     pub get_stall: HashMap<(usize, String, u32), std::time::Duration>,
     pub write_try_again: HashSet<(usize, crate::faults::Writes)>,

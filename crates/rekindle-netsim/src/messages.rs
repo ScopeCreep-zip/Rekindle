@@ -211,6 +211,16 @@ impl FakeMessages {
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError> {
         check_message_len(&message)?;
+        if self
+            .net
+            .inner
+            .lock()
+            .faults
+            .reject_app_calls
+            .contains(&self.node)
+        {
+            return Err(PortError::Send("invalid argument".into()));
+        }
         self.net.awake(self.node).await;
         if let Some(slot) = self.net.inner.lock().nodes.get_mut(self.node) {
             slot.app_calls += 1;
