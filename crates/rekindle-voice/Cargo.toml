@@ -10,7 +10,7 @@ description = "Voice chat engine with Opus codec for Rekindle"
 workspace = true
 
 [dependencies]
-aec3 = "0.1"
+aec3 = "0.4"
 bytes = { workspace = true }
 cpal = { version = "0.18.2", features = [ "pipewire", "pulseaudio" ] }
 dasp_sample = "0.11"
