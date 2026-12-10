@@ -59,7 +59,7 @@ async fn a_head_that_did_not_fetch_leaves_the_frontier_unread() {
     for _ in 0..2 {
         let stored = inspect_one(&deps, "A", "VLD0:m", &seen, &mut known, FrontierRead::Sweep)
             .await
-            .expect("inspected");
+            .expect("inspected").stored;
         assert_eq!(stored, 0);
     }
     assert!(seen.get("VLD0:m").is_none(), "{seen:?}");
@@ -143,7 +143,7 @@ async fn a_head_that_fetches_on_a_later_read_is_stored_and_then_the_seq_is_read(
         stored.push(
             inspect_one(&deps, "A", "VLD0:m", &seen, &mut known, FrontierRead::Sweep)
                 .await
-                .expect("inspected"),
+                .expect("inspected").stored,
         );
     }
     assert_eq!(stored, [0, 1, 0]);
@@ -283,7 +283,7 @@ async fn a_peer_mismatch_with_equal_heads_does_not_rebuild() {
     let seen = SeenFrontiers::new();
     let stored = inspect_one(&deps, "A", "VLD0:m", &seen, &mut known, FrontierRead::Sweep)
         .await
-        .expect("inspected");
+        .expect("inspected").stored;
     assert_eq!(stored, 0);
     assert_eq!(seen.get("VLD0:m"), Some(5));
 }
@@ -296,7 +296,7 @@ async fn a_partial_community_compares_no_roster_checksum() {
     let seen = SeenFrontiers::new();
     let stored = inspect_one(&deps, "A", "VLD0:m", &seen, &mut known, FrontierRead::Sweep)
         .await
-        .expect("inspected");
+        .expect("inspected").stored;
     assert_eq!(stored, 0);
     assert_eq!(seen.get("VLD0:m"), Some(5));
 }
@@ -312,7 +312,7 @@ async fn a_read_older_than_the_inspect_marks_read_the_seq_it_returned() {
     let seen = SeenFrontiers::new();
     let stored = inspect_one(&deps, "A", "VLD0:m", &seen, &mut known, FrontierRead::Sweep)
         .await
-        .expect("inspected");
+        .expect("inspected").stored;
     assert_eq!(stored, 0);
     assert_eq!(seen.get("VLD0:m"), Some(5), "the read returned seq 5");
     assert!(seen.unread("VLD0:m", 6), "seq 6 is still to be read");
@@ -325,7 +325,7 @@ async fn equal_heads_with_our_checksum_do_not_rebuild() {
     let seen = SeenFrontiers::new();
     let stored = inspect_one(&deps, "A", "VLD0:m", &seen, &mut known, FrontierRead::Sweep)
         .await
-        .expect("inspected");
+        .expect("inspected").stored;
     assert_eq!(stored, 0);
     assert_eq!(seen.get("VLD0:m"), Some(5));
 }
@@ -339,7 +339,7 @@ async fn a_lagging_installed_state_is_rebuilt_once() {
     let seen = SeenFrontiers::new();
     let stored = inspect_one(&deps, "A", "VLD0:m", &seen, &mut known, FrontierRead::Sweep)
         .await
-        .expect("inspected");
+        .expect("inspected").stored;
     assert_eq!(stored, 0);
     assert_eq!(seen.get("VLD0:m"), Some(5));
 }
@@ -423,7 +423,7 @@ async fn a_hinted_frontier_read_never_inspects_first() {
         FrontierRead::Hinted { minimum: None },
     )
     .await
-    .expect("read");
+    .expect("read").stored;
     assert_eq!(stored, 0, "its head did not fetch");
     assert_eq!(
         seen.get("VLD0:m"),
@@ -487,6 +487,6 @@ async fn the_sweep_and_the_ring_share_their_reads() {
         FrontierRead::Sweep,
     )
     .await
-    .expect("inspected");
+    .expect("inspected").stored;
     assert_eq!(stored, 0);
 }

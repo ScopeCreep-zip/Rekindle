@@ -53,8 +53,9 @@ impl HostGovernance {
 
     /// Relay a hint for each relayed subkey our watch saw `record` change:
     /// a beat only on a status transition (`beat_moved`), a frontier only
-    /// when it follows the author's head advance (`frontier_follows_head`,
-    /// never a republish, review S7m 83f7fc6b P2).
+    /// when its read names a new commit of the author's (`relays_frontier`,
+    /// `HeadHints::relays_commit`: never a republish, review S7m 83f7fc6b
+    /// P2).
     pub(super) fn relay_head_advanced(
         &self,
         community_id: &str,
@@ -62,7 +63,7 @@ impl HostGovernance {
         subkeys: &[u32],
         seqs: &[Option<u64>],
         beat_moved: bool,
-        frontier_follows_head: bool,
+        relays_frontier: bool,
     ) {
         let relayed: Vec<u32> = RELAYED_SUBKEYS
             .iter()
@@ -85,7 +86,7 @@ impl HostGovernance {
                 continue;
             }
             // A frontier republish stays a ring-local signal (§4.5).
-            if subkey == FRONTIER && !frontier_follows_head {
+            if subkey == FRONTIER && !relays_frontier {
                 continue;
             }
             let Some(Some(seq)) = seqs.get(subkey as usize).copied() else {

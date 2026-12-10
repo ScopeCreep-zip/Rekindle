@@ -113,7 +113,8 @@ pub async fn sweep<D: GovernanceRuntimeDeps>(
             &mut known,
             FrontierRead::Sweep,
         )
-        .await?;
+        .await?
+        .stored;
     }
     Ok(stored)
 }
@@ -135,10 +136,23 @@ pub enum FrontierRead {
     Refetch { minimum: u64 },
 }
 
+/// What one [`inspect_one`] read of a member's frontier found.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FrontierInspect {
+    /// The heads stored that we did not hold.
+    pub stored: usize,
+    /// The highest `author_seq` among the frontier's heads written by the
+    /// record's own member (`OpRef::author_record` is the record read):
+    /// its own last commit the frontier names. `None` when no frontier
+    /// was read, it did not decode, or it names none of the member's ops.
+    pub own_commit: Option<u64>,
+}
+
 /// Inspect `record`; when its frontier seq moved, read the frontier and
 /// store every head not in `known`; the seq counts as read once all of
 /// them are stored. A frontier that added nothing is checked for
-/// convergence ([`check_convergence`]). Returns how many were stored.
+/// convergence ([`check_convergence`]). Returns how many were stored and
+/// the member's own last commit the frontier names.
 ///
 /// # Errors
 /// The op store failed. An unreadable record is skipped.
@@ -149,12 +163,12 @@ pub async fn inspect_one<D: GovernanceRuntimeDeps>(
     seen: &SeenFrontiers,
     known: &mut BTreeSet<OpHash>,
     mode: FrontierRead,
-) -> Result<usize, GovernanceRuntimeError> {
+) -> Result<FrontierInspect, GovernanceRuntimeError> {
     let lease = match deps.acquire_record(record, None, OpenIntent::Check).await {
         Ok(lease) => lease,
         Err(error) => {
             tracing::debug!(community = community_id, record, %error, "sweep: record did not open");
-            return Ok(0);
+            return Ok(FrontierInspect::default());
         }
     };
     let read = match mode {
@@ -197,7 +211,7 @@ pub async fn inspect_one<D: GovernanceRuntimeDeps>(
     };
     deps.release_record(lease).await;
     let Some((seq, bytes)) = read else {
-        return Ok(0);
+        return Ok(FrontierInspect::default());
     };
     store_frontier_heads(deps, community_id, record, seen, known, seq, &bytes).await
 }
@@ -212,15 +226,21 @@ async fn store_frontier_heads<D: GovernanceRuntimeDeps>(
     known: &mut BTreeSet<OpHash>,
     seq: u64,
     bytes: &[u8],
-) -> Result<usize, GovernanceRuntimeError> {
+) -> Result<FrontierInspect, GovernanceRuntimeError> {
     let Ok(frontier) = rekindle_codec::governance_op::decode_frontier(bytes) else {
         tracing::debug!(
             community = community_id,
             record,
             "sweep: frontier did not decode"
         );
-        return Ok(0);
+        return Ok(FrontierInspect::default());
     };
+    let own_commit = frontier
+        .heads
+        .iter()
+        .filter(|head| head.author_record == record)
+        .map(|head| head.author_seq)
+        .max();
     // The seq is recorded as read only once every head we lacked is
     // stored: a head that did not fetch keeps the frontier unread, so the
     // next inspect reads it again although its seq has not moved.
@@ -274,7 +294,7 @@ async fn store_frontier_heads<D: GovernanceRuntimeDeps>(
         }
         seen.mark_read(record, seq);
     }
-    Ok(stored)
+    Ok(FrontierInspect { stored, own_commit })
 }
 
 /// D15's convergence check (review S7m part 2 P2, part 4 Q2). Our

@@ -1,14 +1,14 @@
 //! What the watch ring and its `HeadAdvanced` hints have read of each
 //! member record (plan E3.2 S7, `evidence/slot-integrity.md` §4.3/§4.5):
 //! the seqs read from the DHT, the frontier catch-ups in flight, and the
-//! records whose op-log head moved since their frontier was last relayed.
+//! member's own commit each record's frontier was last relayed for.
 //! In memory only (`CommunityState::head_hints` is `#[serde(skip)]`): the
 //! login sweep reads every frontier again after a restart.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rekindle_governance_runtime::anti_entropy::{FrontierRead, SeenFrontiers};
-use rekindle_types::dht_layout::member_record::{FRONTIER, GOV_HEAD};
+use rekindle_types::dht_layout::member_record::FRONTIER;
 use rekindle_utils::log_scrub::tag;
 
 /// The seqs `HeadAdvanced` hints were acted on at, per (member record,
@@ -27,21 +27,11 @@ pub struct HeadHints {
     /// the DHT reads, so a ring change and the hints of up to four
     /// relayers for one frontier write cost one catch-up.
     in_flight: BTreeMap<String, Flight>,
-    /// Ring records whose op-log head (`M`/2) moved in a change that did
-    /// not also name the frontier, with the frontier seq inspected with it:
-    /// the frontier write that follows is the author's append, the one
-    /// frontier change a ring watcher relays. A frontier change further
-    /// past that seq is a later republish, never the append (the flag set
-    /// by a head change whose frontier this watcher never saw would
-    /// otherwise relay the member's next routine republish).
-    head_moved: BTreeMap<String, Option<u64>>,
-    /// The op-log head (`M`/2) seq each ring record was last seen at: a
-    /// change that names the head moves it only past this seq. Veilid
-    /// reports one value change from each node holding our watch, so a
-    /// change can come again for a value already handled (netsim
-    /// `ring_frontier`, LF7c: `[2, 3]`, then `[2]` and `[3]` for the same
-    /// seqs relayed the frontier twice).
-    heads: BTreeMap<String, u64>,
+    /// Per ring record, the `author_seq` of the member's own last commit
+    /// whose frontier this watcher relayed: a frontier change is relayed
+    /// once its frontier names a commit of the member past this one
+    /// ([`Self::relays_commit`]).
+    relayed: BTreeMap<String, u64>,
 }
 
 /// A frontier catch-up and the highest sequence any later trigger named.
@@ -183,40 +173,29 @@ impl HeadHints {
         next
     }
 
-    /// Does the ring change on `subkeys` of `record` relay a frontier
-    /// hint? Only when the same write advanced the op-log head (review
-    /// S7m 83f7fc6b P2): the change names both, or the head moved in an
-    /// earlier change (the writer appends `M`/2, then writes `M`/3). A
-    /// republish after a rebuild moves the frontier alone and stays a
-    /// ring-local signal, so ops spread hop by hop, not by mesh floods.
-    /// The head moved only when `head_seq`, its seq as the change was
-    /// inspected, is past the one last seen: a change reported again for
-    /// a head already seen moves nothing (LF7c). `frontier_seq` is the
-    /// frontier's seq as the change was inspected: a frontier change
-    /// relayed after an earlier head change is at most one write past the
-    /// frontier inspected with that head change (the append's own frontier
-    /// write, which may already show at the head change's inspect); an
-    /// unknown seq on either side keeps the relay.
-    pub fn frontier_follows_head(
-        &mut self,
-        record: &str,
-        subkeys: &[u32],
-        head_seq: Option<u64>,
-        frontier_seq: Option<u64>,
-    ) -> bool {
-        let head = subkeys.contains(&GOV_HEAD) && self.head_advanced(record, head_seq);
-        if !subkeys.contains(&FRONTIER) {
-            if head {
-                self.head_moved.insert(record.to_owned(), frontier_seq);
-            }
+    /// Does a ring change's frontier read of `record` relay a frontier
+    /// hint (review of #121, the coverage rule)? Only when the frontier
+    /// names a commit of the record's own member (`own_commit`, the
+    /// highest `author_seq` among its heads the member wrote,
+    /// `anti_entropy::FrontierInspect`) past the last one relayed for the
+    /// record, which it then is. A republish after a rebuild names the
+    /// same commit and stays a ring-local signal, so ops spread hop by hop,
+    /// not by mesh floods. Delayed or coalesced changes are judged by what
+    /// the frontier covers, not by which subkeys a change named or in what
+    /// order: a frontier read before its op-log head change, or one change
+    /// covering several commits, relays once for the newest commit. A
+    /// change reported again by another holder of our watch names a
+    /// commit already relayed. An unknown commit (no frontier read, or one
+    /// naming none of the member's ops) relays nothing and records nothing.
+    pub fn relays_commit(&mut self, record: &str, own_commit: Option<u64>) -> bool {
+        let Some(commit) = own_commit else {
+            return false;
+        };
+        if self.relayed.get(record).is_some_and(|relayed| commit <= *relayed) {
             return false;
         }
-        let after_head = match (self.head_moved.remove(record), frontier_seq) {
-            (None, _) => false,
-            (Some(Some(at)), Some(seq)) => seq <= at.saturating_add(1),
-            (Some(_), _) => true,
-        };
-        after_head || head
+        self.relayed.insert(record.to_owned(), commit);
+        true
     }
 
     /// Forget every record not in `records` (the current members' records,
@@ -224,28 +203,13 @@ impl HeadHints {
     pub fn retain_records(&mut self, records: &BTreeSet<String>) {
         self.frontiers.retain_records(records);
         self.read.retain(|(record, _), _| records.contains(record));
-        self.head_moved.retain(|record, _| records.contains(record));
-        self.heads.retain(|record, _| records.contains(record));
+        self.relayed.retain(|record, _| records.contains(record));
     }
 
     /// The community's frontier reads, shared with its sweeps.
     #[must_use]
     pub fn frontiers(&self) -> SeenFrontiers {
         self.frontiers.clone()
-    }
-
-    /// Whether `seq` moves `record`'s head past the one last seen (any seq
-    /// for a record never seen), which it then is. An unknown seq (the
-    /// inspect failed) proves no advance.
-    fn head_advanced(&mut self, record: &str, seq: Option<u64>) -> bool {
-        let Some(seq) = seq else {
-            return false;
-        };
-        if self.heads.get(record).is_some_and(|seen| seq <= *seen) {
-            return false;
-        }
-        self.heads.insert(record.to_owned(), seq);
-        true
     }
 
     fn read_at(&self, record: &str, subkey: u32) -> Option<u64> {

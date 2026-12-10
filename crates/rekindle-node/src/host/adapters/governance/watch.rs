@@ -12,7 +12,7 @@ use rekindle_governance_runtime::anti_entropy::{self, FrontierRead, SeenFrontier
 use rekindle_governance_runtime::deps::GovernanceOpStore as _;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
 use rekindle_governance_runtime::GovernanceRuntimeError;
-use rekindle_types::dht_layout::member_record::{BEAT, CARD, FRONTIER, GOV_HEAD, OUTBOX, ROUTES};
+use rekindle_types::dht_layout::member_record::{BEAT, CARD, FRONTIER, OUTBOX, ROUTES};
 use rekindle_utils::log_scrub::tag;
 
 #[cfg(test)]
@@ -100,31 +100,33 @@ impl HostGovernance {
                 .and_then(|s| s.get(ROUTES as usize).copied().flatten());
             self.ring_route_moved(&community, record, reported).await;
         }
-        let head_seq = seqs
-            .as_ref()
-            .and_then(|s| s.get(GOV_HEAD as usize).copied().flatten());
         let frontier_seq = seqs
             .as_ref()
             .and_then(|s| s.get(FRONTIER as usize).copied().flatten());
-        let frontier_follows_head =
-            self.frontier_follows_head(&community, record, subkeys, head_seq, frontier_seq);
-        if rebuilds_on(subkeys) {
+        let relays_frontier = if rebuilds_on(subkeys) {
             // The change names the frontier: it is force-read (VU3's hint
             // contract), never gated on an inspect a lagging replica answers;
             // the inspected seq tells the catch-up whether its forced
-            // read reached the write that triggered it.
+            // read reached the write that triggered it. Its hint is relayed
+            // only when the frontier read names a commit of the member's
+            // past the one last relayed (`HeadHints::relays_commit`).
             let seq = frontier_seq;
+            let own_commit = self
+                .refresh_member_record(&community, record, seq, true)
+                .await;
+            let relay = self.relays_commit(&community, record, own_commit);
             tracing::debug!(
                 record_tag = %tag(record),
                 ?seq,
-                relay = frontier_follows_head,
+                ?own_commit,
+                relay,
                 "ring member's frontier changed"
             );
-            self.refresh_member_record(&community, record, seq, true)
-                .await;
+            relay
         } else {
             tracing::debug!(%community, record, ?subkeys, "ring member record changed, no frontier — recorded, not rebuilt");
-        }
+            false
+        };
         if let Some(seqs) = seqs {
             self.relay_head_advanced(
                 &community,
@@ -132,7 +134,7 @@ impl HostGovernance {
                 subkeys,
                 &seqs,
                 beat_moved,
-                frontier_follows_head,
+                relays_frontier,
             );
         }
         true
@@ -149,25 +151,16 @@ impl HostGovernance {
         self.inspect_dht_record_update_get_seqs(lease).await.ok()
     }
 
-    /// Does this ring change of `record` relay a frontier hint
-    /// ([`HeadHints::frontier_follows_head`](crate::host::community::state::HeadHints::frontier_follows_head))?
-    fn frontier_follows_head(
-        &self,
-        community: &str,
-        record: &str,
-        subkeys: &[u32],
-        head_seq: Option<u64>,
-        frontier_seq: Option<u64>,
-    ) -> bool {
+    /// Does this ring change's frontier read of `record`, naming the
+    /// member's own commit `own_commit`, relay a frontier hint
+    /// ([`HeadHints::relays_commit`](crate::host::community::state::HeadHints::relays_commit))?
+    fn relays_commit(&self, community: &str, record: &str, own_commit: Option<u64>) -> bool {
         self.ctx
             .communities
             .map()
             .write()
             .get_mut(community)
-            .is_some_and(|c| {
-                c.head_hints
-                    .frontier_follows_head(record, subkeys, head_seq, frontier_seq)
-            })
+            .is_some_and(|c| c.head_hints.relays_commit(record, own_commit))
     }
 
     /// `community`'s frontier reads, shared by its sweeps, ring changes and
@@ -230,24 +223,29 @@ impl HostGovernance {
     /// for one frontier write cost one catch-up: whichever claims it first
     /// (`HeadHints::claim_frontier`, `seq` the trigger's, `forced` for a
     /// ring change) reads, and the other is refused; a trigger refused
-    /// for a seq above what the read found is caught up after it.
+    /// for a seq above what the read found is caught up after it. Returns
+    /// the member's own last commit the flight's frontier reads named
+    /// (`anti_entropy::FrontierInspect::own_commit`); `None` for a trigger
+    /// refused because another claimed the read.
     pub(super) async fn refresh_member_record(
         &self,
         community: &str,
         record: &str,
         seq: Option<u64>,
         forced: bool,
-    ) {
+    ) -> Option<u64> {
         if !self.claim_frontier(community, record, seq, forced) {
-            return;
+            return None;
         }
         let mut stored = 0;
         let mut read = None;
+        let mut own_commit = None;
         let mut mode = FrontierRead::Hinted { minimum: seq };
         loop {
             tracing::info!(community, record, "reading a member's frontier");
-            let (seq_read, stored_now) = self.catch_up_record(community, record, mode).await;
-            stored += stored_now;
+            let (seq_read, inspected) = self.catch_up_record(community, record, mode).await;
+            stored += inspected.stored;
+            own_commit = own_commit.max(inspected.own_commit);
             read = seq_read.or(read);
             let refetched = matches!(mode, FrontierRead::Refetch { .. });
             let Some(again) = self.finish_frontier(community, record, seq_read, refetched) else {
@@ -262,7 +260,7 @@ impl HostGovernance {
                 ?read,
                 "ring member's frontier names no head we lack — not rebuilt"
             );
-            return;
+            return own_commit;
         }
         tracing::info!(
             community,
@@ -271,16 +269,17 @@ impl HostGovernance {
             "ring member's frontier moved — rebuilding that community"
         );
         rekindle_governance_runtime::rebuild_governance(self, community).await;
+        own_commit
     }
 
     /// Store the heads `record`'s frontier names that we do not hold; the
-    /// last frontier seq marked as read and the number of heads stored.
+    /// last frontier seq marked as read and what the read found.
     async fn catch_up_record(
         &self,
         community: &str,
         record: &str,
         mode: FrontierRead,
-    ) -> (Option<u64>, usize) {
+    ) -> (Option<u64>, anti_entropy::FrontierInspect) {
         let known: Result<BTreeSet<_>, _> = self
             .governance_ops(community)
             .await
@@ -289,35 +288,36 @@ impl HostGovernance {
             Ok(known) => known,
             Err(error) => {
                 tracing::warn!(community, %error, "ring change: op store not read");
-                return (None, 0);
+                return (None, anti_entropy::FrontierInspect::default());
             }
         };
         let seen = self.seen_frontiers(community);
-        let stored =
+        let inspected =
             match anti_entropy::inspect_one(self, community, record, &seen, &mut known, mode).await
             {
-                Ok(stored) => stored,
+                Ok(inspected) => inspected,
                 Err(GovernanceRuntimeError::CommunityNotFound(_)) => {
                     tracing::debug!(
                         community,
                         record,
                         "ring change for a community we no longer hold: dropped"
                     );
-                    0
+                    anti_entropy::FrontierInspect::default()
                 }
                 Err(error) => {
                     tracing::warn!(community, record, %error, "ring change: heads not stored");
-                    0
+                    anti_entropy::FrontierInspect::default()
                 }
             };
         tracing::debug!(
             community,
             record,
-            stored,
+            stored = inspected.stored,
+            own_commit = ?inspected.own_commit,
             "ring change: frontier heads stored"
         );
         // The shared marker advances only when all heads were stored and
         // the read reached every trigger accepted into this flight.
-        (seen.get(record), stored)
+        (seen.get(record), inspected)
     }
 }
