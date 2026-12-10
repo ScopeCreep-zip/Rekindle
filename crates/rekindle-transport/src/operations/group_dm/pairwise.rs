@@ -262,3 +262,63 @@ pub(crate) async fn forget_stale_departure_session(
         Err(e) => tracing::warn!(error = %e, "stale departure's session not ended"),
     }
 }
+
+/// End every session with `peer` once nothing we share needs one: no
+/// friendship of any state, on no roster of a group we hold or an invite
+/// we hold, and nothing of ours still queued to them. What a departure
+/// keeps (our unanswered initiations, so a late copy still lands while
+/// its row is queued) has no use once its row is settled or expired; this
+/// is its bound (defect 83). Run when a handshake row settles, and over
+/// every session record at start ([`sweep_former_member_sessions`]). An
+/// unreadable friend row, group list, invite list or queue ends nothing.
+pub async fn end_former_member_sessions(host: &dyn FriendHost, peer: &str) {
+    if state::own_identity(host).is_ok_and(|o| o.public_key == peer) {
+        return;
+    }
+    if !matches!(friendship_authoritative(host, peer).await, Ok(None)) {
+        return;
+    }
+    let Ok(deps) = host.group_dm() else {
+        return;
+    };
+    let (Ok(groups), Ok(invites)) = (deps.groups().await, deps.invites().await) else {
+        return;
+    };
+    if groups.iter().any(|g| g.roster.contains(peer))
+        || invites
+            .iter()
+            .any(|i| rekindle_dm::verify_invite(&i.invite, &i.from).is_ok_and(|r| r.contains(peer)))
+    {
+        return;
+    }
+    if crate::operations::dm::handshake::queued_to(host, peer).await != Some(0) {
+        return;
+    }
+    let (Ok(db), Ok(local)) = (host.db(), host.local_party()) else {
+        return;
+    };
+    let recorded = rekindle_db::ratchet::session_peers(&db, &local.owner()).await;
+    if !recorded.is_ok_and(|peers| peers.iter().any(|p| p == peer)) {
+        return;
+    }
+    host.stores().group_first_contacts.lock().remove(peer);
+    state::forget_session(host, peer).await;
+    tracing::info!(
+        peer_tag = %rekindle_utils::log_scrub::tag(peer),
+        "sessions with a former group member ended: nothing shared remains"
+    );
+}
+
+/// [`end_former_member_sessions`] for every peer we hold a session record
+/// with: a row that settled while we were stopped is covered at start.
+pub async fn sweep_former_member_sessions(host: &dyn FriendHost) {
+    let (Ok(db), Ok(local)) = (host.db(), host.local_party()) else {
+        return;
+    };
+    let Ok(peers) = rekindle_db::ratchet::session_peers(&db, &local.owner()).await else {
+        return;
+    };
+    for peer in peers {
+        end_former_member_sessions(host, &peer).await;
+    }
+}

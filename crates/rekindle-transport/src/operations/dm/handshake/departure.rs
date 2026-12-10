@@ -241,3 +241,16 @@ pub(crate) fn departs_from(
         _ => false,
     }
 }
+
+/// How many of our handshake rows to `to` are still queued (a settled row
+/// leaves the table); `None` when unreadable.
+pub(crate) async fn queued_to(host: &dyn FriendHost, to: &str) -> Option<usize> {
+    let owner = crate::operations::friend::state::owner(host).ok()?;
+    let stream = format!("friend_handshake:{to}");
+    crate::operations::friend::state::db_call!(host, "read the handshake rows", move |conn| {
+        rekindle_db::repo::outbox::stream_rows(conn, &owner, &stream)
+    })
+    .await
+    .ok()
+    .map(|rows| rows.len())
+}

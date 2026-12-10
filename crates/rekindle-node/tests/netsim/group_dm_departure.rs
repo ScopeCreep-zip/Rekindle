@@ -29,7 +29,7 @@ impl Departure {
         }
     }
 
-    fn frame(self, group_id: [u8; 16], membership_generation: [u8; 16]) -> DirectBody {
+    pub(crate) fn frame(self, group_id: [u8; 16], membership_generation: [u8; 16]) -> DirectBody {
         match self {
             Self::Leave => DirectBody::GroupDmLeave(GroupDmLeave {
                 group_id,

@@ -55,3 +55,21 @@ pub async fn is_known_init(
     })
     .await
 }
+
+/// Every peer we hold a session record with (64-hex identity keys).
+///
+/// # Errors
+/// The database refused.
+pub async fn session_peers(db: &Db, owner: &[u8; 32]) -> Result<Vec<String>, RatchetError> {
+    let owner = crate::repo::identity_text(owner);
+    db.call(move |conn| {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT peer_identity FROM ratchet_sessions WHERE owner_key = ?1")?;
+        let peers = stmt
+            .query_map([owner], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(peers)
+    })
+    .await
+    .map_err(RatchetError::from)
+}

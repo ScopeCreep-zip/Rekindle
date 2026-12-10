@@ -84,6 +84,17 @@ pub async fn apply(
             super::pairwise::forget_stale_departure_session(host, sender, base_key).await;
         }
     }
+    // A departure that removed no one, from someone we now share nothing
+    // with, leaves no session established toward them: what decrypted it
+    // ends in the same step (defect 83).
+    if matches!(reply, Ok(None))
+        && matches!(
+            body,
+            DirectBody::GroupDmLeave(_) | DirectBody::GroupDmDecline(_)
+        )
+    {
+        super::pairwise::end_former_member_sessions(host, sender).await;
+    }
     // A member added (or added again) is on our roster only from here; a
     // refused grow logs below as a refused frame.
     if reply.is_ok() && matches!(body, DirectBody::GroupDmRosterGrow(_)) {

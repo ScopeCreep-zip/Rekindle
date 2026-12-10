@@ -36,7 +36,7 @@ mod open;
 mod peek;
 mod tx;
 pub use open::open_and_record_outbound;
-pub use peek::{has_session, is_established, is_known_init};
+pub use peek::{has_session, is_established, is_known_init, session_peers};
 use tx::ended;
 pub(crate) use tx::in_transaction;
 

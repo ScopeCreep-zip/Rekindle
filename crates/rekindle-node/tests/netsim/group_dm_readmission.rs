@@ -258,9 +258,9 @@ async fn a_creator_re_admitting_a_member_who_never_left_restores_reading() {
 /// A creator that equivocates: Bea receives a roster re-admitting Cat at
 /// a new generation, Cat receives nothing she can apply (an invite to a
 /// room she holds). The split is the creator's power (D9) and is not
-/// recovered: Bea still reads Cat (Cat's key and chain are unchanged),
-/// while Cat no longer reads Bea (Bea's rotation skips the member she
-/// re-admitted, and no join from Cat asks for it). It is visible on the
+/// recovered: neither reads the other. Bea dropped the key of Cat's ended
+/// admission and her rotation skips Cat; both wait for a join from Cat,
+/// whose admission did not change for her, so she never sends one. It is visible on the
 /// side that ended its session: Bea logs, with a tag only, that she
 /// awaits Cat's first contact. Cat, whose admission did not change for
 /// her, ends nothing and logs nothing. Each still reads the creator both
@@ -284,13 +284,12 @@ async fn an_equivocating_creator_split_is_visible_on_the_side_that_ended() {
     );
     send(&nodes[2], &gid, "Cat after the split").await;
     assert!(
-        eventually(&sim, LIMIT * 4, || reads(
-            &nodes[1],
-            &gid,
-            "Cat after the split"
-        ))
+        !eventually(&sim, LIMIT * 4, || {
+            reads(&nodes[1], &gid, "Cat after the split")
+        })
         .await,
-        "Bea still reads Cat: Cat's key and chain are unchanged"
+        "Bea does not read Cat: she dropped the key of Cat's ended admission and awaits a join \
+         that Cat, whose admission did not change for her, never sends"
     );
     send(&nodes[1], &gid, "Bea after the split").await;
     assert!(
@@ -400,4 +399,97 @@ async fn a_returning_member_whose_departure_init_was_consumed_starts_fresh() {
     });
     assert!(eventually(&sim, LIMIT * 4, || roster_has(&nodes[1], &gid, &cat)).await);
     read_both_ways(&sim, &nodes[2], &nodes[1], &gid, "consumed init").await;
+}
+
+/// A member who departs and never returns. While Bea's frames cannot leave
+/// her, Cat declines (as a PreKeyInit) and Bea applies it, keeping only her
+/// own unanswered init toward Cat. (a) Once Bea's queued rows to Cat settle,
+/// nothing shared remains, and Bea holds no session with Cat at all. (b)
+/// Cat's later answer (a departure again, over her session) is refused or
+/// applied as a no-op, and leaves no session established toward her.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_member_who_never_returns_leaves_no_session_behind() {
+    let (sim, mut nodes) = start(3, 297).await;
+    for (node, name) in nodes.iter_mut().zip(["Ann", "Bea", "Cat"]) {
+        node.unlock_new_identity(name).await;
+    }
+    befriend(&sim, &nodes[1], &nodes[0]).await;
+    befriend(&sim, &nodes[2], &nodes[0]).await;
+    let (bea, cat) = (key(&nodes[1]), key(&nodes[2]));
+    let gid: String = serde_json::from_value(
+        nodes[0]
+            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
+                name: "one room".to_owned(),
+                members: vec![bea.clone(), cat.clone()],
+                origin_peer: None,
+            }))
+            .await,
+    )
+    .expect("the group id");
+    for node in &nodes[1..] {
+        assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
+    }
+    sim.fault(Fault::DropFrom {
+        node: 1,
+        per_mille: 1000,
+    });
+    accept(&nodes[1], &gid).await;
+    let id = parse_group_id(&gid).expect("a group id");
+    let generation = nodes[2]
+        .host
+        .friend_host()
+        .group_dm()
+        .expect("Cat's store")
+        .invites()
+        .await
+        .expect("invites")
+        .into_iter()
+        .find(|i| i.invite.group_id == id)
+        .and_then(|i| {
+            rekindle_dm::verify_invite(&i.invite, &i.from)
+                .ok()?
+                .member(&cat)
+                .map(|m| m.membership_generation)
+        })
+        .expect("Cat's generation");
+    nodes[2]
+        .ok(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
+        .await;
+    assert!(
+        eventually(&sim, LIMIT * 4, || async {
+            !roster_has(&nodes[1], &gid, &cat).await
+        })
+        .await,
+        "Bea applied the decline"
+    );
+    assert!(
+        !session(&nodes[1], &cat).await.1,
+        "nothing established toward Cat"
+    );
+    sim.fault(Fault::DropFrom {
+        node: 1,
+        per_mille: 0,
+    });
+    assert!(
+        eventually(&sim, LIMIT * 4, || async {
+            session(&nodes[1], &cat).await == (false, false)
+        })
+        .await,
+        "(a) once Bea's rows to Cat settle, no session with Cat remains"
+    );
+    // (b) Cat answers anyway, over whatever session she holds.
+    let cat_host = nodes[2].host.friend_host();
+    let _ = rekindle_transport::operations::dm::send_to_peer_call(
+        cat_host.as_ref(),
+        &bea,
+        &Departure::Decline.frame(id, generation),
+    )
+    .await;
+    assert!(
+        !eventually(&sim, LIMIT * 2, || async {
+            session(&nodes[1], &cat).await.1
+        })
+        .await,
+        "(b) no session toward the departed non-member becomes established"
+    );
 }

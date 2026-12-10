@@ -30,10 +30,12 @@ pub(crate) use admission::invited_member;
 pub use content::{report_draft, send};
 pub use inbound::apply;
 pub(crate) use inbound::on_stream_record;
-pub use pairwise::end_previous_admission;
 pub(crate) use pairwise::member_profile;
 pub use pairwise::GroupFirstContact;
 pub(crate) use pairwise::{drop_sessions, member_bundle, opens_member_session};
+pub use pairwise::{
+    end_former_member_sessions, end_previous_admission, sweep_former_member_sessions,
+};
 pub use review::{key_changes, send_reviewed};
 pub use view::{find, list, mark_read, messages};
 #[path = "mod_first_contact.rs"]

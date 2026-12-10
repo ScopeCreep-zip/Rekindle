@@ -140,6 +140,7 @@ async fn publish_states(
 ) {
     forget_removed(&friends).await;
     friends.sweep_participant_writers().await;
+    rekindle_transport::operations::group_dm::sweep_former_member_sessions(&friends).await;
     loop {
         // Biased, stop first: a lock beside a queued change publishes
         // nothing more (the rows hold the states).
@@ -156,6 +157,12 @@ async fn publish_states(
                 if ends_removal(&change) {
                     forget_removed(&friends).await;
                 }
+                if let Some(peer) = settled_handshake_peer(&change) {
+                    rekindle_transport::operations::group_dm::end_former_member_sessions(
+                        &friends, peer,
+                    )
+                    .await;
+                }
             }
             Err(broadcast::error::RecvError::Lagged(missed)) => {
                 tracing::warn!(missed, "outbox state changes missed; the rows hold them");
@@ -171,6 +178,17 @@ fn ends_removal(change: &StateChange) -> bool {
     change.kind == StreamKind::FriendHandshake
         && handshake::unfriended_peer(&change.client_id).is_some()
         && !rekindle_outbox::state::is_unsettled(change.state)
+}
+
+/// The peer of a handshake row `change` settles: the last queued row to a
+/// former group member may leave nothing that needs a session.
+fn settled_handshake_peer(change: &StateChange) -> Option<&str> {
+    if change.kind != StreamKind::FriendHandshake
+        || rekindle_outbox::state::is_unsettled(change.state)
+    {
+        return None;
+    }
+    change.stream.strip_prefix("friend_handshake:")
 }
 
 async fn forget_removed(friends: &HostFriends) {
