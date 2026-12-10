@@ -12,7 +12,7 @@ use rekindle_records::port::{
 };
 use rekindle_types::config::{SafetyProfile, TransportConfig};
 
-use super::{cache, cached, cached_route};
+use super::{cache, cache_unless_replaced, cached, cached_route};
 use crate::broadcast::node::TransportNode;
 use crate::liveness::receipt_tests::OneRoute;
 
@@ -95,4 +95,22 @@ async fn an_evicted_import_keeps_the_blob_and_the_next_send_imports_it_again() {
         None,
         "a blob that does not import is forgotten"
     );
+}
+
+/// Review finding 3: a suspect probe of route A that answers after the
+/// peer's newer route B was cached leaves B; with A still cached, or none,
+/// the answer caches A.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_late_probe_answer_never_puts_back_a_replaced_route() {
+    let (_, node) = node();
+    cache(&node, "peer", b"route-b".to_vec());
+    cache_unless_replaced(&node, "peer", b"route-a".to_vec());
+    assert_eq!(cached(&node, "peer").as_deref(), Some(&b"route-b"[..]));
+
+    cache(&node, "peer", b"route-a".to_vec());
+    cache_unless_replaced(&node, "peer", b"route-a".to_vec());
+    assert_eq!(cached(&node, "peer").as_deref(), Some(&b"route-a"[..]));
+
+    cache_unless_replaced(&node, "other", b"route-c".to_vec());
+    assert_eq!(cached(&node, "other").as_deref(), Some(&b"route-c"[..]));
 }

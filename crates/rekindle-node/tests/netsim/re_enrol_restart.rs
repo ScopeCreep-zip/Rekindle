@@ -212,9 +212,19 @@ async fn re_enrol_restart_reimports_dees_evicted_member_route() {
     assert!(publication.seq > prior.seq);
     lose_restarted_route(&community, &fresh, timeout_count).await;
     assert_eq!(barrier.phase(), BarrierPhase::CatchingUp);
-    let imports = sim.route_imports(ARI);
+    let imports = sim.route_imports_of(ARI, &fresh);
+    let reads = || sim.app_gets_at(ARI, &record, ROUTES);
+    let reads_at_eviction = reads();
     block_answers(&community, ARI, false);
     block_answers(&community, DEE, false);
+    // A mesh send failing on the same blob shares the member call's D8
+    // cap and finds no newer publication.
+    assert!(ari
+        .host
+        .governance()
+        .reread_member_route(&community.anchor, &author.to_hex(), &fresh)
+        .await
+        .is_none());
 
     // Veilid evicted Ari's import of Dee's live route; the unchanged
     // publication is imported again by the next frontier round, with no
@@ -232,8 +242,12 @@ async fn re_enrol_restart_reimports_dees_evicted_member_route() {
         "Ari passed with one actual ring answer"
     );
     assert!(
-        sim.route_imports(ARI) > imports,
-        "Dee's route was imported again"
+        reads() - reads_at_eviction <= 1,
+        "D8 caps Ari's M/6 re-reads at one for the record while its publication is unchanged"
+    );
+    assert!(
+        sim.route_imports_of(ARI, &fresh) > imports,
+        "Dee's same fresh route was imported again"
     );
     assert!(
         eventually(sim, LIMIT, || async {

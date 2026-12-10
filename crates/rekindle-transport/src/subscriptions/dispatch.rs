@@ -473,9 +473,9 @@ pub(crate) fn forget_dead_remote(
     let dead: Vec<PeerTarget> = dead.iter().cloned().map(PeerTarget::new).collect();
     let blobs = routes.on_dead_remote(&dead);
     for blob in &blobs {
-        crate::route_trace::declared_dead(blob);
+        crate::route_trace::import_evicted(blob);
     }
-    peers.read().peers_with_blobs(&blobs)
+    peers.write().peers_with_blobs(&blobs)
 }
 
 async fn dispatch_route_change<H: InboundHandler>(

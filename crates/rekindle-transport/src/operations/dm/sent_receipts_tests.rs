@@ -18,7 +18,9 @@ fn the_same_route_published_again_takes_nothing() {
     let mut sent = SentReceipts::default();
     sent.record("p", b"a", &read(3));
     assert!(sent.take_superseded("p", b"a").is_none());
-    let taken = sent.take_superseded("p", b"b").expect("a new route takes them");
+    let taken = sent
+        .take_superseded("p", b"b")
+        .expect("a new route takes them");
     assert_eq!(taken.read_up_to, Some(3));
     assert!(
         sent.take_superseded("p", b"c").is_none(),
@@ -52,7 +54,7 @@ fn a_cursor_only_ack_is_kept_as_an_ack_owed() {
     sent.record("p", b"a", &ack(&[]));
     assert_eq!(
         sent.take_superseded("p", b"b").unwrap().acked,
-        Some(Default::default())
+        Some(std::collections::BTreeSet::default())
     );
 }
 
@@ -65,7 +67,10 @@ fn acknowledged_seqs_are_bounded_to_the_newest() {
     }
     let seqs = sent.take_superseded("p", b"b").unwrap().acked.unwrap();
     assert_eq!(seqs.len(), SEQS_KEPT);
-    assert_eq!(seqs.first().copied(), Some(total - u64::try_from(SEQS_KEPT).unwrap()));
+    assert_eq!(
+        seqs.first().copied(),
+        Some(total - u64::try_from(SEQS_KEPT).unwrap())
+    );
 }
 
 #[test]

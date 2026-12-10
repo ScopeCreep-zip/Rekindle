@@ -78,10 +78,7 @@ impl SentReceipts {
 
 /// `body` went to `peer` into `route` (a receipt row settled `sent`).
 pub(super) fn record(host: &dyn FriendHost, peer: &str, route: &[u8], body: &DirectBody) {
-    host.stores()
-        .sent_receipts
-        .lock()
-        .record(peer, route, body);
+    host.stores().sent_receipts.lock().record(peer, route, body);
 }
 
 /// `peer`'s published route was verified as `route`: the receipts sent

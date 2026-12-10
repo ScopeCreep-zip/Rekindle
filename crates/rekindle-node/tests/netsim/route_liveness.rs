@@ -89,8 +89,7 @@ async fn eight_unanswered_sends_make_bo_suspect_adas_route_at_most_once_a_minute
     let ada = key(&nodes[0]);
     let profile = profile_key(&nodes[0]).await;
     // Suppress Ada's authenticated replies (S5) while her route still
-    // passes Veilid's remote test. A declared-dead blob would have to wait
-    // for RV1g's shared re-test slot before S2 could probe it.
+    // passes Veilid's remote test, so only the suspect round (S2) probes it.
     sim.fault(Fault::DropFrom {
         node: 0,
         per_mille: 1000,

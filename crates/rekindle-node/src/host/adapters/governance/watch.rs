@@ -95,10 +95,7 @@ impl HostGovernance {
             self.read_channel_outbox(&community, record).await;
         }
         if subkeys.contains(&ROUTES) {
-            let reported = seqs
-                .as_ref()
-                .and_then(|s| s.get(ROUTES as usize).copied().flatten());
-            self.ring_route_moved(&community, record, reported).await;
+            self.ring_route_moved(&community, record).await;
         }
         let head_seq = seqs
             .as_ref()

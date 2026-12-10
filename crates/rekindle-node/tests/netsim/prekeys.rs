@@ -444,7 +444,8 @@ async fn a_session_reset_request_reimports_a_route_evicted_only_by_the_caller() 
         per_mille: 0,
     });
 
-    // One probe gap plus the outbox backoff step that crosses it.
+    // The outbox backoff step after the loss ends, inside the bound the old
+    // probe needed (one probe gap plus the backoff step that crossed it).
     let bound = REFETCH_GAP + Duration::from_secs(45);
     assert!(bound < FAILURE_CACHE);
     assert!(

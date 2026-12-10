@@ -25,6 +25,21 @@ pub fn cache(node: &TransportNode, peer: &str, blob: Vec<u8>) {
     node.peers().write().cache_route(peer, blob);
 }
 
+/// Cache `blob` as the peer's route unless another replaced it meanwhile:
+/// a probe that answers late after the peer's newer route was cached
+/// leaves the newer one (review finding 3). One write lock checks and
+/// writes.
+pub fn cache_unless_replaced(node: &TransportNode, peer: &str, blob: Vec<u8>) {
+    let peers = node.peers();
+    let mut registry = peers.write();
+    if registry
+        .get_route(peer)
+        .is_none_or(|held| held == blob.as_slice())
+    {
+        registry.cache_route(peer, blob);
+    }
+}
+
 /// Forget a peer's cached route blob.
 pub fn invalidate(node: &TransportNode, peer: &str) {
     node.peers().write().invalidate_route(peer);
@@ -42,7 +57,9 @@ pub fn invalidate_blob(node: &TransportNode, peer: &str, blob: &[u8]) {
 pub(crate) fn import(node: &TransportNode, peer: &str, blob: &[u8]) -> Option<PeerTarget> {
     match node.import_route(blob) {
         Ok(target) => {
-            crate::route_trace::imported(peer, &target, blob);
+            if node.peers().write().first_import(peer, blob) {
+                crate::route_trace::imported(peer, &target, blob);
+            }
             Some(target)
         }
         Err(e) => {

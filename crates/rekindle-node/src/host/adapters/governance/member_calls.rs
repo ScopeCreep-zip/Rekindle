@@ -112,7 +112,17 @@ impl HostGovernance {
         let record = &binding.record;
         let cached = self.cached_route(community, record);
         let was_usable = cached.is_some();
-        let initial = match cached.or_else(|| self.verified_route(community, record)) {
+        // D8 caps DHT re-reads. A frontier round can still ask over the
+        // verified publication after a timeout; an ordinary call takes only
+        // a usable route, so a version a timeout marked unusable is not
+        // tried again before another device's healthy one (review
+        // finding 4).
+        let initial = match cached.or_else(|| {
+            binding
+                .frontier
+                .then(|| self.verified_route(community, record))
+                .flatten()
+        }) {
             Some(cached) => cached,
             None if !self.may_read_route(community, record, Instant::now()) => {
                 trace_route(control, record, None, "capped");
@@ -134,7 +144,7 @@ impl HostGovernance {
         trace_route(control, record, Some(&initial), "call");
         match self.call_route_typed(&initial.blob, payload.to_vec()).await {
             Ok(reply) => {
-                if !was_usable {
+                if binding.frontier && !was_usable {
                     self.confirm_member_route(community, record, &initial);
                 }
                 return Ok(reply);
@@ -302,6 +312,20 @@ impl HostGovernance {
             .ok_or(MemberCallError::NoRoute)?;
         self.call_record(community, &author, &binding, payload, control_type(payload))
             .await
+    }
+
+    /// The completion of a frontier call that `version` answered: what
+    /// `call_record` runs after its reply, here run late in the simulator.
+    /// Whether the version became usable.
+    #[cfg(feature = "netsim-entry")]
+    #[must_use]
+    pub fn netsim_frontier_reply_landed(
+        &self,
+        community: &str,
+        record: &str,
+        version: &RouteVersion,
+    ) -> bool {
+        self.confirm_member_route(community, record, version)
     }
 }
 

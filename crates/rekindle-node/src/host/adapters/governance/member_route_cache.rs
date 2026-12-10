@@ -178,24 +178,31 @@ impl HostGovernance {
             seq,
             blob: routes.general,
         };
+        // A read that found the version already verified (a replica behind
+        // the change a direct watch notified) changes nothing, nor the
+        // usability a failed call recorded on it.
+        if self.verified_route(community, record).as_ref() == Some(&version) {
+            return Some(seq);
+        }
         self.observe_route(community, record, &version, None, "watch")?;
         self.ctx.communities.unlock_barriers().poke(community);
         Some(seq)
     }
 
-    pub(super) async fn ring_route_moved(
-        &self,
-        community: &str,
-        record: &str,
-        reported: Option<u64>,
-    ) {
+    /// Our watch saw the ring member `record`'s routes subkey change: read
+    /// it. A direct notification is read whatever an inspect answered, since
+    /// a replica may still report the previous seq while the change it
+    /// notified is the replacement route; `MemberRouteCache::verify` rejects
+    /// the read if it is older than the verified one. Only a relayed hint
+    /// keeps its own seq watermark (`head_advanced`).
+    pub(super) async fn ring_route_moved(&self, community: &str, record: &str) {
         let lease = {
             let map = self.ctx.communities.map().read();
             map.get(community)
                 .and_then(|c| c.watch_ring.get(record).copied())
         };
         if let Some(lease) = lease {
-            self.read_member_routes(community, record, lease, reported)
+            self.read_member_routes(community, record, lease, None)
                 .await;
         }
     }
@@ -288,13 +295,13 @@ impl HostGovernance {
         binding: &RouteRecord,
         control: &str,
     ) -> Option<RouteVersion> {
-        if let Some(cached) = self.verified_route(community, &binding.record) {
+        if let Some(cached) = self.cached_route(community, &binding.record) {
             trace_route(control, &binding.record, Some(&cached), "cached");
             return Some(cached);
         }
         let lock = self.route_read_lock(community, &binding.record)?;
         let _reading = lock.lock().await;
-        if let Some(cached) = self.verified_route(community, &binding.record) {
+        if let Some(cached) = self.cached_route(community, &binding.record) {
             trace_route(control, &binding.record, Some(&cached), "cached");
             return Some(cached);
         }

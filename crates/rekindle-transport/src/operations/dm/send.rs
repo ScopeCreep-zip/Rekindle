@@ -461,12 +461,12 @@ pub(super) async fn call_datagram_with_profile(
                 // captured one for the next attempt (L-FR2, finding 62).
                 Err(e) => call_refreshed(host, to, datagram, Some(&cached), profile)
                     .await
-                    .ok_or_else(|| FriendError::Failed(format!("app_call: {e}")))??,
+                    .ok_or_else(|| call_failed(&e))??,
             }
         }
         None => call_refreshed(host, to, datagram, None, profile)
             .await
-            .ok_or_else(|| FriendError::NotReady(format!("no usable route for peer {to}")))??,
+            .ok_or_else(|| FriendError::NotReady("no usable route for the peer".into()))??,
     };
     Ok(if reply.is_empty() {
         CallAnswer::Receipt
@@ -477,6 +477,20 @@ pub(super) async fn call_datagram_with_profile(
     } else {
         CallAnswer::Reply(reply)
     })
+}
+
+/// A failed `app_call`, named by its kind only: the transport error's
+/// text carries the route id it was called on (review finding 6).
+fn call_failed(error: &crate::error::TransportError) -> FriendError {
+    use crate::error::TransportError;
+    FriendError::Failed(
+        match error {
+            TransportError::Timeout { .. } => "app_call timed out",
+            TransportError::RouteUnusable { .. } => "app_call: the route is unusable",
+            _ => "app_call failed",
+        }
+        .into(),
+    )
 }
 
 /// `app_call` `datagram` to `to` over the route their profile holds, when
@@ -502,7 +516,7 @@ async fn call_refreshed(
         node.caller()
             .call_direct(&target, datagram)
             .await
-            .map_err(|e| FriendError::Failed(format!("app_call: {e}"))),
+            .map_err(|e| call_failed(&e)),
     )
 }
 

@@ -543,3 +543,52 @@ async fn member_call_reread_rejects_a_late_read_after_the_successor_import_is_ev
         "same publication works without a read"
     );
 }
+
+/// Review of the route-import change (finding 4's promotion): a frontier
+/// call over a verified version that answers only after the member's
+/// successor was installed leaves the successor in use. The late reply's
+/// completion is driven directly ([`netsim_frontier_reply_landed`]), as
+/// `call_record` runs it after the reply.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_late_frontier_reply_after_the_successor_is_installed_leaves_it_intact() {
+    use rekindle_presence::community::RouteVersion;
+
+    let community = Community::of(2, 4434).await;
+    let caller = community.nodes[0].host.governance();
+    let dee = &community.nodes[1];
+    let record = record_of(&community, 1).await;
+    let previous = community.sim.network_get(&record, ROUTES).unwrap();
+    let old = RouteVersion {
+        seq: u64::from(previous.seq),
+        blob: dee.routes.own_blob(RouteClass::General).unwrap(),
+    };
+    assert!(caller.netsim_observe_route_value(&community.anchor, &record, &previous));
+
+    dee.routes.replace_own_class(RouteClass::General);
+    let read = || {
+        community
+            .sim
+            .network_get(&record, ROUTES)
+            .filter(|value| value.seq > previous.seq)
+    };
+    assert!(
+        eventually(&community.sim, Duration::from_secs(20), || async {
+            read().is_some()
+        })
+        .await
+    );
+    assert!(caller.netsim_observe_route_value(&community.anchor, &record, &read().unwrap()));
+    let successor = dee.routes.own_blob(RouteClass::General).unwrap();
+    assert_ne!(successor, old.blob);
+    assert_eq!(cached(&community, 1).await, Some(successor.clone()));
+
+    assert!(
+        !caller.netsim_frontier_reply_landed(&community.anchor, &record, &old),
+        "the late reply over the older version installs nothing"
+    );
+    assert_eq!(
+        cached(&community, 1).await,
+        Some(successor),
+        "the successor stays in use"
+    );
+}

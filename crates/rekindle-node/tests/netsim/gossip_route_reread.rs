@@ -70,22 +70,25 @@ async fn a_dead_route_behind_an_unchanged_m6_costs_one_reread_for_many_sends() {
     tokio::time::sleep(ROUTE_MIN_IDLE * 2).await;
 
     let record = record_of(&community, x).await;
-    let gets = sim.app_gets(0, &record);
     // Each failed mesh send to `x` re-resolves its route through the gossip
-    // deps (`resolve_peer_route_from_dht` -> `reread_member_route`).
+    // deps (`resolve_peer_route_from_dht` -> `reread_member_route`). Only
+    // the reads made inside those re-reads count: a watch notification on
+    // the record is read on its own (`ring_route_moved`), not a re-read.
+    let mut reads = 0;
     for n in 0..SENDS {
+        let gets = sim.app_gets(0, &record);
         let fresh = community.nodes[0]
             .host
             .governance()
             .reread_member_route(&community.anchor, &hex, old.as_deref().unwrap())
             .await;
+        reads += sim.app_gets(0, &record) - gets;
         assert_eq!(
             fresh, None,
             "re-read {n}: the unchanged blob is no replacement"
         );
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
-    let reads = sim.app_gets(0, &record) - gets;
     assert_eq!(
         reads, 1,
         "{SENDS} re-reads of a dead route behind an unchanged M/6 cost {reads} reads; D8 caps it at one"

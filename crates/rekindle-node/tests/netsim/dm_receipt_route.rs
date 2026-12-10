@@ -169,25 +169,37 @@ async fn an_evicted_import_of_a_live_route_carries_the_receipt_and_the_next_dm()
         "Bob already imported Alice's route to return a receipt"
     );
 
-    let released = || {
-        sim.trace()
-            .of(bob.index)
-            .filter(|e| *e == RELEASES_PEER_ROUTE)
-            .count()
+    let held = alice
+        .routes
+        .own_blob(RouteClass::General)
+        .expect("Alice's General route");
+    let profile = crate::watch_fallback::profile_key(alice).await;
+    let published = || {
+        sim.network_get(&profile, rekindle_protocol::dht::profile::SUBKEY_ROUTE_BLOB)
+            .map(|value| (value.seq, value.data))
     };
-    let before = released();
-    let held = alice.routes.own_blob(RouteClass::General);
+    let publication = published();
+    assert_eq!(
+        publication.as_ref().map(|(_, data)| data),
+        Some(&held),
+        "Alice's profile publishes the route Bob imported"
+    );
+    let evicted_tag = rekindle_transport::route_trace::blob_tag(&held);
+    let evicted = || {
+        !crate::logs::logged(bob.index, &["remote route import evicted", &evicted_tag]).is_empty()
+    };
+    assert!(!evicted(), "nothing evicted Alice's route on Bob yet");
     sim.fault(Fault::RemoteTestLost {
         importer: bob.index,
         owner: alice.index,
         class: RouteClass::General,
     });
     assert!(
-        eventually(&sim, LIMIT, || std::future::ready(released() > before)).await,
-        "Bob's Veilid evicted his import of Alice's live General route"
+        eventually(&sim, LIMIT, || std::future::ready(evicted())).await,
+        "Bob's eviction handler forgot his import of Alice's live General route"
     );
     let evicted_at = tokio::time::Instant::now();
-    let imports = sim.route_imports(bob.index);
+    let imports = sim.route_imports_of(bob.index, &held);
 
     let body = "received after the return import was evicted";
     send(alice, &bob_key, body).await;
@@ -201,6 +213,10 @@ async fn an_evicted_import_of_a_live_route_carries_the_receipt_and_the_next_dm()
         ))
         .await,
         "Bob's receipt reached Alice over her unchanged route, imported again"
+    );
+    assert!(
+        sim.route_imports_of(bob.index, &held) > imports,
+        "Bob imported Alice's same published blob again before his own DM"
     );
     let reply = "Bob's DM over the re-imported route";
     send(bob, &alice_key, reply).await;
@@ -219,13 +235,14 @@ async fn an_evicted_import_of_a_live_route_carries_the_receipt_and_the_next_dm()
         "both landed before the old dead mark's first re-test"
     );
     assert_eq!(
-        alice.routes.own_blob(RouteClass::General),
-        held,
+        alice.routes.own_blob(RouteClass::General).as_ref(),
+        Some(&held),
         "Alice's own route never changed: only Bob's import was evicted"
     );
-    assert!(
-        sim.route_imports(bob.index) > imports,
-        "Bob imported the same published blob again"
+    assert_eq!(
+        published(),
+        publication,
+        "Alice's published route and its seq never changed in the window"
     );
     assert!(
         crate::logs::logged(bob.index, &["DM receipt deferred: no usable route"]).is_empty(),

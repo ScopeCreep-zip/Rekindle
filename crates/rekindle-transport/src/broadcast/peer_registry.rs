@@ -17,6 +17,9 @@ const UPDATES_CAPACITY: usize = 64;
 struct CachedRoute {
     blob: Vec<u8>,
     imported_at: Instant,
+    /// Whether an import of this blob was traced since it was cached or
+    /// since Veilid last evicted its import ([`PeerRegistry::first_import`]).
+    import_traced: bool,
 }
 
 /// Per-peer failure tracking for circuit breaking.
@@ -61,15 +64,18 @@ impl PeerRegistry {
         if blob.is_empty() {
             return;
         }
-        let changed = self
+        let held = self
             .routes
             .get(peer_key)
-            .is_none_or(|cached| cached.blob != blob);
+            .filter(|cached| cached.blob == blob);
+        let changed = held.is_none();
+        let import_traced = held.is_some_and(|cached| cached.import_traced);
         self.routes.insert(
             peer_key.to_string(),
             CachedRoute {
                 blob,
                 imported_at: Instant::now(),
+                import_traced,
             },
         );
         if changed {
@@ -110,13 +116,30 @@ impl PeerRegistry {
         }
     }
 
-    /// Peers holding a blob whose import Veilid evicted.
-    pub fn peers_with_blobs(&self, blobs: &[Vec<u8>]) -> Vec<String> {
+    /// Peers holding a blob whose import Veilid evicted; their next import
+    /// of it is traced again ([`Self::first_import`]).
+    pub fn peers_with_blobs(&mut self, blobs: &[Vec<u8>]) -> Vec<String> {
         self.routes
-            .iter()
+            .iter_mut()
             .filter(|(_, cached)| blobs.contains(&cached.blob))
-            .map(|(key, _)| key.clone())
+            .map(|(key, cached)| {
+                cached.import_traced = false;
+                key.clone()
+            })
             .collect()
+    }
+
+    /// Whether an import of `peer_key`'s route `blob` is the first since
+    /// the blob was cached or its import was evicted: a send importing the
+    /// cached route each time is traced once, not per lookup. A blob not
+    /// cached for the peer is always a first import.
+    pub fn first_import(&mut self, peer_key: &str, blob: &[u8]) -> bool {
+        match self.routes.get_mut(peer_key) {
+            Some(cached) if cached.blob == blob => {
+                !std::mem::replace(&mut cached.import_traced, true)
+            }
+            _ => true,
+        }
     }
 
     /// Evict all stale routes and return the keys of evicted peers.

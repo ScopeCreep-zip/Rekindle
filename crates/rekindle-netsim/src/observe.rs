@@ -183,6 +183,18 @@ impl Netsim {
         self.net.inner.lock().nodes[node].route_imports
     }
 
+    /// How many of [`Self::route_imports`] imported the route `blob`.
+    #[must_use]
+    pub fn route_imports_of(&self, node: usize, blob: &[u8]) -> u64 {
+        crate::routes::route_id(blob).map_or(0, |id| {
+            self.net.inner.lock().nodes[node]
+                .route_imports_by_id
+                .get(&id)
+                .copied()
+                .unwrap_or_default()
+        })
+    }
+
     /// Application set attempts at this record and subkey, including misses.
     #[must_use]
     pub fn app_sets_at(&self, node: usize, record: &str, subkey: u32) -> u64 {

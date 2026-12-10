@@ -118,7 +118,7 @@ async fn probe(host: &dyn FriendHost, to: &str, blob: Vec<u8>) {
     match node.probe_route(&blob).await {
         Probed::Answered => {
             tracing::info!(to = %to, "suspect route answered its probe");
-            route::cache(&node, to, blob);
+            route::cache_unless_replaced(&node, to, blob);
             if node.liveness().probe_answered(to) {
                 reachability(host, to, true);
             }
