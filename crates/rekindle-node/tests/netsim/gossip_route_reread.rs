@@ -4,13 +4,14 @@
 //! route at the same seq. Veilid on node 0 tests the imported route once it
 //! has been idle [`ROUTE_MIN_IDLE`] (veilid-core 0.5.8
 //! `route_spec_store/mod.rs:46`), gets no answer and releases it
-//! (`ping_validator.rs:740-744`), so every later send to it is refused at
-//! import (plan RV1g B1) and the mesh re-reads `M`/6 through its deps
+//! (`ping_validator.rs:740-744`). That evicts only node 0's import: the
+//! verified publication stays cached and the next send imports it again.
+//! The mesh re-reads `M`/6 through its deps after a failed send
 //! (`resolve_peer_route_from_dht`, `HostGovernance::reread_member_route`),
 //! which this scenario drives once per failed send. Several failed sends in
 //! a row then cost exactly one `M`/6 read: the record's seq cannot change
-//! while the re-read found it unchanged, and the dead blob it returns is no
-//! route (never cached, never sent to).
+//! while the re-read found it unchanged, and the unchanged blob is no
+//! replacement.
 
 use std::time::Duration;
 
@@ -78,7 +79,10 @@ async fn a_dead_route_behind_an_unchanged_m6_costs_one_reread_for_many_sends() {
             .governance()
             .reread_member_route(&community.anchor, &hex, old.as_deref().unwrap())
             .await;
-        assert_eq!(fresh, None, "re-read {n}: the dead blob is no route");
+        assert_eq!(
+            fresh, None,
+            "re-read {n}: the unchanged blob is no replacement"
+        );
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     let reads = sim.app_gets(0, &record) - gets;
@@ -90,5 +94,8 @@ async fn a_dead_route_behind_an_unchanged_m6_costs_one_reread_for_many_sends() {
         .host
         .governance()
         .cached_member_route(&community.anchor, &hex);
-    assert!(cached.is_none(), "the dead blob is never cached again");
+    assert_eq!(
+        cached, old,
+        "the import eviction keeps the verified publication"
+    );
 }

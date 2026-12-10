@@ -119,6 +119,9 @@ pub(crate) struct NodeSlot {
     /// How many app calls the node made: an observation, never a
     /// behaviour.
     pub app_calls: u64,
+    /// How many remote route imports reached the node's route cache: an
+    /// observation, never a behaviour.
+    pub route_imports: u64,
     /// The node's live record sessions (the production pool).
     pub pools: Vec<Weak<RecordPool>>,
     /// The attachment state last queued for the node ([`crate::attach`]).
@@ -182,6 +185,7 @@ impl NodeSlot {
             app_sets_at: HashMap::new(),
             app_resends: 0,
             app_calls: 0,
+            route_imports: 0,
             pools: Vec::new(),
             state: "detached",
             public_ready: false,

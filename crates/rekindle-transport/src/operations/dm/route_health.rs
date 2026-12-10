@@ -6,13 +6,12 @@
 //! one (S6).
 
 use rekindle_codec::capnp_codec::direct::DmTypeId;
-use rekindle_route::dead_routes::DeadRouteVerdict;
 use rekindle_route::liveness::Fetched;
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
 
 use super::route;
 use crate::broadcast::node::TransportNode;
-use crate::liveness::dead::Probed;
+use crate::liveness::probe::Probed;
 use crate::operations::friend::FriendHost;
 
 /// Whether a send of `kind` is answered by the peer (a `DmAck`, a reply or
@@ -79,7 +78,7 @@ async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
     if live.begin_round(to, held.clone()) {
         reachability(host, to, false);
     }
-    let Some((record, blob, seq)) = route::read_profile_route(host, to).await else {
+    let Some((_, blob, seq)) = route::read_profile_route(host, to).await else {
         tracing::debug!(to = %to, "suspect route: no route record to re-read");
         return;
     };
@@ -88,16 +87,6 @@ async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
     if fetched == Fetched::Stale {
         tracing::debug!(to = %to, seq, "suspect route: stale record ignored");
         return;
-    }
-    // Share the dead blob's probe slot with inline profile refreshes
-    // (plan RV1g B1/B3, RH1r-c S2/S3).
-    match live.route_read_on(&record, &blob, u64::from(seq)) {
-        DeadRouteVerdict::Held => return,
-        DeadRouteVerdict::Probe => {
-            probe_beside(host, to, blob);
-            return;
-        }
-        DeadRouteVerdict::NotDead | DeadRouteVerdict::Cleared => {}
     }
     if fetched == Fetched::Newer && !same {
         tracing::info!(to = %to, seq, "suspect route: the peer republished; using it");

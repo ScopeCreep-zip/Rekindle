@@ -29,7 +29,7 @@ async fn has_state(node: &SimNode, peer: &str, body: &str, state: SendState) -> 
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn delivery_receipt_retries_when_the_senders_route_recovers() {
+async fn a_receipt_lost_on_a_dead_route_lands_once_the_senders_route_recovers() {
     let (sim, mut nodes) = start(2, 183).await;
     for (node, name) in nodes.iter_mut().zip(["Alice", "Bob"]) {
         node.unlock_new_identity(name).await;
@@ -60,9 +60,13 @@ async fn delivery_receipt_retries_when_the_senders_route_recovers() {
             .count()
     };
     let before = released();
-    sim.fault(Fault::RemoteTestLost {
-        importer: bob.index,
-        owner: alice.index,
+    // Alice's General route stops delivering from outside (her own
+    // loopback passes, so Veilid never tells her): Bob's remote test fails.
+    // An evicted import of a route that still works is imported again at
+    // once (`an_evicted_import_of_a_live_route_carries_the_receipt_and_the_next_dm`),
+    // so only a route that is really dead holds the receipt back.
+    sim.fault(Fault::OutsideDead {
+        node: alice.index,
         class: RouteClass::General,
     });
     assert!(
@@ -79,27 +83,17 @@ async fn delivery_receipt_retries_when_the_senders_route_recovers() {
         .await,
         "Bob received the message with Alice's return route still held"
     );
-    // The original hint already arrived. Drop any re-hints from Alice so
-    // delivery after route recovery requires Bob to retry his own receipt.
-    sim.fault(Fault::DropFrom {
-        node: alice.index,
-        per_mille: 1000,
-    });
+    // No dead mark refuses Alice's blob, so Bob's receipt leaves over it
+    // as an app message and is lost on the dead route.
     tokio::time::sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5)).await;
     assert!(
         !has_state(alice, &bob_key, body, SendState::Delivered).await,
-        "the first receipt could not leave over the dead route"
+        "the first receipt could not land over the dead route"
     );
-    let db = bob.db.current().expect("Bob's unlocked database");
-    let owner = bob_key.clone();
-    let stream = format!("friend_handshake:{alice_key}");
-    let pending = db
-        .call(move |conn| rekindle_db::repo::outbox::stream_rows(conn, &owner, &stream))
-        .await
-        .expect("Bob's outbox rows");
 
     // Veilid tells Alice to replace her route, and her profile publishes
-    // the new blob. DHT publication works independently of dropped hints.
+    // the new blob. Alice hints the unreceipted message again, and Bob's
+    // receipt for the copy goes over the route her profile now names.
     sim.fault(Fault::RouteDeath { node: alice.index });
     assert!(
         eventually(&sim, LIMIT, || has_state(
@@ -109,23 +103,7 @@ async fn delivery_receipt_retries_when_the_senders_route_recovers() {
             SendState::Delivered
         ))
         .await,
-        "Bob's pending receipt reached Alice on the recovered route without Alice re-hinting"
-    );
-    assert!(
-        pending.iter().any(|row| {
-            row.client_id.starts_with("DmAck:")
-                && row.state == SendState::Queued
-                && row.attempts > 0
-        }),
-        "Bob's outbox persisted the deferred receipt"
-    );
-    assert!(
-        !crate::logs::logged(
-            bob.index,
-            &["DM receipt deferred: no usable route", "DmAck"]
-        )
-        .is_empty(),
-        "Bob logged the deferred DmAck at INFO or higher"
+        "Bob's receipt reached Alice on her recovered route"
     );
 
     let rendered_through = message(bob, &alice_key, body)
@@ -150,5 +128,100 @@ async fn delivery_receipt_retries_when_the_senders_route_recovers() {
         ))
         .await,
         "Alice sees Read after Bob renders the message"
+    );
+}
+
+/// Run 13 of the two-machine friend-DM proof (Linux, 2026-12-10): Bob's
+/// Veilid declared Alice's General route dead after one failed remote test
+/// while her own node held it alive (it died for her 54 s later), and Bob's
+/// receipt for the DM he had just received waited "no usable route" past
+/// the spec's wait. Veilid's verdict only evicts Bob's import; the import is
+/// idempotent (0.5.8 `route_remote.rs:21-28`), so the next send imports the
+/// same published blob again and the receipt and Bob's next DM land within
+/// an ordinary retry, long before the 60 s re-test gap the old dead mark
+/// waited for. A re-import gives the send a real attempt; it does not make
+/// a failing route deliver.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_evicted_import_of_a_live_route_carries_the_receipt_and_the_next_dm() {
+    let (sim, mut nodes) = start(2, 197).await;
+    for (node, name) in nodes.iter_mut().zip(["Alice", "Bob"]) {
+        node.unlock_new_identity(name).await;
+    }
+    let (alice, bob) = (&nodes[0], &nodes[1]);
+    let (alice_key, bob_key) = (key(alice), key(bob));
+    befriend(&sim, alice, bob).await;
+    send(alice, &bob_key, "warm up").await;
+    assert!(
+        eventually(&sim, LIMIT, || has_state(
+            alice,
+            &bob_key,
+            "warm up",
+            SendState::Delivered
+        ))
+        .await,
+        "Bob already imported Alice's route to return a receipt"
+    );
+
+    let released = || {
+        sim.trace()
+            .of(bob.index)
+            .filter(|e| *e == RELEASES_PEER_ROUTE)
+            .count()
+    };
+    let before = released();
+    let held = alice.routes.own_blob(RouteClass::General);
+    sim.fault(Fault::RemoteTestLost {
+        importer: bob.index,
+        owner: alice.index,
+        class: RouteClass::General,
+    });
+    assert!(
+        eventually(&sim, LIMIT, || std::future::ready(released() > before)).await,
+        "Bob's Veilid evicted his import of Alice's live General route"
+    );
+    let evicted_at = tokio::time::Instant::now();
+    let imports = sim.route_imports(bob.index);
+
+    let body = "received after the return import was evicted";
+    send(alice, &bob_key, body).await;
+    let within = rekindle_route::liveness::REFETCH_GAP / 2;
+    assert!(
+        eventually(&sim, within, || has_state(
+            alice,
+            &bob_key,
+            body,
+            SendState::Delivered
+        ))
+        .await,
+        "Bob's receipt reached Alice over her unchanged route, imported again"
+    );
+    let reply = "Bob's DM over the re-imported route";
+    send(bob, &alice_key, reply).await;
+    assert!(
+        eventually(&sim, within, || has_state(
+            bob,
+            &alice_key,
+            reply,
+            SendState::Delivered
+        ))
+        .await,
+        "Bob's next DM landed and Alice's receipt came back"
+    );
+    assert!(
+        evicted_at.elapsed() < rekindle_route::liveness::REFETCH_GAP,
+        "both landed before the old dead mark's first re-test"
+    );
+    assert_eq!(
+        alice.routes.own_blob(RouteClass::General),
+        held,
+        "Alice's own route never changed: only Bob's import was evicted"
+    );
+    assert!(
+        sim.route_imports(bob.index) > imports,
+        "Bob imported the same published blob again"
+    );
+    assert!(
+        crate::logs::logged(bob.index, &["DM receipt deferred: no usable route"]).is_empty(),
+        "Bob's receipt never waited for a usable route"
     );
 }

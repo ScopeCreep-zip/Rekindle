@@ -431,21 +431,25 @@ pub(super) async fn call_datagram_with_profile(
     profile: Option<&str>,
 ) -> Result<CallAnswer, FriendError> {
     let node = host.node()?;
-    let cached = route::cached(&node, to);
-    let reply = match route::cached_target(&node, to) {
-        Some(target) => match node.caller().call_direct(&target, datagram.clone()).await {
-            Ok(reply) => reply,
-            // The peer may have a new route since we cached theirs (a
-            // restart, a silent death): call once more over the one their
-            // profile holds, as a send does (`refresh_and_send`), when it
-            // differs. Reading it caches it, so the captured route is
-            // replaced only by the one they publish; a peer with no profile
-            // we can read (a removal ack after the unfriend) keeps the
-            // captured one for the next attempt (L-FR2, finding 62).
-            Err(e) => call_refreshed(host, to, datagram, cached.as_deref(), profile)
-                .await
-                .ok_or_else(|| FriendError::Failed(format!("app_call: {e}")))??,
-        },
+    // The blob and its import come from one lookup: a route cached between
+    // two lookups would be called first and then, taken for the failed
+    // one's replacement, called again at once (review finding 5).
+    let reply = match route::cached_route(&node, to) {
+        Some((cached, target)) => {
+            match node.caller().call_direct(&target, datagram.clone()).await {
+                Ok(reply) => reply,
+                // The peer may have a new route since we cached theirs (a
+                // restart, a silent death): call once more over the one their
+                // profile holds, as a send does (`refresh_and_send`), when it
+                // differs. Reading it caches it, so the captured route is
+                // replaced only by the one they publish; a peer with no profile
+                // we can read (a removal ack after the unfriend) keeps the
+                // captured one for the next attempt (L-FR2, finding 62).
+                Err(e) => call_refreshed(host, to, datagram, Some(&cached), profile)
+                    .await
+                    .ok_or_else(|| FriendError::Failed(format!("app_call: {e}")))??,
+            }
+        }
         None => call_refreshed(host, to, datagram, None, profile)
             .await
             .ok_or_else(|| FriendError::NotReady(format!("no usable route for peer {to}")))??,

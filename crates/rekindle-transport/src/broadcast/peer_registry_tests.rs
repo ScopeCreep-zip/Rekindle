@@ -18,6 +18,6 @@ async fn a_failed_blob_never_evicts_the_route_cached_since() {
 async fn a_dead_media_route_leaves_the_dm_route() {
     let mut registry = PeerRegistry::new(900, 3, 30);
     registry.cache_route("peer", b"dm".to_vec());
-    assert_eq!(registry.invalidate_blobs(&[b"media".to_vec()]).len(), 0);
+    assert_eq!(registry.peers_with_blobs(&[b"media".to_vec()]).len(), 0);
     assert_eq!(registry.get_route("peer"), Some(&b"dm"[..]));
 }
