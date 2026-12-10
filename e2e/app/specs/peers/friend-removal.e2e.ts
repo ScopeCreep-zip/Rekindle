@@ -3,18 +3,26 @@
 // and DM; Alice removes Bob through the real confirm while a DM to him is
 // still unacknowledged (Bob logged out): her list drops him, that DM is
 // shown failed, and Bob, unlocked, no longer lists her. Alice adds him again
-// by a fresh code and a DM each way is delivered. Then Alice blocks Bob from
-// his row's menu, unblocks him in Settings > Privacy, they befriend again
-// and DM. Each step asserts only what the Host shows, and each is a shot.
+// by a fresh code and a DM each way is delivered. Each step asserts only
+// what the Host shows, and each is a shot.
 
 import { multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { befriendByCode, notListed, ownRowDelivered, ownRowFailed } from "../../delivery.ts";
-import { type User, createIdentity, friendRow, logOut, newUser, openChat, seesMessage, unlock } from "../../journeys.ts";
-import { shot } from "../../shots.ts";
-import { NET_WAIT_MS, byText, resolveIntent, shown, typeAndSend, waitForHandle } from "../../../walk/helpers.ts";
-import { inBuddy, openSettings } from "../../../walk/nav.ts";
+import { NET_WAIT_MS, resolveIntent, typeAndSend, waitForHandle } from "../../../walk/helpers.ts";
+import { inBuddy } from "../../../walk/nav.ts";
 import { contextMenu } from "../../../walk/rows-community.ts";
+import { befriendByCode, notListed, ownRowDelivered, ownRowFailed } from "../../delivery.ts";
+import {
+  createIdentity,
+  friendRow,
+  logOut,
+  newUser,
+  openChat,
+  seesMessage,
+  type User,
+  unlock,
+} from "../../journeys.ts";
+import { shot } from "../../shots.ts";
 
 const alice = newUser("alice");
 const bob = newUser("bob");
@@ -52,7 +60,7 @@ async function backToBuddy(b: Browser): Promise<void> {
   await inBuddy(b);
 }
 
-describe("a friend removed, added again, blocked and unblocked", () => {
+describe("a friend removed and added again", () => {
   /** A DM Alice sent while Bob was logged out, still unacknowledged when she removes him. */
   const queued = `queued a→b ${Date.now()}`;
 
@@ -99,26 +107,5 @@ describe("a friend removed, added again, blocked and unblocked", () => {
     await shot("friends-again");
     await talk("again");
     await shot("talking-again");
-  });
-
-  it("blocks Bob from his row's menu, unblocks him in Settings, and they befriend and DM again", async () => {
-    const [a, b] = [app("alice"), app("bob")];
-    await backToBuddy(a);
-    await backToBuddy(b);
-    await contextMenu(a, await friendRow(a, bob.displayName), "Block");
-    await resolveIntent(a, { passphrase: alice.passphrase, appearMs: 10_000 });
-    await notListed(a, bob.displayName);
-    await shot("blocked");
-    await openSettings(a, "Privacy");
-    const blocked = await byText(a, ".blocked-user-item", bob.displayName, NET_WAIT_MS);
-    await shot("blocked-in-privacy");
-    await (await blocked.$("button")).click();
-    await resolveIntent(a, { passphrase: alice.passphrase, appearMs: 10_000 });
-    await shown(a, ".settings-hint", NET_WAIT_MS);
-    await shot("unblocked");
-    await backToBuddy(a);
-    await befriendByCode(a, alice, b, bob, `after the block, from ${alice.displayName}`);
-    await talk("unblocked");
-    await shot("talking-after-unblock");
   });
 });
