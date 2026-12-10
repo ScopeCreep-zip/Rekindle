@@ -191,7 +191,11 @@ impl HeadHints {
         let Some(commit) = own_commit else {
             return false;
         };
-        if self.relayed.get(record).is_some_and(|relayed| commit <= *relayed) {
+        if self
+            .relayed
+            .get(record)
+            .is_some_and(|relayed| commit <= *relayed)
+        {
             return false;
         }
         self.relayed.insert(record.to_owned(), commit);

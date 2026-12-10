@@ -124,7 +124,7 @@ impl HostGovernance {
             );
             relay
         } else {
-            tracing::debug!(%community, record, ?subkeys, "ring member record changed, no frontier — recorded, not rebuilt");
+            tracing::debug!(%community, record_tag = %tag(record), ?subkeys, "ring member record changed, no frontier — recorded, not rebuilt");
             false
         };
         if let Some(seqs) = seqs {
@@ -242,7 +242,7 @@ impl HostGovernance {
         let mut own_commit = None;
         let mut mode = FrontierRead::Hinted { minimum: seq };
         loop {
-            tracing::info!(community, record, "reading a member's frontier");
+            tracing::info!(community, record_tag = %tag(record), "reading a member's frontier");
             let (seq_read, inspected) = self.catch_up_record(community, record, mode).await;
             stored += inspected.stored;
             own_commit = own_commit.max(inspected.own_commit);
@@ -256,7 +256,7 @@ impl HostGovernance {
         if stored == 0 {
             tracing::debug!(
                 community,
-                record,
+                record_tag = %tag(record),
                 ?read,
                 "ring member's frontier names no head we lack — not rebuilt"
             );
@@ -264,7 +264,7 @@ impl HostGovernance {
         }
         tracing::info!(
             community,
-            record,
+            record_tag = %tag(record),
             stored,
             "ring member's frontier moved — rebuilding that community"
         );
@@ -292,26 +292,28 @@ impl HostGovernance {
             }
         };
         let seen = self.seen_frontiers(community);
-        let inspected =
-            match anti_entropy::inspect_one(self, community, record, &seen, &mut known, mode).await
-            {
-                Ok(inspected) => inspected,
-                Err(GovernanceRuntimeError::CommunityNotFound(_)) => {
-                    tracing::debug!(
-                        community,
-                        record,
-                        "ring change for a community we no longer hold: dropped"
-                    );
-                    anti_entropy::FrontierInspect::default()
-                }
-                Err(error) => {
-                    tracing::warn!(community, record, %error, "ring change: heads not stored");
-                    anti_entropy::FrontierInspect::default()
-                }
-            };
+        let inspected = match anti_entropy::inspect_one(
+            self, community, record, &seen, &mut known, mode,
+        )
+        .await
+        {
+            Ok(inspected) => inspected,
+            Err(GovernanceRuntimeError::CommunityNotFound(_)) => {
+                tracing::debug!(
+                    community,
+                    record_tag = %tag(record),
+                    "ring change for a community we no longer hold: dropped"
+                );
+                anti_entropy::FrontierInspect::default()
+            }
+            Err(error) => {
+                tracing::warn!(community, record_tag = %tag(record), %error, "ring change: heads not stored");
+                anti_entropy::FrontierInspect::default()
+            }
+        };
         tracing::debug!(
             community,
-            record,
+            record_tag = %tag(record),
             stored = inspected.stored,
             own_commit = ?inspected.own_commit,
             "ring change: frontier heads stored"

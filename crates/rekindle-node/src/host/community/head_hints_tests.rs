@@ -168,7 +168,10 @@ fn a_routine_republish_long_after_a_head_change_is_not_relayed() {
 #[test]
 fn a_frontier_read_before_its_head_change_relays_once() {
     let mut hints = HeadHints::default();
-    assert!(hints.relays_commit("M", Some(3)), "read before the head change");
+    assert!(
+        hints.relays_commit("M", Some(3)),
+        "read before the head change"
+    );
     assert!(
         !hints.relays_commit("M", Some(3)),
         "the same frontier read again with the head change"
@@ -186,7 +189,10 @@ fn coalesced_and_delayed_reports_relay_the_newest_commit_once() {
         hints.relays_commit("M", Some(12)),
         "one read covering commits 10 to 12"
     );
-    assert!(!hints.relays_commit("M", Some(11)), "a delayed report of 11");
+    assert!(
+        !hints.relays_commit("M", Some(11)),
+        "a delayed report of 11"
+    );
     assert!(!hints.relays_commit("M", Some(12)), "12 reported again");
 }
 
@@ -197,7 +203,10 @@ fn coalesced_and_delayed_reports_relay_the_newest_commit_once() {
 fn an_unknown_commit_relays_nothing_and_records_nothing() {
     let mut hints = HeadHints::default();
     assert!(!hints.relays_commit("M", None));
-    assert!(hints.relays_commit("M", Some(0)), "the first commit is seq 0");
+    assert!(
+        hints.relays_commit("M", Some(0)),
+        "the first commit is seq 0"
+    );
     assert!(!hints.relays_commit("M", None));
     assert!(hints.relays_commit("M", Some(1)));
 }

@@ -158,7 +158,9 @@ async fn a_lost_op_gossip_reaches_the_ring_watcher_through_the_frontier() {
     // (every 250 ms of sim time, without waiting for the sim to go quiet)
     // while it runs: the clock starts once the op is on the creator's
     // op log (`M`/2 in the network) and stops when node 1 holds it.
-    let ring_rebuilds = || crate::logs::logged(1, &[RING_REBUILD, creator.as_str()]).len();
+    // The trace names the record by its tag.
+    let creator_tag = rekindle_utils::log_scrub::tag(&creator);
+    let ring_rebuilds = || crate::logs::logged(1, &[RING_REBUILD, creator_tag.as_str()]).len();
     let before_ring = ring_rebuilds();
     let head = |sim: &rekindle_netsim::Netsim| sim.network_get(&creator, GOV_HEAD).map(|v| v.seq);
     let before = head(&community.sim);
@@ -372,7 +374,9 @@ async fn concurrent_frontier_triggers_read_the_record_once() {
     let creator = creator_record(&community);
     ring_settled(&community).await;
     let governance = community.nodes[1].host.governance();
-    let reads = || crate::logs::logged(1, &[READING, creator.as_str()]).len();
+    // The trace names the record by its tag.
+    let creator_tag = rekindle_utils::log_scrub::tag(&creator);
+    let reads = || crate::logs::logged(1, &[READING, creator_tag.as_str()]).len();
     let before = reads();
     // In node 1's span, as its watch dispatch runs, so the reads count
     // under node 1.
