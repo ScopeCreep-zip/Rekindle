@@ -75,7 +75,10 @@ fn reachability(host: &dyn FriendHost, peer: &str, reachable: bool) {
 /// error does not take it back.
 async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
     let live = node.liveness();
-    let held = route::cached(node, to);
+    // The generation is read with the held route, before the profile read
+    // awaits: a route the watch installs during the read moves it, so a
+    // late answer of the probe below cannot replace that route.
+    let (held, generation) = route::cached_at(node, to);
     if live.begin_round(to, held.clone()) {
         reachability(host, to, false);
     }
@@ -93,9 +96,30 @@ async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
         tracing::info!(peer_tag = %tag(to), seq, "suspect route: the peer republished; using it");
         route::cache(node, to, blob);
     } else {
-        probe_beside(host, to, blob, route::generation(node, to));
+        probe_beside(host, to, blob, generation);
+        if !same {
+            // The blob read is only probed, not installed: its seq is not
+            // yet a route our marker could go into.
+            return;
+        }
     }
+    // The installed route, read at `seq` (`dm::read_replay`).
     super::read_replay::route_read(host, to, seq);
+}
+
+/// A probe of `blob` decided at route `generation` answered: `blob` is
+/// cached again and the peer's failure state cleared, only while the
+/// peer's cached route is unchanged since; `None` when it moved (a newer
+/// blob, a withdrawal, an invalidation), else whether the peer shows
+/// reachable again.
+pub(in crate::operations::dm) fn settle_answer(
+    node: &TransportNode,
+    to: &str,
+    blob: Vec<u8>,
+    generation: u64,
+) -> Option<bool> {
+    route::cache_if_unchanged(node, to, blob, generation)
+        .then(|| node.liveness().probe_answered(to))
 }
 
 /// Run [`probe`] in the unlock scope, off the send's path; `generation`
@@ -123,16 +147,17 @@ async fn probe(host: &dyn FriendHost, to: &str, blob: Vec<u8>, generation: u64) 
     // The probe is the suspect round's one re-test, at most once per round
     // (S2, S3).
     match node.probe_route(&blob).await {
-        Probed::Answered => {
-            if !route::cache_if_unchanged(&node, to, blob, generation) {
+        Probed::Answered => match settle_answer(&node, to, blob, generation) {
+            None => {
                 tracing::debug!(peer_tag = %tag(to), "suspect route answered after the route changed: ignored");
-                return;
             }
-            tracing::info!(peer_tag = %tag(to), "suspect route answered its probe");
-            if node.liveness().probe_answered(to) {
-                reachability(host, to, true);
+            Some(reachable_again) => {
+                tracing::info!(peer_tag = %tag(to), "suspect route answered its probe");
+                if reachable_again {
+                    reachability(host, to, true);
+                }
             }
-        }
+        },
         Probed::ImportFailed(error) => {
             tracing::debug!(peer_tag = %tag(to), error, "suspect route probe: import failed");
             route::invalidate_blob(&node, to, &blob);

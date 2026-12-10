@@ -13,7 +13,7 @@ use rekindle_records::port::{
 use rekindle_types::config::{SafetyProfile, TransportConfig};
 
 use super::{
-    cache, cache_if_unchanged, cached, cached_route, generation, invalidate, invalidate_blob,
+    cache, cache_if_unchanged, cached, cached_at, cached_route, invalidate, invalidate_blob,
 };
 use crate::broadcast::node::TransportNode;
 use crate::liveness::receipt_tests::OneRoute;
@@ -109,7 +109,7 @@ async fn a_late_probe_answer_never_undoes_a_route_change() {
     let a = b"route-a".to_vec();
     cache(&node, "peer", a.clone());
 
-    let began = generation(&node, "peer");
+    let (_, began) = cached_at(&node, "peer");
     cache(&node, "peer", b"route-b".to_vec());
     assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
     assert_eq!(
@@ -118,18 +118,18 @@ async fn a_late_probe_answer_never_undoes_a_route_change() {
         "a newer B stays"
     );
 
-    let began = generation(&node, "peer");
+    let (_, began) = cached_at(&node, "peer");
     invalidate(&node, "peer");
     assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
     assert_eq!(cached(&node, "peer"), None, "a withdrawal stays");
 
     cache(&node, "peer", b"route-b".to_vec());
-    let began = generation(&node, "peer");
+    let (_, began) = cached_at(&node, "peer");
     invalidate_blob(&node, "peer", b"route-b");
     assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
     assert_eq!(cached(&node, "peer"), None, "an invalidation stays");
 
-    let began = generation(&node, "peer");
+    let (_, began) = cached_at(&node, "peer");
     assert!(cache_if_unchanged(&node, "peer", a.clone(), began));
     assert_eq!(
         cached(&node, "peer"),
@@ -137,10 +137,52 @@ async fn a_late_probe_answer_never_undoes_a_route_change() {
         "nothing changed: A is cached"
     );
 
-    let began = generation(&node, "peer");
+    let (_, began) = cached_at(&node, "peer");
     cache(&node, "peer", a.clone());
     assert!(
         cache_if_unchanged(&node, "peer", a, began),
         "the same blob cached again is no change"
+    );
+}
+
+/// Review of cut 1 (third review, 1): the suspect round reads the held
+/// route and its generation together, before the profile read awaits. A
+/// route installed between that capture and the probe's answer (the watch
+/// installing B while a lagging replica returned A) wins: the answer of A
+/// neither caches A nor clears the peer's failure state.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_probe_answer_after_a_route_change_since_its_capture_changes_nothing() {
+    use super::super::route_health::settle_answer;
+    let (_, node) = node();
+    let a = b"route-a".to_vec();
+    cache(&node, "peer", a.clone());
+    let live = node.liveness();
+    let (held, began) = cached_at(&node, "peer");
+    assert_eq!(held.as_deref(), Some(&a[..]));
+    live.begin_round("peer", held);
+    assert!(live.failure_cached("peer", &a), "A is under suspicion");
+
+    cache(&node, "peer", b"route-b".to_vec());
+    assert_eq!(settle_answer(&node, "peer", a.clone(), began), None);
+    assert_eq!(
+        cached(&node, "peer").as_deref(),
+        Some(&b"route-b"[..]),
+        "B stays"
+    );
+    assert!(
+        live.failure_cached("peer", &a),
+        "the failure state is not cleared"
+    );
+
+    let (_, began) = cached_at(&node, "peer");
+    assert!(settle_answer(&node, "peer", a.clone(), began).is_some());
+    assert_eq!(
+        cached(&node, "peer"),
+        Some(a.clone()),
+        "nothing moved: A is cached"
+    );
+    assert!(
+        !live.failure_cached("peer", &a),
+        "and its failure state cleared"
     );
 }

@@ -153,10 +153,12 @@ async fn call_datagram(
     let reply = match call_datagram_answer(host, to, datagram).await? {
         CallAnswer::Receipt => return Ok(None),
         CallAnswer::Refused => {
-            return Err(FriendError::Failed(format!("{to} refused the app_call")));
+            return Err(FriendError::Failed("the peer refused the app_call".into()));
         }
         CallAnswer::RetryLater => {
-            return Err(FriendError::NotReady(format!("{to} asked to retry later")));
+            return Err(FriendError::NotReady(
+                "the peer asked to retry later".into(),
+            ));
         }
         CallAnswer::Reply(reply) => reply,
     };
@@ -167,10 +169,9 @@ async fn call_datagram(
         .map_err(|_| FriendError::Failed("app_call reply does not open".into()))?;
     if opened.sender_hex != to {
         crate::operations::direct::frame::processed(host, &opened);
-        return Err(FriendError::Failed(format!(
-            "app_call reply from {} for a call to {to}",
-            opened.sender_hex
-        )));
+        return Err(FriendError::Failed(
+            "app_call reply from another peer than the one called".into(),
+        ));
     }
     crate::operations::direct::frame::processed(host, &opened);
     Ok(Some(opened))

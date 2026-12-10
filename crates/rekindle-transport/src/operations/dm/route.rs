@@ -25,10 +25,19 @@ pub fn cache(node: &TransportNode, peer: &str, blob: Vec<u8>) {
     node.peers().write().cache_route(peer, blob);
 }
 
-/// The peer's route generation now (`PeerRegistry::route_generation`).
+/// The peer's cached route blob while it is fresh (a stale one is
+/// dropped, as [`cached`]) and the route generation after that, read
+/// under one lock: what a probe decided on this route compares against
+/// when it answers ([`cache_if_unchanged`]).
 #[must_use]
-pub fn generation(node: &TransportNode, peer: &str) -> u64 {
-    node.peers().read().route_generation(peer)
+pub fn cached_at(node: &TransportNode, peer: &str) -> (Option<Vec<u8>>, u64) {
+    let peers = node.peers();
+    let mut registry = peers.write();
+    let held = registry.get_route(peer).map(<[u8]>::to_vec);
+    if held.is_none() {
+        registry.invalidate_route(peer);
+    }
+    (held, registry.route_generation(peer))
 }
 
 /// Cache `blob` as the peer's route only while its route generation is

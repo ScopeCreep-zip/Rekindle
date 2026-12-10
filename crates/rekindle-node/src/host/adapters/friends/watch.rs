@@ -98,9 +98,21 @@ impl HostFriends {
                 return;
             }
         };
+        let friend = self.friend_for_dht_key(&profile);
         for (subkey, value) in read {
-            if !value.data.is_empty() {
-                rekindle_presence::handle_value_change(self, &profile, &[subkey], &value.data);
+            if value.data.is_empty() {
+                continue;
+            }
+            rekindle_presence::handle_value_change(self, &profile, &[subkey], &value.data);
+            // Their published route, now installed, read at its seq: an
+            // advance sends our read position again (`dm::read_replay`),
+            // as a watched change does.
+            if let (rekindle_protocol::dht::profile::SUBKEY_ROUTE_BLOB, Some(friend)) =
+                (subkey, friend.as_deref())
+            {
+                rekindle_transport::operations::dm::read_replay::route_read(
+                    self, friend, value.seq,
+                );
             }
         }
     }
