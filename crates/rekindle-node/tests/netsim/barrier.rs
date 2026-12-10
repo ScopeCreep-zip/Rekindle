@@ -118,7 +118,6 @@ async fn seq_n_plus_one_waits_for_seq_n_to_land() {
 async fn a_write_held_while_catching_up_is_signed_once_a_ring_peer_answers() {
     let community = Community::of(3, 1818).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
-    let before = own_seqs(&community, 0).await;
 
     community.nodes[0].ok(IpcRequest::Lock).await;
     community.sim.fault(Fault::Partition {
@@ -126,6 +125,7 @@ async fn a_write_held_while_catching_up_is_signed_once_a_ring_peer_answers() {
         b: vec![1, 2],
     });
     unlock(&community, 0).await;
+    let before = own_seqs(&community, 0).await;
     // Answered at once although no ring peer answers the barrier.
     create_role(&community, 0, "delta").await;
     let barrier = community.nodes[0]

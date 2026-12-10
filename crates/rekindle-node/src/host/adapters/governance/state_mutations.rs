@@ -62,6 +62,9 @@ impl HostGovernance {
         let prev = self.ctx.communities.governance_state(community_id);
         let diff = prev.as_ref().map(|prev| prev.diff(&state));
         let transitions = self.member_transitions_of(community_id, diff.as_ref(), me.as_ref());
+        let merged_joins = me.as_ref().and_then(|me| {
+            super::joiner_key::joins_on_own_invites(prev.as_ref(), &state, diff.as_ref(), me)
+        });
         let bans_changed = diff.as_ref().is_some_and(GovernanceDiff::bans_changed);
         let archives = prev.as_ref().map_or_else(Vec::new, |prev| {
             super::thread_events::thread_archive_transitions(prev, &state)
@@ -106,6 +109,9 @@ impl HostGovernance {
         self.refresh_files(community_id);
         if let Some(shell) = &self.ctx.shell {
             shell.on_governance_projected(community_id, &projected);
+        }
+        if let Some(joins) = merged_joins {
+            self.queue_keys_for_merged_joins(community_id, joins);
         }
         self.rotate_for_departures(community_id, &transitions, me.as_ref());
         self.publish_member_transitions(transitions);
