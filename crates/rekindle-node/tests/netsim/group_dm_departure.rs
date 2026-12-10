@@ -408,3 +408,75 @@ async fn a_post_queued_at_a_leave_does_not_hold_back_the_posts_after_a_rejoin() 
         );
     }
 }
+
+/// Bea, who is not Cat's friend and did not add her again, posts before
+/// Cat leaves, while she is out, and after Ann adds her again; Cat's post
+/// after the rejoin reaches Bea, and Bea's reaches Ann and Cat. Cat's
+/// leave forgets her group chain, so her accept makes a fresh one whose
+/// seqs start at 1 again: Bea's cursor on Cat, kept from the old chain,
+/// passed them as read until a changed chain reset it
+/// (`group_dms::put_chain`). Found by the two-machine run of #113 on
+/// fbaa346bc (group-cara-rejoins-and-posts on Bob's side).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_non_friends_post_after_a_rejoin_reaches_the_inviter_and_the_rejoined_member() {
+    let (sim, nodes, gid) = setup(Departure::Leave).await;
+    let cat = key(&nodes[2]);
+    send(&nodes[1], &gid, "Bea before Cat leaves").await;
+    for reader in [&nodes[0], &nodes[2]] {
+        assert!(
+            eventually(&sim, LIMIT * 2, || reads(
+                reader,
+                &gid,
+                "Bea before Cat leaves"
+            ))
+            .await,
+            "node {} reads Bea's post before the leave",
+            reader.index
+        );
+    }
+    nodes[2]
+        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
+        .await;
+    withdrawn(&sim, &nodes, &gid).await;
+    send(&nodes[1], &gid, "Bea while Cat is out").await;
+    assert!(
+        eventually(&sim, LIMIT * 2, || reads(
+            &nodes[0],
+            &gid,
+            "Bea while Cat is out"
+        ))
+        .await,
+        "Ann reads Bea's post while Cat is out"
+    );
+    nodes[0]
+        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+            group_id: gid.clone(),
+            members: vec![cat.clone()],
+        }))
+        .await;
+    assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
+    accept(&nodes[2], &gid).await;
+    send(&nodes[2], &gid, "Cat after rejoining").await;
+    assert!(
+        eventually(&sim, LIMIT * 2, || reads(
+            &nodes[1],
+            &gid,
+            "Cat after rejoining"
+        ))
+        .await,
+        "Bea reads Cat's post after her rejoin"
+    );
+    send(&nodes[1], &gid, "Bea to Cat after she rejoined").await;
+    for reader in [&nodes[0], &nodes[2]] {
+        assert!(
+            eventually(&sim, LIMIT * 2, || reads(
+                reader,
+                &gid,
+                "Bea to Cat after she rejoined"
+            ))
+            .await,
+            "node {} reads Bea's post after Cat's rejoin",
+            reader.index
+        );
+    }
+}

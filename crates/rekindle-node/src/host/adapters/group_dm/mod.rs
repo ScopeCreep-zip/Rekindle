@@ -265,10 +265,12 @@ impl GroupDmDeps for HostGroupDm {
             member.to_owned(),
             record_key.to_owned(),
         );
+        let stream = rekindle_transport::operations::group_dm::content::stream_name(&id);
         db!(self, "store group chain", |c, o| {
-            group_dms::put_chain(c, o, &id, &member, &key)
+            group_dms::put_chain(c, o, &id, &member, &key, &stream)
         })
         .await
+        .map(|_| ())
     }
 
     async fn chain(&self, group_id: &GroupId, member: &str) -> Result<Option<String>, DmError> {

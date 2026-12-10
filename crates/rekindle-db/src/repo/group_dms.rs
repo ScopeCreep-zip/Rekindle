@@ -310,7 +310,16 @@ pub fn delete_member_keys(
     )
 }
 
-/// Store `record_key` as `member`'s group chain (replacing the held one).
+/// Store `record_key` as `member`'s group chain (replacing the held one)
+/// and, when the stored record changes (none held included: a member
+/// added again after their removal deleted the row), forget our cursor
+/// on `member` in `stream`, the group's stream, in the same transaction.
+/// The cursor belongs to the record it reads: a new chain counts its
+/// seqs from 1 again, and a cursor kept from the old one would pass them
+/// as read (the #113 rejoin defect: a member who left and was added
+/// again writes a fresh chain). As [`super::stream_cursors::adopt_record`]
+/// does for a 1:1 chain. An entry read again that was already stored is
+/// dropped by its message id. Whether the record changed.
 ///
 /// # Errors
 /// The write failed (no such group, or a column is refused).
@@ -320,14 +329,29 @@ pub fn put_chain(
     group_id: &str,
     member: &str,
     record_key: &str,
-) -> rusqlite::Result<()> {
-    conn.execute(
+    stream: &str,
+) -> rusqlite::Result<bool> {
+    let tx = conn.unchecked_transaction()?;
+    let held: Option<String> = tx
+        .query_row(
+            "SELECT record_key FROM group_dm_chains \
+             WHERE owner_key = ?1 AND group_id = ?2 AND member = ?3",
+            params![owner_key, group_id, member],
+            |r| r.get(0),
+        )
+        .optional()?;
+    tx.execute(
         "INSERT INTO group_dm_chains (owner_key, group_id, member, record_key) \
          VALUES (?1, ?2, ?3, ?4) \
          ON CONFLICT(owner_key, group_id, member) DO UPDATE SET record_key = excluded.record_key",
         params![owner_key, group_id, member, record_key],
     )?;
-    Ok(())
+    let changed = held.as_deref() != Some(record_key);
+    if changed {
+        super::stream_cursors::reset(&tx, owner_key, stream, member)?;
+    }
+    tx.commit()?;
+    Ok(changed)
 }
 
 /// Every member's group chain in the group, `(member, record_key)`.
