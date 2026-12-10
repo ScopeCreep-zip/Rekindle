@@ -18,6 +18,8 @@ use rekindle_codec::capnp_codec::direct::{DirectBody, StreamRecord};
 use rekindle_records::chain::{self, ChainEntry};
 use rekindle_records::port::RecordPort;
 use rekindle_sync::stream::{Held, SinkError, StreamSink, DM_STREAM};
+
+use crate::operations::friend::{gated, WrittenChain};
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
 use crate::operations::direct;
@@ -70,11 +72,20 @@ async fn append_runs(
     frames: &[(Vec<u8>, i64)],
     landed: &mut usize,
 ) -> Result<(), FriendError> {
-    let ours = host.participant_writer(to).await?;
+    // Made, if none is held, under the conversation's gate (I3); released
+    // before the append, whose every write takes the gate itself.
+    let ours = {
+        let gate = crate::operations::friend::ParticipantGate::lock(host, to).await;
+        host.participant_writer(&gate).await?
+    };
     if ours.created {
         send_record(host, to, &ours.record_key).await?;
     }
-    let port = records(host)?;
+    // Each write takes the conversation's gate and checks under it that
+    // this record is still the one the conversation writes (defect 53): an
+    // ending waits for one write at most, and refuses every later one, a
+    // sealed entry of a failed row included.
+    let port = gated(host, WrittenChain::Peer(to.to_string()), &ours.record_key)?;
     super::chain_seq::append_assigned(host, port.as_ref(), &ours, to, frames, landed).await?;
     retire(host, to, &ours, port.as_ref()).await;
     Ok(())
@@ -181,12 +192,15 @@ pub async fn retire_quiet(host: &dyn FriendHost) {
         Ok(peers) => peers,
         Err(e) => return tracing::debug!(error = %e, "chain peers not read"),
     };
-    let Ok(port) = records(host) else {
-        return;
-    };
     for peer in peers.iter().filter(|p| state::is_accepted(host, p)) {
         match host.held_participant_writer(peer).await {
             Ok(Some(ours)) => {
+                // Every write gated (defect 53): a friend removed since the
+                // list was read gets none.
+                let Ok(port) = gated(host, WrittenChain::Peer(peer.clone()), &ours.record_key)
+                else {
+                    continue;
+                };
                 // A sealed entry whose row left (a deadline, a wedge) still
                 // lands (finding 71 refined), with no later message to carry
                 // it. While the stream's appender is busy or a row of it is
@@ -306,7 +320,7 @@ pub async fn publish(host: &dyn FriendHost, to: &str, record_key: &str) -> Resul
     if ours.record_key != record_key {
         return Ok(());
     }
-    let port = records(host)?;
+    let port = gated(host, WrittenChain::Peer(to.to_string()), record_key)?;
     chain::publish_participant(port.as_ref(), record_key, &ours.writer)
         .await
         .map_err(|e| FriendError::NotReady(format!("participant record not on the network: {e}")))

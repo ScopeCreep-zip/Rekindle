@@ -98,6 +98,8 @@ pub trait DmOutbox: Send + Sync {
     /// Mark `to` removing, fail our pending messages to them and commit our
     /// `Unfriended` frame to them and the friend list's row (`list`), in one
     /// transaction (plan audit D-1, review RV5 items 3 and 5); the failed rows, for [`Self::echo_failed`].
+    /// Only from a friendship that goes on (#113 invariant I2): `None`, and
+    /// nothing committed, when it had ended.
     ///
     /// # Errors
     /// The storage failed; nothing was committed.
@@ -107,7 +109,7 @@ pub trait DmOutbox: Send + Sync {
         client_id: String,
         payload: Vec<u8>,
         list: rekindle_db::repo::outbox::ListWrite,
-    ) -> Result<Vec<rekindle_db::repo::outbox::Row>, FriendError>;
+    ) -> Result<Option<Vec<rekindle_db::repo::outbox::Row>>, FriendError>;
     /// Rows a committed friend change already failed and deleted in its own
     /// transaction (`rekindle_db::repo::outbox::fail_to_peer`): each one's
     /// `failed` state, with `reason`, goes to the subscribers, and the

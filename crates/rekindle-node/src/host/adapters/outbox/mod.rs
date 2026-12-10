@@ -115,7 +115,7 @@ impl HostOutbox {
         peer: &str,
         unfriended: NewOutboxRow,
         list: repo::ListWrite,
-    ) -> Result<Vec<repo::Row>, OutboxError> {
+    ) -> Result<Option<Vec<repo::Row>>, OutboxError> {
         let (db, owner) = self.db()?;
         let peer = peer.to_owned();
         db.call(move |conn| {
@@ -129,7 +129,7 @@ impl HostOutbox {
                 deadline: unfriended.deadline,
                 depends_on: None,
             };
-            rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
+            rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
                 rekindle_db::repo::friends::mark_removing(conn, &owner, &peer, &row)
             })
         })

@@ -6,8 +6,8 @@ use rekindle_types::friend_store::FriendshipState;
 use rusqlite::{params, Connection, OptionalExtension as _};
 
 use super::{
-    delete, insert_accepted, insert_pending_out, replace_with_invited_rows, set_record_keys,
-    set_state,
+    delete, delete_from, insert_accepted, insert_pending_out, replace_with_invited_rows,
+    set_record_keys, stored_state, transition,
 };
 use crate::repo::outbox::{self, fail_to_peer, Ended, Row};
 use crate::repo::{blocked, pending_requests};
@@ -86,6 +86,27 @@ pub fn changing_list<T>(
     })
 }
 
+/// [`changing_list`] for a compare-and-set (#113 invariant I2): the list's
+/// row is queued only when the change applied (`Some`); one refused
+/// because the friendship had moved on changes nothing, the list included.
+///
+/// # Errors
+/// The change or the row failed; nothing is kept.
+pub fn changing_list_when<T>(
+    conn: &Connection,
+    owner_key: &str,
+    list: outbox::ListWrite,
+    change: impl FnOnce(&Connection) -> rusqlite::Result<Option<T>>,
+) -> rusqlite::Result<Option<T>> {
+    atomically(conn, |conn| {
+        let Some(value) = change(conn)? else {
+            return Ok(None);
+        };
+        outbox::queue_friend_list(conn, owner_key, list)?;
+        Ok(Some(value))
+    })
+}
+
 /// [`super::delete_pending_out_before`], queueing the friend list's row in
 /// the same transaction when a request expired (the 3-minute tick that
 /// expires nothing queues nothing).
@@ -95,11 +116,12 @@ pub fn changing_list<T>(
 pub fn expire_pending_out(
     conn: &Connection,
     owner_key: &str,
+    keys: &[String],
     cutoff: i64,
     list: outbox::ListWrite,
 ) -> rusqlite::Result<Vec<(String, Vec<Row>)>> {
     atomically(conn, |conn| {
-        let expired = super::delete_pending_out_before(conn, owner_key, cutoff)?;
+        let expired = super::delete_pending_out_before(conn, owner_key, keys, cutoff)?;
         if !expired.is_empty() {
             outbox::queue_friend_list(conn, owner_key, list)?;
         }
@@ -126,12 +148,17 @@ pub fn accept_request(
     display_name: &str,
     added_at: i64,
     keys: RecordKeys<'_>,
-) -> rusqlite::Result<Vec<Row>> {
+) -> rusqlite::Result<Option<Vec<Row>>> {
     atomically(conn, |conn| {
+        // Only from their request, still held (I2): `None` when it went
+        // meanwhile (a block, an expiry, our earlier answer).
+        if pending_requests::answer(conn, owner_key, public_key)?.is_none() {
+            return Ok(None);
+        }
         let ended = insert_accepted(conn, owner_key, public_key, display_name, added_at)?;
         pending_requests::delete(conn, owner_key, public_key)?;
         set_record_keys(conn, owner_key, public_key, keys.profile, keys.mailbox)?;
-        Ok(ended)
+        Ok(Some(ended))
     })
 }
 
@@ -148,12 +175,26 @@ pub fn add_by_code(
     display_name: &str,
     added_at: i64,
     profile_key: &str,
-) -> rusqlite::Result<Vec<Row>> {
+) -> rusqlite::Result<Option<Vec<Row>>> {
     atomically(conn, |conn| {
+        // Only from no friendship or one we are removing (I2): `None` for
+        // a request already sent or a friend already accepted.
+        if goes_on(conn, owner_key, public_key)? {
+            return Ok(None);
+        }
         let ended = insert_pending_out(conn, owner_key, public_key, display_name, added_at)?;
         set_record_keys(conn, owner_key, public_key, Some(profile_key), None)?;
-        Ok(ended)
+        Ok(Some(ended))
     })
+}
+
+/// Whether a friendship with `public_key` goes on: a request we sent or
+/// an accepted friend.
+fn goes_on(conn: &Connection, owner_key: &str, public_key: &str) -> rusqlite::Result<bool> {
+    Ok(matches!(
+        stored_state(conn, owner_key, public_key)?,
+        Some(FriendshipState::PendingOut | FriendshipState::Accepted)
+    ))
 }
 
 /// We reject `public_key`'s request: it goes, and our pending messages to
@@ -184,9 +225,21 @@ pub fn accept_with_records(
     public_key: &str,
     display_name: Option<&str>,
     keys: RecordKeys<'_>,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<bool> {
     atomically(conn, |conn| {
-        set_state(conn, owner_key, public_key, FriendshipState::Accepted)?;
+        // Only from our request, or an accepted friendship their accept
+        // retries (our receipt was lost), I2, finding 2 of the third #113
+        // review: a removal committed before it leaves it `removing`, and
+        // one that ended leaves no row.
+        if !transition(
+            conn,
+            owner_key,
+            public_key,
+            &[FriendshipState::PendingOut, FriendshipState::Accepted],
+            FriendshipState::Accepted,
+        )? {
+            return Ok(false);
+        }
         if let Some(name) = display_name {
             super::set(
                 conn,
@@ -197,7 +250,8 @@ pub fn accept_with_records(
             )?;
         }
         set_record_keys(conn, owner_key, public_key, keys.profile, keys.mailbox)?;
-        pending_requests::delete(conn, owner_key, public_key)
+        pending_requests::delete(conn, owner_key, public_key)?;
+        Ok(true)
     })
 }
 
@@ -239,9 +293,17 @@ pub fn mark_removing(
     owner_key: &str,
     public_key: &str,
     unfriended: &outbox::NewRow<'_>,
-) -> rusqlite::Result<Vec<Row>> {
+) -> rusqlite::Result<Option<Vec<Row>>> {
     atomically(conn, |conn| {
-        set_state(conn, owner_key, public_key, FriendshipState::Removing)?;
+        if !transition(
+            conn,
+            owner_key,
+            public_key,
+            &[FriendshipState::PendingOut, FriendshipState::Accepted],
+            FriendshipState::Removing,
+        )? {
+            return Ok(None);
+        }
         super::nickname::clear(conn, owner_key, public_key)?;
         super::clear_presence_key(conn, owner_key, public_key)?;
         // What they shared ends with the friendship (plan E7.2).
@@ -255,7 +317,7 @@ pub fn mark_removing(
         pending_requests::delete(conn, owner_key, public_key)?;
         let failed = fail_to_peer(conn, owner_key, public_key, Ended::Both)?;
         outbox::append(conn, unfriended, None)?;
-        Ok(failed)
+        Ok(Some(failed))
     })
 }
 
@@ -264,11 +326,42 @@ pub fn mark_removing(
 ///
 /// # Errors
 /// A write failed; nothing is kept.
-pub fn forget(conn: &Connection, owner_key: &str, public_key: &str) -> rusqlite::Result<Vec<Row>> {
+pub fn forget(
+    conn: &Connection,
+    owner_key: &str,
+    public_key: &str,
+) -> rusqlite::Result<Option<Vec<Row>>> {
     atomically(conn, |conn| {
-        delete(conn, owner_key, public_key)?;
+        if !delete_from(conn, owner_key, public_key, &GOES_ON)? {
+            return Ok(None);
+        }
         pending_requests::delete(conn, owner_key, public_key)?;
-        fail_to_peer(conn, owner_key, public_key, Ended::Dms)
+        fail_to_peer(conn, owner_key, public_key, Ended::Dms).map(Some)
+    })
+}
+
+/// The states of a friendship that goes on: a request we sent, or an
+/// accepted friend.
+const GOES_ON: [FriendshipState; 2] = [FriendshipState::PendingOut, FriendshipState::Accepted];
+
+/// Forget `public_key` only while we are removing them (their new
+/// request arrived meanwhile, finding 5 of the third #113 review): `None`
+/// when the row is no longer that removal (a re-add replaced it). Their
+/// request, if held, goes with it, and our pending messages to them fail.
+///
+/// # Errors
+/// A write failed; nothing is kept.
+pub fn forget_removing(
+    conn: &Connection,
+    owner_key: &str,
+    public_key: &str,
+) -> rusqlite::Result<Option<Vec<Row>>> {
+    atomically(conn, |conn| {
+        if !delete_from(conn, owner_key, public_key, &[FriendshipState::Removing])? {
+            return Ok(None);
+        }
+        pending_requests::delete(conn, owner_key, public_key)?;
+        fail_to_peer(conn, owner_key, public_key, Ended::Dms).map(Some)
     })
 }
 
@@ -283,11 +376,14 @@ pub fn cancel_request(
     conn: &Connection,
     owner_key: &str,
     public_key: &str,
-) -> rusqlite::Result<Vec<Row>> {
+) -> rusqlite::Result<Option<Vec<Row>>> {
     atomically(conn, |conn| {
-        delete(conn, owner_key, public_key)?;
+        // Only from our request (I2): `None` once it was accepted or ended.
+        if !delete_from(conn, owner_key, public_key, &[FriendshipState::PendingOut])? {
+            return Ok(None);
+        }
         super::nickname::clear(conn, owner_key, public_key)?;
-        fail_to_peer(conn, owner_key, public_key, Ended::Both)
+        fail_to_peer(conn, owner_key, public_key, Ended::Both).map(Some)
     })
 }
 
@@ -301,9 +397,12 @@ pub fn unfriended(
     conn: &Connection,
     owner_key: &str,
     public_key: &str,
-) -> rusqlite::Result<Vec<Row>> {
+) -> rusqlite::Result<Option<Vec<Row>>> {
     atomically(conn, |conn| {
-        let mut failed = forget(conn, owner_key, public_key)?;
+        // Only from a friendship that goes on (I2).
+        let Some(mut failed) = forget(conn, owner_key, public_key)? else {
+            return Ok(None);
+        };
         super::nickname::clear(conn, owner_key, public_key)?;
         failed.extend(fail_to_peer(
             conn,
@@ -311,7 +410,7 @@ pub fn unfriended(
             public_key,
             Ended::Handshakes,
         )?);
-        Ok(failed)
+        Ok(Some(failed))
     })
 }
 
@@ -344,6 +443,9 @@ pub fn forget_removed(conn: &Connection, owner_key: &str) -> rusqlite::Result<Ve
 
 /// Replace any row for the friend with a `pending_out` row carrying the
 /// record keys an invite named; the handshake rows it ended ([`end_removal`]).
+/// An accepted row is replaced too: their fresh invite is how a friendship
+/// whose unfriend never reached us starts again (netsim
+/// `refriend_after_removal`).
 ///
 /// # Errors
 /// A write failed; nothing is kept.

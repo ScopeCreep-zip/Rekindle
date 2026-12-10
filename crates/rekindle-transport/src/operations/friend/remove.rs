@@ -1,6 +1,12 @@
 //! Removing a friend: they are told (`Unfriended`, an outbox row that waits
 //! for their `UnfriendedAck`), the row stays `Removing` while that row is
-//! unsettled, and the outbox's settle event forgets them (plan E2.5). A
+//! unsettled, and the outbox's settle event forgets them (plan E2.5). Our
+//! chain record's writer goes at the removal (decision 67 item 2), and
+//! nothing is written to their chain after it: the removal commits under
+//! the chain's gate ([`ParticipantGate`]), so an append already writing
+//! finishes first, and one after it finds the conversation ended and
+//! writes nothing (defect 53), as the removal fails what is queued to
+//! them. A
 //! friend we hold no session with cannot be told, since no frame can be
 //! made for them: they are forgotten here, with no `Unfriended` (live A/B
 //! finding 69).
@@ -11,6 +17,7 @@ use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
 
 use super::error::FriendError;
 use super::host::FriendHost;
+use super::ParticipantGate;
 use super::{list_record, presence_key, state};
 use crate::operations::dm;
 
@@ -19,14 +26,18 @@ use crate::operations::dm;
 /// # Errors
 /// The removal could not be stored.
 pub async fn remove(host: &dyn FriendHost, public_key: &str) -> Result<(), FriendError> {
+    // The conversation's gate before anything is read (I1): their removal
+    // of us, a block or a re-add lands wholly before or after this one.
+    let gate = ParticipantGate::lock(host, public_key).await;
     if !has_session(host, public_key).await? {
-        return forget_untold(host, public_key).await;
+        return forget_untold(host, gate).await;
     }
     // The state and the `Unfriended` row are one transaction (plan audit
     // D-1): the row keeps the friend's routing information until it
     // settles, across a restart too.
     let payload = dm::handshake::payload(host, public_key, &DirectBody::Unfriended).await?;
-    // Our pending messages to them fail in the same transaction.
+    // Our pending messages to them fail in the same transaction; only a
+    // friendship that goes on is removed (I2).
     let failed = host
         .outbox()?
         .enqueue_removal(
@@ -35,7 +46,10 @@ pub async fn remove(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
             payload,
             list_record::list_write(host),
         )
-        .await?;
+        .await?
+        .ok_or_else(super::outcome::not_a_friend)?;
+    host.forget_participant_writer(&gate);
+    drop(gate);
     host.audit(
         rekindle_audit::AuditKind::FriendRemoved,
         serde_json::json!({ "peer_public_key": public_key }),
@@ -69,15 +83,20 @@ async fn has_session(host: &dyn FriendHost, public_key: &str) -> Result<bool, Fr
 /// Remove `public_key`, whom no frame can reach (we hold no session with
 /// them): their row and request go at once, nothing queued to them stays,
 /// and nobody is told.
-async fn forget_untold(host: &dyn FriendHost, public_key: &str) -> Result<(), FriendError> {
+async fn forget_untold(host: &dyn FriendHost, gate: ParticipantGate) -> Result<(), FriendError> {
+    let public_key = gate.peer().to_string();
+    let public_key = public_key.as_str();
     let (owner, peer) = (state::owner(host)?, public_key.to_string());
     let list = super::list_record::list_write(host);
     let failed = state::db_call!(host, "forget a friend with no session", move |conn| {
-        rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
+        rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
             rekindle_db::repo::friends::forget(conn, &owner, &peer)
         })
     })
-    .await?;
+    .await?
+    .ok_or_else(super::outcome::not_a_friend)?;
+    host.forget_participant_writer(&gate);
+    drop(gate);
     state::echo_failed(host, public_key, failed, "the friend was removed");
     state::take(host, public_key);
     host.audit(
@@ -94,7 +113,8 @@ async fn forget_untold(host: &dyn FriendHost, public_key: &str) -> Result<(), Fr
 }
 
 /// Stop watching the removed `public_key` and publish the friend list
-/// without them, off the caller's path.
+/// without them, off the caller's path. (Their `Unfriended` goes by route,
+/// never on the chain.)
 fn cleanup(host: &dyn FriendHost, public_key: &str) {
     let owned = host.owned();
     let peer = public_key.to_string();
@@ -122,6 +142,9 @@ pub async fn forget_removed(host: &dyn FriendHost) -> Result<(), FriendError> {
     .await?;
     for public_key in forgotten {
         state::take(host, &public_key);
+        // Forgotten at the removal already; again here, only if they were
+        // not added again since, for a vault that was locked then.
+        super::forget_ended(host, &public_key).await;
         tracing::debug!(public_key = %public_key, "forgot removed friend");
     }
     Ok(())

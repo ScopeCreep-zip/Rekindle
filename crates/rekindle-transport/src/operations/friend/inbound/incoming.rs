@@ -194,8 +194,12 @@ pub(crate) async fn on_friend_request(
         }
     }
 
-    match status {
+    // The conversation's gate, then the stored state (I1): a re-add, an
+    // accept or a removal of ours lands wholly before or after this.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, req.sender_hex).await;
+    match state::stored_friendship(host, req.sender_hex).await? {
         Some(FriendshipState::PendingOut) => {
+            drop(gate);
             tracing::info!(from = %req.sender_hex, "cross-request detected — auto-accepting");
             accept_crossing_request(host, req).await;
             return Ok(());
@@ -207,17 +211,31 @@ pub(crate) async fn on_friend_request(
         Some(FriendshipState::Removing) => {
             // We removed them: the stale row goes, and the request is a
             // fresh contact.
-            if !state::write_forget(host, req.sender_hex).await {
-                return Err(FriendError::Failed("stale friend row not forgotten".into()));
+            match state::write_forget_removing(host, req.sender_hex).await {
+                state::Written::Applied => {}
+                state::Written::Unchanged => {
+                    tracing::debug!(
+                        "the removal ended under the gate — request left to its next retry"
+                    );
+                    return Ok(());
+                }
+                state::Written::Failed => {
+                    return Err(FriendError::Failed("stale friend row not forgotten".into()));
+                }
             }
             state::take(host, req.sender_hex);
+            // The ended friendship's chain goes with its row, in the same
+            // hold: an accept makes the new friendship its own record.
+            host.forget_participant_writer(&gate);
             tracing::info!(from = %req.sender_hex,
                 "received friend request from Removing peer — treating as new request");
         }
         None => {}
     }
 
-    match persist_request(host, req).await {
+    let persisted = persist_request(host, req).await;
+    drop(gate);
+    match persisted {
         Ok(Persisted::New) => {}
         Ok(Persisted::Crossing) => {
             tracing::info!(from = %req.sender_hex, "cross-request detected at the store — auto-accepting");
@@ -247,16 +265,16 @@ pub(crate) async fn on_friend_request(
 /// PreKeyInit that carried it). Whether it is done: `false` when the store
 /// failed, so the message is kept for the replay.
 pub(crate) async fn on_friend_accept(host: &dyn FriendHost, a: &IncomingFriendAccept<'_>) -> bool {
-    if state::friendship(host, a.sender_hex) == Some(FriendshipState::Removing) {
-        tracing::info!(from = %a.sender_hex, "ignoring FriendAccept — friend is being removed");
-        return true;
-    }
     if !a.route_blob.is_empty() {
         if let Ok(node) = host.node() {
             dm::route::cache(&node, a.sender_hex, a.route_blob.clone());
         }
     }
-    // The store first, then the projection (D1).
+    // The store first, then the projection (D1), under the conversation's
+    // gate (I1) and only from our request still waiting (I2, finding 2 of
+    // the third #113 review): a removal, cancel or expiry committed before
+    // this accept leaves it a logged no-op.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, a.sender_hex).await;
     let stored = match state::owner(host) {
         Ok(owner) => {
             let pk = a.sender_hex.to_string();
@@ -264,21 +282,29 @@ pub(crate) async fn on_friend_accept(host: &dyn FriendHost, a: &IncomingFriendAc
             let mailbox = Some(a.mailbox_dht_key.to_string()).filter(|k| !k.is_empty());
             let list = crate::operations::friend::list_record::list_write(host);
             state::db_call!(host, "store accepted friend", move |conn| {
-                rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
+                rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
                     let keys = rekindle_db::repo::friends::RecordKeys {
                         profile: profile.as_deref(),
                         mailbox: mailbox.as_deref(),
                     };
                     rekindle_db::repo::friends::accept_with_records(conn, &owner, &pk, None, keys)
+                        .map(|applied| applied.then_some(()))
                 })
             })
             .await
         }
         Err(e) => Err(e),
     };
-    if let Err(e) = stored {
-        tracing::error!(from = %a.sender_hex, error = %e, "accepted friend not stored");
-        return false;
+    match stored {
+        Ok(Some(())) => {}
+        Ok(None) => {
+            tracing::info!("ignoring FriendAccept — no request of ours to them is waiting");
+            return true;
+        }
+        Err(e) => {
+            tracing::error!(from = %a.sender_hex, error = %e, "accepted friend not stored");
+            return false;
+        }
     }
     state::update(host, a.sender_hex, |f| {
         f.handshake_error = None;
@@ -290,6 +316,8 @@ pub(crate) async fn on_friend_accept(host: &dyn FriendHost, a: &IncomingFriendAc
         }
         f.friendship_state = FriendshipState::Accepted;
     });
+    // Released before anything is sent: each append takes it per write.
+    drop(gate);
     state::settle_answered_request(host, a.sender_hex).await;
     // Our request settled: its reply inbox is released (plan RV2).
     host.sync_reply_inboxes().await;
