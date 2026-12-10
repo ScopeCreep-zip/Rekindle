@@ -5,13 +5,13 @@
 
 use std::time::Duration;
 
-use rekindle_netsim::{Fault, Netsim, Records, Writes};
+use rekindle_netsim::{Fault, Netsim};
 use rekindle_records::port::RouteClass;
-use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
+use rekindle_route::liveness::REFETCH_GAP;
 use rekindle_transport::operations::dm::route;
 use rekindle_types::dht_layout::profile::ROUTE_BLOB;
 use rekindle_types::message::{SendState, CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
-use tokio::time::{sleep, sleep_until, Instant};
+use tokio::time::{sleep, Instant};
 
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{befriend, key, send, talk};
@@ -89,8 +89,7 @@ async fn eight_unanswered_sends_make_bo_suspect_adas_route_at_most_once_a_minute
     let ada = key(&nodes[0]);
     let profile = profile_key(&nodes[0]).await;
     // Suppress Ada's authenticated replies (S5) while her route still
-    // passes Veilid's remote test. A declared-dead blob would have to wait
-    // for RV1g's shared re-test slot before S2 could probe it.
+    // passes Veilid's remote test, so only the suspect round (S2) probes it.
     sim.fault(Fault::DropFrom {
         node: 0,
         per_mille: 1000,
@@ -130,12 +129,20 @@ async fn eight_unanswered_sends_make_bo_suspect_adas_route_at_most_once_a_minute
     );
 }
 
-/// Drive the same suspect round with Veilid also declaring Ada's route dead.
+/// Drive the same suspect round with Veilid also evicting Bo's import of
+/// Ada's route. No dead mark holds the unchanged blob: the round's probe
+/// imports it again and calls it, the one re-test S2 allows.
 async fn suspect_declared_dead_route(sim: &Netsim, nodes: &[SimNode], profile: &str) -> Instant {
     let ada = key(&nodes[0]);
     let bo = nodes[1].host.friend_host().node().expect("Bo's transport");
     let old = sim.network_get(profile, ROUTE_BLOB).expect("Ada's route");
-    assert!(!bo.liveness().route_declared_dead(&old.data));
+    let released = || {
+        sim.trace()
+            .of(1)
+            .filter(|event| *event == rekindle_netsim::RELEASES_PEER_ROUTE)
+            .count()
+    };
+    let previous_releases = released();
     let reads = || sim.app_gets_at(1, profile, ROUTE_BLOB);
     let before_reads = reads();
     let before_calls = calls_to_others(sim);
@@ -155,7 +162,7 @@ async fn suspect_declared_dead_route(sim: &Netsim, nodes: &[SimNode], profile: &
         eventually(
             sim,
             REFETCH_GAP.saturating_sub(fault_at.elapsed()),
-            || async { bo.liveness().route_declared_dead(&old.data) }
+            || async { released() > previous_releases }
         )
         .await,
         "Bo received Veilid's remote death for Ada's published blob"
@@ -185,76 +192,14 @@ async fn suspect_declared_dead_route(sim: &Netsim, nodes: &[SimNode], profile: &
     assert_eq!(sim.network_get(profile, ROUTE_BLOB), Some(old));
     assert_eq!(
         calls_to_others(sim),
-        before_calls,
-        "the suspect round made zero calls while the death was younger than REFETCH_GAP"
+        before_calls + 1,
+        "the suspect round probed the unchanged blob once, imported again with no dead mark"
     );
     dead_at
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_suspect_round_holds_a_fresh_death_then_shares_one_probe_slot() {
-    let (sim, nodes) = settled_friends().await;
-    let profile = profile_key(&nodes[0]).await;
-    let published = || sim.network_get(&profile, ROUTE_BLOB).expect("Ada's route");
-    let reads = || sim.app_gets_at(1, &profile, ROUTE_BLOB);
-    let calls = calls_to_others(&sim);
-    let old = published();
-    let dead_at = suspect_declared_dead_route(&sim, &nodes, &profile).await;
-    // Keep the published blob and seq fixed while Ada's own route can rotate.
-    sim.fault(Fault::WriteFails {
-        node: 0,
-        of: Writes::Subkey {
-            subkey: ROUTE_BLOB,
-            record: Some(Records::Key(profile.clone())),
-        },
-    });
-
-    let before_reads = reads();
-    sleep_until(dead_at + REFETCH_GAP).await;
-    assert!(
-        eventually(&sim, REFETCH_GAP / 10, || async {
-            calls_to_others(&sim) > calls
-        })
-        .await,
-        "the re-read at the probe gap called Ada's unchanged route"
-    );
-    let probe_at = Instant::now();
-    assert!(
-        reads() > before_reads,
-        "Bo re-read the profile for the probe"
-    );
-    assert_eq!(published(), old, "the probe read the same blob and seq");
-    assert_eq!(
-        calls_to_others(&sim),
-        calls + 1,
-        "the first slot made one call"
-    );
-
-    let bo = nodes[1].host.friend_host();
-    let ada = key(&nodes[0]);
-    let before_reads = reads();
-    assert!(route::fetch_from_profile(bo.as_ref(), &ada).await.is_none());
-    assert!(
-        reads() > before_reads,
-        "inline resolution re-read the same profile"
-    );
-    assert!(dead_at.elapsed() < FAILURE_CACHE);
-    assert_eq!(
-        calls_to_others(&sim),
-        calls + 1,
-        "the inline read shared the claimed slot and made no second probe"
-    );
-    sleep_until(probe_at + REFETCH_GAP).await;
-    assert_eq!(published(), old);
-    assert_eq!(
-        calls_to_others(&sim),
-        calls + 1,
-        "Bo made no second probe within the next REFETCH_GAP"
-    );
-}
-
-#[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn bo_takes_adas_newer_publication_without_probing_the_old_route() {
+async fn bo_takes_adas_newer_publication_after_one_probe_of_the_old_route() {
     let (sim, nodes) = settled_friends().await;
     let ada = key(&nodes[0]);
     let profile = profile_key(&nodes[0]).await;
@@ -277,7 +222,11 @@ async fn bo_takes_adas_newer_publication_without_probing_the_old_route() {
         .await,
         "Ada republished at a strictly higher seq and Bo took the new blob"
     );
-    assert_eq!(calls_to_others(&sim), calls, "Bo never probed the old blob");
+    assert_eq!(
+        calls_to_others(&sim),
+        calls + 1,
+        "Bo probed the old blob only in the suspect round, then took the new one"
+    );
 }
 
 /// Plan LF9 rewritten for RV1 (Linux r22: Ada's General route took nothing

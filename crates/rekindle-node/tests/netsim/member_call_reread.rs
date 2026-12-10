@@ -8,11 +8,10 @@
 //! `route_stats.rs:672-681`); the test of the dead route gets no answer,
 //! so once its answer wait runs out Veilid releases it and tells us
 //! `dead_remote` (`ping_validator.rs:740-744`): within [`TEST_CADENCE`] of
-//! the death. A call after that test: the dead route
-//! is refused at import (plan RV1g B1), so the call costs exactly one
-//! `M`/6 read and lands on the new route (one call). A call inside the
-//! window before that test: it is lost on the dead route, costs exactly
-//! one `M`/6 read and lands (two calls: the lost one and the landed one).
+//! the death. That evicts only our import: either side of that test, the
+//! old publication is imported again and called, is lost, costs exactly
+//! one `M`/6 read and the call lands on the new route (two calls: the
+//! lost one and the landed one).
 //! And a member whose `M`/6 holds no newer route (its DHT is offline as
 //! its route dies) is `Unreachable` after exactly one re-read and no
 //! further call.
@@ -26,9 +25,6 @@
 //! B's lost-call scenario fails without the rule (a call timeout rereads
 //! `M`/6, `RouteCallError::rereads_route`'s `TimedOut` arm): a call into
 //! the dead route ends as a `Call` error with no read and no second call.
-//! B's tested-route scenario asserts the faithful sequence: Veilid's
-//! remote route test released the dead route before the call, the call
-//! never lands on it, and exactly one call is made.
 
 use std::time::Duration;
 
@@ -209,8 +205,8 @@ async fn a_dropped_routes_hint_costs_one_reread_and_the_call_lands() {
     call_lands(
         &community,
         x,
-        1,
-        "the dead route is refused at import: only the landed call",
+        2,
+        "the old blob is imported again and lost before the new one answers",
     )
     .await;
 }
@@ -478,10 +474,12 @@ async fn a_frontier_round_retries_a_verified_route_after_a_transient_timeout() {
     );
 }
 
+/// A read that comes back late with an older publication cannot replace the
+/// successor, and Veilid evicting our import of the successor keeps it: the
+/// next call imports the same publication again with no `M`/6 read.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn member_call_reread_rejects_a_late_read_and_probe_after_the_successor_dies() {
+async fn member_call_reread_rejects_a_late_read_after_the_successor_import_is_evicted() {
     use rekindle_presence::community::RouteVersion;
-    use tokio::sync::oneshot;
 
     let community = Community::of(2, 4432).await;
     let caller = community.nodes[0].host.governance();
@@ -495,45 +493,102 @@ async fn member_call_reread_rejects_a_late_read_and_probe_after_the_successor_di
     };
     assert!(caller.netsim_observe_route_value(&community.anchor, &record, &previous));
 
-    let (answered, answer) = oneshot::channel();
-    let (resume, resumed) = oneshot::channel();
-    let probe =
-        caller.netsim_delay_probe_answer(&community.anchor, &record, &old, answered, resumed);
-    let rotates = async {
-        answer.await.expect("the old route answered the probe");
-        dee.routes.replace_own_class(RouteClass::General);
-        let read = || {
-            community
-                .sim
-                .network_get(&record, ROUTES)
-                .filter(|value| value.seq > previous.seq)
-        };
-        assert!(
-            eventually(&community.sim, Duration::from_secs(20), || async {
-                read().is_some()
-            })
-            .await
-        );
-        assert!(caller.netsim_observe_route_value(&community.anchor, &record, &read().unwrap()));
-        let successor = dee.routes.own_blob(RouteClass::General).unwrap();
-        assert_ne!(successor, old.blob);
-        assert_eq!(cached(&community, 1).await, Some(successor.clone()));
-        caller.netsim_declare_member_route_dead(successor);
-        assert!(!caller.netsim_observe_route_value(&community.anchor, &record, &previous));
-        resume.send(()).unwrap();
+    caller
+        .netsim_call_member(&community.anchor, &community.pseudonym(1).await, payload())
+        .await
+        .unwrap();
+    dee.routes.replace_own_class(RouteClass::General);
+    let read = || {
+        community
+            .sim
+            .network_get(&record, ROUTES)
+            .filter(|value| value.seq > previous.seq)
     };
-    let (installed, ()) = tokio::join!(probe, rotates);
     assert!(
-        !installed,
-        "the old probe answer cannot install the older version"
+        eventually(&community.sim, Duration::from_secs(20), || async {
+            read().is_some()
+        })
+        .await
     );
-    assert_eq!(cached(&community, 1).await, None);
-
+    assert!(caller.netsim_observe_route_value(&community.anchor, &record, &read().unwrap()));
+    caller
+        .netsim_call_member(&community.anchor, &community.pseudonym(1).await, payload())
+        .await
+        .unwrap();
+    let successor = dee.routes.own_blob(RouteClass::General).unwrap();
+    assert_ne!(successor, old.blob);
+    let releases = || released(&community);
+    let before = releases();
+    community.sim.fault(Fault::RemoteTestLost {
+        importer: 0,
+        owner: 1,
+        class: RouteClass::General,
+    });
+    assert!(
+        eventually(&community.sim, TEST_CADENCE, || async {
+            releases() > before
+        })
+        .await
+    );
+    assert!(!caller.netsim_observe_route_value(&community.anchor, &record, &previous));
+    assert_eq!(cached(&community, 1).await, Some(successor));
     let before = community.sim.app_gets_at(0, &record, ROUTES);
-    assert_eq!(caller.netsim_barrier_round(&community.anchor).await, None);
+    caller
+        .netsim_call_member(&community.anchor, &community.pseudonym(1).await, payload())
+        .await
+        .unwrap();
     assert_eq!(
-        community.sim.app_gets_at(0, &record, ROUTES) - before,
-        1,
-        "no second read for the same failed device"
+        community.sim.app_gets_at(0, &record, ROUTES),
+        before,
+        "same publication works without a read"
+    );
+}
+
+/// Review of the route-import change (finding 4's promotion): a frontier
+/// call over a verified version that answers only after the member's
+/// successor was installed leaves the successor in use. The late reply's
+/// completion is driven directly ([`netsim_frontier_reply_landed`]), as
+/// `call_record` runs it after the reply.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_late_frontier_reply_after_the_successor_is_installed_leaves_it_intact() {
+    use rekindle_presence::community::RouteVersion;
+
+    let community = Community::of(2, 4434).await;
+    let caller = community.nodes[0].host.governance();
+    let dee = &community.nodes[1];
+    let record = record_of(&community, 1).await;
+    let previous = community.sim.network_get(&record, ROUTES).unwrap();
+    let old = RouteVersion {
+        seq: u64::from(previous.seq),
+        blob: dee.routes.own_blob(RouteClass::General).unwrap(),
+    };
+    assert!(caller.netsim_observe_route_value(&community.anchor, &record, &previous));
+
+    dee.routes.replace_own_class(RouteClass::General);
+    let read = || {
+        community
+            .sim
+            .network_get(&record, ROUTES)
+            .filter(|value| value.seq > previous.seq)
+    };
+    assert!(
+        eventually(&community.sim, Duration::from_secs(20), || async {
+            read().is_some()
+        })
+        .await
+    );
+    assert!(caller.netsim_observe_route_value(&community.anchor, &record, &read().unwrap()));
+    let successor = dee.routes.own_blob(RouteClass::General).unwrap();
+    assert_ne!(successor, old.blob);
+    assert_eq!(cached(&community, 1).await, Some(successor.clone()));
+
+    assert!(
+        !caller.netsim_frontier_reply_landed(&community.anchor, &record, &old),
+        "the late reply over the older version installs nothing"
+    );
+    assert_eq!(
+        cached(&community, 1).await,
+        Some(successor),
+        "the successor stays in use"
     );
 }

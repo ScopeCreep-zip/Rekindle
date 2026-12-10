@@ -331,7 +331,7 @@ async fn flush(host: &dyn FriendHost, peer: &str) {
 /// The `DmAck`s for `seqs` and our cursor `through`: one per
 /// `MAX_DM_ACK_SEQS` seqs, or one carrying `through` alone (a duplicate's
 /// re-ack); none when there is nothing to name.
-fn acks(seqs: &[u64], through: u64) -> Vec<DirectBody> {
+pub(super) fn acks(seqs: &[u64], through: u64) -> Vec<DirectBody> {
     if seqs.is_empty() {
         return (through > 0)
             .then(|| {
@@ -355,7 +355,7 @@ fn acks(seqs: &[u64], through: u64) -> Vec<DirectBody> {
 
 /// Our committed cursor on `peer`'s chain (`stream_cursors`, advanced only
 /// after an entry is applied): a `DmAck`'s `through`; 0 when unread.
-async fn cursor(host: &dyn FriendHost, peer: &str) -> u64 {
+pub(super) async fn cursor(host: &dyn FriendHost, peer: &str) -> u64 {
     let Ok(owner) = state::owner(host) else {
         return 0;
     };

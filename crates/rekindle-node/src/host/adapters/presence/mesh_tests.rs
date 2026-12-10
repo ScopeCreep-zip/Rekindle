@@ -177,7 +177,7 @@ async fn a_cleared_dead_route_drains_the_held_broadcasts() {
     );
     assert_eq!(still_held(&host), Some(2), "still dead: nothing sent");
 
-    assert!(governance.take_probed_route("c1", "VLD0:peer", &route));
+    assert!(governance.confirm_member_route("c1", "VLD0:peer", &route));
     assert_eq!(
         governance.mesh_peers("c1").len(),
         1,

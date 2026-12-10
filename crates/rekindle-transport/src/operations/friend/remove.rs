@@ -116,6 +116,7 @@ async fn forget_untold(host: &dyn FriendHost, gate: ParticipantGate) -> Result<(
 /// without them, off the caller's path. (Their `Unfriended` goes by route,
 /// never on the chain.)
 fn cleanup(host: &dyn FriendHost, public_key: &str) {
+    dm::read_replay::forget(host, public_key);
     let owned = host.owned();
     let peer = public_key.to_string();
     host.scope()

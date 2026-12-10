@@ -16,14 +16,19 @@
 use rekindle_codec::capnp_codec::direct::{
     Carrier, ContentHint, DirectBody, DmFrame, DmTypeId, FrameBody,
 };
+use rekindle_utils::log_scrub::tag;
 use serde::{Deserialize, Serialize};
 
 use super::frame::{self, Nonce};
 use super::route;
 use crate::broadcast::node::TransportNode;
 use crate::liveness::resolve::Resolve;
-use crate::operations::direct::frame::Opened;
 use crate::operations::friend::{FriendError, FriendHost};
+
+mod call;
+
+pub use call::send_to_peer_call;
+pub(super) use call::{call_datagram_answer, call_datagram_with_profile, CallAnswer};
 
 /// A frame as a `friend_handshake` row stores it (JSON).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,8 +130,15 @@ pub fn hint_for(type_id: DmTypeId) -> ContentHint {
     }
 }
 
-/// `datagram` over the peer's freshly fetched route.
-async fn refresh_and_send(host: &dyn FriendHost, to: &str, datagram: &[u8]) -> bool {
+/// `datagram` over the peer's freshly fetched route; the blob it went
+/// into is put in `sent_into` (review of cut 1, 1b: never the cache
+/// sampled again after the send).
+async fn refresh_and_send(
+    host: &dyn FriendHost,
+    to: &str,
+    datagram: &[u8],
+    sent_into: &parking_lot::Mutex<Option<Vec<u8>>>,
+) -> bool {
     let Some(blob) = route::fetch_from_profile(host, to).await else {
         return false;
     };
@@ -136,40 +148,49 @@ async fn refresh_and_send(host: &dyn FriendHost, to: &str, datagram: &[u8]) -> b
     let Some(target) = route::import(&node, to, &blob) else {
         return false;
     };
-    node.sender()
+    let sent = node
+        .sender()
         .send_direct(&target, datagram.to_vec())
         .await
-        .is_ok()
+        .is_ok();
+    if sent {
+        *sent_into.lock() = Some(blob);
+    }
+    sent
 }
 
 /// The peer's route re-resolved once for every send that needs it now
 /// (live finding CR2): one send leads (profile read, import, send); a
 /// durable kind waits up to 10 s for it and sends over the route it
 /// cached; DM video and typing fail fast meanwhile, and a failed lead
-/// backs the peer off for 5 s (`Liveness::resolve`). Whether it sent.
+/// backs the peer off for 5 s (`Liveness::resolve`). The blob the
+/// datagram went into, when it left this device.
 async fn resolve_and_send(
     host: &dyn FriendHost,
     node: &TransportNode,
     to: &str,
     datagram: &[u8],
     kind: DmTypeId,
-) -> bool {
+) -> Option<Vec<u8>> {
     let wait = !matches!(kind, DmTypeId::DmVideoFragment | DmTypeId::Typing);
-    match node
+    let sent_into = parking_lot::Mutex::new(None);
+    let resolved = node
         .liveness()
-        .resolve(to, wait, || refresh_and_send(host, to, datagram))
-        .await
-    {
-        Resolve::Led(sent) => sent,
-        Resolve::Landed => match route::cached_target(node, to) {
-            Some(target) => node
-                .sender()
+        .resolve(to, wait, || {
+            refresh_and_send(host, to, datagram, &sent_into)
+        })
+        .await;
+    match resolved {
+        Resolve::Led(true) => sent_into.into_inner(),
+        Resolve::Led(false) | Resolve::NotResolved => None,
+        Resolve::Landed => {
+            let (blob, target) = route::cached_route(node, to)?;
+            node.sender()
                 .send_direct(&target, datagram.to_vec())
                 .await
-                .is_ok(),
-            None => false,
-        },
-        Resolve::NotResolved => false,
+                .is_ok()
+                .then_some(blob)
+        }
     }
 }
 
@@ -285,13 +306,26 @@ pub(super) async fn route_send_datagram(
     datagram: &[u8],
     kind: DmTypeId,
 ) -> Result<bool, FriendError> {
+    Ok(route_send_datagram_into(host, to, datagram, kind)
+        .await?
+        .is_some())
+}
+
+/// [`route_send_datagram`], answering the route blob the datagram went
+/// into: the cached one, or the one the inline refresh cached.
+async fn route_send_datagram_into(
+    host: &dyn FriendHost,
+    to: &str,
+    datagram: &[u8],
+    kind: DmTypeId,
+) -> Result<Option<Vec<u8>>, FriendError> {
     let datagram = datagram.to_vec();
     let node = host.node()?;
     let failure = match route::cached_route(&node, to) {
         Some((blob, target)) => match node.sender().send_direct(&target, datagram.clone()).await {
             Ok(()) => {
-                tracing::debug!(to = %to, ?kind, "frame sent via veilid");
-                return Ok(true);
+                tracing::debug!(peer_tag = %tag(to), ?kind, "frame sent via veilid");
+                return Ok(Some(blob));
             }
             Err(e) => {
                 // Only the peer's unusable route goes (plan audit G10), so
@@ -303,22 +337,22 @@ pub(super) async fn route_send_datagram(
                 if matches!(e, crate::error::TransportError::RouteUnusable { .. }) {
                     route::invalidate_blob(&node, to, &blob);
                 }
-                Some(e.to_string())
+                Some(e.kind())
             }
         },
         None => None,
     };
-    if resolve_and_send(host, &node, to, &datagram, kind).await {
-        tracing::debug!(to = %to, ?kind, "frame sent via veilid (after inline route refresh)");
-        return Ok(true);
+    if let Some(blob) = resolve_and_send(host, &node, to, &datagram, kind).await {
+        tracing::debug!(peer_tag = %tag(to), ?kind, "frame sent via veilid (after inline route refresh)");
+        return Ok(Some(blob));
     }
     // The status probe asks friends for a route for the next send; an
     // ephemeral frame has no next send to wait for.
     if failure.is_none() && !kind.is_ephemeral() {
         probe_in_background(host, to);
     }
-    tracing::debug!(to = %to, error = ?failure, "no usable route for peer");
-    Ok(false)
+    tracing::debug!(peer_tag = %tag(to), failure = ?failure, "no usable route for peer");
+    Ok(None)
 }
 
 /// `body` framed as the entry `at` of our outbox stream (and chain) to `to`
@@ -348,7 +382,8 @@ pub(crate) async fn stream_frame(
     frame::ratchet_frame_at(host, to, body, hint_for(type_id), at, sent_at_ms).await
 }
 
-/// Attempt a queued receipt (`DmAck` or `ReadUpTo`): whether it left this device.
+/// Attempt a queued receipt (`DmAck` or `ReadUpTo`): the route blob it
+/// went into, `None` when no route took it.
 ///
 /// # Errors
 /// The frame could not be built or is over the cap.
@@ -356,9 +391,9 @@ pub(crate) async fn send_once(
     host: &dyn FriendHost,
     to: &str,
     body: &DirectBody,
-) -> Result<bool, FriendError> {
+) -> Result<Option<Vec<u8>>, FriendError> {
     let (frame, _) = framed(host, to, body).await?;
-    route_send(host, to, &frame).await
+    route_send_datagram_into(host, to, &frame::wire(&frame)?, frame.type_id).await
 }
 
 /// One send of `frame`; one that no route took is a visible failure (a
@@ -372,155 +407,6 @@ async fn deliver(host: &dyn FriendHost, to: &str, frame: &DmFrame) -> Result<(),
         "no usable route to {to} for {:?}",
         frame.type_id
     )))
-}
-
-/// `app_call` `body` to `to` and open the reply: a frame from `to`, or
-/// `None` for an empty reply (the call's return is the receipt).
-///
-/// # Errors
-/// No cached route, the call failed, the peer refused it (a NAK), or the
-/// reply is not a frame from `to` that opens.
-pub async fn send_to_peer_call(
-    host: &dyn FriendHost,
-    to: &str,
-    body: &DirectBody,
-) -> Result<Option<Opened>, FriendError> {
-    let (frame, _) = framed(host, to, body).await?;
-    call_frame(host, to, &frame).await
-}
-
-/// `app_call` `frame` to `to` and open the reply ([`send_to_peer_call`]).
-async fn call_frame(
-    host: &dyn FriendHost,
-    to: &str,
-    frame: &DmFrame,
-) -> Result<Option<Opened>, FriendError> {
-    call_datagram(host, to, frame::wire(frame)?).await
-}
-
-/// How a peer answered an `app_call` of ours.
-pub(super) enum CallAnswer {
-    /// The empty return: the receipt.
-    Receipt,
-    /// [`NAK`](crate::operations::direct::NAK): the peer refused the frame.
-    Refused,
-    /// [`RETRY_LATER`](crate::operations::direct::RETRY_LATER): the peer
-    /// could not judge it now (its own fault); attempted again as on a
-    /// timeout, with no route refresh (review RV5 M2).
-    RetryLater,
-    /// A frame in reply.
-    Reply(Vec<u8>),
-}
-
-/// `app_call` a datagram already wired to `to`; how they answered.
-///
-/// # Errors
-/// No usable route, or the call failed.
-pub(super) async fn call_datagram_answer(
-    host: &dyn FriendHost,
-    to: &str,
-    datagram: Vec<u8>,
-) -> Result<CallAnswer, FriendError> {
-    call_datagram_with_profile(host, to, datagram, None).await
-}
-
-pub(super) async fn call_datagram_with_profile(
-    host: &dyn FriendHost,
-    to: &str,
-    datagram: Vec<u8>,
-    profile: Option<&str>,
-) -> Result<CallAnswer, FriendError> {
-    let node = host.node()?;
-    let cached = route::cached(&node, to);
-    let reply = match route::cached_target(&node, to) {
-        Some(target) => match node.caller().call_direct(&target, datagram.clone()).await {
-            Ok(reply) => reply,
-            // The peer may have a new route since we cached theirs (a
-            // restart, a silent death): call once more over the one their
-            // profile holds, as a send does (`refresh_and_send`), when it
-            // differs. Reading it caches it, so the captured route is
-            // replaced only by the one they publish; a peer with no profile
-            // we can read (a removal ack after the unfriend) keeps the
-            // captured one for the next attempt (L-FR2, finding 62).
-            Err(e) => call_refreshed(host, to, datagram, cached.as_deref(), profile)
-                .await
-                .ok_or_else(|| FriendError::Failed(format!("app_call: {e}")))??,
-        },
-        None => call_refreshed(host, to, datagram, None, profile)
-            .await
-            .ok_or_else(|| FriendError::NotReady(format!("no usable route for peer {to}")))??,
-    };
-    Ok(if reply.is_empty() {
-        CallAnswer::Receipt
-    } else if reply == crate::operations::direct::NAK {
-        CallAnswer::Refused
-    } else if reply == crate::operations::direct::RETRY_LATER {
-        CallAnswer::RetryLater
-    } else {
-        CallAnswer::Reply(reply)
-    })
-}
-
-/// `app_call` `datagram` to `to` over the route their profile holds, when
-/// it is not `stale` (the one a call just failed on); `None` when there is
-/// no other route to try.
-async fn call_refreshed(
-    host: &dyn FriendHost,
-    to: &str,
-    datagram: Vec<u8>,
-    stale: Option<&[u8]>,
-    profile: Option<&str>,
-) -> Option<Result<Vec<u8>, FriendError>> {
-    let blob = match profile {
-        Some(profile) => route::fetch_from_profile_key(host, to, profile).await?,
-        None => route::fetch_from_profile(host, to).await?,
-    };
-    if stale == Some(blob.as_slice()) {
-        return None;
-    }
-    let node = host.node().ok()?;
-    let target = route::import(&node, to, &blob)?;
-    Some(
-        node.caller()
-            .call_direct(&target, datagram)
-            .await
-            .map_err(|e| FriendError::Failed(format!("app_call: {e}"))),
-    )
-}
-
-/// [`call_frame`] of a datagram already wired (a `friend_handshake` row's).
-///
-/// # Errors
-/// As [`send_to_peer_call`].
-pub(super) async fn call_datagram(
-    host: &dyn FriendHost,
-    to: &str,
-    datagram: Vec<u8>,
-) -> Result<Option<Opened>, FriendError> {
-    let reply = match call_datagram_answer(host, to, datagram).await? {
-        CallAnswer::Receipt => return Ok(None),
-        CallAnswer::Refused => {
-            return Err(FriendError::Failed(format!("{to} refused the app_call")));
-        }
-        CallAnswer::RetryLater => {
-            return Err(FriendError::NotReady(format!("{to} asked to retry later")));
-        }
-        CallAnswer::Reply(reply) => reply,
-    };
-    let opened = super::unwire(&reply)
-        .ok_or_else(|| FriendError::Failed("app_call reply is not a 1:1 frame".into()))?;
-    let opened = crate::operations::direct::frame::open(host, opened)
-        .await
-        .map_err(|_| FriendError::Failed("app_call reply does not open".into()))?;
-    if opened.sender_hex != to {
-        crate::operations::direct::frame::processed(host, &opened);
-        return Err(FriendError::Failed(format!(
-            "app_call reply from {} for a call to {to}",
-            opened.sender_hex
-        )));
-    }
-    crate::operations::direct::frame::processed(host, &opened);
-    Ok(Some(opened))
 }
 
 /// The datagram one attempt of a stored frame sends, and its kind: a
