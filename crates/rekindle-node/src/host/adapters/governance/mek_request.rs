@@ -220,7 +220,10 @@ impl HostGovernance {
         // first and the other is idempotent.
         self.refresh_key_drop(community_id, None).await;
         if queued {
-            tracing::info!(community = community_id, joiner = %pseudonym, "community key queued for the joiner (D16)");
+            tracing::info!(
+                community = community_id,
+                "community key queued for the joiner (D16)"
+            );
         }
         Ok(())
     }

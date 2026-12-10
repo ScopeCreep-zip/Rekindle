@@ -186,6 +186,24 @@ impl HostOutbox {
         Ok(true)
     }
 
+    /// [`repo::fill_payload`]: `client_id`'s kept row takes `payload` when
+    /// `replaceable` accepts its stored one.
+    ///
+    /// # Errors
+    /// The storage failed; nothing changed.
+    pub(super) async fn fill_payload(
+        &self,
+        client_id: &str,
+        payload: Vec<u8>,
+        replaceable: fn(&[u8]) -> bool,
+    ) -> Result<bool, OutboxError> {
+        let (db, owner) = self.db()?;
+        let client_id = client_id.to_owned();
+        db.call(move |conn| repo::fill_payload(conn, &owner, &client_id, &payload, replaceable))
+            .await
+            .map_err(|e| storage(&e))
+    }
+
     /// The open database and the owner its rows belong to.
     fn db(&self) -> Result<(Db, String), OutboxError> {
         let db = self.db.current().map_err(|e| storage(&e))?;

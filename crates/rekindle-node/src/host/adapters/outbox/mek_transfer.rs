@@ -194,9 +194,25 @@ impl MekTransfers {
             payload,
             deadline: Deadline::Horizon,
         };
+        let payload = entry.payload.clone();
         let queued = self.0.deps().insert_once(self.0.new_row(entry)).await?;
         if queued {
             self.0.wake();
+        } else if !route.is_empty() {
+            // The merge queues a joiner's key with no route; the route the
+            // joiner sent (its bootstrap, its inbox locator) arrives with
+            // a repeat and goes on the kept row, for the sender's fallback
+            // while the joiner's record holds none.
+            let filled = self
+                .0
+                .deps()
+                .fill_payload(client_id, payload, |stored| {
+                    decode(stored).is_some_and(|(route, _)| route.is_empty())
+                })
+                .await?;
+            if filled {
+                self.0.wake();
+            }
         }
         Ok(queued)
     }

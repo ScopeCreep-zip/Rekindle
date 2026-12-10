@@ -545,3 +545,70 @@ async fn a_non_reader_s_key_transfer_settles_unsent() {
     );
     host.shutdown().await.unwrap();
 }
+
+/// The route a row's payload carries (`route length (u32 BE) ‖ route ‖
+/// sealed`).
+fn row_route(row: &rekindle_outbox::OutboxRow) -> Vec<u8> {
+    let len = u32::from_be_bytes(row.payload[..4].try_into().unwrap()) as usize;
+    row.payload[4..4 + len].to_vec()
+}
+
+/// Review of #122: the merge queues a joiner's key with no route, and the
+/// joiner's bootstrap then queues the same (member, generation) with the
+/// route it sent. The kept row takes that route, so the sender's fallback
+/// for a joiner whose record holds none yet calls it; a row that already
+/// has a route keeps it.
+#[tokio::test]
+async fn a_route_arriving_after_the_merge_queued_the_key_goes_on_the_kept_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    let owner = create_ann(&host).await.public_key;
+    seed_registry_community(&host, &owner).await;
+    let transfers = host.ctx.outbox.mek_transfers().expect("unlocked");
+    let client_id = "MekTransfer:c1:joiner:3";
+    assert!(
+        transfers
+            .queue("c1", "joiner", client_id, &[], b"sealed by the merge")
+            .await
+            .expect("queued"),
+        "the merge's row is queued"
+    );
+    assert!(
+        !transfers
+            .queue(
+                "c1",
+                "joiner",
+                client_id,
+                b"bootstrap route",
+                b"sealed again"
+            )
+            .await
+            .expect("repeat"),
+        "the repeat queues no second row"
+    );
+    let rows = transfers.rows("c1").await.expect("rows");
+    assert_eq!(rows.len(), 1, "one row per member and generation");
+    assert_eq!(
+        row_route(&rows[0]),
+        b"bootstrap route",
+        "the kept row took the route"
+    );
+
+    assert!(!transfers
+        .queue(
+            "c1",
+            "joiner",
+            client_id,
+            b"inbox route",
+            b"sealed a third time"
+        )
+        .await
+        .expect("repeat"),);
+    let rows = transfers.rows("c1").await.expect("rows");
+    assert_eq!(
+        row_route(&rows[0]),
+        b"bootstrap route",
+        "a row with a route keeps it"
+    );
+    host.shutdown().await.expect("the host stops");
+}
