@@ -28,9 +28,13 @@ pub struct HeadHints {
     /// relayers for one frontier write cost one catch-up.
     in_flight: BTreeMap<String, Flight>,
     /// Ring records whose op-log head (`M`/2) moved in a change that did
-    /// not also name the frontier: the frontier write that follows is the
-    /// author's append, the one frontier change a ring watcher relays.
-    head_moved: BTreeSet<String>,
+    /// not also name the frontier, with the frontier seq inspected with it:
+    /// the frontier write that follows is the author's append, the one
+    /// frontier change a ring watcher relays. A frontier change further
+    /// past that seq is a later republish, never the append (the flag set
+    /// by a head change whose frontier this watcher never saw would
+    /// otherwise relay the member's next routine republish).
+    head_moved: BTreeMap<String, Option<u64>>,
     /// The op-log head (`M`/2) seq each ring record was last seen at: a
     /// change that names the head moves it only past this seq. Veilid
     /// reports one value change from each node holding our watch, so a
@@ -187,21 +191,32 @@ impl HeadHints {
     /// ring-local signal, so ops spread hop by hop, not by mesh floods.
     /// The head moved only when `head_seq`, its seq as the change was
     /// inspected, is past the one last seen: a change reported again for
-    /// a head already seen moves nothing (LF7c).
+    /// a head already seen moves nothing (LF7c). `frontier_seq` is the
+    /// frontier's seq as the change was inspected: a frontier change
+    /// relayed after an earlier head change is at most one write past the
+    /// frontier inspected with that head change (the append's own frontier
+    /// write, which may already show at the head change's inspect); an
+    /// unknown seq on either side keeps the relay.
     pub fn frontier_follows_head(
         &mut self,
         record: &str,
         subkeys: &[u32],
         head_seq: Option<u64>,
+        frontier_seq: Option<u64>,
     ) -> bool {
         let head = subkeys.contains(&GOV_HEAD) && self.head_advanced(record, head_seq);
         if !subkeys.contains(&FRONTIER) {
             if head {
-                self.head_moved.insert(record.to_owned());
+                self.head_moved.insert(record.to_owned(), frontier_seq);
             }
             return false;
         }
-        self.head_moved.remove(record) || head
+        let after_head = match (self.head_moved.remove(record), frontier_seq) {
+            (None, _) => false,
+            (Some(Some(at)), Some(seq)) => seq <= at.saturating_add(1),
+            (Some(_), _) => true,
+        };
+        after_head || head
     }
 
     /// Forget every record not in `records` (the current members' records,
@@ -209,7 +224,7 @@ impl HeadHints {
     pub fn retain_records(&mut self, records: &BTreeSet<String>) {
         self.frontiers.retain_records(records);
         self.read.retain(|(record, _), _| records.contains(record));
-        self.head_moved.retain(|record| records.contains(record));
+        self.head_moved.retain(|record, _| records.contains(record));
         self.heads.retain(|record, _| records.contains(record));
     }
 

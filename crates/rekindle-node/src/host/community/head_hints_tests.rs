@@ -122,21 +122,48 @@ fn a_write_refused_mid_flight_is_read_again_once() {
 fn only_a_frontier_after_its_head_is_relayed() {
     let mut hints = HeadHints::default();
     assert!(
-        !hints.frontier_follows_head("M", &[FRONTIER], Some(3)),
+        !hints.frontier_follows_head("M", &[FRONTIER], Some(3), None),
         "a republish"
     );
-    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(4)));
+    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(4), None));
     assert!(
-        hints.frontier_follows_head("M", &[FRONTIER], Some(4)),
+        hints.frontier_follows_head("M", &[FRONTIER], Some(4), None),
         "the append's frontier"
     );
     assert!(
-        !hints.frontier_follows_head("M", &[FRONTIER], Some(4)),
+        !hints.frontier_follows_head("M", &[FRONTIER], Some(4), None),
         "then a republish"
     );
-    assert!(hints.frontier_follows_head("M", &[GOV_HEAD, FRONTIER], Some(5)));
-    assert!(!hints.frontier_follows_head("M", &[FRONTIER], Some(5)));
-    assert!(!hints.frontier_follows_head("M", &[1, 4], Some(5)));
+    assert!(hints.frontier_follows_head("M", &[GOV_HEAD, FRONTIER], Some(5), None));
+    assert!(!hints.frontier_follows_head("M", &[FRONTIER], Some(5), None));
+    assert!(!hints.frontier_follows_head("M", &[1, 4], Some(5), None));
+}
+
+/// A head change whose frontier this watcher never saw (its watch came
+/// after the append, or the change was not reported) leaves no flag that
+/// relays the member's next routine republish: a frontier change more
+/// than one write past the frontier inspected with the head change is a
+/// republish (netsim `ring_frontier`, seed 4109: a member's frontier
+/// republished after merging another's op was relayed). The append's own
+/// frontier, at most one write on, still relays.
+#[test]
+fn a_republish_long_after_a_head_change_is_not_relayed() {
+    let mut hints = HeadHints::default();
+    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(0), Some(1)));
+    assert!(
+        !hints.frontier_follows_head("M", &[FRONTIER], Some(0), Some(5)),
+        "a routine republish, four frontier writes after the head change"
+    );
+    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(1), Some(5)));
+    assert!(
+        hints.frontier_follows_head("M", &[FRONTIER], Some(1), Some(6)),
+        "the append's frontier, the next write"
+    );
+    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(2), Some(7)));
+    assert!(
+        hints.frontier_follows_head("M", &[FRONTIER], Some(2), Some(7)),
+        "the append's frontier, already written when the head change was inspected"
+    );
 }
 
 /// LF7c (netsim `ring_frontier`): Veilid reports a value change from each
@@ -147,17 +174,17 @@ fn only_a_frontier_after_its_head_is_relayed() {
 #[test]
 fn a_change_reported_again_relays_its_frontier_once() {
     let mut hints = HeadHints::default();
-    assert!(hints.frontier_follows_head("M", &[GOV_HEAD, FRONTIER], Some(11)));
-    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(11)));
+    assert!(hints.frontier_follows_head("M", &[GOV_HEAD, FRONTIER], Some(11), None));
+    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(11), None));
     assert!(
-        !hints.frontier_follows_head("M", &[FRONTIER], Some(11)),
+        !hints.frontier_follows_head("M", &[FRONTIER], Some(11), None),
         "the same append, reported again"
     );
-    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], None));
-    assert!(!hints.frontier_follows_head("M", &[FRONTIER], None));
-    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(12)));
+    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], None, None));
+    assert!(!hints.frontier_follows_head("M", &[FRONTIER], None, None));
+    assert!(!hints.frontier_follows_head("M", &[GOV_HEAD], Some(12), None));
     assert!(
-        hints.frontier_follows_head("M", &[FRONTIER], Some(12)),
+        hints.frontier_follows_head("M", &[FRONTIER], Some(12), None),
         "the next append"
     );
 }
@@ -169,19 +196,19 @@ fn a_departed_members_entries_are_pruned() {
     let mut hints = HeadHints::default();
     hints.record_read("Gone", FRONTIER, 4);
     hints.record_read("Kept", FRONTIER, 4);
-    hints.frontier_follows_head("Gone", &[GOV_HEAD], Some(1));
-    hints.frontier_follows_head("Kept", &[GOV_HEAD], Some(1));
+    hints.frontier_follows_head("Gone", &[GOV_HEAD], Some(1), None);
+    hints.frontier_follows_head("Kept", &[GOV_HEAD], Some(1), None);
     hints.retain_records(&BTreeSet::from(["Kept".to_owned()]));
     assert!(
         hints.worth_reading("Gone", FRONTIER, 4),
         "Gone's seq was dropped"
     );
     assert!(
-        !hints.frontier_follows_head("Gone", &[FRONTIER], Some(1)),
+        !hints.frontier_follows_head("Gone", &[FRONTIER], Some(1), None),
         "and its moved head"
     );
     assert!(!hints.worth_reading("Kept", FRONTIER, 4));
-    assert!(hints.frontier_follows_head("Kept", &[FRONTIER], Some(1)));
+    assert!(hints.frontier_follows_head("Kept", &[FRONTIER], Some(1), None));
 }
 
 /// Review S7m part 2 P2: a frontier the ring or a hint read is the read

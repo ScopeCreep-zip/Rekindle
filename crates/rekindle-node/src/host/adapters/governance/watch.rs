@@ -103,16 +103,17 @@ impl HostGovernance {
         let head_seq = seqs
             .as_ref()
             .and_then(|s| s.get(GOV_HEAD as usize).copied().flatten());
+        let frontier_seq = seqs
+            .as_ref()
+            .and_then(|s| s.get(FRONTIER as usize).copied().flatten());
         let frontier_follows_head =
-            self.frontier_follows_head(&community, record, subkeys, head_seq);
+            self.frontier_follows_head(&community, record, subkeys, head_seq, frontier_seq);
         if rebuilds_on(subkeys) {
             // The change names the frontier: it is force-read (VU3's hint
             // contract), never gated on an inspect a lagging replica answers;
             // the inspected seq tells the catch-up whether its forced
             // read reached the write that triggered it.
-            let seq = seqs
-                .as_ref()
-                .and_then(|s| s.get(FRONTIER as usize).copied().flatten());
+            let seq = frontier_seq;
             tracing::debug!(
                 record_tag = %tag(record),
                 ?seq,
@@ -156,6 +157,7 @@ impl HostGovernance {
         record: &str,
         subkeys: &[u32],
         head_seq: Option<u64>,
+        frontier_seq: Option<u64>,
     ) -> bool {
         self.ctx
             .communities
@@ -164,7 +166,7 @@ impl HostGovernance {
             .get_mut(community)
             .is_some_and(|c| {
                 c.head_hints
-                    .frontier_follows_head(record, subkeys, head_seq)
+                    .frontier_follows_head(record, subkeys, head_seq, frontier_seq)
             })
     }
 
