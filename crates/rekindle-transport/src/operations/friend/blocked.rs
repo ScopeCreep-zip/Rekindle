@@ -48,6 +48,7 @@ pub async fn block(host: &dyn FriendHost, public_key: &str) -> Result<(), Friend
     state::echo_failed(host, public_key, failed, "the user was blocked");
 
     state::take(host, public_key);
+    dm::read_replay::forget(host, public_key);
     super::list_record::queued(host, "a block");
     if let Ok(node) = host.node() {
         dm::route::invalidate(&node, public_key);

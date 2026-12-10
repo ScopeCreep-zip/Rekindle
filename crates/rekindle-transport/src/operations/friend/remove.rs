@@ -96,6 +96,7 @@ async fn forget_untold(host: &dyn FriendHost, public_key: &str) -> Result<(), Fr
 /// Stop watching the removed `public_key` and publish the friend list
 /// without them, off the caller's path.
 fn cleanup(host: &dyn FriendHost, public_key: &str) {
+    dm::read_replay::forget(host, public_key);
     let owned = host.owned();
     let peer = public_key.to_string();
     host.scope()

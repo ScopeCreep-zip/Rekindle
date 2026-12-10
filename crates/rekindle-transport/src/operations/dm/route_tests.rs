@@ -12,7 +12,9 @@ use rekindle_records::port::{
 };
 use rekindle_types::config::{SafetyProfile, TransportConfig};
 
-use super::{cache, cache_unless_replaced, cached, cached_route};
+use super::{
+    cache, cache_if_unchanged, cached, cached_route, generation, invalidate, invalidate_blob,
+};
 use crate::broadcast::node::TransportNode;
 use crate::liveness::receipt_tests::OneRoute;
 
@@ -97,20 +99,48 @@ async fn an_evicted_import_keeps_the_blob_and_the_next_send_imports_it_again() {
     );
 }
 
-/// Review finding 3: a suspect probe of route A that answers after the
-/// peer's newer route B was cached leaves B; with A still cached, or none,
-/// the answer caches A.
+/// Review of cut 1, finding 4: a probe of route A answers late. Any
+/// change of the cached route since the probe began (a newer B, B
+/// withdrawn, B invalidated by a failed send) leaves the change in place;
+/// with nothing changed, or only A cached again, the answer caches A.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_late_probe_answer_never_puts_back_a_replaced_route() {
+async fn a_late_probe_answer_never_undoes_a_route_change() {
     let (_, node) = node();
+    let a = b"route-a".to_vec();
+    cache(&node, "peer", a.clone());
+
+    let began = generation(&node, "peer");
     cache(&node, "peer", b"route-b".to_vec());
-    cache_unless_replaced(&node, "peer", b"route-a".to_vec());
-    assert_eq!(cached(&node, "peer").as_deref(), Some(&b"route-b"[..]));
+    assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
+    assert_eq!(
+        cached(&node, "peer").as_deref(),
+        Some(&b"route-b"[..]),
+        "a newer B stays"
+    );
 
-    cache(&node, "peer", b"route-a".to_vec());
-    cache_unless_replaced(&node, "peer", b"route-a".to_vec());
-    assert_eq!(cached(&node, "peer").as_deref(), Some(&b"route-a"[..]));
+    let began = generation(&node, "peer");
+    invalidate(&node, "peer");
+    assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
+    assert_eq!(cached(&node, "peer"), None, "a withdrawal stays");
 
-    cache_unless_replaced(&node, "other", b"route-c".to_vec());
-    assert_eq!(cached(&node, "other").as_deref(), Some(&b"route-c"[..]));
+    cache(&node, "peer", b"route-b".to_vec());
+    let began = generation(&node, "peer");
+    invalidate_blob(&node, "peer", b"route-b");
+    assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
+    assert_eq!(cached(&node, "peer"), None, "an invalidation stays");
+
+    let began = generation(&node, "peer");
+    assert!(cache_if_unchanged(&node, "peer", a.clone(), began));
+    assert_eq!(
+        cached(&node, "peer"),
+        Some(a.clone()),
+        "nothing changed: A is cached"
+    );
+
+    let began = generation(&node, "peer");
+    cache(&node, "peer", a.clone());
+    assert!(
+        cache_if_unchanged(&node, "peer", a, began),
+        "the same blob cached again is no change"
+    );
 }

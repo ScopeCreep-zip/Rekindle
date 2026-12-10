@@ -195,6 +195,13 @@ impl Netsim {
         })
     }
 
+    /// How many app messages `node` dispatched that the network lost: a
+    /// statement into a dead route that the node took as sent.
+    #[must_use]
+    pub fn messages_lost(&self, node: usize) -> u64 {
+        self.net.inner.lock().nodes[node].messages_lost
+    }
+
     /// Application set attempts at this record and subkey, including misses.
     #[must_use]
     pub fn app_sets_at(&self, node: usize, record: &str, subkey: u32) -> u64 {

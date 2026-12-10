@@ -8,10 +8,10 @@ use crate::broadcast::node::TransportNode;
 pub enum Probed {
     /// It answered (a NAK too): it delivers.
     Answered,
-    /// The blob did not import.
-    ImportFailed(String),
-    /// No answer came: it stays as it was.
-    Silent(String),
+    /// The blob did not import; the failure by kind.
+    ImportFailed(&'static str),
+    /// No answer came: it stays as it was; the failure by kind.
+    Silent(&'static str),
 }
 
 impl TransportNode {
@@ -23,11 +23,11 @@ impl TransportNode {
         let live = self.liveness();
         let target = match self.routes().import(blob) {
             Ok(target) => target,
-            Err(e) => return Probed::ImportFailed(e.to_string()),
+            Err(e) => return Probed::ImportFailed(crate::error::TransportError::from(e).kind()),
         };
         match self.caller().call_direct(&target, live.peer_probe()).await {
             Ok(_) => Probed::Answered,
-            Err(e) => Probed::Silent(e.to_string()),
+            Err(e) => Probed::Silent(e.kind()),
         }
     }
 }

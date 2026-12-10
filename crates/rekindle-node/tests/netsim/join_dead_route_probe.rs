@@ -22,7 +22,7 @@ use crate::harness::{eventually, Community};
 use crate::join_alone::holds_member;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_live_inviter_route_whose_test_ping_was_lost_is_probed_and_the_join_lands() {
+async fn a_live_inviter_route_whose_test_ping_was_lost_is_imported_again_and_the_join_lands() {
     let mut community = Community::create(2, 4311).await;
     let link = community.invite().await;
     community.sim.quiesce().await;
@@ -76,6 +76,6 @@ async fn a_live_inviter_route_whose_test_ping_was_lost_is_probed_and_the_join_la
             holds_member(&community, 0, &pseudonym)
         })
         .await,
-        "the probe revives the inviter's route and the inviter merges the joiner's MemberJoined"
+        "the joiner imports the inviter's unchanged route again and the inviter merges the joiner's MemberJoined"
     );
 }

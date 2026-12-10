@@ -44,6 +44,12 @@ pub struct PeerRegistry {
     /// The peer whose cached route changed, for whoever follows routes
     /// (a live call's roster heal).
     updates: broadcast::Sender<String>,
+    /// Per peer, how many times its cached route changed (a new blob, an
+    /// invalidation, a stale eviction): a probe answering late is honoured
+    /// only while nothing changed since it began
+    /// ([`Self::route_generation`]). Kept past a route's removal, so a
+    /// removal and a recache of the same blob still count as changes.
+    generations: HashMap<String, u64>,
 }
 
 impl PeerRegistry {
@@ -55,7 +61,19 @@ impl PeerRegistry {
             circuit_threshold,
             circuit_cooldown_secs,
             updates: broadcast::channel(UPDATES_CAPACITY).0,
+            generations: HashMap::new(),
         }
+    }
+
+    /// `peer_key`'s route generation: it moves on every change of the
+    /// cached route, never on a recache of the same blob.
+    #[must_use]
+    pub fn route_generation(&self, peer_key: &str) -> u64 {
+        self.generations.get(peer_key).copied().unwrap_or_default()
+    }
+
+    fn route_changed(&mut self, peer_key: &str) {
+        *self.generations.entry(peer_key.to_string()).or_default() += 1;
     }
 
     /// Cache a peer's route blob; a new blob is announced on
@@ -79,6 +97,7 @@ impl PeerRegistry {
             },
         );
         if changed {
+            self.route_changed(peer_key);
             // No subscriber is fine: nobody follows routes right now.
             let _ = self.updates.send(peer_key.to_string());
         }
@@ -100,7 +119,9 @@ impl PeerRegistry {
 
     /// Remove a peer's cached route.
     pub fn invalidate_route(&mut self, peer_key: &str) {
-        self.routes.remove(peer_key);
+        if self.routes.remove(peer_key).is_some() {
+            self.route_changed(peer_key);
+        }
     }
 
     /// Remove a peer's cached route only while it is still `blob`, the one
@@ -113,6 +134,7 @@ impl PeerRegistry {
             .is_some_and(|cached| cached.blob == blob)
         {
             self.routes.remove(peer_key);
+            self.route_changed(peer_key);
         }
     }
 
@@ -156,6 +178,7 @@ impl PeerRegistry {
 
         for key in &stale_keys {
             self.routes.remove(key);
+            self.route_changed(key);
         }
         stale_keys
     }

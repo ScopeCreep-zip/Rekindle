@@ -125,6 +125,10 @@ pub(crate) struct NodeSlot {
     /// [`Self::route_imports`] by route id: an observation, never a
     /// behaviour.
     pub route_imports_by_id: HashMap<String, u64>,
+    /// How many app messages the node dispatched that the network lost (a
+    /// released, broken or outside-dead target, or failing pool routes):
+    /// "sent" for the node. An observation, never a behaviour.
+    pub messages_lost: u64,
     /// The node's live record sessions (the production pool).
     pub pools: Vec<Weak<RecordPool>>,
     /// The attachment state last queued for the node ([`crate::attach`]).
@@ -190,6 +194,7 @@ impl NodeSlot {
             app_calls: 0,
             route_imports: 0,
             route_imports_by_id: HashMap::new(),
+            messages_lost: 0,
             pools: Vec::new(),
             state: "detached",
             public_ready: false,

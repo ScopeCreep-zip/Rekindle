@@ -224,9 +224,6 @@ impl FriendPresenceDeps for HostFriends {
     }
 
     fn cache_route_blob(&self, friend_key: &str, blob: Vec<u8>) {
-        rekindle_transport::operations::dm::sent_receipts::publication_changed(
-            self, friend_key, &blob,
-        );
         let changed = self.ctx().transport.read().as_ref().is_some_and(|node| {
             let peers = node.peers();
             let mut registry = peers.write();

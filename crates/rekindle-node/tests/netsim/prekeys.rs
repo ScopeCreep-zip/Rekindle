@@ -453,7 +453,7 @@ async fn a_session_reset_request_reimports_a_route_evicted_only_by_the_caller() 
             holds_reset() && reset_attempts().await.is_none()
         })
         .await,
-        "Dee re-tested the unchanged route and Bea holds AcceptSessionReset"
+        "Dee imported the unchanged route again and Bea holds AcceptSessionReset"
     );
     assert_eq!(published(), Some(fresh.clone()));
     assert_eq!(bea.routes.own_blob(RouteClass::General), Some(fresh));

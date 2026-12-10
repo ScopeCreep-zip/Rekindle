@@ -157,6 +157,9 @@ impl FakeMessages {
         self.net.awake(self.node).await;
         let Some(to) = self.route_owner(target, profile)? else {
             // Dispatched into a released route: lost, and still "sent".
+            if let Some(slot) = self.net.inner.lock().nodes.get_mut(self.node) {
+                slot.messages_lost += 1;
+            }
             return Ok(());
         };
         if self.net.inner.lock().faults.send_hung.contains(&to) {

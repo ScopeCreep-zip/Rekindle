@@ -5,7 +5,7 @@
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId};
 use rekindle_utils::log_scrub::scrub;
 
-use super::super::{ack, receipts, sent_receipts};
+use super::super::{ack, read_replay, receipts};
 use super::{client_id, commit, encode, send, Attempt, Framed};
 use crate::operations::friend::{FriendError, FriendHost};
 
@@ -52,8 +52,8 @@ pub(super) async fn attempt(
     }
 
     match send::send_once(host, to, &body).await {
-        Ok(Some(route)) => {
-            sent_receipts::record(host, to, &route, &body);
+        Ok(Some(_)) => {
+            read_replay::released(host, to, &body);
             Attempt::Sent
         }
         Ok(None) => {

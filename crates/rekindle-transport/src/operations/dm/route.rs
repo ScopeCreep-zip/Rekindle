@@ -25,19 +25,30 @@ pub fn cache(node: &TransportNode, peer: &str, blob: Vec<u8>) {
     node.peers().write().cache_route(peer, blob);
 }
 
-/// Cache `blob` as the peer's route unless another replaced it meanwhile:
-/// a probe that answers late after the peer's newer route was cached
-/// leaves the newer one (review finding 3). One write lock checks and
-/// writes.
-pub fn cache_unless_replaced(node: &TransportNode, peer: &str, blob: Vec<u8>) {
+/// The peer's route generation now (`PeerRegistry::route_generation`).
+#[must_use]
+pub fn generation(node: &TransportNode, peer: &str) -> u64 {
+    node.peers().read().route_generation(peer)
+}
+
+/// Cache `blob` as the peer's route only while its route generation is
+/// still `generation`, the one read when a probe of `blob` began; whether
+/// it did. A probe answering late after the cached route changed (a newer
+/// blob, a withdrawal, an invalidation) leaves the change in place
+/// (review of cut 1, finding 4). One write lock checks and writes.
+pub fn cache_if_unchanged(
+    node: &TransportNode,
+    peer: &str,
+    blob: Vec<u8>,
+    generation: u64,
+) -> bool {
     let peers = node.peers();
     let mut registry = peers.write();
-    if registry
-        .get_route(peer)
-        .is_none_or(|held| held == blob.as_slice())
-    {
+    let unchanged = registry.route_generation(peer) == generation;
+    if unchanged {
         registry.cache_route(peer, blob);
     }
+    unchanged
 }
 
 /// Forget a peer's cached route blob.
@@ -71,11 +82,6 @@ pub(crate) fn import(node: &TransportNode, peer: &str, blob: &[u8]) -> Option<Pe
     }
 }
 
-/// The peer's imported cached route, if they have a fresh one.
-pub(crate) fn cached_target(node: &TransportNode, peer: &str) -> Option<PeerTarget> {
-    cached_route(node, peer).map(|(_, target)| target)
-}
-
 /// The peer's cached blob and its import, if they have a fresh one.
 pub(crate) fn cached_route(node: &TransportNode, peer: &str) -> Option<(Vec<u8>, PeerTarget)> {
     let blob = cached(node, peer)?;
@@ -103,13 +109,13 @@ async fn fetch_profile(
     retained_profile: Option<&str>,
 ) -> Option<Vec<u8>> {
     let node = host.node().ok()?;
-    let (_, blob, _) = read_profile_route_using(host, &node, peer, retained_profile).await?;
+    let (_, blob, seq) = read_profile_route_using(host, &node, peer, retained_profile).await?;
     if node.liveness().failure_cached(peer, &blob) {
         tracing::debug!(peer_tag = %tag(peer), "profile route is the one we suspect; not using it");
         return None;
     }
-    super::sent_receipts::publication_changed(host, peer, &blob);
     cache(&node, peer, blob.clone());
+    super::read_replay::route_read(host, peer, seq);
     tracing::debug!(peer_tag = %tag(peer), "fetched fresh route blob from DHT inline");
     Some(blob)
 }
