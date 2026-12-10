@@ -176,6 +176,32 @@ impl Netsim {
         self.net.inner.lock().nodes[node].app_calls
     }
 
+    /// How many remote route imports reached the node's route cache (a
+    /// re-import after Veilid evicted one counts again).
+    #[must_use]
+    pub fn route_imports(&self, node: usize) -> u64 {
+        self.net.inner.lock().nodes[node].route_imports
+    }
+
+    /// How many of [`Self::route_imports`] imported the route `blob`.
+    #[must_use]
+    pub fn route_imports_of(&self, node: usize, blob: &[u8]) -> u64 {
+        crate::routes::route_id(blob).map_or(0, |id| {
+            self.net.inner.lock().nodes[node]
+                .route_imports_by_id
+                .get(&id)
+                .copied()
+                .unwrap_or_default()
+        })
+    }
+
+    /// How many app messages `node` dispatched that the network lost: a
+    /// statement into a dead route that the node took as sent.
+    #[must_use]
+    pub fn messages_lost(&self, node: usize) -> u64 {
+        self.net.inner.lock().nodes[node].messages_lost
+    }
+
     /// Application set attempts at this record and subkey, including misses.
     #[must_use]
     pub fn app_sets_at(&self, node: usize, record: &str, subkey: u32) -> u64 {

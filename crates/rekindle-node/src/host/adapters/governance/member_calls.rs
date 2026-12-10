@@ -112,19 +112,19 @@ impl HostGovernance {
         let record = &binding.record;
         let cached = self.cached_route(community, record);
         let was_usable = cached.is_some();
+        // D8 caps DHT re-reads. A frontier round can still ask over the
+        // verified publication after a timeout; an ordinary call takes only
+        // a usable route, so a version a timeout marked unusable is not
+        // tried again before another device's healthy one (review
+        // finding 4).
         let initial = match cached.or_else(|| {
-            // D8 caps DHT re-reads. A frontier round can still ask over
-            // the verified publication after a timeout; only Veilid's
-            // death verdict precludes the direct call below.
-            if binding.frontier {
-                self.verified_route(community, record)
-            } else {
-                self.held_route(community, record)
-            }
+            binding
+                .frontier
+                .then(|| self.verified_route(community, record))
+                .flatten()
         }) {
             Some(cached) => cached,
             None if !self.may_read_route(community, record, Instant::now()) => {
-                self.probe_capped_route(community, binding);
                 trace_route(control, record, None, "capped");
                 return Err(MemberCallError::Unreachable);
             }
@@ -141,18 +141,16 @@ impl HostGovernance {
         {
             return Err(MemberCallError::NoRoute);
         }
-        if !self.route_declared_dead(&initial.blob) {
-            trace_route(control, record, Some(&initial), "call");
-            match self.call_route_typed(&initial.blob, payload.to_vec()).await {
-                Ok(reply) => {
-                    if binding.frontier && !was_usable {
-                        self.take_probed_route(community, record, &initial);
-                    }
-                    return Ok(reply);
+        trace_route(control, record, Some(&initial), "call");
+        match self.call_route_typed(&initial.blob, payload.to_vec()).await {
+            Ok(reply) => {
+                if binding.frontier && !was_usable {
+                    self.confirm_member_route(community, record, &initial);
                 }
-                Err(error) if error.rereads_route() => {}
-                Err(error) => return Err(MemberCallError::Call(error.to_string())),
+                return Ok(reply);
             }
+            Err(error) if error.rereads_route() => {}
+            Err(error) => return Err(MemberCallError::Call(error.to_string())),
         }
         let fresh = self
             .reread_route(
@@ -202,9 +200,7 @@ impl HostGovernance {
         let now = Instant::now();
         let (failed_blob, attempted) = match failed {
             FailedRoute::Version(version) => {
-                if !self.route_declared_dead(&version.blob) {
-                    self.route_failed(community, record, version);
-                }
+                self.route_failed(community, record, version);
                 (version.blob.as_slice(), Some(version))
             }
             FailedRoute::Blob(blob) => (blob, None),
@@ -217,19 +213,11 @@ impl HostGovernance {
             return Some(fresh);
         }
         if !self.may_read_route(community, record, now) {
-            self.probe_capped_route(community, binding);
             trace_route(control, record, attempted, "capped");
             return None;
         }
-        self.read_route_pinned(
-            community,
-            member,
-            binding,
-            Some(failed_blob),
-            control,
-            false,
-        )
-        .await;
+        self.read_route_pinned(community, member, binding, Some(failed_blob), control)
+            .await;
         if self
             .resolve_binding(community, record, binding.frontier)
             .as_ref()
@@ -240,9 +228,7 @@ impl HostGovernance {
         }
         let mut map = self.ctx.communities.map().write();
         let cache = &mut map.get_mut(community)?.member_routes;
-        let usable = cache
-            .get(record)
-            .filter(|current| !self.route_declared_dead(&current.blob));
+        let usable = cache.get(record);
         let fresh = usable
             .filter(|current| current.blob.as_slice() != failed_blob)
             .cloned();
@@ -326,5 +312,48 @@ impl HostGovernance {
             .ok_or(MemberCallError::NoRoute)?;
         self.call_record(community, &author, &binding, payload, control_type(payload))
             .await
+    }
+
+    /// The completion of a frontier call that `version` answered: what
+    /// `call_record` runs after its reply, here run late in the simulator.
+    /// Whether the version became usable.
+    #[cfg(feature = "netsim-entry")]
+    #[must_use]
+    pub fn netsim_frontier_reply_landed(
+        &self,
+        community: &str,
+        record: &str,
+        version: &RouteVersion,
+    ) -> bool {
+        self.confirm_member_route(community, record, version)
+    }
+}
+
+impl HostGovernance {
+    pub(crate) fn confirm_member_route(
+        &self,
+        community: &str,
+        record: &str,
+        version: &RouteVersion,
+    ) -> bool {
+        let current = self.resolve_binding(community, record, true).is_some()
+            && self
+                .ctx
+                .communities
+                .map()
+                .write()
+                .get_mut(community)
+                .is_some_and(|c| {
+                    if !c.member_routes.set_usable(record, version, true) {
+                        return false;
+                    }
+                    c.member_routes.finish_reread(record, true, Instant::now());
+                    true
+                });
+        if current {
+            self.ctx.communities.unlock_barriers().poke(community);
+            self.drain_pending_mesh(community);
+        }
+        current
     }
 }

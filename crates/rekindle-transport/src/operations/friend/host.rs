@@ -79,6 +79,10 @@ pub struct FriendStores {
     /// Delivery receipts waiting for their coalescing delay, or held while
     /// we are Invisible (plan E2.5).
     pub acks: Mutex<crate::operations::dm::ack::PendingAcks>,
+    /// Per peer, the read position we sent and the highest seq of its
+    /// published route seen, to send that position again into a newer
+    /// route (plan E2.5, `dm::read_replay`).
+    pub read_replay: Mutex<crate::operations::dm::read_replay::ReadReplay>,
     /// The DM chain diffs in flight, one per peer (plan E2.5, D23).
     pub streams: rekindle_sync::stream::StreamEngine,
     /// One gate per peer around our participant record's check-and-create
@@ -159,6 +163,7 @@ impl FriendStores {
         self.typing_in.lock().clear();
         self.typing_out.lock().clear();
         self.acks.lock().clear();
+        self.read_replay.lock().clear();
         self.participant_gates.lock().clear();
         self.watch_retries.lock().clear();
         self.held.lock().clear();

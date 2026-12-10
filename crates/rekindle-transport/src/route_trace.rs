@@ -44,7 +44,8 @@ fn target_tags(target: &PeerTarget, blob: &[u8]) -> (String, String) {
     (scrub(target.as_str()).into_owned(), blob_tag(blob))
 }
 
-/// We imported `peer`'s route `blob` as `target`.
+/// We imported `peer`'s route `blob` as `target`: its first import since
+/// it was cached or its import was evicted (`PeerRegistry::first_import`).
 pub fn imported(peer: &str, target: &PeerTarget, blob: &[u8]) {
     let (route, blob_tag) = target_tags(target, blob);
     tracing::info!(
@@ -84,11 +85,10 @@ pub fn envelope_call_timed_out(target: &PeerTarget, blob: &[u8], hops: u8, reaso
     );
 }
 
-/// A peer's route `blob` is declared dead by Veilid's failed remote route
-/// test (plan RV1g B1); it is not imported or called for the failure
-/// cache's span.
-pub fn declared_dead(blob: &[u8]) {
-    tracing::info!(blob = %blob_tag(blob), "peer route declared dead by Veilid");
+/// Veilid's failed remote route test evicted our import of a peer's route
+/// `blob`; the blob stays cached and the next send imports it again.
+pub fn import_evicted(blob: &[u8]) {
+    tracing::info!(blob = %blob_tag(blob), "remote route import evicted");
 }
 
 #[cfg(test)]

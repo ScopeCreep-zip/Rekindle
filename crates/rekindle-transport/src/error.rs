@@ -223,6 +223,21 @@ pub enum TransportError {
 /// `rekindle-secrets` and returns this type — so `mek.encrypt(..)?`
 /// inside this crate converts through here rather than through the
 /// `rekindle-crypto` wrapper.
+impl TransportError {
+    /// What failed, by kind and without the error's text, for a trace: the
+    /// text of a send or call failure names its route target.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Timeout { .. } => "timed out",
+            Self::RouteUnusable { .. } => "route unusable",
+            Self::RouteImportFailed { .. } => "route import failed",
+            Self::NetworkNotReady | Self::NotStarted => "network not ready",
+            _ => "transport failure",
+        }
+    }
+}
+
 impl From<rekindle_crypto::error::CoreCryptoError> for TransportError {
     fn from(e: rekindle_crypto::error::CoreCryptoError) -> Self {
         use rekindle_crypto::error::CoreCryptoError as Core;
