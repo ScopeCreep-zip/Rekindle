@@ -323,7 +323,7 @@ impl HostGovernance {
                 let deps =
                     crate::daemon::mek_rotation::DaemonMekAdapter::new(Arc::clone(&self.ctx));
                 if let Err(error) = self
-                    .queue_key_for_joiner(&deps, &watch.community, &joiner)
+                    .queue_key_for_joiner(&deps, &watch.community, &joiner.pseudonym, &joiner.route)
                     .await
                 {
                     tracing::debug!(community = %watch.community, %error, "durable joiner's key could not be queued");
