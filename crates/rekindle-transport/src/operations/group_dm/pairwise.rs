@@ -200,7 +200,11 @@ pub async fn end_previous_admission(
         ) {
             continue;
         }
-        if whose == AdmissionChanged::Theirs && !established_with(host, member).await {
+        let ends = match whose {
+            AdmissionChanged::Ours => holds_record(host, member).await,
+            AdmissionChanged::Theirs => established_with(host, member).await,
+        };
+        if !ends {
             continue;
         }
         host.stores().group_first_contacts.lock().remove(member);
@@ -215,6 +219,17 @@ pub async fn end_previous_admission(
             "pairwise session from a previous group admission ended; awaiting their first contact"
         );
     }
+}
+
+/// Whether we hold any session record with `peer`; an unreadable store
+/// counts as not.
+async fn holds_record(host: &dyn FriendHost, peer: &str) -> bool {
+    let (Ok(db), Ok(local)) = (host.db(), host.local_party()) else {
+        return false;
+    };
+    rekindle_db::ratchet::session_peers(&db, &local.owner())
+        .await
+        .is_ok_and(|peers| peers.iter().any(|p| p == peer))
 }
 
 /// Whether our active session with `peer` is established (something of

@@ -193,6 +193,18 @@ pub async fn on_invite<D: GroupDmDeps + ?Sized>(
     if deps.group(&invite.group_id).await?.is_some() {
         return Err(DmError::AlreadyMember(group_id_hex(&invite.group_id)));
     }
+    // This invite is a new admission: a pairwise session an earlier one
+    // left with a co-member (a declined invite's departure, a leave) ends
+    // here, before anything of this one can arrive (a group frame from a
+    // member of a group or invite we do not hold is refused at admission),
+    // so what the members send while it is pending stays, and our first
+    // key at accept goes by a fresh first contact.
+    deps.end_previous_admission(
+        &invite.group_id,
+        &roster.others(&me),
+        AdmissionChanged::Ours,
+    )
+    .await;
     let mut members = Vec::with_capacity(roster.members().len());
     for m in roster.members() {
         members.push(member(deps, &m.identity).await);
@@ -231,11 +243,6 @@ pub async fn accept<D: GroupDmDeps + ?Sized>(
     let roster = group::verify_invite(&pending.invite, &pending.from)?;
     let me = deps.own_identity();
     let place = group::rendezvous_of(&pending.invite, &me)?;
-    // This admission is new: a pairwise session left with a co-member by
-    // an earlier one (a declined invite's departure, a leave) ends here,
-    // so our first key goes by a fresh first contact.
-    deps.end_previous_admission(group_id, &roster.others(&me), AdmissionChanged::Ours)
-        .await;
     let key = sender_key::mint_first(deps.rng());
     let state = GroupState {
         group_id: *group_id,

@@ -258,13 +258,14 @@ async fn a_creator_re_admitting_a_member_who_never_left_restores_reading() {
 /// A creator that equivocates: Bea receives a roster re-admitting Cat at
 /// a new generation, Cat receives nothing she can apply (an invite to a
 /// room she holds). The split is the creator's power (D9) and is not
-/// recovered: neither reads the other. Bea dropped the key of Cat's ended
-/// admission and her rotation skips Cat; both wait for a join from Cat,
-/// whose admission did not change for her, so she never sends one. It is visible on the
-/// side that ended its session: Bea logs, with a tag only, that she
-/// awaits Cat's first contact. Cat, whose admission did not change for
-/// her, ends nothing and logs nothing. Each still reads the creator both
-/// ways.
+/// recovered: Bea and Cat no longer read each other (Bea dropped the key
+/// of Cat's ended admission, her rotation skips Cat, and Cat, whose
+/// admission did not change for her, sends no join), and Cat no longer
+/// reads the creator, whose rotation went to the roster she sent; the
+/// creator still reads Cat, and the creator and Bea read each other. It
+/// is visible on the side that ended its session: Bea logs, with a tag
+/// only, that she awaits Cat's first contact. Cat, whose admission did not
+/// change for her, ends nothing and logs nothing.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_equivocating_creator_split_is_visible_on_the_side_that_ended() {
     let (sim, nodes, gid) = all_in(295).await;
@@ -312,7 +313,25 @@ async fn an_equivocating_creator_split_is_visible_on_the_side_that_ended() {
         assert!(!line.contains(&gid), "no group id: {line}");
     }
     read_both_ways(&sim, &nodes[0], &nodes[1], &gid, "creator and Bea").await;
-    read_both_ways(&sim, &nodes[0], &nodes[2], &gid, "creator and Cat").await;
+    send(&nodes[0], &gid, "Ann after the split").await;
+    send(&nodes[2], &gid, "Cat to Ann after the split").await;
+    assert!(
+        eventually(&sim, LIMIT * 4, || {
+            reads(&nodes[0], &gid, "Cat to Ann after the split")
+        })
+        .await,
+        "the creator still reads Cat"
+    );
+    assert!(
+        !eventually(&sim, LIMIT * 4, || reads(
+            &nodes[2],
+            &gid,
+            "Ann after the split"
+        ))
+        .await,
+        "Cat does not read the creator: the creator's rotation went to the roster she sent, \
+         and Cat refused the invite that carried her new key (she holds the room)"
+    );
 }
 
 /// `node`'s session with `peer`: (held, established).

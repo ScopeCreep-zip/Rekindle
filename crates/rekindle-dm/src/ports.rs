@@ -29,7 +29,7 @@ pub struct GroupState {
 /// state [`GroupDmDeps::end_previous_admission`] ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmissionChanged {
-    /// Ours (an invite we accept, or a grow naming us at a new
+    /// Ours (an invite we receive, or a grow naming us at a new
     /// generation): every session with them ends, our own unanswered
     /// init included, and our next frame opens a fresh one from their
     /// prekeys. Frames after an init go as ratchet frames, so an init of

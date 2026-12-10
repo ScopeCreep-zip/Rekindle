@@ -200,19 +200,19 @@ async fn a_newcomer_takes_the_lowest_free_rendezvous_row() {
 }
 
 /// An ordinary grow (Dan added) ends no pairwise state between the
-/// members it keeps: Bea and Cy end nothing, and Dan's accept, a new
+/// members it keeps: Bea and Cy end nothing, and Dan's invite, a new
 /// admission, ends only what an earlier one of his left.
 #[tokio::test]
 async fn an_ordinary_grow_ends_nothing_between_the_members_it_keeps() {
     let (_ann, bea, cy, dan, gid, _grown) = four().await;
-    // Each one's own first accept, in the room of three, is all they ended.
+    // Each one's own first invite, to the room of three, is all they ended.
     for h in [&bea, &cy] {
-        assert_eq!(h.ended.lock().len(), 1, "only their own first accept");
+        assert_eq!(h.ended.lock().len(), 1, "only their own first invite");
     }
     let ended = dan.ended.lock().clone();
     assert_eq!(ended.len(), 1);
     assert_eq!(ended[0].0, gid);
-    assert_eq!(ended[0].2, AdmissionChanged::Ours, "his own accept");
+    assert_eq!(ended[0].2, AdmissionChanged::Ours, "his own invite");
     assert!(!ended[0].1.contains(&dan.id()));
 }
 
@@ -221,7 +221,7 @@ async fn an_ordinary_grow_ends_nothing_between_the_members_it_keeps() {
 /// B: the grow before the departure), applies the grow as a re-admission:
 /// she ends her pairwise state with Cy before storing it, and her rotated
 /// key does not go to Cy over that state (Cy gets it from Bea's join
-/// reply). Cy's accept ends what her earlier admission left with every
+/// reply). Cy's new invite ends what her earlier admission left with every
 /// co-member. The late departure is refused by its generation.
 #[tokio::test]
 async fn a_member_held_at_an_older_generation_is_re_admitted_and_its_state_ended() {
