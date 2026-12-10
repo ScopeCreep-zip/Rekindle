@@ -178,6 +178,10 @@ impl AppMessagePort for Bounded {
         .await
     }
 
+    fn safety_hops(&self, profile: &SafetyProfile) -> Option<usize> {
+        self.inner.safety_hops(profile)
+    }
+
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {
         self.inner.reply(call_id, message).await
     }

@@ -64,8 +64,8 @@ fn an_envelope_call_and_its_timeout_tag_the_route_instance() {
     let out = capture(|| {
         super::published(RouteClass::General, Some(ROUTE), &blob, true);
         super::imported(PEER, &target, &blob);
-        super::envelope_call_sent(&target, &blob, 3);
-        super::envelope_call_timed_out(&target, &blob, 3, "no answer in 11000 ms");
+        super::envelope_call_sent(&target, &blob, Some(3));
+        super::envelope_call_timed_out(&target, &blob, Some(3), "no answer in 11000 ms");
     });
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 4, "{out}");

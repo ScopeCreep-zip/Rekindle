@@ -58,8 +58,9 @@ pub fn imported(peer: &str, target: &PeerTarget, blob: &[u8]) {
 
 /// We `app_call` a bare community envelope (the join's bootstrap
 /// exchange, a member call, a MEK delivery) to `target`, imported from
-/// `blob`, over a safety route of `hops` hops (live finding AB1).
-pub fn envelope_call_sent(target: &PeerTarget, blob: &[u8], hops: u8) {
+/// `blob`, over a safety route of `hops` hops as Veilid resolved the
+/// profile's depth (absent when the backend cannot say; live finding AB1).
+pub fn envelope_call_sent(target: &PeerTarget, blob: &[u8], hops: Option<usize>) {
     let (route, blob_tag) = target_tags(target, blob);
     tracing::info!(
         route = %route,
@@ -72,7 +73,12 @@ pub fn envelope_call_sent(target: &PeerTarget, blob: &[u8], hops: u8) {
 
 /// The community-envelope call to `target` (imported from `blob`, over
 /// `hops` hops) got no answer before its deadline.
-pub fn envelope_call_timed_out(target: &PeerTarget, blob: &[u8], hops: u8, reason: &str) {
+pub fn envelope_call_timed_out(
+    target: &PeerTarget,
+    blob: &[u8],
+    hops: Option<usize>,
+    reason: &str,
+) {
     let (route, blob_tag) = target_tags(target, blob);
     tracing::info!(
         route = %route,

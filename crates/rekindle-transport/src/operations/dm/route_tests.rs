@@ -48,6 +48,10 @@ impl AppMessagePort for NoMessages {
         Err(PortError::Routing("no calls here".into()))
     }
 
+    fn safety_hops(&self, _profile: &SafetyProfile) -> Option<usize> {
+        None
+    }
+
     async fn reply(&self, _call_id: AppCallId, _message: Vec<u8>) -> Result<(), PortError> {
         Ok(())
     }

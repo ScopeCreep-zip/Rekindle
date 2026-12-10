@@ -30,23 +30,33 @@ const ROUTE_HOP_ALLOWANCE_PERCENT: u64 = 10;
 /// (`ROUTE_HOPS_IN_BASE_TIMEOUT`, `rpc_processor/mod.rs:104`).
 const ROUTE_HOPS_IN_BASE_TIMEOUT: u64 = 4;
 
-/// Veilid's wait for one answer at the configured safety depth: `routed_timeout(timeout, 2 * hops)`
-/// (`get_safety_selection_timeout`, veilid-core 0.5.8
-/// `rpc_processor/mod.rs:1985-1994`), which is `rpc.timeout_ms`
-/// (`crate::message::CALL_TIMEOUT_MS`) plus 10% of it for each effective hop (twice the
-/// safety route's) above four (`routed_timeout`, `:109-117`). At our 5 s
-/// timeout that is 500 ms a hop: Rekindle's four-hop safety route has a
-/// seven-second reply wait.
+/// Veilid's wait for one answer over a safety route of `safety_hops`:
+/// `routed_timeout(timeout, 2 * hops)` (`get_safety_selection_timeout`,
+/// veilid-core 0.5.8 `rpc_processor/mod.rs:1985-1994`), which is
+/// `rpc.timeout_ms` (`crate::message::CALL_TIMEOUT_MS`) plus 10% of it for
+/// each effective hop (twice the safety route's) above four
+/// (`routed_timeout`, `:109-117`).
+#[must_use]
+pub const fn answer_wait_at(safety_hops: u64) -> std::time::Duration {
+    std::time::Duration::from_millis(answer_wait_at_ms(safety_hops))
+}
+
+const fn answer_wait_at_ms(safety_hops: u64) -> u64 {
+    let excess = (2 * safety_hops).saturating_sub(ROUTE_HOPS_IN_BASE_TIMEOUT);
+    let allowance = crate::message::CALL_TIMEOUT_MS * ROUTE_HOP_ALLOWANCE_PERCENT / 100;
+    crate::message::CALL_TIMEOUT_MS + allowance * excess
+}
+
+/// Veilid's wait for one answer at our safety depth
+/// ([`SAFETY_ROUTE_HOP_COUNT`]): at our 5 s timeout, 500 ms a hop above
+/// four effective hops, so seven seconds.
 #[must_use]
 pub const fn answer_wait() -> std::time::Duration {
     std::time::Duration::from_millis(answer_wait_ms())
 }
 
 const fn answer_wait_ms() -> u64 {
-    let hops = SAFETY_ROUTE_HOP_COUNT as u64;
-    let excess = (2 * hops).saturating_sub(ROUTE_HOPS_IN_BASE_TIMEOUT);
-    let allowance = crate::message::CALL_TIMEOUT_MS * ROUTE_HOP_ALLOWANCE_PERCENT / 100;
-    crate::message::CALL_TIMEOUT_MS + allowance * excess
+    answer_wait_at_ms(SAFETY_ROUTE_HOP_COUNT as u64)
 }
 
 /// Allow outstanding calls to answer on a retired receive route.

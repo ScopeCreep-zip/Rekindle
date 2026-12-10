@@ -284,6 +284,11 @@ impl AppMessagePort for FakeMessages {
         self.call_over(target, profile, message).await
     }
 
+    fn safety_hops(&self, _profile: &SafetyProfile) -> Option<usize> {
+        // The depth the Veilid backend asks for (`dht::backend`).
+        Some(usize::from(rekindle_types::config::SAFETY_ROUTE_HOP_COUNT))
+    }
+
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {
         check_message_len(&message)?;
         self.net.awake(self.node).await;

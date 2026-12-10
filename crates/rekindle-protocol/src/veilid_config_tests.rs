@@ -79,3 +79,27 @@ fn options_flow_through() {
     assert_eq!(vc.network.dht.max_concurrent_operations, 32);
     assert_eq!(vc.network.dht.remote_max_records, 1_000);
 }
+
+/// `answer_wait_at` is Veilid's routed reply wait: the base RPC timeout
+/// the startup config sets, through two route hops each way at Veilid's
+/// default depth, and 500 ms per effective hop above four.
+#[test]
+fn answer_wait_at_follows_veilids_routed_timeout() {
+    use rekindle_types::config::answer_wait_at;
+    let vc = build_veilid_config("ns", "q", "/tmp/y", &VeilidStartupOptions::default());
+    let rpc = veilid_core::VeilidConfigInternal::default().network.rpc;
+    let base = std::time::Duration::from_millis(u64::from(rpc.timeout_ms));
+    let default_hops = u64::from(vc.network.rpc.default_route_hop_count);
+    assert_eq!(
+        answer_wait_at(default_hops),
+        base,
+        "the default depth is within the base"
+    );
+    assert_eq!(answer_wait_at(2), base);
+    assert_eq!(answer_wait_at(3), base + base / 5);
+    assert_eq!(answer_wait_at(4), base + base * 2 / 5);
+    assert_eq!(
+        rekindle_types::config::answer_wait(),
+        answer_wait_at(u64::from(rekindle_types::config::SAFETY_ROUTE_HOP_COUNT)),
+    );
+}

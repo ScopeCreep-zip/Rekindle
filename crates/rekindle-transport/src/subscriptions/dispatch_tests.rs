@@ -135,6 +135,10 @@ impl AppMessagePort for Replies {
         Ok(Vec::new())
     }
 
+    fn safety_hops(&self, _profile: &rekindle_types::config::SafetyProfile) -> Option<usize> {
+        None
+    }
+
     async fn reply(&self, _call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {
         self.0.lock().push(message);
         Ok(())

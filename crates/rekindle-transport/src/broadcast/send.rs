@@ -85,7 +85,7 @@ impl Sender {
         // (`rekindle_utils::log_scrub`).
         debug!(
             route = target.as_str(),
-            hops = rekindle_types::config::SAFETY_ROUTE_HOP_COUNT,
+            hops = self.messages.safety_hops(profile),
             len = message.len(),
             "1:1 app_message sent"
         );
@@ -181,7 +181,7 @@ impl AppCaller {
         let profile = self.config.safety.for_class(MessageClass::Text);
         debug!(
             route = target.as_str(),
-            hops = rekindle_types::config::SAFETY_ROUTE_HOP_COUNT,
+            hops = self.messages.safety_hops(profile),
             len = message.len(),
             "1:1 app_call sent"
         );
@@ -224,23 +224,15 @@ impl AppCaller {
         envelope_bytes: Vec<u8>,
     ) -> Result<Vec<u8>> {
         let profile = self.config.safety.for_class(MessageClass::Rpc);
-        crate::route_trace::envelope_call_sent(
-            target,
-            route_blob,
-            rekindle_types::config::SAFETY_ROUTE_HOP_COUNT,
-        );
+        let hops = self.messages.safety_hops(profile);
+        crate::route_trace::envelope_call_sent(target, route_blob, hops);
         let response = self
             .messages
             .call(target, profile, envelope_bytes)
             .await
             .map_err(|e| {
                 if let PortError::Timeout(reason) = &e {
-                    crate::route_trace::envelope_call_timed_out(
-                        target,
-                        route_blob,
-                        rekindle_types::config::SAFETY_ROUTE_HOP_COUNT,
-                        reason,
-                    );
+                    crate::route_trace::envelope_call_timed_out(target, route_blob, hops, reason);
                 }
                 send_failure(self.routes.as_ref(), target, e)
             })?;

@@ -390,6 +390,15 @@ pub async fn app_call_on_route(
 
 #[async_trait::async_trait]
 impl AppMessagePort for VeilidMessages {
+    fn safety_hops(&self, profile: &SafetyProfile) -> Option<usize> {
+        // The depth Veilid resolved into the context (veilid-core 0.5.8
+        // `veilid_api/routing_context.rs:141-149`, `:184`).
+        match self.context(profile).ok()?.safety() {
+            veilid_core::SafetySelection::Safe(spec) => Some(spec.hop_count),
+            veilid_core::SafetySelection::Unsafe(_) => None,
+        }
+    }
+
     async fn send(
         &self,
         target: &PeerTarget,

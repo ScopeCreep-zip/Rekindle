@@ -57,6 +57,12 @@ pub trait AppMessagePort: Send + Sync {
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError>;
 
+    /// The safety-route depth Veilid resolved for `profile`, when the
+    /// backend can say: what the routing context holds after Veilid fills
+    /// in a spec's depth. A send to a node destination may still take a
+    /// longer route (Veilid's unsafe-destination rule).
+    fn safety_hops(&self, profile: &rekindle_types::config::SafetyProfile) -> Option<usize>;
+
     /// Answer the inbound call `call_id`.
     ///
     /// # Errors

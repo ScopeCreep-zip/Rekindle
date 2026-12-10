@@ -28,6 +28,10 @@ impl AppMessagePort for Hung {
     ) -> Result<Vec<u8>, PortError> {
         std::future::pending().await
     }
+    fn safety_hops(&self, _profile: &SafetyProfile) -> Option<usize> {
+        None
+    }
+
     async fn reply(&self, _: AppCallId, _: Vec<u8>) -> Result<(), PortError> {
         Ok(())
     }
@@ -93,6 +97,10 @@ impl AppMessagePort for Scripted {
     ) -> Result<Vec<u8>, PortError> {
         self.attempt(target, profile, &message)?;
         Ok(message)
+    }
+
+    fn safety_hops(&self, _profile: &SafetyProfile) -> Option<usize> {
+        None
     }
 
     async fn reply(&self, _: AppCallId, _: Vec<u8>) -> Result<(), PortError> {
