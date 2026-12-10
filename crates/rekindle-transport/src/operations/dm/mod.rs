@@ -18,6 +18,7 @@ mod outbox_payload;
 mod outgoing;
 pub(crate) mod receipts;
 pub mod route;
+pub mod sent_receipts;
 pub(crate) mod route_health;
 mod send;
 pub mod stream;

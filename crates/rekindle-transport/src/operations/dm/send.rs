@@ -285,13 +285,26 @@ pub(super) async fn route_send_datagram(
     datagram: &[u8],
     kind: DmTypeId,
 ) -> Result<bool, FriendError> {
+    Ok(route_send_datagram_into(host, to, datagram, kind)
+        .await?
+        .is_some())
+}
+
+/// [`route_send_datagram`], answering the route blob the datagram went
+/// into: the cached one, or the one the inline refresh cached.
+async fn route_send_datagram_into(
+    host: &dyn FriendHost,
+    to: &str,
+    datagram: &[u8],
+    kind: DmTypeId,
+) -> Result<Option<Vec<u8>>, FriendError> {
     let datagram = datagram.to_vec();
     let node = host.node()?;
     let failure = match route::cached_route(&node, to) {
         Some((blob, target)) => match node.sender().send_direct(&target, datagram.clone()).await {
             Ok(()) => {
                 tracing::debug!(to = %to, ?kind, "frame sent via veilid");
-                return Ok(true);
+                return Ok(Some(blob));
             }
             Err(e) => {
                 // Only the peer's unusable route goes (plan audit G10), so
@@ -310,7 +323,7 @@ pub(super) async fn route_send_datagram(
     };
     if resolve_and_send(host, &node, to, &datagram, kind).await {
         tracing::debug!(to = %to, ?kind, "frame sent via veilid (after inline route refresh)");
-        return Ok(true);
+        return Ok(route::cached(&node, to));
     }
     // The status probe asks friends for a route for the next send; an
     // ephemeral frame has no next send to wait for.
@@ -318,7 +331,7 @@ pub(super) async fn route_send_datagram(
         probe_in_background(host, to);
     }
     tracing::debug!(to = %to, error = ?failure, "no usable route for peer");
-    Ok(false)
+    Ok(None)
 }
 
 /// `body` framed as the entry `at` of our outbox stream (and chain) to `to`
@@ -348,7 +361,8 @@ pub(crate) async fn stream_frame(
     frame::ratchet_frame_at(host, to, body, hint_for(type_id), at, sent_at_ms).await
 }
 
-/// Attempt a queued receipt (`DmAck` or `ReadUpTo`): whether it left this device.
+/// Attempt a queued receipt (`DmAck` or `ReadUpTo`): the route blob it
+/// went into, `None` when no route took it.
 ///
 /// # Errors
 /// The frame could not be built or is over the cap.
@@ -356,9 +370,9 @@ pub(crate) async fn send_once(
     host: &dyn FriendHost,
     to: &str,
     body: &DirectBody,
-) -> Result<bool, FriendError> {
+) -> Result<Option<Vec<u8>>, FriendError> {
     let (frame, _) = framed(host, to, body).await?;
-    route_send(host, to, &frame).await
+    route_send_datagram_into(host, to, &frame::wire(&frame)?, frame.type_id).await
 }
 
 /// One send of `frame`; one that no route took is a visible failure (a

@@ -79,6 +79,9 @@ pub struct FriendStores {
     /// Delivery receipts waiting for their coalescing delay, or held while
     /// we are Invisible (plan E2.5).
     pub acks: Mutex<crate::operations::dm::ack::PendingAcks>,
+    /// The receipts sent one-way into each peer's current route, sent
+    /// again when the peer publishes another (plan E2.5).
+    pub sent_receipts: Mutex<crate::operations::dm::sent_receipts::SentReceipts>,
     /// The DM chain diffs in flight, one per peer (plan E2.5, D23).
     pub streams: rekindle_sync::stream::StreamEngine,
     /// One gate per peer around our participant record's check-and-create

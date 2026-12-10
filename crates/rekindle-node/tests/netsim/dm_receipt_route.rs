@@ -81,31 +81,18 @@ async fn a_receipt_lost_on_a_dead_route_lands_once_the_senders_route_recovers() 
             message(bob, &alice_key, body).await.is_some()
         })
         .await,
-        "Bob received the message with Alice's return route still held"
+        "Bob received the message with Alice's return route dead"
     );
-    // No dead mark refuses Alice's blob, so Bob's receipt leaves over it
-    // as an app message and is lost on the dead route.
-    tokio::time::sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5)).await;
-    assert!(
-        !has_state(alice, &bob_key, body, SendState::Delivered).await,
-        "the first receipt could not land over the dead route"
-    );
-
-    // Veilid tells Alice to replace her route, and her profile publishes
-    // the new blob. Alice hints the unreceipted message again, and Bob's
-    // receipt for the copy goes over the route her profile now names.
-    sim.fault(Fault::RouteDeath { node: alice.index });
-    assert!(
-        eventually(&sim, LIMIT, || has_state(
-            alice,
-            &bob_key,
-            body,
-            SendState::Delivered
-        ))
-        .await,
-        "Bob's receipt reached Alice on her recovered route"
-    );
-
+    // The original hint already arrived. Drop any re-hints from Alice so
+    // delivery after route recovery requires Bob to send his own receipts
+    // again; DHT publication works independently of dropped hints.
+    sim.fault(Fault::DropFrom {
+        node: alice.index,
+        per_mille: 1000,
+    });
+    // Bob renders the message while Alice's route is still dead: his read
+    // marker leaves with the DmAck as app messages into the dead route,
+    // where Veilid takes them locally and both are lost.
     let rendered_through = message(bob, &alice_key, body)
         .await
         .expect("received DM")
@@ -119,6 +106,26 @@ async fn a_receipt_lost_on_a_dead_route_lands_once_the_senders_route_recovers() 
         rendered_through,
     })
     .await;
+    tokio::time::sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5)).await;
+    assert!(
+        !has_state(alice, &bob_key, body, SendState::Delivered).await,
+        "the first receipts could not land over the dead route"
+    );
+
+    // Veilid tells Alice to replace her route, and her profile publishes
+    // the new blob. Bob's receipts sent into the old one go again into the
+    // new one (`dm::sent_receipts`).
+    sim.fault(Fault::RouteDeath { node: alice.index });
+    // The read marker lands with the DmAck, so the row may pass Delivered
+    // on its way to Read: either says the receipt arrived.
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            has_state(alice, &bob_key, body, SendState::Delivered).await
+                || has_state(alice, &bob_key, body, SendState::Read).await
+        })
+        .await,
+        "Bob's receipt reached Alice on the recovered route without Alice re-hinting"
+    );
     assert!(
         eventually(&sim, LIMIT, || has_state(
             alice,
@@ -127,7 +134,7 @@ async fn a_receipt_lost_on_a_dead_route_lands_once_the_senders_route_recovers() 
             SendState::Read
         ))
         .await,
-        "Alice sees Read after Bob renders the message"
+        "Bob's read marker, sent before the recovery, reached Alice on the recovered route"
     );
 }
 

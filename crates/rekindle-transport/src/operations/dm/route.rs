@@ -91,6 +91,7 @@ async fn fetch_profile(
         tracing::debug!(peer_tag = %tag(peer), "profile route is the one we suspect; not using it");
         return None;
     }
+    super::sent_receipts::publication_changed(host, peer, &blob);
     cache(&node, peer, blob.clone());
     tracing::debug!(peer_tag = %tag(peer), "fetched fresh route blob from DHT inline");
     Some(blob)

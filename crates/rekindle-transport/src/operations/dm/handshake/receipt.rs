@@ -5,7 +5,7 @@
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId};
 use rekindle_utils::log_scrub::scrub;
 
-use super::super::{ack, receipts};
+use super::super::{ack, receipts, sent_receipts};
 use super::{client_id, commit, encode, send, Attempt, Framed};
 use crate::operations::friend::{FriendError, FriendHost};
 
@@ -52,8 +52,11 @@ pub(super) async fn attempt(
     }
 
     match send::send_once(host, to, &body).await {
-        Ok(true) => Attempt::Sent,
-        Ok(false) => {
+        Ok(Some(route)) => {
+            sent_receipts::record(host, to, &route, &body);
+            Attempt::Sent
+        }
+        Ok(None) => {
             tracing::info!(%peer, receipt_id = %id, ?kind, "DM receipt deferred: no usable route");
             Attempt::Deferred
         }
