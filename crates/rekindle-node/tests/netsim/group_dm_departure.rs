@@ -16,13 +16,13 @@ use crate::harness::{eventually, start, SimNode};
 use crate::pair::{key, LIMIT};
 
 #[derive(Clone, Copy)]
-enum Departure {
+pub(crate) enum Departure {
     Leave,
     Decline,
 }
 
 impl Departure {
-    fn request(self, group_id: String) -> GroupDmRequest {
+    pub(crate) fn request(self, group_id: String) -> GroupDmRequest {
         match self {
             Self::Leave => GroupDmRequest::Leave { group_id },
             Self::Decline => GroupDmRequest::Decline { group_id },
@@ -44,18 +44,18 @@ impl Departure {
     }
 }
 
-async fn pending(node: &SimNode, gid: &str) -> bool {
+pub(crate) async fn pending(node: &SimNode, gid: &str) -> bool {
     view(node, gid).await.is_some_and(|v| v.pending)
 }
 
-async fn accept(node: &SimNode, gid: &str) {
+pub(crate) async fn accept(node: &SimNode, gid: &str) {
     node.ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
         group_id: gid.to_owned(),
     }))
     .await;
 }
 
-async fn setup(kind: Departure) -> (Netsim, Vec<SimNode>, String) {
+pub(crate) async fn setup(kind: Departure) -> (Netsim, Vec<SimNode>, String) {
     let (sim, mut nodes) = start(3, 281).await;
     // This also establishes Cat and Bea's pairwise session, so both
     // scenarios exercise a ratchet departure over the handshake stream.
@@ -79,7 +79,7 @@ async fn setup(kind: Departure) -> (Netsim, Vec<SimNode>, String) {
     (sim, nodes, gid)
 }
 
-async fn roster_has(node: &SimNode, gid: &str, member: &str) -> bool {
+pub(crate) async fn roster_has(node: &SimNode, gid: &str, member: &str) -> bool {
     view(node, gid)
         .await
         .expect("the remaining member still holds the room")
@@ -88,7 +88,7 @@ async fn roster_has(node: &SimNode, gid: &str, member: &str) -> bool {
         .any(|m| m.key == member)
 }
 
-async fn withdrawn(sim: &Netsim, nodes: &[SimNode], gid: &str) {
+pub(crate) async fn withdrawn(sim: &Netsim, nodes: &[SimNode], gid: &str) {
     let cat = key(&nodes[2]);
     for node in &nodes[..2] {
         assert!(

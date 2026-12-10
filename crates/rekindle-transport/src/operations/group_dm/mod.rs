@@ -30,6 +30,7 @@ pub(crate) use admission::invited_member;
 pub use content::{report_draft, send};
 pub use inbound::apply;
 pub(crate) use inbound::on_stream_record;
+pub use pairwise::end_previous_admission;
 pub(crate) use pairwise::member_profile;
 pub use pairwise::GroupFirstContact;
 pub(crate) use pairwise::{drop_sessions, member_bundle, opens_member_session};

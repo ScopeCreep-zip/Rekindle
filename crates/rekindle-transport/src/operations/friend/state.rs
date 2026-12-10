@@ -248,6 +248,21 @@ pub(crate) async fn forget_session(host: &dyn FriendHost, peer: &str) {
     }
 }
 
+/// End every established session with `peer`, keeping our initiations
+/// they have not answered ([`rekindle_db::ratchet::forget_established`]).
+pub(crate) async fn forget_established(host: &dyn FriendHost, peer: &str) {
+    let (Ok(db), Ok(local), Ok(address)) = (
+        host.db(),
+        host.local_party(),
+        crate::operations::dm::frame::peer_address(peer),
+    ) else {
+        return;
+    };
+    if let Err(e) = rekindle_db::ratchet::forget_established(&db, &local, &address).await {
+        tracing::error!(error = %e, "established session not ended");
+    }
+}
+
 /// Delete a friend's row and their pending request in one transaction,
 /// and wait for it.
 pub(crate) async fn write_forget(host: &dyn FriendHost, public_key: &str) -> bool {

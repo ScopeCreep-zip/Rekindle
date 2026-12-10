@@ -371,6 +371,18 @@ impl GroupDmDeps for HostGroupDm {
             .ctx()
             .publish_event(SubscriptionEvent::GroupDm(event));
     }
+
+    async fn end_previous_admission(
+        &self,
+        group_id: &GroupId,
+        members: &[String],
+        whose: rekindle_dm::AdmissionChanged,
+    ) {
+        rekindle_transport::operations::group_dm::end_previous_admission(
+            &self.host, group_id, members, whose,
+        )
+        .await;
+    }
 }
 
 /// The group-DM adapter, as `FriendHost::group_dm` hands it out.

@@ -18,7 +18,7 @@ use rekindle_types::subscription_events::{GroupDmEvent, GroupDmMember};
 
 use crate::error::DmError;
 use crate::group::{self, group_id_hex, KeyUpdate, Roster};
-use crate::ports::{GroupDmDeps, GroupState, PendingInvite, RendezvousMint};
+use crate::ports::{AdmissionChanged, GroupDmDeps, GroupState, PendingInvite, RendezvousMint};
 use crate::sender_key;
 
 mod grow;
@@ -231,6 +231,11 @@ pub async fn accept<D: GroupDmDeps + ?Sized>(
     let roster = group::verify_invite(&pending.invite, &pending.from)?;
     let me = deps.own_identity();
     let place = group::rendezvous_of(&pending.invite, &me)?;
+    // This admission is new: a pairwise session left with a co-member by
+    // an earlier one (a declined invite's departure, a leave) ends here,
+    // so our first key goes by a fresh first contact.
+    deps.end_previous_admission(group_id, &roster.others(&me), AdmissionChanged::Ours)
+        .await;
     let key = sender_key::mint_first(deps.rng());
     let state = GroupState {
         group_id: *group_id,

@@ -148,6 +148,55 @@ impl SessionRecord {
         self.active.as_ref().is_some_and(|s| s.state.has_received())
     }
 
+    /// This record without every session something of the peer's
+    /// decrypted under (established), keeping our own initiations the peer
+    /// has not answered: a late copy of one of those still lands on a
+    /// session we hold, so the peer's answer to it decrypts. No session is
+    /// active afterwards unless the active one was such an initiation.
+    #[must_use]
+    pub fn without_received(&self) -> Self {
+        let mut record = self.clone();
+        if record
+            .active
+            .as_ref()
+            .is_some_and(|s| s.state.has_received())
+        {
+            record.active = None;
+        }
+        record.inactive.retain(|s| !s.state.has_received());
+        record
+    }
+
+    /// This record without the session whose base key is `base_key`.
+    #[must_use]
+    pub fn without_base_key(&self, base_key: &[u8; 32]) -> Self {
+        let mut record = self.clone();
+        if record
+            .active
+            .as_ref()
+            .is_some_and(|s| s.state.base_key() == base_key)
+        {
+            record.active = None;
+        }
+        record.inactive.retain(|s| s.state.base_key() != base_key);
+        record
+    }
+
+    /// Whether the record holds no session at all.
+    pub fn is_empty(&self) -> bool {
+        self.active.is_none() && self.inactive.is_empty()
+    }
+
+    /// How many sessions the record holds, active and archived.
+    pub fn session_count(&self) -> usize {
+        self.sessions().count()
+    }
+
+    /// The base key of the active session: the PreKeyInit that opened it.
+    pub fn active_base_key(&self) -> Option<&[u8; 32]> {
+        self.active.as_ref().map(|s| s.state.base_key())
+    }
+
     /// Whether a session in this record has `base_key`: a PreKeyInit with
     /// it is for that session ([`Self::receive_known_init`]), known before
     /// its prekeys are looked up (a consumed one-time key no longer exists

@@ -5,8 +5,9 @@
 //! resends that frame once from a fresh slot (B6); and the session ends
 //! when the member is in no group we hold and is not our friend.
 
-use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId};
+use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId, GroupId};
 use rekindle_crypto::signal::PreKeyBundle;
+use rekindle_dm::AdmissionChanged;
 
 use rekindle_types::friend::FriendshipState;
 
@@ -112,9 +113,12 @@ pub(crate) fn opens_member_session(kind: DmTypeId) -> bool {
     rekindle_dm::admission::is_group_kind(kind) && kind.is_first_payload()
 }
 
-/// End the pairwise session with each of `members` who is not our
-/// accepted friend (a friend's 1:1 session stays) and is on no roster of
-/// a group we still hold, after a leave (ours or theirs).
+/// End the established pairwise sessions with each of `members` who is
+/// not our accepted friend (a friend's 1:1 session stays) and is on no
+/// roster of a group we still hold, after a leave (ours or theirs). Our
+/// own unanswered initiations stay: a late copy of one still lands on a
+/// session we hold, so a later admission's answer to it decrypts (defect
+/// 83).
 pub(crate) async fn drop_sessions(host: &dyn FriendHost, members: &[String]) {
     let own = state::own_identity(host).map(|o| o.public_key).ok();
     let held = match host.group_dm() {
@@ -141,7 +145,120 @@ pub(crate) async fn drop_sessions(host: &dyn FriendHost, members: &[String]) {
             continue;
         }
         host.stores().group_first_contacts.lock().remove(member);
-        state::forget_session(host, member).await;
-        tracing::debug!(peer = %member, "pairwise session with a former group member ended");
+        state::forget_established(host, member).await;
+        tracing::debug!(
+            peer_tag = %rekindle_utils::log_scrub::tag(member),
+            "pairwise session with a former group member ended"
+        );
+    }
+}
+
+/// [`rekindle_dm::ports::GroupDmDeps::end_previous_admission`]: a signed
+/// roster changed `members`' admission to `group_id` (or ours, `whose`).
+/// Our queued departure from `group_id` to each is settled: it must not
+/// reach a member of the new admission. With each who is not our accepted
+/// friend and shares no other group we hold, the session a previous
+/// admission left ends, before the new admission is stored: every session
+/// when the admission is ours, only an established one when it is theirs
+/// ([`AdmissionChanged`]). A friend's 1:1 session is never ended, and an
+/// unreadable friend row, group list or session ends nothing.
+pub async fn end_previous_admission(
+    host: &dyn FriendHost,
+    group_id: &GroupId,
+    members: &[String],
+    whose: AdmissionChanged,
+) {
+    let own = state::own_identity(host).map(|o| o.public_key).ok();
+    let Ok(deps) = host.group_dm() else {
+        return;
+    };
+    let held = match deps.groups().await {
+        Ok(groups) => groups,
+        Err(e) => {
+            tracing::warn!(error = %e, "groups unreadable; previous admission's sessions kept");
+            return;
+        }
+    };
+    for member in members {
+        if own.as_deref() == Some(member.as_str()) {
+            continue;
+        }
+        let cancelled =
+            crate::operations::dm::handshake::cancel_rows(host, member, |id, payload| {
+                crate::operations::dm::handshake::departs_from(id, payload, group_id)
+            })
+            .await;
+        if held
+            .iter()
+            .any(|g| g.group_id != *group_id && g.roster.contains(member))
+        {
+            continue;
+        }
+        if matches!(
+            friendship_authoritative(host, member).await,
+            Ok(Some(FriendshipState::Accepted)) | Err(_)
+        ) {
+            continue;
+        }
+        if whose == AdmissionChanged::Theirs && !established_with(host, member).await {
+            continue;
+        }
+        host.stores().group_first_contacts.lock().remove(member);
+        match whose {
+            AdmissionChanged::Ours => state::forget_session(host, member).await,
+            AdmissionChanged::Theirs => state::forget_established(host, member).await,
+        }
+        tracing::info!(
+            peer_tag = %rekindle_utils::log_scrub::tag(member),
+            ours = whose == AdmissionChanged::Ours,
+            cancelled,
+            "pairwise session from a previous group admission ended; awaiting their first contact"
+        );
+    }
+}
+
+/// Whether our active session with `peer` is established (something of
+/// theirs decrypted under it); an unreadable one counts as not.
+async fn established_with(host: &dyn FriendHost, peer: &str) -> bool {
+    let (Ok(db), Ok(local), Ok(address)) = (
+        host.db(),
+        host.local_party(),
+        crate::operations::dm::frame::peer_address(peer),
+    ) else {
+        return false;
+    };
+    rekindle_db::ratchet::is_established(&db, &local.owner(), &address)
+        .await
+        .unwrap_or(false)
+}
+
+/// The session a stale departure's PreKeyInit (`base_key`) opened with
+/// `sender`, ended when `sender` is not our accepted friend; a friend's
+/// session, or one the init did not open, stays. Logged with a tag only.
+pub(crate) async fn forget_stale_departure_session(
+    host: &dyn FriendHost,
+    sender: &str,
+    base_key: [u8; 32],
+) {
+    if matches!(
+        friendship_authoritative(host, sender).await,
+        Ok(Some(FriendshipState::Accepted)) | Err(_)
+    ) {
+        return;
+    }
+    let (Ok(db), Ok(local), Ok(peer)) = (
+        host.db(),
+        host.local_party(),
+        crate::operations::dm::frame::peer_address(sender),
+    ) else {
+        return;
+    };
+    match rekindle_db::ratchet::forget_opened_by(&db, &local, &peer, base_key).await {
+        Ok(true) => tracing::info!(
+            peer_tag = %rekindle_utils::log_scrub::tag(sender),
+            "session a stale group departure opened was ended"
+        ),
+        Ok(false) => {}
+        Err(e) => tracing::warn!(error = %e, "stale departure's session not ended"),
     }
 }

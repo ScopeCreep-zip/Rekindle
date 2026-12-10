@@ -21,6 +21,8 @@ struct Host {
     chains: Mutex<HashMap<(GroupId, String), String>>,
     rendezvous: Mutex<HashMap<GroupId, RendezvousSlot>>,
     events: Mutex<Vec<GroupDmEvent>>,
+    /// Each `end_previous_admission` call: the group and the members.
+    ended: Mutex<Vec<(GroupId, Vec<String>, AdmissionChanged)>>,
 }
 
 /// The creator's minted rendezvous record (decision 67 item 3).
@@ -69,6 +71,7 @@ impl Host {
             chains: Mutex::default(),
             rendezvous: Mutex::default(),
             events: Mutex::default(),
+            ended: Mutex::default(),
         }
     }
     fn id(&self) -> String {
@@ -183,6 +186,22 @@ impl GroupDmDeps for Host {
     }
     fn publish(&self, event: GroupDmEvent) {
         self.events.lock().push(event);
+    }
+    async fn end_previous_admission(
+        &self,
+        group_id: &GroupId,
+        members: &[String],
+        whose: AdmissionChanged,
+    ) {
+        // Ended before the new admission is stored (the port's contract).
+        let group = self.groups.lock().get(group_id).map(|g| g.roster.clone());
+        for m in members {
+            assert!(
+                group.as_ref().is_none_or(|r| r.member(m).is_some()),
+                "ended only co-members"
+            );
+        }
+        self.ended.lock().push((*group_id, members.to_vec(), whose));
     }
 }
 

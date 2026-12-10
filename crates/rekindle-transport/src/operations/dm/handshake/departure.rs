@@ -158,3 +158,86 @@ pub(super) async fn frame_departure(
         Err(e) => Attempt::Wedged(e.to_string()),
     }
 }
+
+/// Settle (as failed) our queued handshake rows to `to` that `stale`
+/// picks: a signed roster gave us, or them, a new admission to a group,
+/// and what we queued under the previous one must not reach them (defect
+/// 83). Sent after the new admission's sessions began, a queued PreKeyInit
+/// opens a session on their side that ours no longer holds, and a queued
+/// ratchet frame or departure was sealed for the session that ended. The
+/// settled count.
+pub(crate) async fn cancel_rows(
+    host: &dyn FriendHost,
+    to: &str,
+    stale: impl Fn(&str, &[u8]) -> bool,
+) -> usize {
+    let Ok(owner) = crate::operations::friend::state::owner(host) else {
+        return 0;
+    };
+    let stream = format!("friend_handshake:{to}");
+    let read_owner = owner.clone();
+    let Ok(rows) =
+        crate::operations::friend::state::db_call!(host, "read the handshake rows", move |conn| {
+            rekindle_db::repo::outbox::stream_rows(conn, &read_owner, &stream)
+        })
+        .await
+    else {
+        return 0;
+    };
+    let stale: Vec<String> = rows
+        .into_iter()
+        .filter(|row| stale(&row.client_id, &row.payload))
+        .map(|row| row.client_id)
+        .collect();
+    if stale.is_empty() {
+        return 0;
+    }
+    let settled = crate::operations::friend::state::db_call!(
+        host,
+        "settle stale handshake rows",
+        move |conn| {
+            let mut settled = 0;
+            for client_id in &stale {
+                if rekindle_db::repo::outbox::settle(
+                    conn,
+                    &owner,
+                    client_id,
+                    rekindle_types::message::SendState::Failed,
+                )? {
+                    settled += 1;
+                }
+            }
+            Ok(settled)
+        }
+    )
+    .await;
+    settled.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "stale handshake rows not settled");
+        0
+    })
+}
+
+/// Whether the handshake row `client_id` with `payload` is a queued
+/// departure (leave or decline) from `group_id`.
+pub(crate) fn departs_from(
+    client_id: &str,
+    payload: &[u8],
+    group_id: &rekindle_codec::capnp_codec::direct::GroupId,
+) -> bool {
+    let Some(kind) = [DmTypeId::GroupDmDecline, DmTypeId::GroupDmLeave]
+        .into_iter()
+        .find(|k| client_id.starts_with(&super::client_prefix(*k)))
+    else {
+        return false;
+    };
+    let Ok(Framed::Departure { body, .. } | Framed::DepartureWire { body, .. }) =
+        serde_json::from_slice::<Framed>(payload)
+    else {
+        return false;
+    };
+    match DirectBody::decode(kind, &body) {
+        Ok(DirectBody::GroupDmDecline(d)) => d.group_id == *group_id,
+        Ok(DirectBody::GroupDmLeave(l)) => l.group_id == *group_id,
+        _ => false,
+    }
+}

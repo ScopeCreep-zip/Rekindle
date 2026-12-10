@@ -52,6 +52,10 @@ pub struct Opened {
     /// Held until our request's accept lands ([`super::held`], plan E2.5i
     /// R2-2): user content from a `PendingOut` peer, opened on its session.
     pub held: bool,
+    /// The base key of the PreKeyInit this message arrived in, which
+    /// opened (or re-delivered into) its session; `None` for a ratchet
+    /// message, a sealed frame or a replayed row.
+    pub init_base_key: Option<[u8; 32]>,
 }
 
 /// Why an inbound frame did not open.
@@ -268,6 +272,7 @@ pub(super) fn open_sealed(
         unprocessed: None,
         nonce: Some(content.nonce),
         held: false,
+        init_base_key: None,
     })
 }
 
@@ -325,7 +330,7 @@ async fn open_ratchet(
         }
         Err(_) => {}
     }
-    recorded(host, sender, sender_hex, type_id, inbound)
+    recorded(host, sender, sender_hex, type_id, inbound, None)
 }
 
 /// An ephemeral ratchet message (`DmTypeId::is_ephemeral`: typing, a call
@@ -378,6 +383,7 @@ async fn open_ephemeral(
         unprocessed: None,
         nonce: None,
         held: false,
+        init_base_key: None,
     })
 }
 
@@ -456,7 +462,14 @@ async fn open_init(
             }
         }
     }
-    recorded(host, sender, sender_hex, init.first_type_id, inbound)
+    recorded(
+        host,
+        sender,
+        sender_hex,
+        init.first_type_id,
+        inbound,
+        Some(init.base_key),
+    )
 }
 
 /// What a failed ratchet step is: our database failing is no judgement
@@ -478,6 +491,7 @@ fn recorded(
     sender_hex: String,
     type_id: DmTypeId,
     inbound: Result<ratchet::Inbound, RatchetError>,
+    opened_by_init: Option<[u8; 32]>,
 ) -> Result<Opened, Dropped> {
     let inbound = match inbound {
         Ok(inbound) => inbound,
@@ -519,6 +533,7 @@ fn recorded(
         unprocessed: Some(inbound.key),
         nonce: None,
         held: false,
+        init_base_key: opened_by_init,
     })
 }
 
@@ -560,6 +575,7 @@ pub(crate) fn replayed(row: &rekindle_db::repo::unprocessed::Unprocessed) -> Opt
         unprocessed: Some(row.key),
         nonce: None,
         held: false,
+        init_base_key: None,
     })
 }
 

@@ -25,6 +25,25 @@ pub struct GroupState {
     pub created_at_ms: u64,
 }
 
+/// Whose admission a signed roster changed, which decides the pairwise
+/// state [`GroupDmDeps::end_previous_admission`] ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdmissionChanged {
+    /// Ours (an invite we accept, or a grow naming us at a new
+    /// generation): every session with them ends, our own unanswered
+    /// init included, and our next frame opens a fresh one from their
+    /// prekeys. Frames after an init go as ratchet frames, so an init of
+    /// ours the peer already consumed and erased (with a departure)
+    /// would otherwise carry them into a session they no longer hold.
+    Ours,
+    /// Theirs (a grow re-admitting them): only an established session
+    /// ends, one something of theirs decrypted under, since their fresh
+    /// init would be refused over it (ruling Q1). Our unanswered init is
+    /// kept: their init is accepted over it, and a late copy of ours that
+    /// reaches them still lands on a session we hold.
+    Theirs,
+}
+
 /// An invite we verified and have not answered yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingInvite {
@@ -175,4 +194,19 @@ pub trait GroupDmDeps: Send + Sync {
 
     /// Publish a lifecycle event on the event bus.
     fn publish(&self, event: GroupDmEvent);
+
+    /// End the pairwise state a previous admission left between us and
+    /// each of `members`, co-members of `group_id` whose admission (or
+    /// ours, per `whose`) a signed roster has just changed, with each who
+    /// is not our friend and shares no other group we hold. Called under
+    /// [`Self::membership_gate`], before the new admission is stored, so
+    /// no session the new admission opens is ended by it. A friend's 1:1
+    /// session is never touched. See [`AdmissionChanged`] for which
+    /// sessions end.
+    async fn end_previous_admission(
+        &self,
+        group_id: &GroupId,
+        members: &[String],
+        whose: AdmissionChanged,
+    );
 }

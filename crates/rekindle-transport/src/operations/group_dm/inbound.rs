@@ -34,7 +34,13 @@ pub(crate) async fn on_stream_record(
 /// `GroupContent` pairwise is a member's hint (or typing,
 /// [`super::receive::on_hint`]); a member's key, once held, watches and
 /// diffs their chain (an entry at that epoch may be waiting for it).
-pub async fn apply(host: &dyn FriendHost, sender: &str, body: &DirectBody) -> bool {
+/// `opened_by_init`: the base key of the PreKeyInit it arrived in.
+pub async fn apply(
+    host: &dyn FriendHost,
+    sender: &str,
+    body: &DirectBody,
+    opened_by_init: Option<[u8; 32]>,
+) -> bool {
     if let DirectBody::GroupContent(content) = body {
         return super::receive::on_hint(host, sender, content).await;
     }
@@ -65,6 +71,18 @@ pub async fn apply(host: &dyn FriendHost, sender: &str, body: &DirectBody) -> bo
         // The leaver is off the roster: their session ends unless they
         // are our friend or share another group with us.
         super::pairwise::drop_sessions(host, &[sender.to_string()]).await;
+    }
+    // A departure that removed no one (its admission already ended, or a
+    // group we do not hold) and opened a session with its init leaves no
+    // session behind from a member who is not our friend: their new
+    // admission's first contact must find none (ruling Q1).
+    if let (Ok(None), Some(base_key)) = (&reply, opened_by_init) {
+        if matches!(
+            body,
+            DirectBody::GroupDmLeave(_) | DirectBody::GroupDmDecline(_)
+        ) {
+            super::pairwise::forget_stale_departure_session(host, sender, base_key).await;
+        }
     }
     match reply {
         Ok(None) => {

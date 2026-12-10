@@ -198,3 +198,108 @@ async fn a_newcomer_takes_the_lowest_free_rendezvous_row() {
         .expect("grow");
     assert_eq!(frame_for(&regrown.invites, &eve.id()).slot, 1);
 }
+
+/// An ordinary grow (Dan added) ends no pairwise state between the
+/// members it keeps: Bea and Cy end nothing, and Dan's accept, a new
+/// admission, ends only what an earlier one of his left.
+#[tokio::test]
+async fn an_ordinary_grow_ends_nothing_between_the_members_it_keeps() {
+    let (_ann, bea, cy, dan, gid, _grown) = four().await;
+    // Each one's own first accept, in the room of three, is all they ended.
+    for h in [&bea, &cy] {
+        assert_eq!(h.ended.lock().len(), 1, "only their own first accept");
+    }
+    let ended = dan.ended.lock().clone();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0].0, gid);
+    assert_eq!(ended[0].2, AdmissionChanged::Ours, "his own accept");
+    assert!(!ended[0].1.contains(&dan.id()));
+}
+
+/// Cy leaves; only Ann applies it before re-inviting her (a new
+/// membership generation). Bea, still holding Cy's old admission (order
+/// B: the grow before the departure), applies the grow as a re-admission:
+/// she ends her pairwise state with Cy before storing it, and her rotated
+/// key does not go to Cy over that state (Cy gets it from Bea's join
+/// reply). Cy's accept ends what her earlier admission left with every
+/// co-member. The late departure is refused by its generation.
+#[tokio::test]
+async fn a_member_held_at_an_older_generation_is_re_admitted_and_its_state_ended() {
+    let (ann, bea, cy, gid) = three().await;
+    bea.ended.lock().clear();
+    cy.ended.lock().clear();
+    let left = leave(&cy, &gid).await.expect("leave");
+    on_member_left(&ann, &cy.id(), &left.frame)
+        .await
+        .expect("left")
+        .expect("matching generation");
+    let grown = grow_with(&ann, &gid, vec![member_of(&cy.key)])
+        .await
+        .expect("re-invite");
+    assert_eq!(recipients(&grown.invites), vec![cy.id()]);
+    let old = bea.groups.lock()[&gid].roster.member(&cy.id()).cloned();
+    let out = on_roster_grow(&bea, &ann.id(), &frame_for(&grown.grows, &bea.id()))
+        .await
+        .expect("a re-admission applies")
+        .expect("a rotation");
+    assert_eq!(
+        *bea.ended.lock(),
+        vec![(gid, vec![cy.id()], AdmissionChanged::Theirs)]
+    );
+    assert!(!out.to.contains(&cy.id()), "not over the ended state");
+    assert!(
+        bea.latest_sender_key(&gid, &cy.id())
+            .await
+            .expect("read")
+            .is_none(),
+        "the ended admission's key goes with it"
+    );
+    let now = bea.groups.lock()[&gid].roster.member(&cy.id()).cloned();
+    assert_ne!(
+        now.map(|m| m.membership_generation),
+        old.map(|m| m.membership_generation)
+    );
+    on_invite(&cy, &ann.id(), frame_for(&grown.invites, &cy.id()))
+        .await
+        .expect("invite");
+    accept(&cy, &gid, &cy.chain()).await.expect("accept");
+    let ended = cy.ended.lock().clone();
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0].2, AdmissionChanged::Ours);
+    let mut others = ended[0].1.clone();
+    others.sort();
+    let mut want = vec![ann.id(), bea.id()];
+    want.sort();
+    assert_eq!(others, want);
+    // The departure of the ended admission is refused by its generation.
+    assert_eq!(
+        on_member_left(&bea, &cy.id(), &left.frame)
+            .await
+            .expect("stale"),
+        None
+    );
+    assert!(bea.groups.lock()[&gid].roster.contains(&cy.id()));
+}
+
+/// A held member the grow omits still refuses it (the leave-against-grow
+/// order, owed as its own defect), and ends nothing.
+#[tokio::test]
+async fn a_grow_omitting_a_held_member_is_refused_and_ends_nothing() {
+    let (ann, bea, cy, gid) = three().await;
+    bea.ended.lock().clear();
+    let left = leave(&cy, &gid).await.expect("leave");
+    on_member_left(&ann, &cy.id(), &left.frame)
+        .await
+        .expect("left")
+        .expect("matching generation");
+    let dan = Host::new(4);
+    let grown = grow_with(&ann, &gid, vec![member_of(&dan.key)])
+        .await
+        .expect("grow");
+    assert!(
+        on_roster_grow(&bea, &ann.id(), &frame_for(&grown.grows, &bea.id()))
+            .await
+            .is_err()
+    );
+    assert!(bea.ended.lock().is_empty());
+}
