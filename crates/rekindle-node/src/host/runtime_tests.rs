@@ -89,6 +89,8 @@ mod skin_serve;
 #[cfg(unix)]
 #[path = "skin_trial_tests.rs"]
 mod skin_trial;
+#[path = "teardown_events_tests.rs"]
+mod teardown_events;
 #[cfg(all(feature = "webdriver-test", debug_assertions))]
 #[path = "webdriver_tests.rs"]
 mod webdriver_tests;
