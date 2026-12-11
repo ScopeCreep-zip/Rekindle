@@ -186,3 +186,7 @@ fn replace_record(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "forget_tests.rs"]
+mod tests;

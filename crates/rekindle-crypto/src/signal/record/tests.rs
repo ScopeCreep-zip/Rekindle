@@ -429,3 +429,56 @@ fn a_session_is_established_once_it_has_received() {
     receive(&mut alice_record, &pong).unwrap();
     assert!(alice_record.is_established());
 }
+
+/// `without_received` keeps exactly the sessions nothing has decrypted
+/// under: our own initiation the peer has not answered, never one they
+/// answered (defect 83's `forget_established`).
+#[test]
+fn without_received_keeps_only_unanswered_initiations() {
+    let bob = BobKeys::new();
+    let alice = Identity::generate();
+    let (mut a, mut b, _) = establish(&alice, &bob, &bob.bundle(false));
+    assert_eq!(a.without_received().session_count(), 1, "unanswered: kept");
+    assert!(b.without_received().is_empty(), "the responder received");
+    round_trip(&mut a, &mut b);
+    assert!(a.without_received().is_empty(), "answered: ended");
+
+    let (fresh, _) = a
+        .initiate(
+            &alice,
+            &bob.bundle(false),
+            b"again",
+            AD,
+            NOW,
+            &TestRandom::new(2),
+        )
+        .unwrap();
+    assert_eq!(fresh.session_count(), 2);
+    let kept = fresh.without_received();
+    assert_eq!(kept.session_count(), 1);
+    assert_eq!(kept.active_base_key(), fresh.active_base_key());
+}
+
+/// `without_base_key` drops the one session that init opened, active or
+/// archived, and nothing else (defect 83's `forget_opened_by`).
+#[test]
+fn without_base_key_drops_only_that_inits_session() {
+    let bob = BobKeys::new();
+    let alice = Identity::generate();
+    let (_, b, init) = establish(&alice, &bob, &bob.bundle(false));
+    assert!(b.without_base_key(&init.base_key).is_empty());
+    assert_eq!(b.without_base_key(&[9; 32]).session_count(), 1);
+
+    let rng = TestRandom::new(3);
+    let (_, second) = SessionRecord::new(bob.identity.public_key_bytes())
+        .initiate(&alice, &bob.bundle(false), b"second", AD, NOW, &rng)
+        .unwrap();
+    let (both, _) = accept(&b, &bob, &second).unwrap();
+    assert_eq!(both.session_count(), 2);
+    let archived_gone = both.without_base_key(&init.base_key);
+    assert_eq!(archived_gone.session_count(), 1);
+    assert_eq!(archived_gone.active_base_key(), Some(&second.base_key));
+    let active_gone = both.without_base_key(&second.base_key);
+    assert_eq!(active_gone.session_count(), 1);
+    assert_eq!(active_gone.active_base_key(), None);
+}
