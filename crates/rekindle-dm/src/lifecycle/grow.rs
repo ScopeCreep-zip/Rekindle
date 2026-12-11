@@ -245,7 +245,7 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
         (readmitted.clone(), AdmissionChanged::Theirs)
     };
     if !ended.is_empty() {
-        deps.end_previous_admission(&gid, &ended, whose).await;
+        deps.end_previous_admission(&gid, from, &ended, whose).await;
     }
     // The keys a re-admitted member sent under the admission that ended go
     // with it, as a departure's do (`remove_from`): their next key is a

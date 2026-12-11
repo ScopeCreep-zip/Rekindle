@@ -203,9 +203,12 @@ pub trait GroupDmDeps: Send + Sync {
     /// no session the new admission opens is ended by it. A friend's 1:1
     /// session is never touched. See [`AdmissionChanged`] for which
     /// sessions end.
+    /// `creator` signed the roster: only our departure from `group_id`
+    /// that creator's roster held is cancelled by it.
     async fn end_previous_admission(
         &self,
         group_id: &GroupId,
+        creator: &str,
         members: &[String],
         whose: AdmissionChanged,
     );

@@ -402,6 +402,7 @@ pub async fn attempt(
             body,
             profile_record_key,
             retried,
+            creator,
         } => {
             return departure::frame_departure(
                 host,
@@ -410,6 +411,7 @@ pub async fn attempt(
                 body,
                 profile_record_key,
                 *retried,
+                creator,
             )
             .await;
         }

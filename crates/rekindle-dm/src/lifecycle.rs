@@ -217,6 +217,7 @@ pub async fn on_invite<D: GroupDmDeps + ?Sized>(
     // key at accept goes by a fresh first contact.
     deps.end_previous_admission(
         &invite.group_id,
+        from,
         &roster.others(&me),
         AdmissionChanged::Ours,
     )

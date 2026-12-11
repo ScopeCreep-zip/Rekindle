@@ -190,6 +190,7 @@ impl GroupDmDeps for Host {
     async fn end_previous_admission(
         &self,
         group_id: &GroupId,
+        _creator: &str,
         members: &[String],
         whose: AdmissionChanged,
     ) {

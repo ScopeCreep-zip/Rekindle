@@ -165,6 +165,7 @@ pub(crate) async fn drop_sessions(host: &dyn FriendHost, members: &[String]) {
 pub async fn end_previous_admission(
     host: &dyn FriendHost,
     group_id: &GroupId,
+    creator: &str,
     members: &[String],
     whose: AdmissionChanged,
 ) {
@@ -185,7 +186,7 @@ pub async fn end_previous_admission(
         }
         let cancelled =
             crate::operations::dm::handshake::cancel_rows(host, member, |id, payload| {
-                crate::operations::dm::handshake::departs_from(id, payload, group_id)
+                crate::operations::dm::handshake::departs_from(id, payload, group_id, creator)
             })
             .await;
         if held
@@ -290,10 +291,10 @@ pub(crate) async fn forget_stale_departure_session(
 /// every marked peer at start ([`sweep_former_member_sessions`]). An
 /// unreadable store ends nothing.
 pub async fn end_former_member_sessions(host: &dyn FriendHost, peer: &str) {
-    let (Ok(deps), Ok(db), Ok(local)) = (host.group_dm(), host.db(), host.local_party()) else {
-        return;
-    };
-    let Ok(identity) = crate::operations::dm::frame::peer_address(peer) else {
+    // The owner's key from the session, not `local_party`: forking the
+    // Host's random source here would shift every later draw of a seeded
+    // Host for a check that draws nothing.
+    let (Ok(deps), Ok(db), Ok(owner)) = (host.group_dm(), host.db(), state::owner(host)) else {
         return;
     };
     let named = peer.to_owned();
@@ -305,9 +306,7 @@ pub async fn end_former_member_sessions(host: &dyn FriendHost, peer: &str) {
         )
     });
     let _membership = deps.membership_gate().lock().await;
-    match rekindle_db::ratchet::forget_unshared(&db, &local.owner(), &identity.identity, lists_peer)
-        .await
-    {
+    match rekindle_db::ratchet::forget_unshared(&db, owner, peer.to_owned(), lists_peer).await {
         Ok(true) => {
             host.stores().group_first_contacts.lock().remove(peer);
             tracing::info!(

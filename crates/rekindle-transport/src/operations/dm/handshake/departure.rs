@@ -18,6 +18,7 @@ pub(super) async fn attempt_receipted(
         body,
         profile_record_key,
         retried,
+        creator,
         ..
     } = framed
     else {
@@ -41,6 +42,7 @@ pub(super) async fn attempt_receipted(
                 body.clone(),
                 profile_record_key.clone(),
                 true,
+                creator,
             )
             .await
             {
@@ -63,6 +65,7 @@ pub(crate) async fn enqueue_departure(
     host: &dyn FriendHost,
     member: GroupDmRosterMember,
     body: &DirectBody,
+    creator: &str,
 ) -> Result<String, FriendError> {
     if let Some(id) = friend_control::to_chain(host, &member.identity, body).await? {
         return Ok(id);
@@ -77,11 +80,21 @@ pub(crate) async fn enqueue_departure(
             encoded,
             member.profile_record_key,
             false,
+            creator,
         )
         .await;
     };
     let established = matches!(&frame.body, FrameBody::Ratchet(_));
-    let id = queue_wire(host, to, &frame, encoded, member.profile_record_key, false).await?;
+    let id = queue_wire(
+        host,
+        to,
+        &frame,
+        encoded,
+        member.profile_record_key,
+        false,
+        creator,
+    )
+    .await?;
     if established {
         crate::operations::group_dm::drop_sessions(host, &[member.identity]).await;
     }
@@ -95,6 +108,7 @@ async fn queue_wire(
     body: Vec<u8>,
     profile_record_key: String,
     retried: bool,
+    creator: &str,
 ) -> Result<String, FriendError> {
     let kind = match &frame.body {
         FrameBody::PreKeyInit(init) => init.first_type_id,
@@ -105,6 +119,7 @@ async fn queue_wire(
         body,
         profile_record_key,
         retried,
+        creator: creator.to_owned(),
     })?;
     commit(host, to, client_id(host, kind), payload).await
 }
@@ -116,12 +131,14 @@ async fn queue(
     body: Vec<u8>,
     profile_record_key: String,
     retried: bool,
+    creator: &str,
 ) -> Result<String, FriendError> {
     let payload = encode(&Framed::Departure {
         type_id: kind.as_u16(),
         body,
         profile_record_key,
         retried,
+        creator: creator.to_owned(),
     })?;
     commit(host, to, client_id(host, kind), payload).await
 }
@@ -133,6 +150,7 @@ pub(super) async fn frame_departure(
     body: &[u8],
     profile: &str,
     retried: bool,
+    creator: &str,
 ) -> Attempt {
     let Some(kind) = DmTypeId::from_u16(type_id) else {
         return Attempt::Wedged(format!("typeId {type_id:#06x}"));
@@ -149,7 +167,16 @@ pub(super) async fn frame_departure(
             Some(profile),
         )
         .await?;
-        queue_wire(host, to, &frame, body.to_vec(), profile.to_owned(), retried).await?;
+        queue_wire(
+            host,
+            to,
+            &frame,
+            body.to_vec(),
+            profile.to_owned(),
+            retried,
+            creator,
+        )
+        .await?;
         Ok::<_, FriendError>(())
     };
     match framed.await {
@@ -218,11 +245,14 @@ pub(crate) async fn cancel_rows(
 }
 
 /// Whether the handshake row `client_id` with `payload` is a queued
-/// departure (leave or decline) from `group_id`.
+/// departure (leave or decline) from `group_id` as `creator` made it: a
+/// group id alone is not proof, since anyone who knows a left group's id
+/// can sign an invite naming it (review of #124, finding 4).
 pub(crate) fn departs_from(
     client_id: &str,
     payload: &[u8],
     group_id: &rekindle_codec::capnp_codec::direct::GroupId,
+    creator: &str,
 ) -> bool {
     let Some(kind) = [DmTypeId::GroupDmDecline, DmTypeId::GroupDmLeave]
         .into_iter()
@@ -230,11 +260,24 @@ pub(crate) fn departs_from(
     else {
         return false;
     };
-    let Ok(Framed::Departure { body, .. } | Framed::DepartureWire { body, .. }) =
-        serde_json::from_slice::<Framed>(payload)
+    let Ok(
+        Framed::Departure {
+            body,
+            creator: made_by,
+            ..
+        }
+        | Framed::DepartureWire {
+            body,
+            creator: made_by,
+            ..
+        },
+    ) = serde_json::from_slice::<Framed>(payload)
     else {
         return false;
     };
+    if made_by != creator {
+        return false;
+    }
     match DirectBody::decode(kind, &body) {
         Ok(DirectBody::GroupDmDecline(d)) => d.group_id == *group_id,
         Ok(DirectBody::GroupDmLeave(l)) => l.group_id == *group_id,

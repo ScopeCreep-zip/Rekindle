@@ -385,11 +385,12 @@ impl GroupDmDeps for HostGroupDm {
     async fn end_previous_admission(
         &self,
         group_id: &GroupId,
+        creator: &str,
         members: &[String],
         whose: rekindle_dm::AdmissionChanged,
     ) {
         rekindle_transport::operations::group_dm::end_previous_admission(
-            &self.host, group_id, members, whose,
+            &self.host, group_id, creator, members, whose,
         )
         .await;
     }

@@ -48,13 +48,14 @@ pub async fn forget(db: &Db, owner: &[u8; 32], peer: &[u8; 32]) -> Result<(), Ra
 ///
 /// # Errors
 /// The database refused.
+/// `owner` and `peer` are identity keys as hex text: no `LocalParty`
+/// (whose random source each use forks) is needed to read and delete.
 pub async fn forget_unshared(
     db: &Db,
-    owner: &[u8; 32],
-    peer: &[u8; 32],
+    owner: String,
+    peer: String,
     lists_peer: Box<dyn Fn(&[u8]) -> bool + Send>,
 ) -> Result<bool, RatchetError> {
-    let (owner, peer) = (identity_text(owner), identity_text(peer));
     in_transaction(db, move |conn| {
         let shared: bool = conn.query_row(
             "SELECT NOT EXISTS (SELECT 1 FROM group_dm_peers WHERE owner_key = ?1 AND peer = ?2) \
