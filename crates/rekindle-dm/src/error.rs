@@ -28,6 +28,12 @@ pub enum DmError {
     /// consumed unapplied (defect 83).
     #[error("a key frame of {0} for an admission the roster ended")]
     AdmissionEnded(String),
+    /// A creator's invite for an admission of ours we ended (declined,
+    /// left, re-admitted past), or no newer than the invite we hold: a late
+    /// copy (an outbox re-send of an unacknowledged one), consumed unstored
+    /// (#124 run 10).
+    #[error("an invite older than the admission we hold or ended")]
+    StaleInvite,
     /// We hold no such group (or no such pending invite).
     #[error("unknown group {0}")]
     UnknownGroup(String),

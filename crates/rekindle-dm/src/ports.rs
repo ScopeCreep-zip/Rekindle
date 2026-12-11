@@ -183,6 +183,23 @@ pub trait GroupDmDeps: Send + Sync {
         generation: [u8; 16],
     ) -> Result<(), DmError>;
 
+    /// Record our own admission `generation` to `group_id` as ended by us
+    /// (a decline, a leave, a grow that re-admitted us), kept apart from the
+    /// group so it outlives a leave, for a bounded time and naming no group
+    /// (#124): a later copy of an invite or key frame for it is consumed.
+    async fn end_own_admission(
+        &self,
+        group_id: &GroupId,
+        generation: [u8; 16],
+    ) -> Result<(), DmError>;
+
+    /// Whether our own admission `generation` to `group_id` is one we ended.
+    async fn own_admission_ended(
+        &self,
+        group_id: &GroupId,
+        generation: [u8; 16],
+    ) -> Result<bool, DmError>;
+
     /// Every generation of `member` in `group_id` recorded as ended.
     async fn ended_admissions(
         &self,

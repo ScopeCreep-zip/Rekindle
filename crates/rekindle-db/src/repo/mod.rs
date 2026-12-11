@@ -34,6 +34,7 @@ pub mod governance_partial;
 pub mod group_dm_ended_admissions;
 pub mod group_dm_invites;
 pub mod group_dm_messages;
+pub mod group_dm_own_ended;
 pub mod group_dm_peers;
 pub mod group_dm_rendezvous;
 pub mod group_dms;

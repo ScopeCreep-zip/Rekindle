@@ -248,6 +248,10 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
         deps.end_previous_admission(&gid, from, &ended, whose)
             .await?;
     }
+    if ours {
+        deps.end_own_admission(&gid, super::generation_of(&group.roster, &me)?)
+            .await?;
+    }
     // The keys a re-admitted member sent under the admission that ended go
     // with it, as a departure's do (`remove_from`): their next key is a
     // join, answered with ours, since our rotation here skips them.

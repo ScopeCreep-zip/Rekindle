@@ -421,10 +421,14 @@ async fn a_forged_invite_naming_a_left_room_keeps_the_queued_leave() {
         profile_record_key: format!("VLD0:{}", "p".repeat(43)),
         display_name: "member".to_owned(),
     };
+    // Cat at an admission she never held: one naming the admission she
+    // left is consumed before anything (#124 run 10), whoever signed it.
+    let mut fresh = member(cat.clone());
+    fresh.membership_generation = [9; 16];
     let roster = rekindle_dm::Roster::new(vec![
         member(forger.public_key_hex()),
         member(bea.clone()),
-        member(cat.clone()),
+        fresh,
     ])
     .expect("a roster");
     let id = parse_group_id(&gid).expect("a group id");

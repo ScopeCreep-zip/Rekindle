@@ -289,7 +289,7 @@ pub const SCHEMA: &str = include_str!("../schema/001_init.sql");
 /// 171: 169 and 170 together.
 /// 172 (stock Veilid): retire persisted receive routes from before the
 /// app reserved three hops and Veilid's pool moved to two and four.
-pub const SCHEMA_VERSION: i64 = 175;
+pub const SCHEMA_VERSION: i64 = 176;
 
 /// Opening the database failed.
 #[derive(Debug, thiserror::Error)]

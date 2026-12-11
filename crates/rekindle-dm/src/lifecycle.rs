@@ -212,6 +212,25 @@ pub async fn on_invite<D: GroupDmDeps + ?Sized>(
     if deps.group(&invite.group_id).await?.is_some() {
         return Err(DmError::AlreadyMember(group_id_hex(&invite.group_id)));
     }
+    // A late copy is consumed before it ends anything (#124 run 10): one
+    // for an admission of ours we ended (the creator's outbox re-sends an
+    // invite whose ack was lost, after we declined it), or one no newer
+    // than the invite we hold. The creator's key epoch, signed into every
+    // invite, moves up on each grow and removal, so a later invite of the
+    // same creator always carries a higher one; the random generations
+    // need no order.
+    if deps
+        .own_admission_ended(&invite.group_id, generation_of(&roster, &me)?)
+        .await?
+    {
+        return Err(DmError::StaleInvite);
+    }
+    let held = deps.invites().await?;
+    if held.iter().any(|p| {
+        p.invite.group_id == invite.group_id && p.from == from && p.invite.epoch >= invite.epoch
+    }) {
+        return Err(DmError::StaleInvite);
+    }
     // This invite is a new admission: a pairwise session an earlier one
     // left with a co-member (a declined invite's departure, a leave) ends
     // here, before anything of this one can arrive (a group frame from a
@@ -311,6 +330,8 @@ pub async fn decline<D: GroupDmDeps + ?Sized>(
         .find(|m| m.identity == me)
         .ok_or_else(|| DmError::NotOnRoster(me.clone()))?
         .membership_generation;
+    deps.end_own_admission(group_id, membership_generation)
+        .await?;
     Ok(Outbound {
         frame: GroupDmDecline {
             group_id: *group_id,
@@ -342,6 +363,8 @@ pub async fn leave<D: GroupDmDeps + ?Sized>(
         .member(&me)
         .ok_or_else(|| DmError::NotOnRoster(me.clone()))?
         .membership_generation;
+    deps.end_own_admission(group_id, membership_generation)
+        .await?;
     deps.delete_group(group_id).await?;
     deps.publish(GroupDmEvent::Left {
         group_id: group_id_hex(group_id),

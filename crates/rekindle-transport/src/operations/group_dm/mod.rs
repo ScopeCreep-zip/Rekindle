@@ -58,7 +58,8 @@ pub(crate) fn friend_error(e: &DmError) -> FriendError {
         DmError::AlreadyMember(_)
         | DmError::StaleEpoch { .. }
         | DmError::ConflictingKey(_)
-        | DmError::AdmissionEnded(_) => FriendError::Conflict(e.to_string()),
+        | DmError::AdmissionEnded(_)
+        | DmError::StaleInvite => FriendError::Conflict(e.to_string()),
         DmError::Storage(_) | DmError::Crypto(_) | DmError::EpochExhausted => {
             FriendError::Failed(e.to_string())
         }

@@ -21,6 +21,8 @@ struct Host {
     chains: Mutex<HashMap<(GroupId, String), String>>,
     /// Each member's ended generations per group.
     ended_admissions: Mutex<HashMap<(GroupId, String), Vec<[u8; 16]>>>,
+    /// Our own ended admissions.
+    own_ended: Mutex<Vec<(GroupId, [u8; 16])>>,
     rendezvous: Mutex<HashMap<GroupId, RendezvousSlot>>,
     events: Mutex<Vec<GroupDmEvent>>,
     /// Each `end_previous_admission` call: the group and the members.
@@ -79,6 +81,7 @@ impl Host {
             rendezvous: Mutex::default(),
             events: Mutex::default(),
             ended: Mutex::default(),
+            own_ended: Mutex::default(),
             signers: Mutex::default(),
             teardown_fails: Mutex::default(),
         }
@@ -187,6 +190,20 @@ impl GroupDmDeps for Host {
             list.push(generation);
         }
         Ok(())
+    }
+    async fn end_own_admission(&self, id: &GroupId, generation: [u8; 16]) -> Result<(), DmError> {
+        let mut own = self.own_ended.lock();
+        if !own.contains(&(*id, generation)) {
+            own.push((*id, generation));
+        }
+        Ok(())
+    }
+    async fn own_admission_ended(
+        &self,
+        id: &GroupId,
+        generation: [u8; 16],
+    ) -> Result<bool, DmError> {
+        Ok(self.own_ended.lock().contains(&(*id, generation)))
     }
     async fn ended_admissions(&self, id: &GroupId, m: &str) -> Result<Vec<[u8; 16]>, DmError> {
         Ok(self
@@ -298,6 +315,8 @@ async fn three() -> (Host, Host, Host, GroupId) {
 mod admissions_tests;
 #[path = "grow_tests.rs"]
 mod grow_tests;
+#[path = "invite_order_tests.rs"]
+mod invite_order_tests;
 
 #[tokio::test]
 async fn members_exchange_keys_and_read_each_other() {

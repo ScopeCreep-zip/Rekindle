@@ -130,6 +130,16 @@ pub async fn apply(
             );
             true
         }
+        // A late copy of an invite for an admission of ours we ended, or no
+        // newer than the one we hold, is consumed the same way: acked as any
+        // invite is, so the creator's outbox row clears, and never stored.
+        Err(rekindle_dm::DmError::StaleInvite) => {
+            tracing::debug!(
+                peer_tag = %rekindle_utils::log_scrub::tag(sender),
+                "stale group invite consumed"
+            );
+            true
+        }
         Err(e) => {
             tracing::info!(from = %sender, kind = ?body.type_id(), error = %friend_error(&e),
                 "group frame refused");

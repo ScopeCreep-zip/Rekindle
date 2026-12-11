@@ -9,8 +9,10 @@ pub(crate) mod chain;
 use std::sync::Arc;
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId, GroupDmInvite, GroupId};
+use rekindle_crypto::group::own_ended;
 use rekindle_db::repo::group_dm_ended_admissions;
 use rekindle_db::repo::group_dm_invites::{self, InviteRow};
+use rekindle_db::repo::group_dm_own_ended;
 use rekindle_db::repo::group_dm_rendezvous;
 use rekindle_db::repo::group_dms::{self, GroupDmRow};
 use rekindle_dm::group::group_id_hex;
@@ -322,6 +324,32 @@ impl GroupDmDeps for HostGroupDm {
         let (id, member) = (group_id_hex(group_id), member.to_owned());
         db!(self, "ended admissions", |c, o| {
             group_dm_ended_admissions::of(c, o, &id, &member)
+        })
+        .await
+    }
+
+    async fn end_own_admission(
+        &self,
+        group_id: &GroupId,
+        generation: [u8; 16],
+    ) -> Result<(), DmError> {
+        let digest = own_ended::digest(self.identity.secret_key_bytes(), group_id, &generation);
+        let now = self.host.ctx().clock.now_ms_i64();
+        db!(self, "end our admission", |c, o| {
+            group_dm_own_ended::end(c, o, &digest, now)
+        })
+        .await
+    }
+
+    async fn own_admission_ended(
+        &self,
+        group_id: &GroupId,
+        generation: [u8; 16],
+    ) -> Result<bool, DmError> {
+        let digest = own_ended::digest(self.identity.secret_key_bytes(), group_id, &generation);
+        let now = self.host.ctx().clock.now_ms_i64();
+        db!(self, "our ended admissions", |c, o| {
+            group_dm_own_ended::is_ended(c, o, &digest, now)
         })
         .await
     }
