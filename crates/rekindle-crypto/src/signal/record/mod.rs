@@ -29,6 +29,8 @@ mod policy;
 #[cfg(test)]
 mod proptests;
 #[cfg(test)]
+mod teardown_tests;
+#[cfg(test)]
 mod tests;
 
 use policy::LastAct;
@@ -151,19 +153,39 @@ impl SessionRecord {
     /// This record without every session something of the peer's
     /// decrypted under (established), keeping our own initiations the peer
     /// has not answered: a late copy of one of those still lands on a
-    /// session we hold, so the peer's answer to it decrypts. No session is
-    /// active afterwards unless the active one was such an initiation.
+    /// session we hold, so the peer's answer to it decrypts (defect 83).
+    ///
+    /// When the active session is one that received, and so ends, the
+    /// newest kept initiation that still holds its init's fields becomes
+    /// active again (the archive is newest first): it is what we held
+    /// before a peer's crossing initiation archived it, and every send on it
+    /// carries its init again, so the peer opens it, already holds it, or
+    /// refuses its prekeys and the frame is resent from a fresh bundle (B6).
+    /// Older kept initiations stay archived, still decrypting in place. An
+    /// active session that is our unanswered initiation stays as it is.
+    ///
+    /// Only our own teardown calls this (`rekindle_db::ratchet::
+    /// forget_established`); nothing a peer sends makes an archived session
+    /// active ([`Self::decrypt`] writes the session that decrypts back
+    /// where it is).
     #[must_use]
     pub fn without_received(&self) -> Self {
         let mut record = self.clone();
-        if record
+        let ended = record
             .active
             .as_ref()
-            .is_some_and(|s| s.state.has_received())
-        {
+            .is_some_and(|s| s.state.has_received());
+        if ended {
             record.active = None;
         }
         record.inactive.retain(|s| !s.state.has_received());
+        if ended {
+            if let Some(newest) = record.inactive.iter().position(|s| s.pending.is_some()) {
+                record.active = Some(record.inactive.remove(newest));
+                record.direction_changes = 0;
+                record.last_act = LastAct::Unset;
+            }
+        }
         record
     }
 

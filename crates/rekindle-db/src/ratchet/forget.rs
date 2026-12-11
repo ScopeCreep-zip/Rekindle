@@ -111,7 +111,10 @@ pub async fn forget_opened_by(
 /// may send us a fresh first contact, refused over an established session
 /// (ruling Q1); a late copy of an init of ours that reaches them must
 /// still find our side of it, or their answer dies for want of a session
-/// (defect 83).
+/// (defect 83). When the active session ended, the newest kept initiation
+/// is active again ([`SessionRecord::without_received`]): our next frame to
+/// them rides the session their late copy opens, never a fresh init they
+/// would refuse over it (defect 83, run 6).
 ///
 /// # Errors
 /// The database refused.

@@ -116,9 +116,9 @@ pub(crate) fn opens_member_session(kind: DmTypeId) -> bool {
 /// End the established pairwise sessions with each of `members` who is
 /// not our accepted friend (a friend's 1:1 session stays) and is on no
 /// roster of a group we still hold, after a leave (ours or theirs). Our
-/// own unanswered initiations stay: a late copy of one still lands on a
-/// session we hold, so a later admission's answer to it decrypts (defect
-/// 83).
+/// own unanswered initiations stay, the newest active again: a late copy
+/// of one still lands on a session we hold, so a later admission's answer
+/// to it decrypts, and what we send next rides it (defect 83).
 pub(crate) async fn drop_sessions(host: &dyn FriendHost, members: &[String]) {
     let own = state::own_identity(host).map(|o| o.public_key).ok();
     let held = match host.group_dm() {
