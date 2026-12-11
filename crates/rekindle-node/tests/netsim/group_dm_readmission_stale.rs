@@ -8,29 +8,20 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::{Fault, Netsim};
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
-use crate::group_dm_readmission::{invite, one_room, read_both_ways};
-use crate::group_dm_readmission_order::{generation, session_record};
+use crate::group_dm_readmission::{invite, one_room, read_both_ways, session};
+use crate::group_dm_readmission_order::{first_contact_for, generation, handshake_rows};
 use crate::harness::{eventually, SimNode};
 use crate::pair::{key, LIMIT};
 
 /// The stream seqs of `node`'s queued group first contacts to `peer` for
 /// `gid`, oldest first.
 async fn first_contacts(node: &SimNode, peer: &str, gid: &str) -> Vec<i64> {
-    let host = node.host.friend_host();
-    let db = host.db().expect("the DB");
-    let (stream, gid) = (format!("friend_handshake:{peer}"), gid.to_owned());
-    db.call(move |c| {
-        let mut stmt = c.prepare(
-            "SELECT stream_seq FROM outbox WHERE stream = ?1 AND state = 'queued' \
-               AND json_extract(CAST(payload AS TEXT), '$.kind') = 'groupFirstContact' \
-               AND json_extract(CAST(payload AS TEXT), '$.group_id') = ?2 \
-             ORDER BY stream_seq",
-        )?;
-        let rows = stmt.query_map([stream, gid], |r| r.get(0))?;
-        rows.collect()
-    })
-    .await
-    .expect("the outbox read")
+    handshake_rows(node, peer)
+        .await
+        .iter()
+        .filter(|row| first_contact_for(row, gid))
+        .map(|row| row.stream_seq)
+        .collect()
 }
 
 /// Bea and Cat, not friends, share one room. Bea is away from before
@@ -99,7 +90,8 @@ async fn a_stale_accept_after_the_grow_opens_nothing_and_the_new_one_reads() {
     away_through_the_return(&sim, &nodes, &gid).await;
     // Bea's own accept left her an init toward Cat, never answered (she
     // was cut off): unestablished, so the grow's teardown keeps it.
-    let before = session_record(&nodes[1], &cat).await;
+    let before = session(&nodes[1], &cat).await;
+    assert!(!before.1, "nothing of Cat's decrypted at Bea yet");
     sim.fault(Fault::Heal);
     assert!(
         eventually(&sim, LIMIT * 8, || async {
@@ -108,8 +100,9 @@ async fn a_stale_accept_after_the_grow_opens_nothing_and_the_new_one_reads() {
         .await,
         "J0 reached Bea and was answered as received"
     );
+    // J0 opened, it would be established: its first message decrypted.
     assert_eq!(
-        session_record(&nodes[1], &cat).await,
+        session(&nodes[1], &cat).await,
         before,
         "J0 stored nothing on Bea's side"
     );
@@ -140,8 +133,12 @@ async fn a_stale_accept_after_the_new_one_changes_nothing() {
         first_contacts(&nodes[2], &bea, &gid).await.contains(&j0),
         "J0 is still queued: J came first"
     );
-    let opened = session_record(&nodes[1], &cat).await;
-    assert!(opened.is_some(), "J opened Bea's session");
+    // J crosses Bea's own unanswered init toward Cat; which side wins is
+    // the crossing rule's, and the reads below prove the pair converged.
+    assert!(
+        session(&nodes[1], &cat).await.0,
+        "Bea holds a session with Cat"
+    );
     assert!(
         eventually(&sim, LIMIT * 16, || async {
             first_contacts(&nodes[2], &bea, &gid).await.is_empty()

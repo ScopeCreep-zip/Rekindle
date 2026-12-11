@@ -3,9 +3,11 @@
 //! the co-member, offline while she departed and returned, must still end
 //! up reading her and being read, whichever of the two arrives first.
 
+use rekindle_db::repo::outbox;
 use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
 use rekindle_netsim::{Fault, Netsim, Writes};
 use rekindle_transport::operations::group_dm::parse_group_id;
+use rekindle_types::message::SendState;
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
 use crate::group_dm_readmission::{invite, one_room, read_both_ways, session};
@@ -18,56 +20,44 @@ pub(crate) fn calls_to(sim: &Netsim, to: usize, from: usize) -> usize {
     sim.trace().of(to).filter(|e| *e == entry).count()
 }
 
-/// `node`'s stored session record with `peer`, if any.
-pub(crate) async fn session_record(node: &SimNode, peer: &str) -> Option<Vec<u8>> {
+/// `node`'s handshake rows to `peer` that are still unsettled, through
+/// the outbox repo.
+pub(crate) async fn handshake_rows(node: &SimNode, peer: &str) -> Vec<outbox::Row> {
     let host = node.host.friend_host();
     let db = host.db().expect("the DB");
-    let peer = peer.to_owned();
-    db.call(move |c| {
-        c.query_row(
-            "SELECT (SELECT record FROM ratchet_sessions WHERE peer_identity = ?1)",
-            [peer],
-            |r| r.get(0),
-        )
-    })
-    .await
-    .expect("the session read")
+    let (owner, stream) = (key(node), format!("friend_handshake:{peer}"));
+    db.call(move |c| outbox::prefix_rows(c, &owner, &stream))
+        .await
+        .expect("the outbox read")
+}
+
+/// Whether `row` is a queued group first contact for `gid`.
+pub(crate) fn first_contact_for(row: &outbox::Row, gid: &str) -> bool {
+    let payload: serde_json::Value =
+        serde_json::from_slice(&row.payload).expect("a handshake payload");
+    row.state == SendState::Queued
+        && payload["kind"] == "groupFirstContact"
+        && payload["group_id"] == gid
 }
 
 /// The attempts of `node`'s queued group first contact to `peer` for
 /// `gid` (a member's accept, once its departures were cancelled), if one
 /// is queued.
-pub(crate) async fn accept_row(node: &SimNode, peer: &str, gid: &str) -> Option<i64> {
-    let host = node.host.friend_host();
-    let db = host.db().expect("the DB");
-    let (stream, gid) = (format!("friend_handshake:{peer}"), gid.to_owned());
-    db.call(move |c| {
-        c.query_row(
-            "SELECT (SELECT attempts FROM outbox WHERE stream = ?1 AND state = 'queued' \
-               AND json_extract(CAST(payload AS TEXT), '$.kind') = 'groupFirstContact' \
-               AND json_extract(CAST(payload AS TEXT), '$.group_id') = ?2)",
-            [stream, gid],
-            |r| r.get(0),
-        )
-    })
-    .await
-    .expect("the outbox read")
+pub(crate) async fn accept_row(node: &SimNode, peer: &str, gid: &str) -> Option<u32> {
+    handshake_rows(node, peer)
+        .await
+        .iter()
+        .find(|row| first_contact_for(row, gid))
+        .map(|row| row.attempts)
 }
 
 /// How many of `node`'s handshake rows to `peer` are queued.
-pub(crate) async fn queued_to(node: &SimNode, peer: &str) -> i64 {
-    let host = node.host.friend_host();
-    let db = host.db().expect("the DB");
-    let stream = format!("friend_handshake:{peer}");
-    db.call(move |c| {
-        c.query_row(
-            "SELECT count(*) FROM outbox WHERE stream = ?1 AND state = 'queued'",
-            [stream],
-            |r| r.get(0),
-        )
-    })
-    .await
-    .expect("the outbox read")
+pub(crate) async fn queued_to(node: &SimNode, peer: &str) -> usize {
+    handshake_rows(node, peer)
+        .await
+        .iter()
+        .filter(|row| row.state == SendState::Queued)
+        .count()
 }
 
 /// `member`'s admission generation in `node`'s held roster of `gid`.
@@ -121,7 +111,7 @@ async fn accept_before_grow(kind: Departure, sim: &Netsim, nodes: &[SimNode], gi
     });
     // Cat's frames reach Bea (her accept among them) while Ann's cannot.
     let bea = key(&nodes[1]);
-    let (calls, record) = (calls_to(sim, 1, 2), session_record(&nodes[1], &cat).await);
+    let (calls, held) = (calls_to(sim, 1, 2), session(&nodes[1], &cat).await);
     let attempts = accept_row(&nodes[2], &bea, gid)
         .await
         .expect("Cat's accept to Bea is queued");
@@ -147,9 +137,9 @@ async fn accept_before_grow(kind: Departure, sim: &Netsim, nodes: &[SimNode], gi
         "Cat's accept to Bea was attempted and waits"
     );
     assert_eq!(
-        session_record(&nodes[1], &cat).await,
-        record,
-        "the deferred accept stored nothing"
+        session(&nodes[1], &cat).await,
+        held,
+        "the deferred accept stored nothing: Bea's session with Cat is as it was"
     );
     sim.fault(Fault::Heal);
     sim.fault(Fault::DropFrom {
@@ -262,19 +252,13 @@ async fn a_departure_from_another_room_keeps_the_shared_rooms_session() {
 }
 
 /// `node`'s cursor on `writer`'s DM chain: the highest seq it applied.
-async fn dm_cursor(node: &SimNode, writer: &str) -> i64 {
+async fn dm_cursor(node: &SimNode, writer: &str) -> u64 {
     let host = node.host.friend_host();
     let db = host.db().expect("the DB");
-    let writer = writer.to_owned();
-    db.call(move |c| {
-        c.query_row(
-            "SELECT coalesce(max(seq), 0) FROM stream_cursors WHERE stream = 'dm' AND writer = ?1",
-            [writer],
-            |r| r.get(0),
-        )
-    })
-    .await
-    .expect("the cursor read")
+    let (owner, writer) = (key(node), writer.to_owned());
+    db.call(move |c| rekindle_db::repo::stream_cursors::get(c, &owner, "dm", &writer))
+        .await
+        .expect("the cursor read")
 }
 
 /// Review of #124, S2: Bea and Cat are friends, so Cat's group controls to
@@ -386,19 +370,12 @@ async fn an_ended_admissions_key_on_a_friends_chain_is_passed_after_the_grow() {
 }
 
 /// How many of `node`'s queued handshake rows to `peer` carry a leave.
-async fn queued_leaves(node: &SimNode, peer: &str) -> i64 {
-    let host = node.host.friend_host();
-    let db = host.db().expect("the DB");
-    let stream = format!("friend_handshake:{peer}");
-    db.call(move |c| {
-        c.query_row(
-            "SELECT count(*) FROM outbox WHERE stream = ?1 AND client_id LIKE 'GroupDmLeave:%'",
-            [stream],
-            |r| r.get(0),
-        )
-    })
-    .await
-    .expect("the outbox read")
+async fn queued_leaves(node: &SimNode, peer: &str) -> usize {
+    handshake_rows(node, peer)
+        .await
+        .iter()
+        .filter(|row| row.client_id.starts_with("GroupDmLeave:"))
+        .count()
 }
 
 /// Review of #124, finding 4 end to end: Cat leaves while Bea is
