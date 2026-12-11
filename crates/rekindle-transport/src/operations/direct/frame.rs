@@ -65,8 +65,11 @@ pub enum Dropped {
     /// the gate admits for it: the signed `PreKeyRejected` for `to`,
     /// already framed and counted (framed first, D6). An `app_call` is
     /// answered with it ([`super::receive_call`]); an init that came by
-    /// message gets it by message.
-    Rejected { to: String, frame: Box<DmFrame> },
+    /// message gets it by message; a repeat goes only as a call's reply.
+    Rejected {
+        to: String,
+        rejected: Box<crate::operations::prekeys::FramedRejection>,
+    },
     /// From a sender we blocked: dropped unstored, with no state change
     /// and no event. A call is answered the silent receipt, the empty
     /// reply any reachable peer gives, so the block is never told to the
@@ -463,9 +466,9 @@ async fn open_init(
             )
             .await
             {
-                Ok(Some(frame)) => Err(Dropped::Rejected {
+                Ok(Some(rejected)) => Err(Dropped::Rejected {
                     to: sender_hex,
-                    frame: Box::new(frame),
+                    rejected: Box::new(rejected),
                 }),
                 Ok(None) => Err(Dropped::Refused),
                 Err(crate::operations::prekeys::Unjudged) => Err(Dropped::Failed),

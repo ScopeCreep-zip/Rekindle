@@ -1699,6 +1699,9 @@ CREATE TABLE IF NOT EXISTS prekey_rejections (
     sender TEXT NOT NULL,
     base_key_hash BLOB NOT NULL CHECK (length(base_key_hash) = 32),
     sent_at INTEGER NOT NULL,
+    -- Rejections of this init sent again as a call's reply (the caller
+    -- sent the same init again); each counts toward the sender's limit.
+    repeats INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (owner_key, base_key_hash)
 );
 

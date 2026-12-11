@@ -74,12 +74,25 @@ pub(crate) fn refilled(host: &dyn FriendHost, refills: Vec<Publish>) {
         });
 }
 
+/// A framed `PreKeyRejected` ([`rejection`]).
+#[derive(Debug)]
+pub struct FramedRejection {
+    pub frame: DmFrame,
+    /// One already went for this init (its base-key hash): only a call's
+    /// reply carries it again, once [`rekindle_db::prekeys::admit_repeat`]
+    /// counts it; a message-borne copy is not sent.
+    pub repeat_of: Option<[u8; 32]>,
+}
+
 /// B5: `sender`'s init named prekeys we no longer hold. A sender with
 /// `status` whom the gate's own predicate admits for that init
 /// ([`init_admitted`], audit G9: a friend, or a group member for a group
 /// control kind) gets a signed rejection, at most one per base key and ten
 /// per sender per 3 h: the framed `PreKeyRejected` to send, or `None`
-/// (refused: answered NAK).
+/// (refused: answered NAK). One that already went is framed again as a
+/// repeat, for a call that carried the same init again (run 5 of #124's
+/// proof: the stale copy's rejection went by message, and the caller's
+/// real call got a bare answer).
 ///
 /// It is framed before its slot is counted (D6): a rejection that could
 /// not be built is never counted as sent. A message-borne one is counted
@@ -96,7 +109,7 @@ pub(crate) async fn rejection(
     sender_hex: &str,
     init: &PreKeyInitBody,
     status: Status,
-) -> Result<Option<DmFrame>, Unjudged> {
+) -> Result<Option<FramedRejection>, Unjudged> {
     let kind = init.first_type_id;
     let hash = base_key_hash(&init.base_key);
     // A reset's init reaches here (a prekey we no longer hold) only past
@@ -122,7 +135,14 @@ pub(crate) async fn rejection(
         rekindle_db::prekeys::admit_rejection(&db, &local.owner(), &sender, hash, local.now_ms)
             .await;
     match verdict {
-        Ok(RejectionVerdict::Send) => Ok(Some(frame)),
+        Ok(RejectionVerdict::Send) => Ok(Some(FramedRejection {
+            frame,
+            repeat_of: None,
+        })),
+        Ok(RejectionVerdict::AlreadySent) => Ok(Some(FramedRejection {
+            frame,
+            repeat_of: Some(hash),
+        })),
         Ok(other) => {
             tracing::debug!(to = %sender_hex, ?other, "PreKeyRejected not sent");
             Ok(None)
@@ -150,20 +170,73 @@ pub(crate) enum Rejection {
     Failed,
 }
 
+/// What a call carrying a rejected init is answered ([`rejection_reply`]).
+pub(crate) enum RejectionReply {
+    /// The wired rejection.
+    Reply(Vec<u8>),
+    /// A repeat past the sender's limit: refused (NAK), as a first
+    /// rejection past it is.
+    Refused,
+    /// Not judged (ours: it did not wire, or the database failed).
+    Unjudged,
+}
+
 /// B5 for an init that came by `app_call` (finding 46): the rejection,
-/// wired as the call's reply, or `None` when it does not wire (ours: the
-/// call is left unanswered). It answers a call the sender is already
+/// wired as the call's reply. It answers a call the sender is already
 /// waiting on, whose refusal its timing shows anyway, so it carries no
-/// delay.
-pub(crate) fn rejection_reply(to: &str, frame: &DmFrame) -> Option<Vec<u8>> {
-    dm::frame::wire(frame)
-        .map_err(|e| tracing::info!(to = %to, error = %e, "PreKeyRejected reply not wired"))
-        .ok()
+/// delay. A repeat (the same init called again after its rejection went)
+/// is answered the same way while the sender is within its limit
+/// ([`rekindle_db::prekeys::admit_repeat`]), and refused past it, as a
+/// first one is: the caller cannot tell a repeat from a first rejection.
+pub(crate) async fn rejection_reply(
+    host: &dyn FriendHost,
+    to: &str,
+    rejected: &FramedRejection,
+) -> RejectionReply {
+    if let Some(hash) = rejected.repeat_of {
+        let (Ok(db), Ok(local), Ok(sender)) =
+            (host.db(), host.local_party(), dm::frame::peer_address(to))
+        else {
+            return RejectionReply::Unjudged;
+        };
+        match rekindle_db::prekeys::admit_repeat(
+            &db,
+            &local.owner(),
+            &sender.identity,
+            hash,
+            local.now_ms,
+        )
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                tracing::debug!(to = %to, "PreKeyRejected repeat not sent: the sender's limit");
+                return RejectionReply::Refused;
+            }
+            Err(e) => {
+                tracing::warn!(to = %to, error = %e, "PreKeyRejected repeat not recorded; not sent");
+                return RejectionReply::Unjudged;
+            }
+        }
+    }
+    match dm::frame::wire(&rejected.frame) {
+        Ok(reply) => RejectionReply::Reply(reply),
+        Err(e) => {
+            tracing::info!(to = %to, error = %e, "PreKeyRejected reply not wired");
+            RejectionReply::Unjudged
+        }
+    }
 }
 
 /// B5 for an init that came by message: the framed rejection, sent after a
-/// random 2–10 s delay.
-pub(crate) fn send_rejection(host: &dyn FriendHost, to: &str, frame: DmFrame) {
+/// random 2–10 s delay. A repeat is not sent: one already went by message
+/// or as a call's reply, and a message-borne copy is no call waiting on it.
+pub(crate) fn send_rejection(host: &dyn FriendHost, to: &str, rejected: FramedRejection) {
+    if rejected.repeat_of.is_some() {
+        tracing::debug!(to = %to, "PreKeyRejected not sent: one already went for this init");
+        return;
+    }
+    let frame = rejected.frame;
     let (owned, peer) = (host.owned(), to.to_string());
     host.scope().spawn_or_drop("prekey rejection", async move {
         let host = owned.as_ref();

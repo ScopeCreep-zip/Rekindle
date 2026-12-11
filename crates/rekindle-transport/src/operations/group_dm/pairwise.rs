@@ -357,6 +357,46 @@ pub async fn sweep_former_member_sessions(host: &dyn FriendHost) {
     }
 }
 
+/// Whether `sender`'s `PreKeyRejected` by message may reach its handler
+/// although the friend gate admits none from a peer who is not our friend
+/// (defect 103; run 5 of #124's proof): they are on a roster of a group we
+/// hold or are a group's marked pairwise peer, and our active session with
+/// them is our own unanswered init, the only one a rejection can name
+/// (`prekeys::on_rejected` then checks that it names it). Both are read
+/// from the store, so a restart or a teardown between our init and their
+/// notice does not drop it. A stranger's notice, or one from a member we
+/// hold no unanswered init toward, is dropped before it is opened; an
+/// unreadable store admits nothing.
+pub(crate) async fn refusal_admitted(host: &dyn FriendHost, sender: &str) -> bool {
+    let Ok(owner) = state::owner(host) else {
+        return false;
+    };
+    let member = member_profile(host, sender).await.is_some() || {
+        let owner = owner.clone();
+        state::db_call!(host, "read the group peers", move |conn| {
+            rekindle_db::repo::group_dm_peers::all(conn, &owner)
+        })
+        .await
+        .is_ok_and(|peers| peers.iter().any(|p| p == sender))
+    };
+    if !member {
+        return false;
+    }
+    let (Ok(db), Ok(owner), Ok(peer)) = (
+        host.db(),
+        <[u8; 32]>::try_from(hex::decode(&owner).unwrap_or_default().as_slice()),
+        crate::operations::dm::frame::peer_address(sender),
+    ) else {
+        return false;
+    };
+    rekindle_db::ratchet::has_pending_init(&db, &owner, &peer)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "session unreadable; a member's refusal is dropped");
+            false
+        })
+}
+
 /// Mark `peer` a group's pairwise peer (a group frame opened our session
 /// with them), unless they are our friend: only such a peer's sessions
 /// end once nothing shared remains ([`end_former_member_sessions`]).

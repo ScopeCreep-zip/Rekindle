@@ -41,7 +41,8 @@ pub use accept::{accept_init, Reinitiation};
 pub use forget::{forget, forget_established, forget_opened_by, forget_unshared};
 pub use open::open_and_record_outbound;
 pub use peek::{
-    active_base_key, has_session, is_established, is_known_init, record_digest, session_peers,
+    active_base_key, has_pending_init, has_session, is_established, is_known_init, record_digest,
+    session_peers,
 };
 use tx::ended;
 pub(crate) use tx::in_transaction;

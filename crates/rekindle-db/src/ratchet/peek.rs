@@ -36,6 +36,24 @@ pub async fn has_session(
     in_transaction(db, move |conn| Ok(load(conn, &owner, &peer)?.has_active())).await
 }
 
+/// Whether our active session with `peer` is our own unanswered init
+/// (nothing decrypted under it): the only session a `PreKeyRejected` from
+/// them can name ([`super::discard_pending_init`]).
+///
+/// # Errors
+/// The database refused.
+pub async fn has_pending_init(
+    db: &Db,
+    owner: &[u8; 32],
+    peer: &PeerAddress,
+) -> Result<bool, RatchetError> {
+    let (owner, peer) = (*owner, peer.clone());
+    in_transaction(db, move |conn| {
+        Ok(load(conn, &owner, &peer)?.pending_init().is_some())
+    })
+    .await
+}
+
 /// Whether a session we hold with `peer` has `base_key`: a PreKeyInit with
 /// it is a message on that session (a retransmission, or one the peer sent
 /// before we answered, plan E2.5h), judged as a ratchet message of its kind,

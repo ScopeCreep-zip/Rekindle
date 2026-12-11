@@ -161,8 +161,8 @@ async fn receive_from(
 /// 73b).
 fn by_message(host: &dyn FriendHost, dropped: Dropped, digest: &[u8; 32]) {
     match dropped {
-        Dropped::Rejected { to, frame } => {
-            crate::operations::prekeys::send_rejection(host, &to, *frame);
+        Dropped::Rejected { to, rejected } => {
+            crate::operations::prekeys::send_rejection(host, &to, *rejected);
         }
         Dropped::Duplicate { from, .. } => dm::ack::duplicate(host, &from, digest),
         // A blocked sender is never acked (LV23 review H1/H2); an in-flight
@@ -374,10 +374,12 @@ pub async fn receive_call(host: &dyn FriendHost, datagram: &[u8], route: Option<
         Err(Dropped::Failed | Dropped::InFlight | Dropped::NotYet) => return Called::RetryLater,
         // B5 by the call itself (finding 46): the caller tells a refused
         // prekey (this reply, its one resend) from any other refusal (NAK).
-        Err(Dropped::Rejected { to, frame }) => {
-            return match crate::operations::prekeys::rejection_reply(&to, &frame) {
-                Some(reply) => Called::Answered(reply),
-                None => Called::RetryLater,
+        Err(Dropped::Rejected { to, rejected }) => {
+            use crate::operations::prekeys::RejectionReply;
+            return match crate::operations::prekeys::rejection_reply(host, &to, &rejected).await {
+                RejectionReply::Reply(reply) => Called::Answered(reply),
+                RejectionReply::Refused => Called::Answered(NAK.to_vec()),
+                RejectionReply::Unjudged => Called::RetryLater,
             };
         }
     };
