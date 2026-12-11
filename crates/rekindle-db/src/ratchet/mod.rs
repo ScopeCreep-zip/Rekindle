@@ -32,11 +32,17 @@ use crate::repo::{identity_text, signal_identities};
 use crate::Db;
 use rekindle_crypto::signal::prekey_record::{CodecError, Publish};
 
+mod accept;
+mod forget;
 mod open;
 mod peek;
 mod tx;
+pub use accept::{accept_init, Reinitiation};
+pub use forget::{archive_previous_admission, forget, forget_opened_by, forget_unshared};
 pub use open::open_and_record_outbound;
-pub use peek::{has_session, is_established, is_known_init};
+pub use peek::{
+    active_base_key, has_pending_init, has_session, is_established, is_known_init, record_digest,
+};
 use tx::ended;
 pub(crate) use tx::in_transaction;
 
@@ -136,10 +142,27 @@ pub enum RatchetError {
     #[error("replayed last-resort PreKeyInit")]
     ReplayedLastResortInit,
     /// A PreKeyInit from a peer we hold an established session with
-    /// (something decrypted under it): a re-initiation we did not ask for,
-    /// refused before any prekey is looked up (ruling Q1, plan audit G2).
+    /// (something decrypted under it): a re-initiation we did not ask for
+    /// (ruling Q1, plan audit G2). Refused before any prekey is looked up,
+    /// except when the caller passes an [`Admit`]: only for a sender our
+    /// rosters already admitted (defect 83), the init's first message is
+    /// then decrypted from the prekeys it names, nothing consumed, to ask
+    /// whether it is deferred instead ([`RatchetError::Deferred`]).
     #[error("refused a re-initiation over an established session")]
     EstablishedSession,
+    /// The message decrypted, but its [`Admit`] judged it not admissible
+    /// yet: nothing is stored, and the sender's copy is answered later
+    /// (defect 83).
+    #[error("deferred: the message's admission is not held yet")]
+    Deferred,
+    /// A PreKeyInit whose first message its [`Admit`] judged stale
+    /// ([`Verdict::Consume`]): rolled back as a deferral is, so no session
+    /// exists, no prekey is used and nothing is recorded, but the copy is
+    /// answered as received, so the sender's row settles (defect 83: a key
+    /// of an admission our roster ended must not open a session the
+    /// member's new admission is then refused over).
+    #[error("consumed unopened: the message's admission ended")]
+    Stale,
     /// A `SessionResetAccept` init from a peer we asked no reset of (B11;
     /// plan audit D-4): refused before any prekey is looked up.
     #[error("refused a session reset we did not request")]
@@ -277,8 +300,45 @@ pub async fn encrypt_record_and_log_outbound(
     .await
 }
 
+/// What an [`Admit`] makes of a decrypted plaintext (defect 83).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Applied now.
+    Admit,
+    /// Not yet (a group accept speaking for an admission our roster does
+    /// not show): nothing is stored, and the copy is answered later.
+    Defer,
+    /// Stale (a group accept of an admission our roster ended): consumed.
+    /// Any PreKeyInit so judged, a new one or one wrapping a session we
+    /// already hold, is rolled back as a deferral is
+    /// ([`RatchetError::Stale`]): nothing is stored and the frame is
+    /// answered as received. A bare ratchet message on a session we hold
+    /// is decrypted and stored, and its handler consumes it.
+    Consume,
+}
+
+/// Whether a decrypted plaintext may be applied now. It is judged inside
+/// the step's transaction, before anything is stored, so a deferred or
+/// consumed init leaves the session and the prekeys as they were.
+pub type Admit = Box<dyn Fn(&[u8]) -> Verdict + Send>;
+
+/// How `admit` judges `plaintext`: [`RatchetError::Deferred`] for one not
+/// admissible yet, and, when the step would open a session (`opens`, a
+/// PreKeyInit), [`RatchetError::Stale`] for one it consumes.
+pub(super) fn admitted(
+    admit: Option<&Admit>,
+    plaintext: &[u8],
+    opens: bool,
+) -> Result<(), RatchetError> {
+    match admit.map(|admit| admit(plaintext)) {
+        Some(Verdict::Defer) => Err(RatchetError::Deferred),
+        Some(Verdict::Consume) if opens => Err(RatchetError::Stale),
+        _ => Ok(()),
+    }
+}
+
 /// Decrypt a ratchet message from `peer` and record its plaintext in
-/// `unprocessed` as `type_id`.
+/// `unprocessed` as `type_id`, unless `admit` defers it.
 ///
 /// # Errors
 /// See [`RatchetError`]; a message already decrypted is
@@ -290,6 +350,7 @@ pub async fn decrypt_and_record_inbound(
     message: RatchetMessage,
     ad_extra: &[u8],
     type_id: u16,
+    admit: Option<Admit>,
 ) -> Result<Inbound, RatchetError> {
     let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
     in_transaction(db, move |conn| {
@@ -297,6 +358,7 @@ pub async fn decrypt_and_record_inbound(
         let record = load(conn, &owner, &peer)?;
         let (next, plaintext) =
             record.decrypt(&message, &ad_extra, local.now_ms, local.rng.as_ref())?;
+        admitted(admit.as_ref(), &plaintext, false)?;
         store(conn, &owner, &peer, &next, local.now_ms)?;
         let mut inbound = record_inbound(conn, &local, &peer, &message, type_id, plaintext)?;
         inbound.ended_session = ended(&record, &next);
@@ -336,125 +398,6 @@ pub async fn decrypt_ephemeral(
     .await
 }
 
-/// Whether a PreKeyInit may replace an established session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reinitiation {
-    /// No: a first contact, or a content kind opening a session after a
-    /// rotation. Over an established session it is
-    /// [`RatchetError::EstablishedSession`].
-    Refused,
-    /// Yes: the init answers a session reset we asked for (B11).
-    Requested,
-    /// Yes: the init is the `FriendAccept` of a friendship the user asked
-    /// for (the friend gate admits it only from a peer we sent a request
-    /// to, or befriended), so a session kept from an ended friendship does
-    /// not refuse it (plan E2.5h: removal never deletes sessions).
-    Befriended,
-}
-
-/// Accept `peer`'s PreKeyInit (plan E2.4 B8, E2.5h). An init whose base key
-/// is a session's we hold is decrypted by that session in place, with no
-/// prekey consumed. Otherwise the order is: build the session from the
-/// prekeys it names and decrypt its first message without touching the
-/// record; commit it (active or archived, the crossing tiebreak); the
-/// ML-KEM replay gate; the identity; store the session; consume the
-/// one-time keys and refill the slot; record the plaintext in
-/// `unprocessed` as `type_id`. All of it is one transaction, so a failure
-/// stores nothing. The commit truncates the WAL (`crate::erase`): the
-/// erased one-time secrets and any session evicted from the archive must
-/// not linger in `-wal` frames.
-///
-/// # Errors
-/// See [`RatchetError`]:
-/// - an init for a session we hold whose message was already decrypted is
-///   [`CryptoError::DuplicateMessage`] (B4), dropped silently;
-/// - an init under another identity than `peer`'s is
-///   [`CryptoError::IdentityAddressMismatch`];
-/// - a new session over an established one, unless `reinit` allows it or
-///   it is the losing side of a crossing (kept archived, its first message
-///   delivered: Sesame §3), is [`RatchetError::EstablishedSession`] (ruling
-///   Q1: nothing re-initiates silently);
-/// - a consumed, unknown or archived prekey is
-///   [`RatchetError::UnknownPrekey`] (B5);
-/// - a last-resort-only init seen before is
-///   [`RatchetError::ReplayedLastResortInit`] (B9), dropped silently. It is
-///   judged after the first message decrypts, so an unauthenticated init
-///   cannot probe the replay set.
-pub async fn accept_init(
-    db: &Db,
-    local: &LocalParty,
-    peer: &PeerAddress,
-    init: PreKeyInit,
-    reinit: Reinitiation,
-    ad_extra: &[u8],
-    type_id: u16,
-) -> Result<Accepted, RatchetError> {
-    let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
-        let owner = local.owner();
-        let record = load(conn, &owner, &peer)?;
-        if init.identity_key != peer.identity {
-            return Err(CryptoError::IdentityAddressMismatch {
-                address: hex::encode(peer.identity),
-            }
-            .into());
-        }
-        if record.has_base_key(&init.base_key) {
-            let (next, plaintext) =
-                record.receive_known_init(&init, &ad_extra, local.now_ms, local.rng.as_ref())?;
-            store(conn, &owner, &peer, &next, local.now_ms)?;
-            let mut inbound =
-                record_inbound(conn, &local, &peer, &init.message, type_id, plaintext)?;
-            inbound.ended_session = ended(&record, &next);
-            return Ok(Accepted {
-                inbound,
-                refills: Vec::new(),
-            });
-        }
-        // Over an established session, only the losing side of a crossing
-        // is kept, archived (Sesame §3; `SessionRecord::loses_crossing`);
-        // any other init would replace it unasked (ruling Q1).
-        let crossing = reinit == Reinitiation::Refused && record.is_established();
-        if crossing && !record.loses_crossing(&init.base_key) {
-            return Err(RatchetError::EstablishedSession);
-        }
-        // A reset's init answers our stored request, consumed in this
-        // transaction (plan audit D-4).
-        if reinit == Reinitiation::Requested
-            && !crate::repo::session_reset_requests::take(
-                conn,
-                &identity_text(&owner),
-                &identity_text(&peer.identity),
-            )?
-        {
-            return Err(RatchetError::UnrequestedReset);
-        }
-        let secrets = prekeys::responder_secrets(conn, &owner, &init)?;
-        let keys = secrets.keys(&local.identity);
-        let (next, plaintext) = if crossing {
-            record.archive_from_init(&init, &keys, &ad_extra, local.now_ms, local.rng.as_ref())
-        } else {
-            record.insert_from_init(&init, &keys, &ad_extra, local.now_ms, local.rng.as_ref())
-        }?;
-        if prekeys::is_last_resort_only(&init) && prekeys::lr_init_seen(conn, &owner, &init)? {
-            return Err(RatchetError::ReplayedLastResortInit);
-        }
-        prekeys::record_lr_init(conn, &owner, &init, local.now_ms)?;
-        signal_identities::ensure(conn, &owner, &peer.identity)?;
-        store(conn, &owner, &peer, &next, local.now_ms)?;
-        let consumed = prekeys::consume_one_time(conn, &owner, &init, local.now_ms)?;
-        let owner_text = identity_text(&owner);
-        let refills = consumed
-            .into_iter()
-            .map(|subkey| prekeys::fill_slot(conn, &owner_text, &local, subkey))
-            .collect::<Result<_, _>>()?;
-        let mut inbound = record_inbound(conn, &local, &peer, &init.message, type_id, plaintext)?;
-        inbound.ended_session = ended(&record, &next);
-        Ok(Accepted { inbound, refills })
-    })
-    .await
-}
-
 /// B6: the peer refused the prekeys our init with `base_key_hash` named.
 /// Discard that session, but only while it is our unanswered init (nothing
 /// decrypted under it), and `true`: no session is active then (an archived
@@ -486,28 +429,6 @@ pub async fn discard_pending_init(
         Ok(true)
     })
     .await
-}
-
-/// End every session with `peer`: a pairwise session with a former group
-/// member who is no friend of ours (plan E2.6). Never a removal, block or
-/// re-add of a friend, which keep their sessions (plan E2.5h). The deleted
-/// keys are erased through `crate::erase`, so the WAL is truncated after
-/// the commit.
-///
-/// # Errors
-/// The database refused.
-pub async fn forget(db: &Db, owner: &[u8; 32], peer: &[u8; 32]) -> Result<(), RatchetError> {
-    let (owner, peer) = (identity_text(owner), identity_text(peer));
-    db.call(move |conn| {
-        crate::erase::delete(
-            conn,
-            "DELETE FROM ratchet_sessions WHERE owner_key = ?1 AND peer_identity = ?2",
-            params![owner, peer],
-        )
-        .map(|_| ())
-    })
-    .await
-    .map_err(RatchetError::from)
 }
 
 /// The stored record for `peer`, or an empty one.

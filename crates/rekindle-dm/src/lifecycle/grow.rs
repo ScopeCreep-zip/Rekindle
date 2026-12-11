@@ -21,7 +21,7 @@ use rekindle_types::subscription_events::GroupDmEvent;
 use super::{held_group, member, own_chain, own_key, rotate_in, Outbound};
 use crate::error::DmError;
 use crate::group::{self, group_id_hex, KeyUpdate, Roster};
-use crate::ports::{GroupDmDeps, PendingInvite, RendezvousMint, RendezvousSlot};
+use crate::ports::{AdmissionChanged, GroupDmDeps, PendingInvite, RendezvousMint, RendezvousSlot};
 use crate::sender_key;
 use rekindle_types::dht_layout::group_rendezvous as rendezvous;
 
@@ -152,15 +152,30 @@ pub async fn grow<D: GroupDmDeps + ?Sized>(
     })
 }
 
-/// `grown` extends `held`: the held members first, in order, and more.
-fn extends(held: &Roster, grown: &Roster) -> Result<(), DmError> {
-    let (h, g) = (held.members(), grown.members());
-    if g.len() > h.len() && g[..h.len()] == *h {
-        Ok(())
+/// `grown` extends `held`, and the members it re-admits. Every held
+/// member is kept unchanged (in held order, first) or re-admitted (the
+/// same identity at another `membership_generation`: the creator ended
+/// that admission and signed a new one, appended after the kept ones with
+/// the newcomers). A held member the grow omits refuses it, as does a
+/// grow adding no one.
+fn extends(held: &Roster, grown: &Roster) -> Result<Vec<String>, DmError> {
+    let refused = || DmError::InvalidRoster("the grown roster does not extend the held one".into());
+    let g = grown.members();
+    let mut kept = Vec::new();
+    let mut readmitted = Vec::new();
+    for member in held.members() {
+        match grown.member(&member.identity) {
+            Some(now) if now == member => kept.push(member.clone()),
+            Some(now) if now.membership_generation != member.membership_generation => {
+                readmitted.push(member.identity.clone());
+            }
+            _ => return Err(refused()),
+        }
+    }
+    if g.len() > kept.len() && g[..kept.len()] == *kept {
+        Ok(readmitted)
     } else {
-        Err(DmError::InvalidRoster(
-            "the grown roster does not extend the held one".into(),
-        ))
+        Err(refused())
     }
 }
 
@@ -201,7 +216,7 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
     if update == KeyUpdate::Duplicate && group.roster == roster {
         return Ok(None);
     }
-    extends(&group.roster, &roster)?;
+    let readmitted = extends(&group.roster, &roster)?;
     let held = deps
         .rendezvous(&gid)
         .await?
@@ -220,6 +235,35 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
         },
     )
     .await?;
+    // A re-admission ends what the previous admission left, before the
+    // new one is stored: ours with every co-member when it is our own,
+    // else ours with each member re-admitted.
+    let ours = readmitted.contains(&me);
+    let (ended, whose) = if ours {
+        (roster.others(&me), AdmissionChanged::Ours)
+    } else {
+        (readmitted.clone(), AdmissionChanged::Theirs)
+    };
+    if !ended.is_empty() {
+        deps.end_previous_admission(&gid, from, &ended, whose)
+            .await?;
+    }
+    // Our own previous admission ends too: kept as a digest past a leave
+    // (an invite's late copy is judged by it), and on the group while we
+    // hold it, where the key gate reads it as it reads a member's.
+    if ours {
+        let previous = super::generation_of(&group.roster, &me)?;
+        deps.end_own_admission(&gid, from, previous).await?;
+        deps.end_admission(&gid, &me, previous).await?;
+    }
+    // The keys a re-admitted member sent under the admission that ended go
+    // with it, as a departure's do (`remove_from`): their next key is a
+    // join, answered with ours, since our rotation here skips them.
+    for m in readmitted.iter().filter(|m| **m != me) {
+        deps.end_admission(&gid, m, super::generation_of(&group.roster, m)?)
+            .await?;
+        deps.delete_member_keys(&gid, m).await?;
+    }
     deps.put_sender_key(&gid, from, &incoming).await?;
     deps.put_chain(&gid, from, &invite.creator_chain_key)
         .await?;
@@ -228,20 +272,31 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
         member: member(deps, from).await,
         epoch: incoming.epoch(),
     });
+    // Our rotated key goes to the members we had. A member re-admitted
+    // gets it from our join reply when their accept arrives
+    // ([`super::on_member_key`]), as a newcomer does; when the grow
+    // re-admits us, every member gets it, by a fresh first contact.
     let had = group.roster.others(&me);
     let mut out = rotate_in(deps, &group, &roster).await?;
-    out.to.retain(|m| had.contains(m));
+    out.to
+        .retain(|m| had.contains(m) && (ours || !readmitted.contains(m)));
     Ok(Some(out))
 }
 
 /// The grown invite replaces the unanswered one from the same creator,
-/// when it extends that one's roster; the held one stays otherwise.
+/// when it extends that one's roster; the held one stays otherwise. A late
+/// copy of an older grow (an admission of ours we ended, or an epoch no
+/// newer than the held invite's) is consumed first, as
+/// [`super::on_invite`] consumes one ([`super::late_copy`]).
 async fn replace_pending<D: GroupDmDeps + ?Sized>(
     deps: &D,
     from: &str,
     invite: &GroupDmInvite,
     roster: &Roster,
 ) -> Result<(), DmError> {
+    if super::late_copy(deps, from, invite, roster, &deps.own_identity()).await? {
+        return Err(DmError::StaleInvite);
+    }
     let pending = deps
         .take_invite(&invite.group_id)
         .await?
@@ -250,7 +305,9 @@ async fn replace_pending<D: GroupDmDeps + ?Sized>(
         if pending.from != from {
             return Err(DmError::NotOnRoster(from.to_owned()));
         }
-        extends(&held, roster)
+        // A member it re-admits is the new admission's at our accept,
+        // where every earlier admission's state is ended or archived.
+        extends(&held, roster).map(|_| ())
     });
     let kept = match checked {
         Ok(()) => PendingInvite {

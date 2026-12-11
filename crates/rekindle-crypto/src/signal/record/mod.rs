@@ -148,6 +148,63 @@ impl SessionRecord {
         self.active.as_ref().is_some_and(|s| s.state.has_received())
     }
 
+    /// This record with every session archived (#124): a signed roster
+    /// changed our admission or the peer's, so nothing of the previous one
+    /// is sent on again. The active session moves to the head of the
+    /// archive, under its bound, its pending init cleared as every archived
+    /// session's is: Sesame demotes a superseded session the same way and
+    /// keeps it "to decrypt delayed messages" (Sesame s3.1, s3.2). Our next
+    /// frame to the peer opens a fresh session. A late frame of theirs on an
+    /// archived session still decrypts, written back where it is
+    /// ([`Self::decrypt`]). Here we differ from Sesame on purpose: Sesame
+    /// makes an inactive session active again when a message arrives on it,
+    /// and we never do for a previous admission's session. Re-activating one
+    /// is what runs 5 and 6 of #124's proof were. Only our own teardown calls
+    /// this (`rekindle_db::ratchet::archive_previous_admission`).
+    #[must_use]
+    pub fn archived(&self) -> Self {
+        let mut record = self.clone();
+        if let Some(active) = record.active.take() {
+            record.archive(active);
+        }
+        record.direction_changes = 0;
+        record.last_act = LastAct::Unset;
+        record
+    }
+
+    /// This record without the session whose base key is `base_key`,
+    /// active or archived. Only our own teardown calls this
+    /// (`rekindle_db::ratchet::forget_opened_by`, a late departure of a
+    /// previous admission).
+    #[must_use]
+    pub fn without_base_key(&self, base_key: &[u8; 32]) -> Self {
+        let mut record = self.clone();
+        if record
+            .active
+            .as_ref()
+            .is_some_and(|s| s.state.base_key() == base_key)
+        {
+            record.active = None;
+        }
+        record.inactive.retain(|s| s.state.base_key() != base_key);
+        record
+    }
+
+    /// Whether the record holds no session at all.
+    pub fn is_empty(&self) -> bool {
+        self.active.is_none() && self.inactive.is_empty()
+    }
+
+    /// How many sessions the record holds, active and archived.
+    pub fn session_count(&self) -> usize {
+        self.sessions().count()
+    }
+
+    /// The base key of the active session: the PreKeyInit that opened it.
+    pub fn active_base_key(&self) -> Option<&[u8; 32]> {
+        self.active.as_ref().map(|s| s.state.base_key())
+    }
+
     /// Whether a session in this record has `base_key`: a PreKeyInit with
     /// it is for that session ([`Self::receive_known_init`]), known before
     /// its prekeys are looked up (a consumed one-time key no longer exists

@@ -276,6 +276,8 @@ struct GroupDmAccept {
   epoch @1 :UInt32;
   senderKey @2 :Data;                   # 32
   chainRecordKey @3 :Text;              # our group chain (dm_participant)
+  membershipGeneration @4 :Data;        # 16: the admission it speaks for
+  recipientGeneration @5 :Data;         # 16: the recipient's admission it is for
 }
 
 # 0x0122: decline this admission.

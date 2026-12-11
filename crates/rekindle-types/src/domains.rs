@@ -281,6 +281,11 @@ labels! {
     /// Ed25519 signature prefix: a `GroupDmInvite`, signed by the group's
     /// creator over its canonical bytes (plan E2.6).
     GROUP_DM_INVITE = "rekindle-group-dm-invite-v1";
+    /// BLAKE3 derive-key context: the key, from our identity secret, under
+    /// which an admission of ours to a group DM that we ended (declined,
+    /// left, re-admitted past) is kept only as a keyed digest, so the row
+    /// names no group (#124).
+    GROUP_DM_OWN_ENDED_KEY = "rekindle-group-dm-own-ended-key-v1";
     /// HKDF info: the spec Double Ratchet's `KDF_RK` (DR rev. 4 §7.2).
     DR_ROOT = "rekindle-dr-root-v1";
     /// HKDF info: a Double Ratchet message key → the 80 bytes of DR rev. 4

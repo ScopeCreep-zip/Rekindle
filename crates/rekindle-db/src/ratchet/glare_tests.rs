@@ -18,6 +18,7 @@ async fn accept(at: &Party, from: &Party, init: PreKeyInit) -> Result<Accepted, 
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await
 }

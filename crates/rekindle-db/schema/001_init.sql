@@ -265,6 +265,49 @@ CREATE TABLE IF NOT EXISTS group_dm_invites (
     PRIMARY KEY (owner_key, group_id)
 );
 
+-- Defect 83: a peer whose pairwise session a group opened while they were
+-- not our friend (our group first contact to them, or theirs to us). Only
+-- such a peer's sessions end once nothing shared remains
+-- (`ratchet::forget_unshared`); a friendship row of any state deletes the
+-- mark, so a session of someone who is or was a friend is never ended so
+-- (plan E2.5h).
+-- Defect 83 (review of #124, S2): each member's admissions a signed
+-- roster of the group replaced (a departure, a re-admission). A key frame
+-- naming one is of an ended admission, consumed as stale; one naming a
+-- generation never seen is not yet ours to apply.
+CREATE TABLE IF NOT EXISTS group_dm_ended_admissions (
+    owner_key TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    member TEXT NOT NULL CHECK (length(member) = 64),
+    generation BLOB NOT NULL CHECK (length(generation) = 16),
+    PRIMARY KEY (owner_key, group_id, member, generation),
+    FOREIGN KEY (owner_key, group_id) REFERENCES group_dms (
+        owner_key, group_id
+    ) ON DELETE CASCADE
+);
+-- An admission of ours to a group DM that we ended (#124), as a keyed
+-- digest of (group, creator, generation) only: the row names no group, and
+-- goes one DELIVERY_HORIZON after it was ended (at the next end, and at
+-- unlock), past which no copy of an invite or grow for it is still owed
+-- delivery. Only invites and grows are judged by it.
+CREATE TABLE IF NOT EXISTS group_dm_own_ended (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    digest BLOB NOT NULL CHECK (length(digest) = 32),
+    ended_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_key, digest)
+);
+CREATE TABLE IF NOT EXISTS group_dm_peers (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    peer TEXT NOT NULL CHECK (length(peer) = 64),
+    PRIMARY KEY (owner_key, peer)
+);
+
+CREATE TRIGGER IF NOT EXISTS group_dm_peers_befriended
+AFTER INSERT ON friends BEGIN
+    DELETE FROM group_dm_peers
+    WHERE owner_key = new.owner_key AND peer = new.public_key;
+END;
+
 -- The creator-set round (plan E3.2 S7s.3, decision (20)). On a co-creator:
 -- a friend's `CreatorInvite` (0x0190) we have not answered, kept across a
 -- restart so it can be answered or dismissed (no secret). On the creator:
@@ -1667,6 +1710,9 @@ CREATE TABLE IF NOT EXISTS prekey_rejections (
     sender TEXT NOT NULL,
     base_key_hash BLOB NOT NULL CHECK (length(base_key_hash) = 32),
     sent_at INTEGER NOT NULL,
+    -- Rejections of this init sent again as a call's reply (the caller
+    -- sent the same init again); each counts toward the sender's limit.
+    repeats INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (owner_key, base_key_hash)
 );
 

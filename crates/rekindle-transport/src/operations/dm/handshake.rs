@@ -14,7 +14,7 @@ use crate::operations::prekeys::Rejection;
 mod departure;
 mod inbox;
 mod receipt;
-pub(crate) use departure::enqueue_departure;
+pub(crate) use departure::{cancel_rows, departs_from, enqueue_departure};
 pub(super) use inbox::attempt_inbox;
 pub(crate) use inbox::refuses;
 pub use inbox::{enqueue_inbox, INBOX_TAKEN};
@@ -402,6 +402,7 @@ pub async fn attempt(
             body,
             profile_record_key,
             retried,
+            creator,
         } => {
             return departure::frame_departure(
                 host,
@@ -410,6 +411,7 @@ pub async fn attempt(
                 body,
                 profile_record_key,
                 *retried,
+                creator,
             )
             .await;
         }

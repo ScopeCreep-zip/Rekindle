@@ -22,6 +22,7 @@ async fn accept(bob: &Party, alice: &Party, init: PreKeyInit) -> Result<Accepted
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await
 }
@@ -172,6 +173,7 @@ async fn a_retired_head_opens_until_the_archive_sweeps_it() {
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await;
     assert!(
@@ -287,6 +289,7 @@ async fn a_reset_init_needs_our_stored_request() {
             Reinitiation::Requested,
             AD_EXTRA,
             1,
+            None,
         )
     };
     let unrequested = reset(initiate(&alice, &bob, b"reset").await).await;

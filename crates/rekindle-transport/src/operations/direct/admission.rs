@@ -92,6 +92,13 @@ pub(crate) async fn frame_admitted(
     {
         return true;
     }
+    // A group member's refusal of the prekeys our unanswered init named,
+    // by message (defect 103): the friend gate admits none from them.
+    if kind == DmTypeId::PreKeyRejected
+        && crate::operations::group_dm::refusal_admitted(host, sender_hex).await
+    {
+        return true;
+    }
     kind_admitted(sender_hex, kind, status)
 }
 

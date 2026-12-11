@@ -6,7 +6,8 @@
 //! lifecycle step then checks the group the opened frame names. Friendship,
 //! presence and profile kinds are never admitted here.
 
-use rekindle_codec::capnp_codec::direct::DmTypeId;
+use rekindle_codec::capnp_codec::direct::{DirectBody, DmContent, DmTypeId, GroupId};
+use rekindle_db::ratchet::{Admit, Verdict};
 use rekindle_dm::admission::{is_group_kind, GroupFrame};
 use rekindle_dm::{AcceptedGroup, Admission};
 
@@ -88,3 +89,115 @@ pub(crate) async fn invited_member(host: &dyn FriendHost, sender: &str, kind: Dm
         }
     }
 }
+
+/// The ratchet gate of a group key frame (`GroupDmAccept`, alone or as an
+/// init's first message) from `sender` (defect 83): its plaintext is
+/// deferred when it names a group we hold whose roster shows `sender` at
+/// another membership generation than the frame speaks for. Such a frame
+/// is a new admission whose grow has not reached us (or an ended one):
+/// nothing of it is stored, so no session of an admission we do not hold
+/// exists here, and its copy is answered later. `None` for any other
+/// kind; `Err` when the groups are unreadable (not judged).
+pub(crate) async fn key_frame_gate(
+    host: &dyn FriendHost,
+    sender: &str,
+    kind: DmTypeId,
+) -> Result<Option<Admit>, Unreadable> {
+    if kind != DmTypeId::GroupDmAccept {
+        return Ok(None);
+    }
+    let Ok(deps) = host.group_dm() else {
+        return Ok(None);
+    };
+    let unreadable = |e: rekindle_dm::DmError| {
+        tracing::warn!(error = %e, "groups unreadable; a group key frame is not judged");
+        Unreadable
+    };
+    let me = deps.own_identity();
+    let mut held = Vec::new();
+    for g in deps.groups().await.map_err(unreadable)? {
+        let (Some(current), Some(own_current)) = (
+            g.roster.member(sender).map(|m| m.membership_generation),
+            g.roster.member(&me).map(|m| m.membership_generation),
+        ) else {
+            continue;
+        };
+        let ended = deps
+            .ended_admissions(&g.group_id, sender)
+            .await
+            .map_err(unreadable)?;
+        let own_ended = deps
+            .ended_admissions(&g.group_id, &me)
+            .await
+            .map_err(unreadable)?;
+        held.push(HeldAdmission {
+            group_id: g.group_id,
+            current,
+            ended,
+            own_current,
+            own_ended,
+        });
+    }
+    Ok(Some(Box::new(move |plaintext: &[u8]| {
+        admits(&held, plaintext)
+    })))
+}
+
+/// The sender's admissions in one group we hold.
+struct HeldAdmission {
+    group_id: GroupId,
+    /// The generation our roster shows for them.
+    current: [u8; 16],
+    /// The generations of theirs our roster ended.
+    ended: Vec<[u8; 16]>,
+    /// Ours, as its recipient (#124): the generation our roster shows.
+    own_current: [u8; 16],
+    /// The generations of ours a re-admission ended.
+    own_ended: Vec<[u8; 16]>,
+}
+
+/// The gate's judgement of a key frame's `plaintext` against `held`, for
+/// a `GroupDmAccept` naming a group we hold. A key is bound to both
+/// admissions (#124): its sender's and ours as its recipient, each judged
+/// against our roster and combined by `rekindle_dm::both_admissions`:
+/// - at the generations our roster shows for both: admitted;
+/// - at one our roster ended, either side: consumed ([`Verdict::Consume`]). Carried by
+///   a PreKeyInit it is rolled back unopened and answered as received; over
+///   a session that exists, `on_member_key` consumes it as stale. Never
+///   deferred, so a friend's chain is never pinned behind it;
+/// - at one never seen, either side (and neither ended): deferred, until
+///   its grow reaches us.
+///
+/// A group we do not hold, or anything that is no key frame, is admitted
+/// here and judged as before: over an established session it is still
+/// refused (ruling Q1). A sender on none of our rosters never reaches the
+/// gate: admission refuses their frame before any prekey is looked up.
+fn admits(held: &[HeldAdmission], plaintext: &[u8]) -> Verdict {
+    let Ok(content) = DmContent::decode(plaintext) else {
+        return Verdict::Admit;
+    };
+    let Ok(DirectBody::GroupDmAccept(frame)) =
+        DirectBody::decode(DmTypeId::GroupDmAccept, &content.payload)
+    else {
+        return Verdict::Admit;
+    };
+    let Some(h) = held.iter().find(|h| h.group_id == frame.group_id) else {
+        return Verdict::Admit;
+    };
+    let sent = rekindle_dm::key_admission(h.current, &h.ended, frame.membership_generation);
+    let received =
+        rekindle_dm::key_admission(h.own_current, &h.own_ended, frame.recipient_generation);
+    match rekindle_dm::both_admissions(sent, received) {
+        rekindle_dm::KeyAdmission::Current => Verdict::Admit,
+        rekindle_dm::KeyAdmission::Ended => Verdict::Consume,
+        rekindle_dm::KeyAdmission::NotYet => Verdict::Defer,
+    }
+}
+
+/// The groups could not be read: a frame the gate needs is not judged.
+#[derive(Debug)]
+pub(crate) struct Unreadable;
+
+#[cfg(test)]
+#[path = "admission_tests.rs"]
+mod tests;

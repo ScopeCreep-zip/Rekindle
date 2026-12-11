@@ -141,7 +141,7 @@ async fn a_member_who_is_not_a_friend_is_admitted_for_the_group_kinds_only() {
         group_id: gid,
         epoch: 0,
     });
-    assert!(rekindle_transport::operations::group_dm::apply(&friends, &b, &leave).await);
+    assert!(rekindle_transport::operations::group_dm::apply(&friends, &b, &leave, None).await);
     let held = deps.group(&gid).await.unwrap().unwrap();
     assert!(!held.roster.contains(&b));
     assert_eq!(held.epoch, created.group.epoch + 1);

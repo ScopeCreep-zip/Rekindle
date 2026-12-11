@@ -52,6 +52,10 @@ pub(crate) fn accept_of(group_id: GroupId) -> DirectBody {
         epoch: 0,
         sender_key: [5; 32],
         chain_record_key: format!("VLD0:{}", "R".repeat(43)),
+        // A first admission's generation, as the creator's roster holds it.
+        membership_generation: [0; 16],
+        // To the recipient's first admission, as that roster holds it.
+        recipient_generation: [0; 16],
     })
 }
 

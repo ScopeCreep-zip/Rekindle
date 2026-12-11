@@ -8,6 +8,7 @@ pub(crate) mod admission;
 pub mod frame;
 mod handlers;
 pub mod held;
+mod recorded;
 pub mod replay;
 pub mod retry_requests;
 mod sealed_open;
@@ -160,8 +161,8 @@ async fn receive_from(
 /// 73b).
 fn by_message(host: &dyn FriendHost, dropped: Dropped, digest: &[u8; 32]) {
     match dropped {
-        Dropped::Rejected { to, frame } => {
-            crate::operations::prekeys::send_rejection(host, &to, *frame);
+        Dropped::Rejected { to, rejected } => {
+            crate::operations::prekeys::send_rejection(host, &to, *rejected);
         }
         Dropped::Duplicate { from, .. } => dm::ack::duplicate(host, &from, digest),
         // A blocked sender is never acked (LV23 review H1/H2); an in-flight
@@ -170,16 +171,22 @@ fn by_message(host: &dyn FriendHost, dropped: Dropped, digest: &[u8; 32]) {
         | Dropped::InFlight
         | Dropped::Refused
         | Dropped::NotYet
+        | Dropped::Stale
         | Dropped::Failed => {}
     }
 }
 
 /// The reply to a first contact we called `to` with, other than the
 /// receipt: their `PreKeyRejected` (B5, finding 46) is handled as one
-/// that came by message (`prekeys::on_rejected`, the one resend). A reply
-/// that did not open, or a rejection naming no unanswered init of ours, is
-/// [`Rejection::NotOurs`], a refusal (finding 46 refined); one we could
-/// not judge or apply (our own failure) is [`Rejection::Failed`] (R5).
+/// that came by message (`prekeys::on_rejected`, the one resend). Only the
+/// callee's own signed rejection is opened, past the block check alone: a
+/// group member who is not our friend answers our group first contact
+/// with it too, and the friend gate admits no `PreKeyRejected` from them
+/// (defect 83). Whether it names an unanswered init of ours is
+/// `on_rejected`'s check. A reply that did not open, or a rejection naming
+/// no unanswered init of ours, is [`Rejection::NotOurs`], a refusal
+/// (finding 46 refined); one we could not judge or apply (our own failure)
+/// is [`Rejection::Failed`] (R5).
 pub(crate) async fn on_first_contact_reply(
     host: &dyn FriendHost,
     to: &str,
@@ -188,7 +195,7 @@ pub(crate) async fn on_first_contact_reply(
     let Some(bytes) = dm::unwire(reply) else {
         return Rejection::NotOurs;
     };
-    apply_first_contact_reply(host, to, frame::open(host, bytes).await).await
+    apply_first_contact_reply(host, to, open_prekey_rejection(host, bytes, to).await).await
 }
 
 /// A departed member holds no roster entry for the call recipient.
@@ -199,7 +206,8 @@ pub(crate) async fn on_departure_reply(host: &dyn FriendHost, to: &str, reply: &
     apply_first_contact_reply(host, to, open_prekey_rejection(host, bytes, to).await).await
 }
 
-/// Only the expected recipient's signed rejection can answer a departure call.
+/// Only the expected recipient's signed rejection can answer a first
+/// contact or a departure call.
 async fn open_prekey_rejection(
     host: &dyn FriendHost,
     bytes: &[u8],
@@ -358,17 +366,20 @@ pub async fn receive_call(host: &dyn FriendHost, datagram: &[u8], route: Option<
             re_sent(host, &from, copy, route).await;
             return Called::Answered(Vec::new());
         }
-        Err(Dropped::Blocked) => return Called::Answered(Vec::new()),
+        // Consumed unopened: the receipt settles the sender's row.
+        Err(Dropped::Blocked | Dropped::Stale) => return Called::Answered(Vec::new()),
         Err(Dropped::Refused) => return Called::Answered(NAK.to_vec()),
         // Not judged, or refused only until the accept of our request
         // lands (finding GDI1): the caller attempts it again.
         Err(Dropped::Failed | Dropped::InFlight | Dropped::NotYet) => return Called::RetryLater,
         // B5 by the call itself (finding 46): the caller tells a refused
         // prekey (this reply, its one resend) from any other refusal (NAK).
-        Err(Dropped::Rejected { to, frame }) => {
-            return match crate::operations::prekeys::rejection_reply(&to, &frame) {
-                Some(reply) => Called::Answered(reply),
-                None => Called::RetryLater,
+        Err(Dropped::Rejected { to, rejected }) => {
+            use crate::operations::prekeys::RejectionReply;
+            return match crate::operations::prekeys::rejection_reply(host, &to, &rejected).await {
+                RejectionReply::Reply(reply) => Called::Answered(reply),
+                RejectionReply::Refused => Called::Answered(NAK.to_vec()),
+                RejectionReply::Unjudged => Called::RetryLater,
             };
         }
     };

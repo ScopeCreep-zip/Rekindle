@@ -9,7 +9,10 @@ pub(crate) mod chain;
 use std::sync::Arc;
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId, GroupDmInvite, GroupId};
+use rekindle_crypto::group::own_ended;
+use rekindle_db::repo::group_dm_ended_admissions;
 use rekindle_db::repo::group_dm_invites::{self, InviteRow};
+use rekindle_db::repo::group_dm_own_ended;
 use rekindle_db::repo::group_dm_rendezvous;
 use rekindle_db::repo::group_dms::{self, GroupDmRow};
 use rekindle_dm::group::group_id_hex;
@@ -125,6 +128,28 @@ fn invite_of(bytes: &[u8]) -> Result<GroupDmInvite, DmError> {
         Ok(DirectBody::GroupDmInvite(invite)) => Ok(invite),
         Ok(_) => Err(DmError::storage("a held invite is another kind")),
         Err(e) => Err(DmError::storage(format!("held invite: {e}"))),
+    }
+}
+
+impl HostGroupDm {
+    /// The keyed digest of our admission `generation` to `group_id` under
+    /// `creator`'s roster (`rekindle_crypto::group::own_ended`).
+    fn own_digest(
+        &self,
+        group_id: &GroupId,
+        creator: &str,
+        generation: &[u8; 16],
+    ) -> Result<[u8; 32], DmError> {
+        let creator: [u8; 32] = hex::decode(creator)
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .ok_or_else(|| DmError::NotOnRoster(creator.to_owned()))?;
+        Ok(own_ended::digest(
+            self.identity.secret_key_bytes(),
+            group_id,
+            &creator,
+            generation,
+        ))
     }
 }
 
@@ -300,6 +325,59 @@ impl GroupDmDeps for HostGroupDm {
         .map(|_| ())
     }
 
+    async fn end_admission(
+        &self,
+        group_id: &GroupId,
+        member: &str,
+        generation: [u8; 16],
+    ) -> Result<(), DmError> {
+        let (id, member) = (group_id_hex(group_id), member.to_owned());
+        db!(self, "end an admission", |c, o| {
+            group_dm_ended_admissions::end(c, o, &id, &member, &generation)
+        })
+        .await
+    }
+
+    async fn ended_admissions(
+        &self,
+        group_id: &GroupId,
+        member: &str,
+    ) -> Result<Vec<[u8; 16]>, DmError> {
+        let (id, member) = (group_id_hex(group_id), member.to_owned());
+        db!(self, "ended admissions", |c, o| {
+            group_dm_ended_admissions::of(c, o, &id, &member)
+        })
+        .await
+    }
+
+    async fn end_own_admission(
+        &self,
+        group_id: &GroupId,
+        creator: &str,
+        generation: [u8; 16],
+    ) -> Result<(), DmError> {
+        let digest = self.own_digest(group_id, creator, &generation)?;
+        let now = self.host.ctx().clock.now_ms_i64();
+        db!(self, "end our admission", |c, o| {
+            group_dm_own_ended::end(c, o, &digest, now)
+        })
+        .await
+    }
+
+    async fn own_admission_ended(
+        &self,
+        group_id: &GroupId,
+        creator: &str,
+        generation: [u8; 16],
+    ) -> Result<bool, DmError> {
+        let digest = self.own_digest(group_id, creator, &generation)?;
+        let now = self.host.ctx().clock.now_ms_i64();
+        db!(self, "our ended admissions", |c, o| {
+            group_dm_own_ended::is_ended(c, o, &digest, now)
+        })
+        .await
+    }
+
     async fn stash_invite(&self, invite: &PendingInvite) -> Result<(), DmError> {
         let row = InviteRow {
             group_id: group_id_hex(&invite.invite.group_id),
@@ -380,6 +458,20 @@ impl GroupDmDeps for HostGroupDm {
         self.host
             .ctx()
             .publish_event(SubscriptionEvent::GroupDm(event));
+    }
+
+    async fn end_previous_admission(
+        &self,
+        group_id: &GroupId,
+        creator: &str,
+        members: &[String],
+        whose: rekindle_dm::AdmissionChanged,
+    ) -> Result<(), DmError> {
+        rekindle_transport::operations::group_dm::end_previous_admission(
+            &self.host, group_id, creator, members, whose,
+        )
+        .await
+        .map_err(|e| DmError::Storage(e.to_string()))
     }
 }
 

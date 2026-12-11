@@ -18,10 +18,15 @@ use rekindle_types::subscription_events::{GroupDmEvent, GroupDmMember};
 
 use crate::error::DmError;
 use crate::group::{self, group_id_hex, KeyUpdate, Roster};
-use crate::ports::{GroupDmDeps, GroupState, PendingInvite, RendezvousMint};
+use crate::ports::{AdmissionChanged, GroupDmDeps, GroupState, PendingInvite, RendezvousMint};
 use crate::sender_key;
 
+mod admissions;
 mod grow;
+use admissions::admission_of;
+pub use admissions::{
+    both_admissions, key_admission, on_decline, on_member_left, remove_member, KeyAdmission,
+};
 pub use grow::{grow, on_roster_grow, Grown};
 
 /// A frame and the members to send it to.
@@ -94,13 +99,53 @@ async fn own_chain<D: GroupDmDeps + ?Sized>(
         .ok_or_else(|| DmError::ChainMissing(group_id_hex(group_id)))
 }
 
-fn key_frame(group_id: GroupId, key: &GroupSenderKey, chain: &str) -> GroupDmAccept {
-    GroupDmAccept {
+/// `who`'s membership generation in `roster`: the admission it holds.
+fn generation_of(roster: &Roster, who: &str) -> Result<[u8; 16], DmError> {
+    roster
+        .member(who)
+        .map(|m| m.membership_generation)
+        .ok_or_else(|| DmError::NotOnRoster(who.to_owned()))
+}
+
+/// Our key frame, speaking for our admission in `roster`.
+fn key_frame(
+    roster: &Roster,
+    me: &str,
+    group_id: GroupId,
+    key: &GroupSenderKey,
+    chain: &str,
+) -> Result<GroupDmAccept, DmError> {
+    Ok(GroupDmAccept {
         group_id,
         epoch: key.epoch(),
         sender_key: *key.as_bytes(),
         chain_record_key: chain.to_owned(),
-    }
+        membership_generation: generation_of(roster, me)?,
+        // Each recipient's own, stamped per copy ([`key_copies`]).
+        recipient_generation: [0; 16],
+    })
+}
+
+/// Each copy of our key frame `out`, one per recipient, naming that
+/// recipient's admission in the roster we hold (#124): a copy made for an
+/// admission of theirs never opens a session or applies on a later one.
+///
+/// # Errors
+/// We no longer hold the group, a recipient is not on its roster, or
+/// storage.
+pub async fn key_copies<D: GroupDmDeps + ?Sized>(
+    deps: &D,
+    out: Outbound<GroupDmAccept>,
+) -> Result<Vec<(String, GroupDmAccept)>, DmError> {
+    let group = held_group(deps, &out.frame.group_id).await?;
+    out.to
+        .into_iter()
+        .map(|to| {
+            let mut frame = out.frame.clone();
+            frame.recipient_generation = generation_of(&group.roster, &to)?;
+            Ok((to, frame))
+        })
+        .collect()
 }
 
 /// Create a group named `name` of `own` (us, the creator, first on the
@@ -173,6 +218,34 @@ pub async fn create<D: GroupDmDeps + ?Sized>(
     })
 }
 
+/// Whether `invite` (an invite, or the invite a grow carries), signed by
+/// `from` and naming us in `roster`, is a late copy to consume before it
+/// changes anything (#124 run 10; fifth review finding 2): one for an
+/// admission of ours we ended (the creator's outbox re-sends a row whose
+/// ack was lost, after we declined it), or one no newer than the invite we
+/// hold from the same creator. The creator's key epoch, signed into every
+/// invite, moves up on each grow and removal, so a later roster of the
+/// same creator always carries a higher one; the random generations need
+/// no order.
+pub(super) async fn late_copy<D: GroupDmDeps + ?Sized>(
+    deps: &D,
+    from: &str,
+    invite: &GroupDmInvite,
+    roster: &Roster,
+    me: &str,
+) -> Result<bool, DmError> {
+    if deps
+        .own_admission_ended(&invite.group_id, from, generation_of(roster, me)?)
+        .await?
+    {
+        return Ok(true);
+    }
+    let held = deps.invites().await?;
+    Ok(held.iter().any(|p| {
+        p.invite.group_id == invite.group_id && p.from == from && p.invite.epoch >= invite.epoch
+    }))
+}
+
 /// A creator's invite over `from`'s session: verified, we are on its
 /// roster, and held until we answer it.
 ///
@@ -193,6 +266,22 @@ pub async fn on_invite<D: GroupDmDeps + ?Sized>(
     if deps.group(&invite.group_id).await?.is_some() {
         return Err(DmError::AlreadyMember(group_id_hex(&invite.group_id)));
     }
+    if late_copy(deps, from, &invite, &roster, &me).await? {
+        return Err(DmError::StaleInvite);
+    }
+    // This invite is a new admission: a pairwise session an earlier one
+    // left with a co-member (a declined invite's departure, a leave) ends
+    // here, before anything of this one can arrive (a group frame from a
+    // member of a group or invite we do not hold is refused at admission),
+    // so what the members send while it is pending stays, and our first
+    // key at accept goes by a fresh first contact.
+    deps.end_previous_admission(
+        &invite.group_id,
+        from,
+        &roster.others(&me),
+        AdmissionChanged::Ours,
+    )
+    .await?;
     let mut members = Vec::with_capacity(roster.members().len());
     for m in roster.members() {
         members.push(member(deps, &m.identity).await);
@@ -253,7 +342,7 @@ pub async fn accept<D: GroupDmDeps + ?Sized>(
         member: member(deps, &me).await,
     });
     Ok(Outbound {
-        frame: key_frame(*group_id, &key, own_chain),
+        frame: key_frame(&state.roster, &me, *group_id, &key, own_chain)?,
         to: state.roster.others(&me),
     })
 }
@@ -279,6 +368,8 @@ pub async fn decline<D: GroupDmDeps + ?Sized>(
         .find(|m| m.identity == me)
         .ok_or_else(|| DmError::NotOnRoster(me.clone()))?
         .membership_generation;
+    deps.end_own_admission(group_id, &pending.from, membership_generation)
+        .await?;
     Ok(Outbound {
         frame: GroupDmDecline {
             group_id: *group_id,
@@ -310,6 +401,12 @@ pub async fn leave<D: GroupDmDeps + ?Sized>(
         .member(&me)
         .ok_or_else(|| DmError::NotOnRoster(me.clone()))?
         .membership_generation;
+    deps.end_own_admission(
+        group_id,
+        &group.roster.creator().identity,
+        membership_generation,
+    )
+    .await?;
     deps.delete_group(group_id).await?;
     deps.publish(GroupDmEvent::Left {
         group_id: group_id_hex(group_id),
@@ -360,90 +457,9 @@ async fn rotate_in<D: GroupDmDeps + ?Sized>(
         epoch: next.epoch(),
     });
     Ok(Outbound {
-        frame: key_frame(group.group_id, &next, &chain),
+        frame: key_frame(roster, &me, group.group_id, &next, &chain)?,
         to: roster.others(&me),
     })
-}
-
-/// `who` is gone from `group_id` (its leave, its decline, or our block of
-/// it): off our roster, its keys deleted, and our key rotated to the rest.
-///
-/// # Errors
-/// No such group, `who` not on it, or storage.
-pub async fn remove_member<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    group_id: &GroupId,
-    who: &str,
-) -> Result<Outbound<GroupDmAccept>, DmError> {
-    let _membership = deps.membership_gate().lock().await;
-    let group = held_group(deps, group_id).await?;
-    remove_from(deps, &group, who).await
-}
-
-async fn remove_from<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    group: &GroupState,
-    who: &str,
-) -> Result<Outbound<GroupDmAccept>, DmError> {
-    let group_id = &group.group_id;
-    if who == deps.own_identity() {
-        return Err(DmError::InvalidRoster("we leave with leave()".into()));
-    }
-    let roster = group
-        .roster
-        .without(who)
-        .ok_or_else(|| DmError::NotOnRoster(who.to_owned()))?;
-    deps.delete_member_keys(group_id, who).await?;
-    deps.publish(GroupDmEvent::Left {
-        group_id: group_id_hex(group_id),
-        member: member(deps, who).await,
-    });
-    rotate_in(deps, group, &roster).await
-}
-
-/// A member's `GroupDmLeave` over `from`'s session.
-///
-/// # Errors
-/// Storage or key rotation failed.
-pub async fn on_member_left<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    from: &str,
-    leave: &GroupDmLeave,
-) -> Result<Option<Outbound<GroupDmAccept>>, DmError> {
-    on_departure(deps, &leave.group_id, from, leave.membership_generation).await
-}
-
-/// An invitee's `GroupDmDecline` over `from`'s session: it held our key
-/// from the invite, so it leaves as a member does.
-///
-/// # Errors
-/// Storage or key rotation failed.
-pub async fn on_decline<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    from: &str,
-    decline: &GroupDmDecline,
-) -> Result<Option<Outbound<GroupDmAccept>>, DmError> {
-    on_departure(deps, &decline.group_id, from, decline.membership_generation).await
-}
-
-async fn on_departure<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    group_id: &GroupId,
-    from: &str,
-    generation: [u8; 16],
-) -> Result<Option<Outbound<GroupDmAccept>>, DmError> {
-    let _membership = deps.membership_gate().lock().await;
-    let Some(group) = deps.group(group_id).await? else {
-        return Ok(None);
-    };
-    if group
-        .roster
-        .member(from)
-        .is_none_or(|m| m.membership_generation != generation)
-    {
-        return Ok(None);
-    }
-    remove_from(deps, &group, from).await.map(Some)
 }
 
 /// A member's sending key (its accept, or a rotation's resend) over
@@ -462,6 +478,24 @@ pub async fn on_member_key<D: GroupDmDeps + ?Sized>(
     let group = held_group(deps, &frame.group_id).await?;
     if !group.roster.contains(from) || from == deps.own_identity() {
         return Err(DmError::NotOnRoster(from.to_owned()));
+    }
+    // A key is bound to both admissions (#124): its sender's and ours as
+    // its recipient. Unless our roster shows both, it is not applied: an
+    // ended one is stale (consumed, as any stale control), and one never
+    // seen waits for its grow (the transport defers such a frame before
+    // its session is stored).
+    let sent = admission_of(deps, &group, from, frame.membership_generation).await?;
+    let received = admission_of(
+        deps,
+        &group,
+        &deps.own_identity(),
+        frame.recipient_generation,
+    )
+    .await?;
+    match both_admissions(sent, received) {
+        KeyAdmission::Current => {}
+        KeyAdmission::Ended => return Err(DmError::AdmissionEnded),
+        KeyAdmission::NotYet => return Err(DmError::AdmissionNotHeld),
     }
     let incoming = GroupSenderKey::new(frame.epoch, frame.sender_key);
     let held = deps.latest_sender_key(&frame.group_id, from).await?;
@@ -489,7 +523,13 @@ pub async fn on_member_key<D: GroupDmDeps + ?Sized>(
     let ours = own_key(deps, &group).await?;
     let chain = own_chain(deps, &frame.group_id).await?;
     Ok(Some(Outbound {
-        frame: key_frame(frame.group_id, &ours, &chain),
+        frame: key_frame(
+            &group.roster,
+            &deps.own_identity(),
+            frame.group_id,
+            &ours,
+            &chain,
+        )?,
         to: vec![from.to_owned()],
     }))
 }

@@ -4,7 +4,7 @@
 
 use rekindle_codec::capnp_codec::direct::DirectBody;
 
-use super::{friend_error, send_pairwise};
+use super::friend_error;
 use crate::operations::friend::FriendHost;
 
 /// A member's `StreamRecord{group_id}`: the record replaces that member's
@@ -34,7 +34,18 @@ pub(crate) async fn on_stream_record(
 /// `GroupContent` pairwise is a member's hint (or typing,
 /// [`super::receive::on_hint`]); a member's key, once held, watches and
 /// diffs their chain (an entry at that epoch may be waiting for it).
-pub async fn apply(host: &dyn FriendHost, sender: &str, body: &DirectBody) -> bool {
+/// `opened_by_init`: the base key of the PreKeyInit it arrived in.
+pub async fn apply(
+    host: &dyn FriendHost,
+    sender: &str,
+    body: &DirectBody,
+    opened_by_init: Option<[u8; 32]>,
+) -> bool {
+    // A group frame opened this session: a group's pairwise peer, unless
+    // a friend (the bound on what a departure keeps reads the mark).
+    if opened_by_init.is_some() {
+        super::pairwise::opened_by_group(host, sender).await;
+    }
     if let DirectBody::GroupContent(content) = body {
         return super::receive::on_hint(host, sender, content).await;
     }
@@ -66,6 +77,32 @@ pub async fn apply(host: &dyn FriendHost, sender: &str, body: &DirectBody) -> bo
         // are our friend or share another group with us.
         super::pairwise::drop_sessions(host, &[sender.to_string()]).await;
     }
+    // A departure that removed no one (its admission already ended, or a
+    // group we do not hold) and opened a session with its init leaves no
+    // session behind from a member who is not our friend: their new
+    // admission's first contact must find none (ruling Q1).
+    if let (Ok(None), Some(base_key)) = (&reply, opened_by_init) {
+        let departed = match body {
+            DirectBody::GroupDmLeave(l) => Some(l.group_id),
+            DirectBody::GroupDmDecline(d) => Some(d.group_id),
+            _ => None,
+        };
+        if let Some(group_id) = departed {
+            super::pairwise::forget_stale_departure_session(host, &group_id, sender, base_key)
+                .await;
+        }
+    }
+    // A departure that removed no one, from someone we now share nothing
+    // with, leaves no session established toward them: what decrypted it
+    // ends in the same step (defect 83).
+    if matches!(reply, Ok(None))
+        && matches!(
+            body,
+            DirectBody::GroupDmLeave(_) | DirectBody::GroupDmDecline(_)
+        )
+    {
+        super::pairwise::end_former_member_sessions(host, sender).await;
+    }
     // A member added (or added again) is on our roster only from here; a
     // refused grow logs below as a refused frame.
     if reply.is_ok() && matches!(body, DirectBody::GroupDmRosterGrow(_)) {
@@ -78,9 +115,30 @@ pub async fn apply(host: &dyn FriendHost, sender: &str, body: &DirectBody) -> bo
         }
         Ok(Some(out)) => {
             member_key_held(host, sender, body).await;
-            if let Err(e) = send_pairwise(host, out, DirectBody::GroupDmAccept).await {
+            if let Err(e) = super::send_key_frames(host, out).await {
                 tracing::warn!(error = %e, "group key reply not committed");
             }
+            true
+        }
+        // A key of an admission our roster ended is consumed as any stale
+        // control: applied as nothing, so a chain's cursor and our ack step
+        // past it (review of #124, S2); never kept for a replay.
+        Err(rekindle_dm::DmError::AdmissionEnded) => {
+            tracing::debug!(
+                peer_tag = %rekindle_utils::log_scrub::tag(sender),
+                "stale group key of an ended admission consumed"
+            );
+            true
+        }
+        // A late copy of an invite (or of the invite a grow carries) for
+        // an admission of ours we ended, or no newer than the one we hold,
+        // is consumed the same way: acked as any
+        // invite is, so the creator's outbox row clears, and never stored.
+        Err(rekindle_dm::DmError::StaleInvite) => {
+            tracing::debug!(
+                peer_tag = %rekindle_utils::log_scrub::tag(sender),
+                "stale group invite consumed"
+            );
             true
         }
         Err(e) => {

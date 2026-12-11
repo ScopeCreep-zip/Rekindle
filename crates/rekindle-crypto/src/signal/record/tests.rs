@@ -429,3 +429,81 @@ fn a_session_is_established_once_it_has_received() {
     receive(&mut alice_record, &pong).unwrap();
     assert!(alice_record.is_established());
 }
+
+/// A re-admission's teardown (#124): `archived` leaves no active session,
+/// even when the archived one is established and the newest, so nothing
+/// of it is sent on (our next frame initiates afresh); a late message of
+/// the peer's still decrypts in place and leaves it archived; and our
+/// unanswered init archived with it is no longer pending, so neither a
+/// rejection of it nor a resend can bring it back.
+#[test]
+fn an_archived_record_decrypts_in_place_and_is_never_sent_on() {
+    let bob = BobKeys::new();
+    let alice = Identity::generate();
+    let (mut a, mut b, _) = establish(&alice, &bob, &bob.bundle(false));
+    round_trip(&mut a, &mut b);
+    let late = send(&mut b, b"leave");
+    let mut archived = a.archived();
+    assert!(!archived.has_active(), "nothing is sent on");
+    assert_eq!(archived.session_count(), 1, "kept, archived");
+    assert!(archived.encrypt(b"x", AD, NOW).is_err());
+    assert_eq!(receive(&mut archived, &late).unwrap(), b"leave");
+    assert!(!archived.has_active(), "decrypting never makes it active");
+
+    let (pending, init) = a
+        .initiate(
+            &alice,
+            &bob.bundle(false),
+            b"x",
+            AD,
+            NOW,
+            &TestRandom::new(4),
+        )
+        .unwrap();
+    assert_eq!(pending.pending_init(), Some(&init.base_key));
+    let archived = pending.archived();
+    assert_eq!(archived.pending_init(), None, "no unanswered init survives");
+    assert!(archived.without_pending(&init.base_key).is_none());
+    assert!(!archived.has_active());
+
+    let (fresh, next) = archived
+        .initiate(
+            &alice,
+            &bob.bundle(false),
+            b"y",
+            AD,
+            NOW,
+            &TestRandom::new(5),
+        )
+        .unwrap();
+    assert_eq!(
+        fresh.active_base_key(),
+        Some(&next.base_key),
+        "a fresh init"
+    );
+    assert_ne!(next.base_key, init.base_key);
+}
+
+/// `without_base_key` drops the one session that init opened, active or
+/// archived, and nothing else (defect 83's `forget_opened_by`).
+#[test]
+fn without_base_key_drops_only_that_inits_session() {
+    let bob = BobKeys::new();
+    let alice = Identity::generate();
+    let (_, b, init) = establish(&alice, &bob, &bob.bundle(false));
+    assert!(b.without_base_key(&init.base_key).is_empty());
+    assert_eq!(b.without_base_key(&[9; 32]).session_count(), 1);
+
+    let rng = TestRandom::new(3);
+    let (_, second) = SessionRecord::new(bob.identity.public_key_bytes())
+        .initiate(&alice, &bob.bundle(false), b"second", AD, NOW, &rng)
+        .unwrap();
+    let (both, _) = accept(&b, &bob, &second).unwrap();
+    assert_eq!(both.session_count(), 2);
+    let archived_gone = both.without_base_key(&init.base_key);
+    assert_eq!(archived_gone.session_count(), 1);
+    assert_eq!(archived_gone.active_base_key(), Some(&second.base_key));
+    let active_gone = both.without_base_key(&second.base_key);
+    assert_eq!(active_gone.session_count(), 1);
+    assert_eq!(active_gone.active_base_key(), None);
+}
