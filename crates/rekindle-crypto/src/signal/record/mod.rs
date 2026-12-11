@@ -180,28 +180,45 @@ impl SessionRecord {
         }
         record.inactive.retain(|s| !s.state.has_received());
         if ended {
-            if let Some(newest) = record.inactive.iter().position(|s| s.pending.is_some()) {
-                record.active = Some(record.inactive.remove(newest));
-                record.direction_changes = 0;
-                record.last_act = LastAct::Unset;
-            }
+            record.reactivate_kept_initiation();
         }
         record
     }
 
-    /// This record without the session whose base key is `base_key`.
+    /// This record without the session whose base key is `base_key`. When
+    /// that was the active session and it had received, the newest kept
+    /// initiation becomes active again, by the rule of
+    /// [`Self::without_received`]. Only our own teardown calls this
+    /// (`rekindle_db::ratchet::forget_opened_by`, a late departure of a
+    /// previous admission).
     #[must_use]
     pub fn without_base_key(&self, base_key: &[u8; 32]) -> Self {
         let mut record = self.clone();
-        if record
+        let ended = record
             .active
             .as_ref()
-            .is_some_and(|s| s.state.base_key() == base_key)
-        {
+            .filter(|s| s.state.base_key() == base_key)
+            .map(|s| s.state.has_received());
+        if ended.is_some() {
             record.active = None;
         }
         record.inactive.retain(|s| s.state.base_key() != base_key);
+        if ended == Some(true) {
+            record.reactivate_kept_initiation();
+        }
         record
+    }
+
+    /// With no active session left by our teardown of a received one, the
+    /// newest archived session that still holds its init's fields (our own
+    /// unanswered initiation; the archive is newest first) becomes active
+    /// again, its direction count and last act reset.
+    fn reactivate_kept_initiation(&mut self) {
+        if let Some(newest) = self.inactive.iter().position(|s| s.pending.is_some()) {
+            self.active = Some(self.inactive.remove(newest));
+            self.direction_changes = 0;
+            self.last_act = LastAct::Unset;
+        }
     }
 
     /// Whether the record holds no session at all.

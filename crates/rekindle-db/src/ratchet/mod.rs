@@ -309,9 +309,11 @@ pub enum Verdict {
     /// not show): nothing is stored, and the copy is answered later.
     Defer,
     /// Stale (a group accept of an admission our roster ended): consumed.
-    /// A PreKeyInit so judged is rolled back as a deferral is
-    /// ([`RatchetError::Stale`]); a ratchet message over a session that
-    /// already exists is applied, and its handler consumes it.
+    /// Any PreKeyInit so judged, a new one or one wrapping a session we
+    /// already hold, is rolled back as a deferral is
+    /// ([`RatchetError::Stale`]): nothing is stored and the frame is
+    /// answered as received. A bare ratchet message on a session we hold
+    /// is decrypted and stored, and its handler consumes it.
     Consume,
 }
 

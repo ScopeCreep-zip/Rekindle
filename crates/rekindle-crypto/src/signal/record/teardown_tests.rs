@@ -236,3 +236,41 @@ fn receiving_on_an_archived_initiation_never_makes_it_active() {
         "D stays active"
     );
 }
+
+/// The same rule in [`SessionRecord::without_base_key`] (our teardown of
+/// the one session a late departure's init opened): removing the received
+/// active D makes X active again, and removing X itself, or an archived
+/// session, promotes nothing.
+#[test]
+fn removing_a_received_active_session_by_its_base_key_makes_the_kept_initiation_active() {
+    let (bea, cat) = (BobKeys::new(), BobKeys::new());
+    let (pending, x) = initiate(
+        &bea,
+        &cat,
+        &SessionRecord::new(cat.identity.public_key_bytes()),
+        3,
+    );
+    let d = crossing(&cat, &bea, &x.base_key, true);
+    let crossed = accept(&pending, &bea, &d);
+    assert_eq!(crossed.active_base_key(), Some(&d.base_key));
+
+    let kept = crossed.without_base_key(&d.base_key);
+    assert_eq!(kept.session_count(), 1, "D ended");
+    assert_eq!(
+        kept.pending_init(),
+        Some(&x.base_key),
+        "X is active and still unanswered"
+    );
+
+    let x_gone = crossed.without_base_key(&x.base_key);
+    assert_eq!(
+        x_gone.active_base_key(),
+        Some(&d.base_key),
+        "an archived session's removal leaves the active one"
+    );
+    let unanswered_gone = kept.without_base_key(&x.base_key);
+    assert!(
+        unanswered_gone.is_empty(),
+        "removing our unanswered active init promotes nothing"
+    );
+}
