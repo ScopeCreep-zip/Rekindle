@@ -265,6 +265,24 @@ CREATE TABLE IF NOT EXISTS group_dm_invites (
     PRIMARY KEY (owner_key, group_id)
 );
 
+-- Defect 83: a peer whose pairwise session a group opened while they were
+-- not our friend (our group first contact to them, or theirs to us). Only
+-- such a peer's sessions end once nothing shared remains
+-- (`ratchet::forget_unshared`); a friendship row of any state deletes the
+-- mark, so a session of someone who is or was a friend is never ended so
+-- (plan E2.5h).
+CREATE TABLE IF NOT EXISTS group_dm_peers (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    peer TEXT NOT NULL CHECK (length(peer) = 64),
+    PRIMARY KEY (owner_key, peer)
+);
+
+CREATE TRIGGER IF NOT EXISTS group_dm_peers_befriended
+AFTER INSERT ON friends BEGIN
+    DELETE FROM group_dm_peers
+    WHERE owner_key = new.owner_key AND peer = new.public_key;
+END;
+
 -- The creator-set round (plan E3.2 S7s.3, decision (20)). On a co-creator:
 -- a friend's `CreatorInvite` (0x0190) we have not answered, kept across a
 -- restart so it can be answered or dismissed (no secret). On the creator:

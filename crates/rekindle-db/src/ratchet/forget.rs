@@ -32,6 +32,72 @@ pub async fn forget(db: &Db, owner: &[u8; 32], peer: &[u8; 32]) -> Result<(), Ra
     .map_err(RatchetError::from)
 }
 
+/// End every session with `peer` when a group opened them and nothing
+/// shared needs them any more, and `true` (defect 83's bound). Every
+/// condition is read in the transaction that deletes, so a friendship, a
+/// roster, an invite or a queued handshake row committed before it keeps
+/// the sessions and one committed after it finds them already gone:
+/// - `peer` is marked a group's pairwise peer (`repo::group_dm_peers`), so
+///   someone who is or was our friend never is (plan E2.5h);
+/// - no friendship row of any state names them;
+/// - no roster of a group we hold, and no held invite (`lists_peer` reads
+///   an invite's encoded body), names them;
+/// - none of our handshake rows to them is queued.
+///
+/// The mark goes with the sessions; the keys are erased.
+///
+/// # Errors
+/// The database refused.
+pub async fn forget_unshared(
+    db: &Db,
+    owner: &[u8; 32],
+    peer: &[u8; 32],
+    lists_peer: Box<dyn Fn(&[u8]) -> bool + Send>,
+) -> Result<bool, RatchetError> {
+    let (owner, peer) = (identity_text(owner), identity_text(peer));
+    in_transaction(db, move |conn| {
+        let shared: bool = conn.query_row(
+            "SELECT NOT EXISTS (SELECT 1 FROM group_dm_peers WHERE owner_key = ?1 AND peer = ?2) \
+             OR EXISTS (SELECT 1 FROM friends WHERE owner_key = ?1 AND public_key = ?2) \
+             OR EXISTS (SELECT 1 FROM group_dms g, json_each(g.roster) m \
+                        WHERE g.owner_key = ?1 AND json_extract(m.value, '$.identity') = ?2) \
+             OR EXISTS (SELECT 1 FROM outbox WHERE owner_key = ?1 AND stream = ?3)",
+            params![owner, peer, format!("friend_handshake:{peer}")],
+            |row| row.get(0),
+        )?;
+        if shared || invited(conn, &owner, lists_peer.as_ref())? {
+            return Ok(false);
+        }
+        crate::erase::delete(
+            conn,
+            "DELETE FROM ratchet_sessions WHERE owner_key = ?1 AND peer_identity = ?2",
+            params![owner, peer],
+        )?;
+        conn.execute(
+            "DELETE FROM group_dm_peers WHERE owner_key = ?1 AND peer = ?2",
+            params![owner, peer],
+        )?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Whether a held invite names the peer, as `lists_peer` reads its body.
+fn invited(
+    conn: &Connection,
+    owner: &str,
+    lists_peer: &(dyn Fn(&[u8]) -> bool + Send),
+) -> Result<bool, RatchetError> {
+    let mut stmt = conn.prepare("SELECT invite FROM group_dm_invites WHERE owner_key = ?1")?;
+    let mut rows = stmt.query(params![owner])?;
+    while let Some(row) = rows.next()? {
+        if lists_peer(&row.get::<_, Vec<u8>>(0)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// End the session with `peer` that the PreKeyInit with `base_key` opened,
 /// when it is the active one, and `true`; anything else changes nothing.
 /// A group departure that removed no one (its admission already ended)
@@ -106,8 +172,13 @@ fn replace_record(
     if record.is_empty() {
         crate::erase::delete(
             conn,
-            "DELETE FROM ratchet_sessions WHERE owner_key = ?1 AND peer_identity = ?2",
-            params![identity_text(owner), identity_text(&peer.identity)],
+            "DELETE FROM ratchet_sessions \
+             WHERE owner_key = ?1 AND peer_identity = ?2 AND peer_device = ?3",
+            params![
+                identity_text(owner),
+                identity_text(&peer.identity),
+                peer.device
+            ],
         )?;
     } else {
         store(conn, owner, peer, record, now_ms)?;

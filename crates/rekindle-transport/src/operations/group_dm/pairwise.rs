@@ -278,62 +278,79 @@ pub(crate) async fn forget_stale_departure_session(
     }
 }
 
-/// End every session with `peer` once nothing we share needs one: no
-/// friendship of any state, on no roster of a group we hold or an invite
-/// we hold, and nothing of ours still queued to them. What a departure
-/// keeps (our unanswered initiations, so a late copy still lands while
-/// its row is queued) has no use once its row is settled or expired; this
-/// is its bound (defect 83). Run when a handshake row settles, and over
-/// every session record at start ([`sweep_former_member_sessions`]). An
-/// unreadable friend row, group list, invite list or queue ends nothing.
+/// End every session with `peer` once nothing we share needs one, when a
+/// group opened them (defect 83's bound): what a departure keeps (our
+/// unanswered initiations, so a late copy still lands while its row is
+/// queued) has no use once its row is settled or expired. The conditions
+/// (a group's pairwise peer, never a friend of any state, past or
+/// present; on no roster of a group or invite we hold; nothing of ours
+/// queued to them) are read in the transaction that deletes
+/// ([`rekindle_db::ratchet::forget_unshared`]), under the membership gate
+/// an accept or a grow holds. Run when a handshake row settles, and over
+/// every marked peer at start ([`sweep_former_member_sessions`]). An
+/// unreadable store ends nothing.
 pub async fn end_former_member_sessions(host: &dyn FriendHost, peer: &str) {
-    if state::own_identity(host).is_ok_and(|o| o.public_key == peer) {
-        return;
-    }
-    if !matches!(friendship_authoritative(host, peer).await, Ok(None)) {
-        return;
-    }
-    let Ok(deps) = host.group_dm() else {
+    let (Ok(deps), Ok(db), Ok(local)) = (host.group_dm(), host.db(), host.local_party()) else {
         return;
     };
-    let (Ok(groups), Ok(invites)) = (deps.groups().await, deps.invites().await) else {
+    let Ok(identity) = crate::operations::dm::frame::peer_address(peer) else {
         return;
     };
-    if groups.iter().any(|g| g.roster.contains(peer))
-        || invites
-            .iter()
-            .any(|i| rekindle_dm::verify_invite(&i.invite, &i.from).is_ok_and(|r| r.contains(peer)))
+    let named = peer.to_owned();
+    let lists_peer = Box::new(move |body: &[u8]| {
+        matches!(
+            DirectBody::decode(DmTypeId::GroupDmInvite, body),
+            Ok(DirectBody::GroupDmInvite(invite))
+                if invite.roster.iter().any(|m| m.identity == named)
+        )
+    });
+    let _membership = deps.membership_gate().lock().await;
+    match rekindle_db::ratchet::forget_unshared(&db, &local.owner(), &identity.identity, lists_peer)
+        .await
     {
-        return;
+        Ok(true) => {
+            host.stores().group_first_contacts.lock().remove(peer);
+            tracing::info!(
+                peer_tag = %rekindle_utils::log_scrub::tag(peer),
+                "sessions with a former group member ended: nothing shared remains"
+            );
+        }
+        Ok(false) => {}
+        Err(e) => tracing::warn!(error = %e, "former group member's sessions not ended"),
     }
-    if crate::operations::dm::handshake::queued_to(host, peer).await != Some(0) {
-        return;
-    }
-    let (Ok(db), Ok(local)) = (host.db(), host.local_party()) else {
-        return;
-    };
-    let recorded = rekindle_db::ratchet::session_peers(&db, &local.owner()).await;
-    if !recorded.is_ok_and(|peers| peers.iter().any(|p| p == peer)) {
-        return;
-    }
-    host.stores().group_first_contacts.lock().remove(peer);
-    state::forget_session(host, peer).await;
-    tracing::info!(
-        peer_tag = %rekindle_utils::log_scrub::tag(peer),
-        "sessions with a former group member ended: nothing shared remains"
-    );
 }
 
-/// [`end_former_member_sessions`] for every peer we hold a session record
+/// [`end_former_member_sessions`] for every peer a group opened a session
 /// with: a row that settled while we were stopped is covered at start.
 pub async fn sweep_former_member_sessions(host: &dyn FriendHost) {
-    let (Ok(db), Ok(local)) = (host.db(), host.local_party()) else {
+    let Ok(owner) = state::owner(host) else {
         return;
     };
-    let Ok(peers) = rekindle_db::ratchet::session_peers(&db, &local.owner()).await else {
+    let Ok(peers) = state::db_call!(host, "read the group peers", move |conn| {
+        rekindle_db::repo::group_dm_peers::all(conn, &owner)
+    })
+    .await
+    else {
         return;
     };
     for peer in peers {
         end_former_member_sessions(host, &peer).await;
+    }
+}
+
+/// Mark `peer` a group's pairwise peer (a group frame opened our session
+/// with them), unless they are our friend: only such a peer's sessions
+/// end once nothing shared remains ([`end_former_member_sessions`]).
+pub(crate) async fn opened_by_group(host: &dyn FriendHost, peer: &str) {
+    let Ok(owner) = state::owner(host) else {
+        return;
+    };
+    let peer = peer.to_owned();
+    if let Err(e) = state::db_call!(host, "mark a group peer", move |conn| {
+        rekindle_db::repo::group_dm_peers::mark(conn, &owner, &peer)
+    })
+    .await
+    {
+        tracing::warn!(error = %e, "group peer not marked");
     }
 }

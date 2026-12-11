@@ -272,6 +272,9 @@ pub(super) async fn ratchet_frame_using(
                 None => crate::operations::group_dm::member_bundle(host, to).await?,
             };
             let (frame, initiated) = open_frame(host, to, bundle, body, at).await?;
+            if initiated {
+                crate::operations::group_dm::opened_by_group(host, to).await;
+            }
             if initiated && profile.is_none() {
                 crate::operations::group_dm::first_contact::began(host, to, body);
             }

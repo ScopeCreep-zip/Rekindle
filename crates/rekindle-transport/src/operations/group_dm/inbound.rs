@@ -41,6 +41,11 @@ pub async fn apply(
     body: &DirectBody,
     opened_by_init: Option<[u8; 32]>,
 ) -> bool {
+    // A group frame opened this session: a group's pairwise peer, unless
+    // a friend (the bound on what a departure keeps reads the mark).
+    if opened_by_init.is_some() {
+        super::pairwise::opened_by_group(host, sender).await;
+    }
     if let DirectBody::GroupContent(content) = body {
         return super::receive::on_hint(host, sender, content).await;
     }

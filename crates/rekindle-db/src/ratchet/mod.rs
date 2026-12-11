@@ -38,7 +38,7 @@ mod open;
 mod peek;
 mod tx;
 pub use accept::{accept_init, Reinitiation};
-pub use forget::{forget, forget_established, forget_opened_by};
+pub use forget::{forget, forget_established, forget_opened_by, forget_unshared};
 pub use open::open_and_record_outbound;
 pub use peek::{has_session, is_established, is_known_init, session_peers};
 use tx::ended;

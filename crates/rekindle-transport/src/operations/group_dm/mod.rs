@@ -32,7 +32,7 @@ pub use inbound::apply;
 pub(crate) use inbound::on_stream_record;
 pub(crate) use pairwise::member_profile;
 pub use pairwise::GroupFirstContact;
-pub(crate) use pairwise::{drop_sessions, member_bundle, opens_member_session};
+pub(crate) use pairwise::{drop_sessions, member_bundle, opened_by_group, opens_member_session};
 pub use pairwise::{
     end_former_member_sessions, end_previous_admission, sweep_former_member_sessions,
 };

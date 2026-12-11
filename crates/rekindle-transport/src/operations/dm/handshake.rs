@@ -14,7 +14,7 @@ use crate::operations::prekeys::Rejection;
 mod departure;
 mod inbox;
 mod receipt;
-pub(crate) use departure::{cancel_rows, departs_from, enqueue_departure, queued_to};
+pub(crate) use departure::{cancel_rows, departs_from, enqueue_departure};
 pub(super) use inbox::attempt_inbox;
 pub(crate) use inbox::refuses;
 pub use inbox::{enqueue_inbox, INBOX_TAKEN};
