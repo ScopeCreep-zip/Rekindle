@@ -302,6 +302,7 @@ fn under_the_stated_calls() {
     match mode.as_str() {
         "landlocked" => return landlocked_session(true),
         "landlocked-elsewhere" => return landlocked_session(false),
+        "io-uring-restricted" => return io_uring_restricted_session(),
         _ => {}
     }
     // What is the host's and not the session's is done first: its
@@ -364,6 +365,105 @@ fn landlocked_session(with_its_sockets_directory: bool) {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
     init_tracing();
     runtime.block_on(a_whole_session(&dir));
+}
+
+/// A session's whole life in a process whose task holds the io_uring
+/// restriction the transport states (`v4::syscalls::io_uring`): every ring
+/// it creates afterwards, a connection's included, is held to it by the
+/// kernel. Exits [`io_uring_restricted::UNSUPPORTED`] where the kernel
+/// takes no task restriction (before Linux 7.0).
+#[cfg(target_os = "linux")]
+fn io_uring_restricted_session() {
+    if !io_uring_restricted::to_what_is_stated() {
+        std::process::exit(io_uring_restricted::UNSUPPORTED);
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
+    let dir = tempfile::tempdir().expect("a directory");
+    init_tracing();
+    runtime.block_on(a_whole_session(dir.path()));
+}
+
+/// A session's whole life, both ends, in a process whose io_uring rings
+/// the kernel holds to what the transport states it submits and
+/// registers: a ring of the transport that registers or submits anything
+/// else ends the session.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_session_runs_with_its_rings_restricted_to_what_the_transport_states() {
+    init_tracing();
+    let (status, said) = run_again("io-uring-restricted", &[]);
+    if status.code() == Some(io_uring_restricted::UNSUPPORTED) {
+        tracing::warn!("this kernel takes no task io_uring restriction: nothing is shown");
+        return;
+    }
+    assert!(status.success(), "the session under the restriction ended {status}:\n{said}");
+}
+
+/// The task's io_uring restriction of what the transport states, entered
+/// by hand: the kernel's own interface (`include/uapi/linux/io_uring.h`
+/// `struct io_uring_task_restriction`, Linux 7.0), whose header no binding
+/// carries, followed by rustix's `io_uring_restriction` entries.
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+mod io_uring_restricted {
+    use rekindle_transport_ipc::v4::syscalls::io_uring::{FLAGS, OPERATIONS, REGISTRATIONS};
+    use rustix::io_uring::{io_uring_restriction, register_or_sqe_op_or_sqe_flags_union as Union, IoringRegisterOp, IoringRestrictionOp};
+
+    /// The exit status of a process whose kernel takes no task restriction.
+    pub const UNSUPPORTED: i32 = 71;
+
+    /// `struct io_uring_task_restriction`'s fixed part.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Header {
+        flags: u16,
+        nr_res: u16,
+        resv: [u32; 3],
+    }
+
+    /// One 16-byte unit: the header, then each entry.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    union Slot {
+        header: Header,
+        entry: io_uring_restriction,
+    }
+
+    const _: () = assert!(size_of::<Header>() == 16 && size_of::<io_uring_restriction>() == 16);
+
+    /// Restrict every ring this task and its threads create from now on to
+    /// the transport's statement; false where the kernel takes no task
+    /// restriction (`EINVAL` from 6.13, `EBADF` before it).
+    pub fn to_what_is_stated() -> bool {
+        let entry = |opcode, union| {
+            let mut restriction = io_uring_restriction::default();
+            restriction.opcode = opcode;
+            restriction.register_or_sqe_op_or_sqe_flags = union;
+            Slot { entry: restriction }
+        };
+        let entries: Vec<Slot> = OPERATIONS
+            .iter()
+            .map(|&sqe_op| entry(IoringRestrictionOp::SqeOp, Union { sqe_op }))
+            .chain(REGISTRATIONS.iter().map(|&register_op| entry(IoringRestrictionOp::RegisterOp, Union { register_op })))
+            .chain(std::iter::once(entry(IoringRestrictionOp::SqeFlagsAllowed, Union { sqe_flags: FLAGS })))
+            .collect();
+        let header = Header { flags: 0, nr_res: u16::try_from(entries.len()).expect("a handful of entries"), resv: [0; 3] };
+        let argument: Vec<Slot> = std::iter::once(Slot { header }).chain(entries).collect();
+        let opcode = IoringRegisterOp::RegisterRestrictions as libc::c_uint;
+        // SAFETY: prctl with these arguments reads no memory; the kernel
+        // reads the header and its entries from `argument` while it lives.
+        unsafe {
+            assert_eq!(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), 0, "{}", std::io::Error::last_os_error());
+            if libc::syscall(libc::SYS_io_uring_register, -1_i32, opcode, argument.as_ptr(), 1_u32) == 0 {
+                return true;
+            }
+        }
+        let error = std::io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::EINVAL | libc::EBADF) => false,
+            _ => panic!("the kernel refused the restriction: {error}"),
+        }
+    }
 }
 
 /// This test binary run again for `under_the_stated_calls` in `mode`,

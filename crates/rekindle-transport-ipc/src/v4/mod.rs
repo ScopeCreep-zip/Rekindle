@@ -195,14 +195,21 @@ pub mod syscalls {
         /// socket is the ring's fixed file 0.
         pub const FLAGS: IoringSqeFlags = IoringSqeFlags::FIXED_FILE;
 
-        /// The registrations made once a ring is enabled: none. A ring is
-        /// created disabled, its socket, ring descriptor and worker bounds
-        /// registered, then enabled; enabling is the one registration
-        /// named, because a restriction that names no registration
-        /// restricts none (`io_uring/register.c`
-        /// `io_parse_restrictions`), and on an enabled ring enabling is
-        /// refused (`EBADFD`).
-        pub const REGISTRATIONS: &[IoringRegisterOp] = &[IoringRegisterOp::RegisterEnableRings];
+        /// The registrations a connection makes on its ring, which is
+        /// created disabled: its socket as fixed file 0, the read task's
+        /// worker bounds, the ring's own descriptor, the ring's
+        /// restriction, and the enable. A disabled ring is exempt from a
+        /// restriction registered on it, but not from one it inherits from
+        /// its task, which holds every registration to this list before
+        /// the enable as after it (`io_uring/register.c`
+        /// `__io_uring_register`, `IO_RING_F_RESTRICT_INHERITED`).
+        pub const REGISTRATIONS: &[IoringRegisterOp] = &[
+            IoringRegisterOp::RegisterFiles,
+            IoringRegisterOp::RegisterIowqMaxWorkers,
+            IoringRegisterOp::RegisterRingFds,
+            IoringRegisterOp::RegisterRestrictions,
+            IoringRegisterOp::RegisterEnableRings,
+        ];
 
         #[cfg(test)]
         mod tests {
