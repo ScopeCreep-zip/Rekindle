@@ -13,13 +13,13 @@ use crate::harness::{eventually, start, SimNode};
 use crate::pair::{befriend, key, LIMIT};
 
 /// The app calls node `from` made that reached node `to` so far.
-fn calls_to(sim: &Netsim, to: usize, from: usize) -> usize {
+pub(crate) fn calls_to(sim: &Netsim, to: usize, from: usize) -> usize {
     let entry = format!("{to}<-{from} AppCall");
     sim.trace().of(to).filter(|e| *e == entry).count()
 }
 
 /// `node`'s stored session record with `peer`, if any.
-async fn session_record(node: &SimNode, peer: &str) -> Option<Vec<u8>> {
+pub(crate) async fn session_record(node: &SimNode, peer: &str) -> Option<Vec<u8>> {
     let host = node.host.friend_host();
     let db = host.db().expect("the DB");
     let peer = peer.to_owned();
@@ -34,8 +34,28 @@ async fn session_record(node: &SimNode, peer: &str) -> Option<Vec<u8>> {
     .expect("the session read")
 }
 
+/// The attempts of `node`'s queued group first contact to `peer` for
+/// `gid` (a member's accept, once its departures were cancelled), if one
+/// is queued.
+pub(crate) async fn accept_row(node: &SimNode, peer: &str, gid: &str) -> Option<i64> {
+    let host = node.host.friend_host();
+    let db = host.db().expect("the DB");
+    let (stream, gid) = (format!("friend_handshake:{peer}"), gid.to_owned());
+    db.call(move |c| {
+        c.query_row(
+            "SELECT (SELECT attempts FROM outbox WHERE stream = ?1 AND state = 'queued' \
+               AND json_extract(CAST(payload AS TEXT), '$.kind') = 'groupFirstContact' \
+               AND json_extract(CAST(payload AS TEXT), '$.group_id') = ?2)",
+            [stream, gid],
+            |r| r.get(0),
+        )
+    })
+    .await
+    .expect("the outbox read")
+}
+
 /// How many of `node`'s handshake rows to `peer` are queued.
-async fn queued_to(node: &SimNode, peer: &str) -> i64 {
+pub(crate) async fn queued_to(node: &SimNode, peer: &str) -> i64 {
     let host = node.host.friend_host();
     let db = host.db().expect("the DB");
     let stream = format!("friend_handshake:{peer}");
@@ -51,7 +71,7 @@ async fn queued_to(node: &SimNode, peer: &str) -> i64 {
 }
 
 /// `member`'s admission generation in `node`'s held roster of `gid`.
-async fn generation(node: &SimNode, gid: &str, member: &str) -> Option<[u8; 16]> {
+pub(crate) async fn generation(node: &SimNode, gid: &str, member: &str) -> Option<[u8; 16]> {
     let id = parse_group_id(gid).expect("a group id");
     let host = node.host.friend_host();
     let held = host.group_dm().ok()?.group(&id).await.ok()??;
@@ -100,20 +120,31 @@ async fn accept_before_grow(kind: Departure, sim: &Netsim, nodes: &[SimNode], gi
         per_mille: 1000,
     });
     // Cat's frames reach Bea (her accept among them) while Ann's cannot.
+    let bea = key(&nodes[1]);
     let (calls, record) = (calls_to(sim, 1, 2), session_record(&nodes[1], &cat).await);
+    let attempts = accept_row(&nodes[2], &bea, gid)
+        .await
+        .expect("Cat's accept to Bea is queued");
+    assert_eq!(
+        queued_to(&nodes[2], &bea).await,
+        1,
+        "her accept is Cat's only row to Bea: every call of hers to Bea is it"
+    );
     let _ = eventually(sim, LIMIT * 4, || async { false }).await;
-    assert!(calls_to(sim, 1, 2) > calls, "Cat's calls reached Bea");
+    assert!(calls_to(sim, 1, 2) > calls, "Cat's accept reached Bea");
     assert_eq!(
         generation(&nodes[1], gid, &cat).await,
         Some(old),
         "Bea still holds Cat's ended admission: the grow has not reached her"
     );
-    // Deferred: answered NotYet, so Cat's row to Bea is still queued (a
-    // receipt or a refusal would have settled it), and nothing of it is
-    // stored on Bea's side.
+    // Deferred: answered NotYet, so the accept's row is still queued (a
+    // receipt or a refusal would have settled it), attempted again, and
+    // nothing of it is stored on Bea's side.
     assert!(
-        queued_to(&nodes[2], &key(&nodes[1])).await > 0,
-        "Cat's accept to Bea waits"
+        accept_row(&nodes[2], &bea, gid)
+            .await
+            .is_some_and(|now| now > attempts),
+        "Cat's accept to Bea was attempted and waits"
     );
     assert_eq!(
         session_record(&nodes[1], &cat).await,
