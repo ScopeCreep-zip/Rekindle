@@ -10,8 +10,8 @@ use super::super::tests::{initiate, AD_EXTRA};
 use super::*;
 use crate::test_support::Party;
 
-fn gate(admits: bool) -> Option<Admit> {
-    Some(Box::new(move |_: &[u8]| admits))
+fn gate(admits: bool) -> Admit {
+    Box::new(move |_: &[u8]| admits)
 }
 
 async fn accept(
@@ -72,7 +72,7 @@ async fn established_then_fresh_init() -> (Party, Party, PreKeyInit) {
 async fn over_an_established_session_only_a_deferred_message_is_deferred() {
     let (alice, bob, fresh) = established_then_fresh_init().await;
     let before = state(&bob).await;
-    for (admit, what) in [(None, "no gate"), (gate(true), "an admitting gate")] {
+    for (admit, what) in [(None, "no gate"), (Some(gate(true)), "an admitting gate")] {
         let refused = accept(&bob, &alice, fresh.clone(), admit).await;
         assert!(
             matches!(refused, Err(RatchetError::EstablishedSession)),
@@ -80,7 +80,7 @@ async fn over_an_established_session_only_a_deferred_message_is_deferred() {
         );
         assert_eq!(state(&bob).await, before, "{what}: nothing changed");
     }
-    let deferred = accept(&bob, &alice, fresh, gate(false)).await;
+    let deferred = accept(&bob, &alice, fresh, Some(gate(false))).await;
     assert!(
         matches!(deferred, Err(RatchetError::Deferred)),
         "{deferred:?}"
@@ -100,14 +100,14 @@ async fn a_deferral_holds_nothing_and_a_later_copy_opens() {
     let init = initiate(&alice, &bob, b"hello").await;
     let before = state(&bob).await;
     for _ in 0..3 {
-        let deferred = accept(&bob, &alice, init.clone(), gate(false)).await;
+        let deferred = accept(&bob, &alice, init.clone(), Some(gate(false))).await;
         assert!(
             matches!(deferred, Err(RatchetError::Deferred)),
             "{deferred:?}"
         );
         assert_eq!(state(&bob).await, before, "nothing stored or recorded");
     }
-    let opened = accept(&bob, &alice, init.clone(), gate(true))
+    let opened = accept(&bob, &alice, init.clone(), Some(gate(true)))
         .await
         .unwrap();
     assert_eq!(opened.inbound.plaintext, b"hello");
@@ -115,7 +115,7 @@ async fn a_deferral_holds_nothing_and_a_later_copy_opens() {
 
     // A known init's copy the gate defers leaves the stored record as is.
     let held = state(&bob).await;
-    let again = accept(&bob, &alice, init, gate(false)).await;
+    let again = accept(&bob, &alice, init, Some(gate(false))).await;
     assert!(
         matches!(again, Err(RatchetError::Deferred)) || super::super::tests::is_duplicate(&again),
         "{again:?}"

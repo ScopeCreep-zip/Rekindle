@@ -140,8 +140,12 @@ pub enum RatchetError {
     #[error("replayed last-resort PreKeyInit")]
     ReplayedLastResortInit,
     /// A PreKeyInit from a peer we hold an established session with
-    /// (something decrypted under it): a re-initiation we did not ask for,
-    /// refused before any prekey is looked up (ruling Q1, plan audit G2).
+    /// (something decrypted under it): a re-initiation we did not ask for
+    /// (ruling Q1, plan audit G2). Refused before any prekey is looked up,
+    /// except when the caller passes an [`Admit`]: only for a sender our
+    /// rosters already admitted (defect 83), the init's first message is
+    /// then decrypted from the prekeys it names, nothing consumed, to ask
+    /// whether it is deferred instead ([`RatchetError::Deferred`]).
     #[error("refused a re-initiation over an established session")]
     EstablishedSession,
     /// The message decrypted, but its [`Admit`] judged it not admissible
