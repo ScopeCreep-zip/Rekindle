@@ -248,9 +248,13 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
         deps.end_previous_admission(&gid, from, &ended, whose)
             .await?;
     }
+    // Our own previous admission ends too: kept as a digest past a leave
+    // (an invite's late copy is judged by it), and on the group while we
+    // hold it, where the key gate reads it as it reads a member's.
     if ours {
-        deps.end_own_admission(&gid, from, super::generation_of(&group.roster, &me)?)
-            .await?;
+        let previous = super::generation_of(&group.roster, &me)?;
+        deps.end_own_admission(&gid, from, previous).await?;
+        deps.end_admission(&gid, &me, previous).await?;
     }
     // The keys a re-admitted member sent under the admission that ended go
     // with it, as a departure's do (`remove_from`): their next key is a

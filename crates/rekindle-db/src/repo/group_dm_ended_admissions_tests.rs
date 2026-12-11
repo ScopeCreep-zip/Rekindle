@@ -43,3 +43,28 @@ fn an_ended_generation_needs_its_group() {
     let conn = fixture::conn();
     assert!(end(&conn, OWNER, G, &"c".repeat(64), &[0; 16]).is_err());
 }
+
+/// What a leave leaves (#124): the group's row goes, and with it every
+/// ended generation recorded on it, our own previous admissions included;
+/// only the keyed digest of our own ended admission stays, naming no group
+/// or member, until its age runs out.
+#[test]
+fn a_leave_takes_every_ended_generation_and_leaves_only_the_digest() {
+    let conn = fixture::conn();
+    held(&conn);
+    let (me, cat) = ("a".repeat(64), "c".repeat(64));
+    end(&conn, OWNER, G, &me, &[0; 16]).unwrap();
+    end(&conn, OWNER, G, &cat, &[0; 16]).unwrap();
+    crate::repo::group_dm_own_ended::end(&conn, OWNER, &[7; 32], 5).unwrap();
+    group_dms::end(&conn, OWNER, G).unwrap();
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM group_dm_ended_admissions", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(rows, 0, "no ended generation outlives the group");
+    assert!(
+        crate::repo::group_dm_own_ended::is_ended(&conn, OWNER, &[7; 32], 5).unwrap(),
+        "the digest of our own ended admission stays"
+    );
+}

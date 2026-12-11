@@ -42,6 +42,19 @@ pub fn key_admission(current: [u8; 16], ended: &[[u8; 16]], generation: [u8; 16]
     }
 }
 
+/// How a key frame stands against both admissions it is bound to (#124):
+/// its sender's (`sent`) and ours as its recipient (`received`). Stale when
+/// either ended, waiting when either has not reached us, applied only when
+/// both are the ones our roster shows.
+#[must_use]
+pub fn both_admissions(sent: KeyAdmission, received: KeyAdmission) -> KeyAdmission {
+    match (sent, received) {
+        (KeyAdmission::Ended, _) | (_, KeyAdmission::Ended) => KeyAdmission::Ended,
+        (KeyAdmission::NotYet, _) | (_, KeyAdmission::NotYet) => KeyAdmission::NotYet,
+        (KeyAdmission::Current, KeyAdmission::Current) => KeyAdmission::Current,
+    }
+}
+
 /// [`key_admission`] for `member` of the held `group`.
 ///
 /// # Errors

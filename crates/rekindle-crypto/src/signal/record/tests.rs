@@ -430,33 +430,58 @@ fn a_session_is_established_once_it_has_received() {
     assert!(alice_record.is_established());
 }
 
-/// `without_received` keeps exactly the sessions nothing has decrypted
-/// under: our own initiation the peer has not answered, never one they
-/// answered (defect 83's `forget_established`).
+/// A re-admission's teardown (#124): `archived` leaves no active session,
+/// even when the archived one is established and the newest, so nothing
+/// of it is sent on (our next frame initiates afresh); a late message of
+/// the peer's still decrypts in place and leaves it archived; and our
+/// unanswered init archived with it is no longer pending, so neither a
+/// rejection of it nor a resend can bring it back.
 #[test]
-fn without_received_keeps_only_unanswered_initiations() {
+fn an_archived_record_decrypts_in_place_and_is_never_sent_on() {
     let bob = BobKeys::new();
     let alice = Identity::generate();
     let (mut a, mut b, _) = establish(&alice, &bob, &bob.bundle(false));
-    assert_eq!(a.without_received().session_count(), 1, "unanswered: kept");
-    assert!(b.without_received().is_empty(), "the responder received");
     round_trip(&mut a, &mut b);
-    assert!(a.without_received().is_empty(), "answered: ended");
+    let late = send(&mut b, b"leave");
+    let mut archived = a.archived();
+    assert!(!archived.has_active(), "nothing is sent on");
+    assert_eq!(archived.session_count(), 1, "kept, archived");
+    assert!(archived.encrypt(b"x", AD, NOW).is_err());
+    assert_eq!(receive(&mut archived, &late).unwrap(), b"leave");
+    assert!(!archived.has_active(), "decrypting never makes it active");
 
-    let (fresh, _) = a
+    let (pending, init) = a
         .initiate(
             &alice,
             &bob.bundle(false),
-            b"again",
+            b"x",
             AD,
             NOW,
-            &TestRandom::new(2),
+            &TestRandom::new(4),
         )
         .unwrap();
-    assert_eq!(fresh.session_count(), 2);
-    let kept = fresh.without_received();
-    assert_eq!(kept.session_count(), 1);
-    assert_eq!(kept.active_base_key(), fresh.active_base_key());
+    assert_eq!(pending.pending_init(), Some(&init.base_key));
+    let archived = pending.archived();
+    assert_eq!(archived.pending_init(), None, "no unanswered init survives");
+    assert!(archived.without_pending(&init.base_key).is_none());
+    assert!(!archived.has_active());
+
+    let (fresh, next) = archived
+        .initiate(
+            &alice,
+            &bob.bundle(false),
+            b"y",
+            AD,
+            NOW,
+            &TestRandom::new(5),
+        )
+        .unwrap();
+    assert_eq!(
+        fresh.active_base_key(),
+        Some(&next.base_key),
+        "a fresh init"
+    );
+    assert_ne!(next.base_key, init.base_key);
 }
 
 /// `without_base_key` drops the one session that init opened, active or

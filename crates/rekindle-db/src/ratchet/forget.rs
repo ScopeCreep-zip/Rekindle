@@ -1,6 +1,6 @@
 //! Ending sessions with a peer: all of them, the one an init opened, or
-//! the established ones (our own unanswered initiations kept). The keys
-//! a deletion or a replaced record drops are erased (I14, RV5 L2).
+//! archiving them all at a re-admission. The keys a deletion or a replaced
+//! record drops are erased (I14, RV5 L2).
 
 use rusqlite::{params, Connection};
 
@@ -77,7 +77,7 @@ pub async fn forget_unshared(
 /// and arrived in an init from a member who is no friend of ours leaves
 /// no session behind (plan E2.6): a later first contact of their new
 /// admission must find none established, or it would be refused (ruling
-/// Q1). Our own unanswered initiations stay ([`replace_record`]).
+/// Q1).
 ///
 /// # Errors
 /// The database refused.
@@ -105,20 +105,19 @@ pub async fn forget_opened_by(
     .await
 }
 
-/// End every established session with `peer` (something of theirs
-/// decrypted under it), keeping our own initiations they have not
-/// answered, and whether one ended. A group member whose admission ended
-/// may send us a fresh first contact, refused over an established session
-/// (ruling Q1); a late copy of an init of ours that reaches them must
-/// still find our side of it, or their answer dies for want of a session
-/// (defect 83). When the active session ended, the newest kept initiation
-/// is active again ([`SessionRecord::without_received`]): our next frame to
-/// them rides the session their late copy opens, never a fresh init they
-/// would refuse over it (defect 83, run 6).
+/// Archive every session with `peer` (#124), and whether there was one: a
+/// signed roster changed our admission to a group or theirs, so nothing of
+/// the previous admission is sent on again ([`SessionRecord::archived`];
+/// Sesame s3.2 demotes, never deletes, a superseded session). Our next
+/// frame to them opens a fresh session. A late frame of theirs on an
+/// archived one (their departure, framed before they heard of the
+/// re-admission) still decrypts in place and never makes it active. The
+/// archive's bound erases the oldest; a leave or decline deletes the whole
+/// record ([`forget`], [`forget_unshared`]).
 ///
 /// # Errors
 /// The database refused.
-pub async fn forget_established(
+pub async fn archive_previous_admission(
     db: &Db,
     local: &LocalParty,
     peer: &PeerAddress,
@@ -126,11 +125,10 @@ pub async fn forget_established(
     let (owner, now_ms, peer) = (local.owner(), local.now_ms, peer.clone());
     in_transaction(db, move |conn| {
         let record = load(conn, &owner, &peer)?;
-        let kept = record.without_received();
-        if kept.session_count() == record.session_count() {
+        if record.is_empty() {
             return Ok(false);
         }
-        replace_record(conn, &owner, &peer, &kept, now_ms)?;
+        replace_record(conn, &owner, &peer, &record.archived(), now_ms)?;
         Ok(true)
     })
     .await

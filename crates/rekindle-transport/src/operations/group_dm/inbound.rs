@@ -4,7 +4,7 @@
 
 use rekindle_codec::capnp_codec::direct::DirectBody;
 
-use super::{friend_error, send_pairwise};
+use super::friend_error;
 use crate::operations::friend::FriendHost;
 
 /// A member's `StreamRecord{group_id}`: the record replaces that member's
@@ -115,7 +115,7 @@ pub async fn apply(
         }
         Ok(Some(out)) => {
             member_key_held(host, sender, body).await;
-            if let Err(e) = send_pairwise(host, out, DirectBody::GroupDmAccept).await {
+            if let Err(e) = super::send_key_frames(host, out).await {
                 tracing::warn!(error = %e, "group key reply not committed");
             }
             true

@@ -1,6 +1,6 @@
-//! Ending sessions (defect 83): the established ones only, the one an init
-//! opened, one device's row only, and the group bound read and deleted in
-//! one transaction.
+//! Ending sessions (defect 83): archived at a re-admission (#124), the
+//! one an init opened, one device's row only, and the group bound read and
+//! deleted in one transaction.
 
 use rusqlite::params;
 
@@ -27,34 +27,44 @@ async fn accepted(alice: &Party, bob: &Party) -> rekindle_crypto::signal::PreKey
     init
 }
 
+/// A re-admission archives every session, our unanswered init's and an
+/// answered one's alike (#124): the row stays, nothing is active, and a
+/// late message of the peer's still decrypts in place.
 #[tokio::test]
-async fn forget_established_keeps_an_unanswered_initiation() {
+async fn a_re_admission_archives_every_session_and_a_late_message_still_opens() {
     let (alice, bob) = (Party::new(1), Party::new(2));
-    initiate(&alice, &bob, b"hello").await;
-    assert!(!forget_established(&alice.db, &alice.local, &bob.address())
-        .await
-        .unwrap());
-    assert_eq!(
-        alice.count("ratchet_sessions").await,
-        1,
-        "ours unanswered: kept"
+    assert!(
+        !archive_previous_admission(&alice.db, &alice.local, &bob.address())
+            .await
+            .unwrap(),
+        "nothing to archive"
     );
-}
-
-#[tokio::test]
-async fn forget_established_ends_an_answered_session() {
-    let (alice, bob) = (Party::new(1), Party::new(2));
     accepted(&alice, &bob).await;
     let reply = send(&bob, &alice, b"hi").await;
     receive(&alice, &bob, reply).await.unwrap();
-    assert!(forget_established(&alice.db, &alice.local, &bob.address())
+    let late = send(&bob, &alice, b"leave").await;
+    assert!(
+        archive_previous_admission(&alice.db, &alice.local, &bob.address())
+            .await
+            .unwrap()
+    );
+    assert_eq!(alice.count("ratchet_sessions").await, 1, "kept, archived");
+    let owner = alice.local.owner();
+    assert!(
+        !super::super::has_session(&alice.db, &owner, &bob.address())
+            .await
+            .unwrap(),
+        "nothing active to send on"
+    );
+    receive(&alice, &bob, late)
         .await
-        .unwrap());
-    assert_eq!(alice.count("ratchet_sessions").await, 0);
-    assert!(forget_established(&bob.db, &bob.local, &alice.address())
-        .await
-        .unwrap());
-    assert_eq!(bob.count("ratchet_sessions").await, 0);
+        .expect("decrypts in place");
+    assert!(
+        !super::super::has_session(&alice.db, &owner, &bob.address())
+            .await
+            .unwrap(),
+        "and stays archived"
+    );
 }
 
 #[tokio::test]

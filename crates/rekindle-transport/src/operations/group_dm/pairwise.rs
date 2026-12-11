@@ -63,10 +63,7 @@ pub(crate) async fn member_bundle(
 }
 
 /// Our init carrying the group frame `body` to `peer` went out: remember
-/// it until they answer, keeping a resend's `retried`. Called for the frame
-/// that opens a fresh init, and for a frame riding our unanswered init
-/// when none is remembered (the init outlived a teardown that ended its
-/// entry): the first such frame is the one a refusal resends.
+/// it until they answer, keeping a resend's `retried`.
 pub(crate) fn began(host: &dyn FriendHost, peer: &str, body: &DirectBody) {
     host.stores()
         .group_first_contacts
@@ -118,10 +115,7 @@ pub(crate) fn opens_member_session(kind: DmTypeId) -> bool {
 
 /// End the established pairwise sessions with each of `members` who is
 /// not our accepted friend (a friend's 1:1 session stays) and is on no
-/// roster of a group we still hold, after a leave (ours or theirs). Our
-/// own unanswered initiations stay, the newest active again: a late copy
-/// of one still lands on a session we hold, so a later admission's answer
-/// to it decrypts, and what we send next rides it (defect 83).
+/// roster of a group we still hold, after a leave (ours or theirs).
 pub(crate) async fn drop_sessions(host: &dyn FriendHost, members: &[String]) {
     let own = state::own_identity(host).map(|o| o.public_key).ok();
     let held = match host.group_dm() {
@@ -148,7 +142,7 @@ pub(crate) async fn drop_sessions(host: &dyn FriendHost, members: &[String]) {
             continue;
         }
         host.stores().group_first_contacts.lock().remove(member);
-        state::forget_established(host, member).await;
+        state::forget_session(host, member).await;
         tracing::debug!(
             peer_tag = %rekindle_utils::log_scrub::tag(member),
             "pairwise session with a former group member ended"
@@ -160,10 +154,17 @@ pub(crate) async fn drop_sessions(host: &dyn FriendHost, members: &[String]) {
 /// roster changed `members`' admission to `group_id` (or ours, `whose`).
 /// Our queued departure from `group_id` to each is settled: it must not
 /// reach a member of the new admission. With each who is not our accepted
-/// friend and shares no other group we hold, the session a previous
-/// admission left ends, before the new admission is stored: every session
-/// when the admission is ours, only an established one when it is theirs
-/// ([`AdmissionChanged`]). A friend's 1:1 session is never ended.
+/// friend and shares no other group we hold, every session a previous
+/// admission left is archived, our unanswered initiations included, before
+/// the new admission is stored, whose ever the admission is
+/// ([`AdmissionChanged`]; #124; Sesame s3.2 demotes, never deletes, a
+/// superseded session). Nothing of it is sent on again or made active
+/// again: our next frame to them is a fresh first contact, bound to both
+/// admissions. A late frame of theirs on it (a departure framed before they
+/// heard of the re-admission) still decrypts in place and is applied by its
+/// sender's generation; a key frame of the old admission that decrypts
+/// there is consumed by the binding. A friend's 1:1 session is never
+/// touched.
 ///
 /// # Errors
 /// An unreadable friend row, group list or session, or a failed deletion:
@@ -205,27 +206,10 @@ pub async fn end_previous_admission(
             continue;
         }
         let address = crate::operations::dm::frame::peer_address(member)?;
-        let ended = match whose {
-            AdmissionChanged::Ours => {
-                let held = rekindle_db::ratchet::session_peers(&db, &local.owner())
-                    .await
-                    .map_err(|e| ratchet_failed(&e))?
-                    .iter()
-                    .any(|p| p == member);
-                if held {
-                    rekindle_db::ratchet::forget(&db, &local.owner(), &address.identity)
-                        .await
-                        .map_err(|e| ratchet_failed(&e))?;
-                }
-                held
-            }
-            AdmissionChanged::Theirs => {
-                rekindle_db::ratchet::forget_established(&db, &local, &address)
-                    .await
-                    .map_err(|e| ratchet_failed(&e))?
-            }
-        };
-        if !ended {
+        let archived = rekindle_db::ratchet::archive_previous_admission(&db, &local, &address)
+            .await
+            .map_err(|e| ratchet_failed(&e))?;
+        if !archived {
             continue;
         }
         host.stores().group_first_contacts.lock().remove(member);
@@ -233,7 +217,7 @@ pub async fn end_previous_admission(
             peer_tag = %rekindle_utils::log_scrub::tag(member),
             ours = whose == AdmissionChanged::Ours,
             cancelled,
-            "pairwise session from a previous group admission ended; awaiting their first contact"
+            "pairwise sessions from a previous group admission archived; the next frame either side sends opens afresh"
         );
     }
     Ok(())

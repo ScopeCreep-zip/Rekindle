@@ -278,15 +278,13 @@ async fn deliver_keys(hosts: &[&Host], from: &Host, out: Outbound<GroupDmAccept>
     while let Some((sender, out)) = queue.pop() {
         rounds += 1;
         assert!(rounds < 16, "the key exchange settles");
-        for to in &out.to {
-            let host = hosts.iter().find(|h| h.id() == *to).expect("a host");
-            if host.groups.lock().get(&out.frame.group_id).is_none() {
+        let sending = hosts.iter().find(|h| h.id() == sender).expect("the sender");
+        for (to, frame) in key_copies(*sending, out).await.expect("addressed") {
+            let host = hosts.iter().find(|h| h.id() == to).expect("a host");
+            if host.groups.lock().get(&frame.group_id).is_none() {
                 continue;
             }
-            if let Some(reply) = on_member_key(*host, &sender, &out.frame)
-                .await
-                .expect("key")
-            {
+            if let Some(reply) = on_member_key(*host, &sender, &frame).await.expect("key") {
                 queue.push((host.id(), reply));
             }
         }

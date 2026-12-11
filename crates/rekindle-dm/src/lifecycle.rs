@@ -24,7 +24,9 @@ use crate::sender_key;
 mod admissions;
 mod grow;
 use admissions::admission_of;
-pub use admissions::{key_admission, on_decline, on_member_left, remove_member, KeyAdmission};
+pub use admissions::{
+    both_admissions, key_admission, on_decline, on_member_left, remove_member, KeyAdmission,
+};
 pub use grow::{grow, on_roster_grow, Grown};
 
 /// A frame and the members to send it to.
@@ -119,7 +121,31 @@ fn key_frame(
         sender_key: *key.as_bytes(),
         chain_record_key: chain.to_owned(),
         membership_generation: generation_of(roster, me)?,
+        // Each recipient's own, stamped per copy ([`key_copies`]).
+        recipient_generation: [0; 16],
     })
+}
+
+/// Each copy of our key frame `out`, one per recipient, naming that
+/// recipient's admission in the roster we hold (#124): a copy made for an
+/// admission of theirs never opens a session or applies on a later one.
+///
+/// # Errors
+/// We no longer hold the group, a recipient is not on its roster, or
+/// storage.
+pub async fn key_copies<D: GroupDmDeps + ?Sized>(
+    deps: &D,
+    out: Outbound<GroupDmAccept>,
+) -> Result<Vec<(String, GroupDmAccept)>, DmError> {
+    let group = held_group(deps, &out.frame.group_id).await?;
+    out.to
+        .into_iter()
+        .map(|to| {
+            let mut frame = out.frame.clone();
+            frame.recipient_generation = generation_of(&group.roster, &to)?;
+            Ok((to, frame))
+        })
+        .collect()
 }
 
 /// Create a group named `name` of `own` (us, the creator, first on the
@@ -441,11 +467,20 @@ pub async fn on_member_key<D: GroupDmDeps + ?Sized>(
     if !group.roster.contains(from) || from == deps.own_identity() {
         return Err(DmError::NotOnRoster(from.to_owned()));
     }
-    // A key of an admission our roster does not show is not applied: an
+    // A key is bound to both admissions (#124): its sender's and ours as
+    // its recipient. Unless our roster shows both, it is not applied: an
     // ended one is stale (consumed, as any stale control), and one never
     // seen waits for its grow (the transport defers such a frame before
     // its session is stored).
-    match admission_of(deps, &group, from, frame.membership_generation).await? {
+    let sent = admission_of(deps, &group, from, frame.membership_generation).await?;
+    let received = admission_of(
+        deps,
+        &group,
+        &deps.own_identity(),
+        frame.recipient_generation,
+    )
+    .await?;
+    match both_admissions(sent, received) {
         KeyAdmission::Current => {}
         KeyAdmission::Ended => return Err(DmError::AdmissionEnded(from.to_owned())),
         KeyAdmission::NotYet => return Err(DmError::AdmissionNotHeld(from.to_owned())),

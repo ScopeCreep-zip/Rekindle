@@ -5,11 +5,8 @@
 //!
 //! - The archive holds at most [`MAX_INACTIVE_SESSIONS`]; archiving one
 //!   more drops the oldest, whose keys are then erased (the record write
-//!   that drops it marks the erasure, `rekindle_db::erase`). An archived
-//!   session is never sent on. Its pending init (our own initiation's
-//!   fields) is kept, so that our own teardown of a received session can
-//!   make our unanswered initiation active again with every send still
-//!   carrying them (`SessionRecord::without_received`; defect 83).
+//!   that drops it marks the erasure, `rekindle_db::erase`), and clears the
+//!   archived session's pending init (an archived session is never sent on).
 //! - An inactive session that decrypts is written back where it is; it is
 //!   never made active again. The active session changes only by our own
 //!   initiation, a peer's initiation placed active, or the breaker.
@@ -77,13 +74,13 @@ pub(super) enum Placement {
 }
 
 impl SessionRecord {
-    /// Archive `session`, newest first: the oldest inactive one leaves
-    /// first when the archive is full. Its pending init is kept, never
-    /// sent on while archived ([`SessionRecord::without_received`]).
-    pub(super) fn archive(&mut self, session: Session) {
+    /// Archive `session`: the oldest inactive one leaves first when the
+    /// archive is full, and the archived session's pending init is cleared.
+    pub(super) fn archive(&mut self, mut session: Session) {
         while self.inactive.len() >= MAX_INACTIVE_SESSIONS {
             self.inactive.pop();
         }
+        session.pending = None;
         self.inactive.insert(0, session);
     }
 

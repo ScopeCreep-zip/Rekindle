@@ -190,7 +190,7 @@ async fn all_in(seed: u64) -> (Netsim, Vec<SimNode>, String) {
 
 /// Ann's stored roster for `gid`, changed by `edit`: a faulty or hostile
 /// creator's state, which the next roster Ann signs carries.
-async fn creator_edits(node: &SimNode, gid: &str, edit: impl FnOnce(Roster) -> Roster) {
+pub(crate) async fn creator_edits(node: &SimNode, gid: &str, edit: impl FnOnce(Roster) -> Roster) {
     let id = parse_group_id(gid).expect("a group id");
     let host = node.host.friend_host();
     let deps = host.group_dm().expect("the creator's group store");
@@ -264,8 +264,8 @@ async fn a_creator_re_admitting_a_member_who_never_left_restores_reading() {
 /// reads the creator, whose rotation went to the roster she sent; the
 /// creator still reads Cat, and the creator and Bea read each other. It
 /// is visible on the side that ended its session: Bea logs, with a tag
-/// only, that she awaits Cat's first contact. Cat, whose admission did not
-/// change for her, ends nothing and logs nothing.
+/// only, that she archived it and the next frame opens afresh. Cat, whose
+/// admission did not change for her, ends nothing and logs nothing.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_equivocating_creator_split_is_visible_on_the_side_that_ended() {
     let (sim, nodes, gid) = all_in(295).await;
@@ -278,7 +278,7 @@ async fn an_equivocating_creator_split_is_visible_on_the_side_that_ended() {
     invite(&nodes[0], &gid, &cat).await;
     assert!(
         eventually(&sim, LIMIT * 4, || async {
-            !crate::logs::logged(1, &["awaiting their first contact"]).is_empty()
+            !crate::logs::logged(1, &["previous group admission archived"]).is_empty()
         })
         .await,
         "Bea ended her session with the re-admitted Cat"
@@ -305,7 +305,7 @@ async fn an_equivocating_creator_split_is_visible_on_the_side_that_ended() {
         crate::logs::logged(2, &["previous group admission"]).is_empty(),
         "Cat's own admission did not change: she ends nothing"
     );
-    for line in crate::logs::logged(1, &["awaiting their first contact"]) {
+    for line in crate::logs::logged(1, &["previous group admission archived"]) {
         assert!(
             !line.contains(&cat) && !line.contains(&bea),
             "tag only: {line}"
@@ -445,8 +445,8 @@ async fn a_returning_member_whose_departure_init_was_consumed_starts_fresh() {
 }
 
 /// A member who departs and never returns. While Bea's frames cannot leave
-/// her, Cat declines (as a PreKeyInit) and Bea applies it, keeping only her
-/// own unanswered init toward Cat. (a) Once Bea's queued rows to Cat settle,
+/// her, Cat declines (as a PreKeyInit) and Bea applies it, ending every
+/// session with Cat. (a) Once Bea's queued rows to Cat settle,
 /// nothing shared remains, and Bea holds no session with Cat at all. (b)
 /// Cat's later answer (a departure again, over her session) is refused or
 /// applied as a no-op, and leaves no session established toward her.

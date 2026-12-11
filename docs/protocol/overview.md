@@ -197,6 +197,53 @@ PreKeyInit fits). A member's first contact to a non-friend member is sent
 by `app_call` and written, the same datagram, to its row; the receiver
 watches its column and opens the entry as any inbound 1:1 frame.
 
+### Group re-admission (#124)
+
+A member who left or declined can be invited again. The creator's signed
+roster gives each member a `membershipGeneration` for every admission, and
+these rules keep the old admission and the new one apart:
+
+- **Binding.** `GroupDmAccept` (the member's sender-key frame) carries
+  `@4 membershipGeneration` (the sender's admission) and `@5
+  recipientGeneration` (the recipient's admission it was framed for). Each
+  copy is stamped per recipient from the sender's held roster, inside the
+  sealed body. A receiver applies a key frame only when both admissions are
+  current on its own roster. It waits while either is newer than its roster
+  shows. If either names an ended admission, the frame is consumed and
+  nothing is applied. So a key framed for an admission that ended is never
+  taken as the new admission's key, whichever side came back.
+- **Departures** (`GroupDmLeave`, `GroupDmDecline`) carry no recipient
+  field. They are judged by their sender's generation alone, so a departure
+  framed while its sender still held our ended admission is applied.
+- **Teardown.** At a re-admission, ours or theirs, every pairwise session
+  with that member is archived, our unanswered initiations included, unless
+  they are our friend or share another group we hold. Sesame demotes a
+  superseded session the same way and keeps it to decrypt delayed messages
+  (Sesame s3.1, s3.2). Nothing of the old admission is sent on again, and
+  unlike Sesame nothing reactivates it. The next frame either side sends is
+  a fresh first contact. A late frame on an archived session still
+  decrypts: a departure is applied by its sender's generation, and a key
+  frame is consumed by the binding. The archive's bound drops the oldest,
+  and a leave or decline deletes the whole record.
+- **Stale invites.** A device records a keyed digest of each admission of
+  its own that ended: at decline, at leave, and at a grow that re-admits
+  it. The digest is BLAKE3 keyed by a key derived from the identity secret
+  (`rekindle-group-dm-own-ended-key-v1`), over group id, creator and
+  generation. A later copy of an invite naming such an admission is
+  consumed and acknowledged, and changes nothing; the acknowledgement is
+  the one every consumed frame gets. So is an invite from the same creator
+  whose signed key epoch is not above the one held.
+
+**Residue.** After a leave or decline the device keeps one 32-byte digest
+per ended admission (`group_dm_own_ended`), for `DELIVERY_HORIZON`, after
+which the next end prunes it. The digest names no group, creator or member
+to anyone without the device's identity secret. Each row needs the user's
+own accept or decline, so their number is bounded by what the user did.
+The group row and everything recorded on it go at the leave
+(`group_dm_ended_admissions` cascades with `group_dms`). Pairwise sessions
+with former members who are no friend and share nothing else are deleted
+once their queued rows settle.
+
 ## Community Architecture (v2.0 Flat Governance)
 
 Communities use **flat SMPL governance** — there is no coordinator process and

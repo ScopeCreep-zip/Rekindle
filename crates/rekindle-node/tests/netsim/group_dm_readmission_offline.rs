@@ -1,11 +1,12 @@
 //! The real-app departure spec's decline order (defect 83, run 6 of the
 //! early proof on #124). Bea's first contact X to Cat, carrying her accept,
 //! is still unanswered when Cat declines. Cat's decline reaches Bea as an
-//! initiation D crossing X; Bea applies it and ends D. Ann invites Cat
-//! again, she accepts, and X reaches her first. Bea's next frame to Cat
-//! must ride X, the session Cat now holds: before the fix, a D placed over
-//! X left Bea no active session, so her join reply opened a fresh one that
-//! Cat refused over X, and Cat never read her.
+//! initiation D crossing X; Bea applies it. Ann invites Cat again, she
+//! accepts, and X reaches her first. Before the fix X opened at Cat, Bea's
+//! join reply opened a fresh session Cat refused over X, and Cat never read
+//! her. Now X is bound to Cat's admission it was framed for (#124): it
+//! names the one she declined, so it opens nothing at her, and the fresh
+//! first contacts of the new admission carry the keys both ways.
 
 use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
 use rekindle_netsim::{Fault, Netsim, Writes};
@@ -154,21 +155,16 @@ pub(crate) async fn both_read(sim: &Netsim, a: &SimNode, b: &SimNode, gid: &str)
 }
 
 /// Run 6 itself: Cat's decline D outranks Bea's unanswered X, so the
-/// crossing archives X, and Bea's teardown of D left her no active
-/// session. X then opens at Cat first, and Bea's join reply opened a fresh
-/// initiation Cat refused over X: Cat never read Bea. Now the teardown
-/// makes X active again and the reply rides it.
+/// crossing archives X. Before the fix X then opened at Cat first, and Bea's
+/// join reply opened a fresh initiation Cat refused over X: Cat never read
+/// Bea. Now X, framed for the admission Cat declined, opens nothing at her.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_decline_crossing_the_first_contact_leaves_it_active_and_both_read() {
+async fn a_decline_crossing_the_first_contact_opens_nothing_stale_and_both_read() {
     let run = declined(507).await;
     assert!(run.d_above_x, "seed 507 is the crossing D wins at Bea");
     assert!(
-        session(&run.nodes[1], &key(&run.nodes[2])).await.0,
-        "Bea's X is active again once the decline's session ended"
-    );
-    assert!(
-        returned(&run.sim, &run.nodes, &run.gid, run.rendezvous.clone()).await,
-        "X opened at Cat first"
+        !returned(&run.sim, &run.nodes, &run.gid, run.rendezvous.clone()).await,
+        "X, framed for the admission Cat declined, opens nothing at her"
     );
     assert_eq!(
         both_read(&run.sim, &run.nodes[1], &run.nodes[2], &run.gid).await,
@@ -177,16 +173,15 @@ async fn a_decline_crossing_the_first_contact_leaves_it_active_and_both_read() {
     );
 }
 
-/// The reverse crossing: X outranks D and stays active, as it did before
-/// the fix; the same order ends with both reading.
+/// The reverse crossing: X outranks D; the same order opens nothing stale
+/// and ends with both reading.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_first_contact_the_decline_does_not_outrank_stays_active_and_both_read() {
+async fn a_first_contact_the_decline_does_not_outrank_opens_nothing_stale_and_both_read() {
     let run = declined(502).await;
     assert!(!run.d_above_x, "seed 502 is the crossing X wins at Bea");
-    assert!(session(&run.nodes[1], &key(&run.nodes[2])).await.0);
     assert!(
-        returned(&run.sim, &run.nodes, &run.gid, run.rendezvous.clone()).await,
-        "X opened at Cat first"
+        !returned(&run.sim, &run.nodes, &run.gid, run.rendezvous.clone()).await,
+        "X, framed for the admission Cat declined, opens nothing at her"
     );
     assert_eq!(
         both_read(&run.sim, &run.nodes[1], &run.nodes[2], &run.gid).await,

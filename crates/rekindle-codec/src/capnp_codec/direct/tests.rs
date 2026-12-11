@@ -153,6 +153,7 @@ fn samples() -> Vec<DirectBody> {
             sender_key: [0x5F; 32],
             chain_record_key: dht_key(),
             membership_generation: [7; 16],
+            recipient_generation: [8; 16],
         }),
         DirectBody::GroupDmDecline(GroupDmDecline {
             membership_generation: [1; 16],

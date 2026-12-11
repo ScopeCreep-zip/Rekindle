@@ -113,19 +113,29 @@ pub(crate) async fn key_frame_gate(
         tracing::warn!(error = %e, "groups unreadable; a group key frame is not judged");
         Unreadable
     };
+    let me = deps.own_identity();
     let mut held = Vec::new();
     for g in deps.groups().await.map_err(unreadable)? {
-        let Some(current) = g.roster.member(sender).map(|m| m.membership_generation) else {
+        let (Some(current), Some(own_current)) = (
+            g.roster.member(sender).map(|m| m.membership_generation),
+            g.roster.member(&me).map(|m| m.membership_generation),
+        ) else {
             continue;
         };
         let ended = deps
             .ended_admissions(&g.group_id, sender)
             .await
             .map_err(unreadable)?;
+        let own_ended = deps
+            .ended_admissions(&g.group_id, &me)
+            .await
+            .map_err(unreadable)?;
         held.push(HeldAdmission {
             group_id: g.group_id,
             current,
             ended,
+            own_current,
+            own_ended,
         });
     }
     Ok(Some(Box::new(move |plaintext: &[u8]| {
@@ -140,16 +150,23 @@ struct HeldAdmission {
     current: [u8; 16],
     /// The generations of theirs our roster ended.
     ended: Vec<[u8; 16]>,
+    /// Ours, as its recipient (#124): the generation our roster shows.
+    own_current: [u8; 16],
+    /// The generations of ours a re-admission ended.
+    own_ended: Vec<[u8; 16]>,
 }
 
 /// The gate's judgement of a key frame's `plaintext` against `held`, for
-/// a `GroupDmAccept` naming a group we hold:
-/// - at the generation our roster shows for its sender: admitted;
-/// - at one our roster ended: consumed ([`Verdict::Consume`]). Carried by
+/// a `GroupDmAccept` naming a group we hold. A key is bound to both
+/// admissions (#124): its sender's and ours as its recipient, each judged
+/// against our roster and combined by `rekindle_dm::both_admissions`:
+/// - at the generations our roster shows for both: admitted;
+/// - at one our roster ended, either side: consumed ([`Verdict::Consume`]). Carried by
 ///   a PreKeyInit it is rolled back unopened and answered as received; over
 ///   a session that exists, `on_member_key` consumes it as stale. Never
 ///   deferred, so a friend's chain is never pinned behind it;
-/// - at one never seen: deferred, until its grow reaches us.
+/// - at one never seen, either side (and neither ended): deferred, until
+///   its grow reaches us.
 ///
 /// A group we do not hold, or anything that is no key frame, is admitted
 /// here and judged as before: over an established session it is still
@@ -167,7 +184,10 @@ fn admits(held: &[HeldAdmission], plaintext: &[u8]) -> Verdict {
     let Some(h) = held.iter().find(|h| h.group_id == frame.group_id) else {
         return Verdict::Admit;
     };
-    match rekindle_dm::key_admission(h.current, &h.ended, frame.membership_generation) {
+    let sent = rekindle_dm::key_admission(h.current, &h.ended, frame.membership_generation);
+    let received =
+        rekindle_dm::key_admission(h.own_current, &h.own_ended, frame.recipient_generation);
+    match rekindle_dm::both_admissions(sent, received) {
         rekindle_dm::KeyAdmission::Current => Verdict::Admit,
         rekindle_dm::KeyAdmission::Ended => Verdict::Consume,
         rekindle_dm::KeyAdmission::NotYet => Verdict::Defer,

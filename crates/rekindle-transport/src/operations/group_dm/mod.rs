@@ -43,7 +43,7 @@ pub use view::{find, list, mark_read, messages};
 #[path = "mod_first_contact.rs"]
 pub(crate) mod first_contact;
 
-use rekindle_codec::capnp_codec::direct::{DirectBody, GroupId};
+use rekindle_codec::capnp_codec::direct::{DirectBody, GroupDmAccept, GroupId};
 use rekindle_dm::{DmError, Outbound};
 
 use crate::operations::dm::friend_control;
@@ -110,6 +110,31 @@ pub(crate) async fn send_pairwise<F>(
         if let Err(e) = friend_control::enqueue_when_ready(host, to, &body).await {
             tracing::warn!(to = %to, kind = ?body.type_id(), error = %e,
                 "group frame not committed to this member");
+            first_error.get_or_insert(e);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+/// Send our key frame `out`, one copy per recipient naming that
+/// recipient's admission in the roster we hold (`rekindle_dm::key_copies`,
+/// #124), each committed to its own row as [`send_pairwise`] does.
+///
+/// # Errors
+/// The group is no longer held, or a member's row.
+pub(crate) async fn send_key_frames(
+    host: &dyn FriendHost,
+    out: Outbound<GroupDmAccept>,
+) -> Result<(), FriendError> {
+    let deps = host.group_dm()?;
+    let copies = rekindle_dm::key_copies(deps.as_ref(), out)
+        .await
+        .map_err(|e| friend_error(&e))?;
+    let mut first_error = None;
+    for (to, frame) in copies {
+        let body = DirectBody::GroupDmAccept(frame);
+        if let Err(e) = friend_control::enqueue_when_ready(host, &to, &body).await {
+            tracing::warn!(to = %to, error = %e, "group key frame not committed to this member");
             first_error.get_or_insert(e);
         }
     }
@@ -328,7 +353,7 @@ pub async fn accept(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendE
         .map_err(|e| friend_error(&e))?;
     drop(gate);
     host.sync_group_rendezvous().await;
-    send_pairwise(host, out, DirectBody::GroupDmAccept).await
+    send_key_frames(host, out).await
 }
 
 async fn send_departure(
@@ -441,7 +466,7 @@ pub async fn on_blocked(host: &dyn FriendHost, peer: &str) -> Result<(), FriendE
     let mut first_error = None;
     for group in groups.iter().filter(|g| g.roster.contains(peer)) {
         let sent = match rekindle_dm::remove_member(deps.as_ref(), &group.group_id, peer).await {
-            Ok(out) => send_pairwise(host, out, DirectBody::GroupDmAccept).await,
+            Ok(out) => send_key_frames(host, out).await,
             Err(e) => Err(friend_error(&e)),
         };
         if let Err(e) = sent {

@@ -29,6 +29,7 @@ fn key_of(gid: GroupId, generation: [u8; 16]) -> GroupDmAccept {
         sender_key: [9; 32],
         chain_record_key: format!("VLD0:{}", "c".repeat(43)),
         membership_generation: generation,
+        recipient_generation: [0; 16],
     }
 }
 
@@ -149,4 +150,70 @@ async fn a_failed_teardown_fails_the_grow_and_stores_nothing() {
         .await
         .expect("applied again");
     assert_ne!(generation_in(&bea, &gid, &cy.id()), [0; 16]);
+}
+
+/// The recipient's side (#124): a key copy framed for an admission of ours
+/// not reached yet waits, and once a grow re-admits us while we hold the
+/// group, a copy framed for our previous admission is stale; our previous
+/// generation is recorded on the group for the gate, and goes with it. A
+/// departure is never judged by our admission: one framed while its sender
+/// still held our ended one is applied.
+#[tokio::test]
+async fn a_key_copy_is_judged_by_its_recipients_admission() {
+    let (ann, bea, cy, gid) = three().await;
+    let mut early = key_of(gid, [0; 16]);
+    early.recipient_generation = [6; 16];
+    assert!(matches!(
+        on_member_key(&bea, &cy.id(), &early).await,
+        Err(DmError::AdmissionNotHeld(_))
+    ));
+    remove_member(&ann, &gid, &bea.id()).await.expect("removed");
+    let grown = grow_with(&ann, &gid, vec![member_of(&bea.key)])
+        .await
+        .expect("re-admitted");
+    let ours = rekindle_codec::capnp_codec::direct::GroupDmRosterGrow {
+        invite: frame_for(&grown.invites, &bea.id()),
+    };
+    on_roster_grow(&bea, &ann.id(), &ours)
+        .await
+        .expect("our own re-admission applies");
+    let mine = generation_in(&bea, &gid, &bea.id());
+    assert_ne!(mine, [0; 16]);
+    assert_eq!(
+        bea.ended_admissions.lock()[&(gid, bea.id())],
+        vec![[0; 16]],
+        "our previous admission, on the group for the gate"
+    );
+    assert!(matches!(
+        on_member_key(&bea, &cy.id(), &key_of(gid, [0; 16])).await,
+        Err(DmError::AdmissionEnded(_))
+    ));
+    let mut current = key_of(gid, [0; 16]);
+    current.recipient_generation = mine;
+    // Past both admissions it is judged as any key (this one's epoch is
+    // older than Cy's held key): no longer refused for its admission.
+    let judged = on_member_key(&bea, &cy.id(), &current).await;
+    assert!(
+        !matches!(
+            judged,
+            Err(DmError::AdmissionEnded(_) | DmError::AdmissionNotHeld(_))
+        ),
+        "a copy for the admission we hold passes the binding: {judged:?}"
+    );
+    // A departure carries no recipient generation: Cy, whose roster still
+    // shows Bea at the admission that ended, leaves, and Bea applies it by
+    // Cy's own generation.
+    assert_eq!(
+        generation_in(&cy, &gid, &bea.id()),
+        [0; 16],
+        "Cy holds Bea's ended admission"
+    );
+    let left = leave(&cy, &gid).await.expect("Cy leaves");
+    on_member_left(&bea, &cy.id(), &left.frame)
+        .await
+        .expect("applied")
+        .expect("by the sender's generation");
+    assert!(!bea.groups.lock()[&gid].roster.contains(&cy.id()));
+    leave(&bea, &gid).await.expect("leave");
+    assert!(bea.groups.lock().get(&gid).is_none());
 }

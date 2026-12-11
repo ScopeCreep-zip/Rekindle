@@ -1,18 +1,16 @@
-//! A kept first contact Cat can no longer open (defect 83, fourth review
-//! S1). Cat accepts first: her init Y to Bea waits. Bea's first contact X
+//! A first contact Cat can no longer open (defect 83, fourth review S1).
+//! Cat accepts first: her init Y to Bea waits. Bea's first contact X
 //! reaches Cat and opens there, archived under Y (Y's base key is the
 //! higher), using its one-time key, while nothing of Cat's reaches Bea.
-//! Cat leaves on Y; at Bea Y crosses X and is placed active, and Bea's
-//! teardown ends Y and makes X active again. Cat's re-invite forgets X. Once Cat is
-//! re-admitted, Bea's frames ride X and Cat refuses its prekeys. Cat is not
-//! Bea's friend, and the friend gate admitted no `PreKeyRejected` from her
-//! in reply to a first-contact call: Bea took it for a refusal, kept X and
-//! sent on it unopened, so Cat never read her. Now the callee's own signed
-//! rejection is opened past the block check alone, Bea discards X, and
-//! what she sends next opens a fresh session (B6).
+//! Cat leaves on Y; at Bea Y crosses X. Once a teardown kept X, Bea's
+//! frames to the re-admitted Cat rode X, whose prekeys Cat no longer held,
+//! so Cat never read her. Now nothing of a previous admission is kept:
+//! Bea's teardown at Cat's leave ends every session with her, X included,
+//! Cat's re-invite ends hers, and the new admission's first contacts,
+//! bound to both admissions, carry the keys both ways.
 
 use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
-use rekindle_netsim::{Fault, Writes};
+use rekindle_netsim::{Fault, Netsim, Writes};
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
 use crate::group_dm_readmission::{active_base_key, invite};
@@ -21,7 +19,7 @@ use crate::harness::{eventually, start, SimNode};
 use crate::pair::{befriend, key, LIMIT};
 
 /// Whether `node` holds a session with `peer` whose base key is `base_key`.
-async fn holds(node: &SimNode, peer: &str, base_key: [u8; 32]) -> bool {
+pub(crate) async fn holds(node: &SimNode, peer: &str, base_key: [u8; 32]) -> bool {
     let host = node.host.friend_host();
     let db = host.db().expect("the DB");
     let owner = host.local_party().expect("unlocked").owner();
@@ -34,8 +32,47 @@ async fn holds(node: &SimNode, peer: &str, base_key: [u8; 32]) -> bool {
 /// A seed where Y's base key is above X's.
 const SEED: u64 = 600;
 
-#[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_kept_first_contact_refused_after_a_return_is_discarded_and_both_read() {
+/// Nothing of `node`'s leaves: its sends are lost and its writes to the
+/// room's rendezvous record fail.
+pub(crate) fn silent(sim: &Netsim, node: usize, rendezvous: &str) {
+    sim.fault(Fault::WriteFails {
+        node,
+        of: Writes::Record(rendezvous.to_owned()),
+    });
+    sim.fault(Fault::DropFrom {
+        node,
+        per_mille: 1000,
+    });
+}
+
+/// The room's rendezvous record, as its creator `node` minted it.
+pub(crate) fn rendezvous_of(node: &SimNode, gid: &str) -> String {
+    let stores = node.host.identity_stores();
+    let guard = stores.vault.lock();
+    let vault = guard.as_ref().expect("an unlocked vault");
+    rekindle_vault::typed::group_rendezvous::load(vault, gid)
+        .expect("the vault read")
+        .expect("the creator minted the room's record")
+        .record_key
+}
+
+/// `node`'s sends arrive again.
+pub(crate) fn heard(sim: &Netsim, node: usize) {
+    sim.fault(Fault::DropFrom { node, per_mille: 0 });
+}
+
+/// Cat left while Bea's first contact X to her was unanswered (steps 1 to
+/// 3 below), as the staging leaves it: Cat's rendezvous writes fail and
+/// nothing of Bea's leaves.
+pub(crate) struct Left {
+    pub sim: Netsim,
+    pub nodes: Vec<SimNode>,
+    pub gid: String,
+    pub x: [u8; 32],
+}
+
+/// Steps 1 to 3 at [`SEED`].
+pub(crate) async fn left_with_first_contact_unanswered() -> Left {
     let (sim, mut nodes) = start(3, SEED).await;
     for (node, name) in nodes.iter_mut().zip(["Ann", "Bea", "Cat"]) {
         node.unlock_new_identity(name).await;
@@ -56,40 +93,19 @@ async fn a_kept_first_contact_refused_after_a_return_is_discarded_and_both_read(
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }
-    let rendezvous = {
-        let stores = nodes[0].host.identity_stores();
-        let guard = stores.vault.lock();
-        let vault = guard.as_ref().expect("an unlocked vault");
-        rekindle_vault::typed::group_rendezvous::load(vault, &gid)
-            .expect("the vault read")
-            .expect("Ann minted the room's record")
-            .record_key
-    };
-    let silent = |node: usize| {
-        sim.fault(Fault::WriteFails {
-            node,
-            of: Writes::Record(rendezvous.clone()),
-        });
-        sim.fault(Fault::DropFrom {
-            node,
-            per_mille: 1000,
-        });
-    };
-    let heard = |node: usize| {
-        sim.fault(Fault::DropFrom { node, per_mille: 0 });
-    };
+    let rendezvous = rendezvous_of(&nodes[0], &gid);
     // 1. Cat accepts first; nothing of hers reaches Bea: Y waits.
-    silent(2);
+    silent(&sim, 2, &rendezvous);
     sim.fault(Fault::Partition {
         a: vec![1],
         b: vec![2],
     });
-    heard(2);
+    heard(&sim, 2);
     accept(&nodes[2], &gid).await;
     let y = active_base_key(&nodes[2], &bea).await.expect("Cat's Y");
     // 2. Bea accepts; X reaches Cat and opens there, under Y.
     sim.fault(Fault::Heal);
-    silent(2);
+    silent(&sim, 2, &rendezvous);
     accept(&nodes[1], &gid).await;
     let x = active_base_key(&nodes[1], &cat).await.expect("Bea's X");
     assert!(y > x, "seed {SEED}: Y outranks X, so X is archived at Cat");
@@ -99,10 +115,9 @@ async fn a_kept_first_contact_refused_after_a_return_is_discarded_and_both_read(
     );
     assert_eq!(active_base_key(&nodes[2], &bea).await, Some(y));
     // 3. Cat leaves, on Y; nothing of Bea's reaches Cat. At Bea, Y crosses
-    // X and is placed active; Bea's teardown ends Y, and X is active
-    // again.
-    heard(2);
-    silent(1);
+    // X; Bea's teardown ends every session with Cat, X with them.
+    heard(&sim, 2);
+    silent(&sim, 1, &rendezvous);
     nodes[2]
         .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
         .await;
@@ -115,33 +130,54 @@ async fn a_kept_first_contact_refused_after_a_return_is_discarded_and_both_read(
             "node {at} applied the leave"
         );
     }
-    assert_eq!(
-        active_base_key(&nodes[1], &cat).await,
-        Some(x),
-        "Bea's X is active again, still unanswered"
-    );
-    // 4. Ann invites Cat again: her teardown of the previous admission
-    // forgets X. She accepts; then everything flows.
-    invite(&nodes[0], &gid, &cat).await;
-    assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
     assert!(
-        eventually(&sim, LIMIT, || async { !holds(&nodes[2], &bea, x).await }).await,
+        eventually(&sim, LIMIT * 4, || async {
+            active_base_key(&nodes[1], &cat).await.is_none() && !holds(&nodes[1], &cat, x).await
+        })
+        .await,
+        "Bea's teardown ended X with every session with Cat: nothing is sent on it again"
+    );
+    silent(&sim, 2, &rendezvous);
+    Left { sim, nodes, gid, x }
+}
+
+/// Ann invites Cat again and Bea applies the grow; Cat's re-invite ended
+/// what her previous admission left.
+pub(crate) async fn re_invited(left: &Left) {
+    let Left {
+        sim, nodes, gid, x, ..
+    } = left;
+    let (bea, cat) = (key(&nodes[1]), key(&nodes[2]));
+    invite(&nodes[0], gid, &cat).await;
+    assert!(eventually(sim, LIMIT, || pending(&nodes[2], gid)).await);
+    assert!(
+        eventually(sim, LIMIT, || async { !holds(&nodes[2], &bea, *x).await }).await,
         "Cat's re-invite ended her previous admission's X"
     );
     assert!(
-        eventually(&sim, LIMIT * 4, || roster_has(&nodes[1], &gid, &cat)).await,
+        eventually(sim, LIMIT * 4, || roster_has(&nodes[1], gid, &cat)).await,
         "Bea applied the grow"
     );
-    accept(&nodes[2], &gid).await;
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_first_contact_of_the_ended_admission_is_never_sent_on_and_both_read() {
+    let left = left_with_first_contact_unanswered().await;
+    // 4. Cat is invited again and accepts; then everything flows.
+    re_invited(&left).await;
+    let Left {
+        sim, nodes, gid, x, ..
+    } = &left;
+    accept(&nodes[2], gid).await;
     sim.fault(Fault::Heal);
-    heard(1);
+    heard(sim, 1);
     assert_eq!(
-        both_read(&sim, &nodes[1], &nodes[2], &gid).await,
+        both_read(sim, &nodes[1], &nodes[2], gid).await,
         (true, true),
         "Cat reads Bea, and Bea reads Cat"
     );
     assert!(
-        !holds(&nodes[1], &cat, x).await,
-        "Cat's refusal of X's prekeys reached Bea, and she discarded X"
+        !holds(&nodes[1], &key(&nodes[2]), *x).await,
+        "X never came back at Bea"
     );
 }
