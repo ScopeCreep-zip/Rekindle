@@ -28,6 +28,11 @@ pub(super) fn recorded(
                 nonce: None,
             });
         }
+        Err(RatchetError::Deferred) => {
+            tracing::debug!(from = %sender_hex, ?type_id,
+                "a group key frame for an admission we do not hold yet; answered later");
+            return Err(Dropped::NotYet);
+        }
         Err(e) => {
             tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: ratchet step failed");
             return Err(ratchet_dropped(&e));

@@ -172,13 +172,20 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
     // its session and is held (plan E2.5i R2-2); a sealed one never is.
     let hold = super::held::holds(kind, status) && !matches!(frame.body, FrameBody::Sealed(_));
     if !hold && !admission::frame_admitted(host, &sender_hex, kind, status, init).await {
-        return Err(
-            if admission::refused_for_now(host, &sender_hex, kind, status, init).await {
-                Dropped::NotYet
-            } else {
-                Dropped::Refused
-            },
-        );
+        let for_now = admission::refused_for_now(host, &sender_hex, kind, status, init).await
+            || super::pending_grow::names_held_group(
+                host,
+                frame.sender,
+                &sender_hex,
+                &frame.body,
+                kind,
+            )
+            .await;
+        return Err(if for_now {
+            Dropped::NotYet
+        } else {
+            Dropped::Refused
+        });
     }
     let mut opened = match frame.body {
         FrameBody::Sealed(sealed) => {
@@ -193,6 +200,18 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
     }?;
     opened.held = hold;
     Ok(opened)
+}
+
+/// [`crate::operations::group_dm::admission::key_frame_gate`]; groups we
+/// cannot read leave the frame unjudged ([`Dropped::Failed`]).
+async fn key_frame_gate(
+    host: &dyn FriendHost,
+    sender_hex: &str,
+    kind: DmTypeId,
+) -> Result<Option<ratchet::Admit>, Dropped> {
+    crate::operations::group_dm::admission::key_frame_gate(host, sender_hex, kind)
+        .await
+        .map_err(|_| Dropped::Failed)
 }
 
 /// Whether a session we hold with `sender_hex` has `base_key`.
@@ -307,6 +326,7 @@ async fn open_ratchet(
     if type_id.is_ephemeral() {
         return open_ephemeral(host, sender_hex, type_id, body, &local).await;
     }
+    let admit = key_frame_gate(host, &sender_hex, type_id).await?;
     let inbound = ratchet::decrypt_and_record_inbound(
         &host.db().or_failed()?,
         &local,
@@ -314,6 +334,7 @@ async fn open_ratchet(
         ratchet_message(body),
         &ad_extra(type_id),
         type_id.as_u16(),
+        admit,
     )
     .await;
     match &inbound {
@@ -398,6 +419,7 @@ async fn open_init(
     status: admission::Status,
 ) -> Result<Opened, Dropped> {
     let local = host.local_party().or_failed()?;
+    let admit = key_frame_gate(host, &sender_hex, init.first_type_id).await?;
     let accepted = ratchet::accept_init(
         &host.db().or_failed()?,
         &local,
@@ -413,6 +435,7 @@ async fn open_init(
         },
         &ad_extra(init.first_type_id),
         init.first_type_id.as_u16(),
+        admit,
     )
     .await;
     let inbound = match accepted {

@@ -19,6 +19,11 @@ pub enum DmError {
     /// The sender (or we) is not on the group's roster.
     #[error("{0} is not on the group's roster")]
     NotOnRoster(String),
+    /// A member's key frame speaks for an admission of theirs our roster
+    /// does not show: a newer one whose grow has not reached us, or an
+    /// ended one (defect 83).
+    #[error("a key frame of {0} for an admission the roster does not hold")]
+    AdmissionNotHeld(String),
     /// We hold no such group (or no such pending invite).
     #[error("unknown group {0}")]
     UnknownGroup(String),

@@ -8,6 +8,7 @@ pub(crate) mod admission;
 pub mod frame;
 mod handlers;
 pub mod held;
+mod pending_grow;
 mod recorded;
 pub mod replay;
 pub mod retry_requests;

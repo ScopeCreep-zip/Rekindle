@@ -45,7 +45,16 @@ pub(super) async fn receive(
     from: &Party,
     message: RatchetMessage,
 ) -> Result<Inbound, RatchetError> {
-    decrypt_and_record_inbound(&at.db, &at.local, &from.address(), message, AD_EXTRA, DM).await
+    decrypt_and_record_inbound(
+        &at.db,
+        &at.local,
+        &from.address(),
+        message,
+        AD_EXTRA,
+        DM,
+        None,
+    )
+    .await
 }
 
 async fn record_bytes(party: &Party, peer: &Party) -> Vec<u8> {
@@ -82,6 +91,7 @@ async fn a_session_runs_both_ways_and_records_what_it_decrypts() {
         Reinitiation::Refused,
         AD_EXTRA,
         0x0001,
+        None,
     )
     .await
     .unwrap()
@@ -124,6 +134,7 @@ async fn forgetting_a_peer_ends_the_session() {
         Reinitiation::Refused,
         AD_EXTRA,
         0x0001,
+        None,
     )
     .await
     .unwrap();
@@ -180,6 +191,7 @@ async fn the_record_is_committed_before_any_send() {
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await
     .unwrap();
@@ -224,7 +236,17 @@ async fn concurrent_first_messages_one_session() {
             init.clone(),
         );
         accepts.spawn(async move {
-            accept_init(&db, &local, &peer, init, Reinitiation::Refused, AD_EXTRA, 1).await
+            accept_init(
+                &db,
+                &local,
+                &peer,
+                init,
+                Reinitiation::Refused,
+                AD_EXTRA,
+                1,
+                None,
+            )
+            .await
         });
     }
     let results = accepts.join_all().await;
@@ -262,7 +284,7 @@ async fn concurrent_first_messages_one_session() {
     for message in messages {
         let (db, local, peer) = (bob.db.clone(), bob.local.clone(), alice.address());
         decrypts.spawn(async move {
-            decrypt_and_record_inbound(&db, &local, &peer, message, AD_EXTRA, DM).await
+            decrypt_and_record_inbound(&db, &local, &peer, message, AD_EXTRA, DM, None).await
         });
     }
     for result in decrypts.join_all().await {
@@ -290,6 +312,7 @@ async fn a_duplicate_is_dropped_and_changes_nothing() {
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await
     .unwrap();
@@ -306,7 +329,8 @@ async fn a_duplicate_is_dropped_and_changes_nothing() {
             init,
             Reinitiation::Refused,
             AD_EXTRA,
-            1
+            1,
+            None,
         )
         .await
     ));
@@ -328,6 +352,7 @@ async fn an_identity_that_is_not_the_address_is_refused() {
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await;
     assert!(
@@ -370,6 +395,7 @@ async fn an_identity_that_is_not_the_address_is_refused() {
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await
     .unwrap();
@@ -404,6 +430,7 @@ async fn one_time_keys_are_consumed_only_after_the_first_decrypt() {
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await;
     assert!(matches!(result, Err(RatchetError::Crypto(_))), "{result:?}");
@@ -418,6 +445,7 @@ async fn one_time_keys_are_consumed_only_after_the_first_decrypt() {
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await
     .unwrap();
@@ -451,6 +479,7 @@ async fn one_time_keys_are_consumed_only_after_the_first_decrypt() {
         Reinitiation::Refused,
         AD_EXTRA,
         1,
+        None,
     )
     .await;
     assert!(
@@ -495,6 +524,7 @@ async fn a_logged_message_is_resent_only_on_its_ratchet_key() {
         Reinitiation::Refused,
         AD_EXTRA,
         0x0001,
+        None,
     )
     .await
     .unwrap();

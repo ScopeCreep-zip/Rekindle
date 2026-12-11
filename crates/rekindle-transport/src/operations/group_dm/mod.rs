@@ -10,7 +10,7 @@
 //! it settles and survives a restart. The keys inside are never
 //! printed.
 
-mod admission;
+pub(crate) mod admission;
 pub mod content;
 mod inbound;
 pub mod lobby;
@@ -65,7 +65,9 @@ pub(crate) fn friend_error(e: &DmError) -> FriendError {
         | DmError::NotOnRoster(_)
         | DmError::Codec(_)
         | DmError::KeyMissing { .. } => FriendError::Invalid(e.to_string()),
-        DmError::ChainMissing(_) => FriendError::NotReady(e.to_string()),
+        DmError::ChainMissing(_) | DmError::AdmissionNotHeld(_) => {
+            FriendError::NotReady(e.to_string())
+        }
     }
 }
 

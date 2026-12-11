@@ -18,7 +18,7 @@ use crate::pair::{befriend, key, LIMIT};
 /// one room of the three; Bea accepts, Cat holds the invite. The room is
 /// the only group Bea and Cat share, so a departure from it ends their
 /// pairwise state on the side that applies it.
-async fn one_room(seed: u64) -> (Netsim, Vec<SimNode>, String) {
+pub(crate) async fn one_room(seed: u64) -> (Netsim, Vec<SimNode>, String) {
     let (sim, mut nodes) = start(3, seed).await;
     for (node, name) in nodes.iter_mut().zip(["Ann", "Bea", "Cat"]) {
         node.unlock_new_identity(name).await;
@@ -74,7 +74,7 @@ async fn a_member_who_left_the_only_shared_room_returns_and_both_read() {
     departs_then_returns(Departure::Leave, &sim, &nodes, &gid).await;
 }
 
-async fn invite(node: &SimNode, gid: &str, member: &str) {
+pub(crate) async fn invite(node: &SimNode, gid: &str, member: &str) {
     node.ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
         group_id: gid.to_owned(),
         members: vec![member.to_owned()],
@@ -83,7 +83,7 @@ async fn invite(node: &SimNode, gid: &str, member: &str) {
 }
 
 /// `a` and `b` each read what the other sends in `gid`.
-async fn read_both_ways(sim: &Netsim, a: &SimNode, b: &SimNode, gid: &str, tag: &str) {
+pub(crate) async fn read_both_ways(sim: &Netsim, a: &SimNode, b: &SimNode, gid: &str, tag: &str) {
     for (from, to) in [(a, b), (b, a)] {
         let body = format!("{tag} from {}", from.index);
         send(from, gid, &body).await;
@@ -335,7 +335,7 @@ async fn an_equivocating_creator_split_is_visible_on_the_side_that_ended() {
 }
 
 /// `node`'s session with `peer`: (held, established).
-async fn session(node: &SimNode, peer: &str) -> (bool, bool) {
+pub(crate) async fn session(node: &SimNode, peer: &str) -> (bool, bool) {
     let host = node.host.friend_host();
     let db = host.db().expect("the DB");
     let owner = host.local_party().expect("unlocked").owner();

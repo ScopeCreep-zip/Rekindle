@@ -94,13 +94,29 @@ async fn own_chain<D: GroupDmDeps + ?Sized>(
         .ok_or_else(|| DmError::ChainMissing(group_id_hex(group_id)))
 }
 
-fn key_frame(group_id: GroupId, key: &GroupSenderKey, chain: &str) -> GroupDmAccept {
-    GroupDmAccept {
+/// `who`'s membership generation in `roster`: the admission it holds.
+fn generation_of(roster: &Roster, who: &str) -> Result<[u8; 16], DmError> {
+    roster
+        .member(who)
+        .map(|m| m.membership_generation)
+        .ok_or_else(|| DmError::NotOnRoster(who.to_owned()))
+}
+
+/// Our key frame, speaking for our admission in `roster`.
+fn key_frame(
+    roster: &Roster,
+    me: &str,
+    group_id: GroupId,
+    key: &GroupSenderKey,
+    chain: &str,
+) -> Result<GroupDmAccept, DmError> {
+    Ok(GroupDmAccept {
         group_id,
         epoch: key.epoch(),
         sender_key: *key.as_bytes(),
         chain_record_key: chain.to_owned(),
-    }
+        membership_generation: generation_of(roster, me)?,
+    })
 }
 
 /// Create a group named `name` of `own` (us, the creator, first on the
@@ -265,7 +281,7 @@ pub async fn accept<D: GroupDmDeps + ?Sized>(
         member: member(deps, &me).await,
     });
     Ok(Outbound {
-        frame: key_frame(*group_id, &key, own_chain),
+        frame: key_frame(&state.roster, &me, *group_id, &key, own_chain)?,
         to: state.roster.others(&me),
     })
 }
@@ -372,7 +388,7 @@ async fn rotate_in<D: GroupDmDeps + ?Sized>(
         epoch: next.epoch(),
     });
     Ok(Outbound {
-        frame: key_frame(group.group_id, &next, &chain),
+        frame: key_frame(roster, &me, group.group_id, &next, &chain)?,
         to: roster.others(&me),
     })
 }
@@ -475,6 +491,12 @@ pub async fn on_member_key<D: GroupDmDeps + ?Sized>(
     if !group.roster.contains(from) || from == deps.own_identity() {
         return Err(DmError::NotOnRoster(from.to_owned()));
     }
+    // A key of an admission our roster does not show is not applied: its
+    // grow has not reached us (the transport defers such a frame before
+    // its session is stored), or it is of an ended admission.
+    if frame.membership_generation != generation_of(&group.roster, from)? {
+        return Err(DmError::AdmissionNotHeld(from.to_owned()));
+    }
     let incoming = GroupSenderKey::new(frame.epoch, frame.sender_key);
     let held = deps.latest_sender_key(&frame.group_id, from).await?;
     group::key_update(held.as_ref(), &incoming)?;
@@ -501,7 +523,13 @@ pub async fn on_member_key<D: GroupDmDeps + ?Sized>(
     let ours = own_key(deps, &group).await?;
     let chain = own_chain(deps, &frame.group_id).await?;
     Ok(Some(Outbound {
-        frame: key_frame(frame.group_id, &ours, &chain),
+        frame: key_frame(
+            &group.roster,
+            &deps.own_identity(),
+            frame.group_id,
+            &ours,
+            &chain,
+        )?,
         to: vec![from.to_owned()],
     }))
 }

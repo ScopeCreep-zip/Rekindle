@@ -212,6 +212,10 @@ pub struct GroupDmAccept {
     /// Our group chain (a `dm_participant` record), authenticated by the
     /// pairwise session it travels on.
     pub chain_record_key: String,
+    /// The admission of ours it speaks for: our membership generation in
+    /// the roster we hold. A member holding us at another generation has
+    /// not applied that admission yet and defers it (defect 83).
+    pub membership_generation: [u8; 16],
 }
 
 /// The key is never printed.
@@ -221,6 +225,10 @@ impl std::fmt::Debug for GroupDmAccept {
             .field("group_id", &hex::encode(self.group_id))
             .field("epoch", &self.epoch)
             .field("chain_record_key", &self.chain_record_key)
+            .field(
+                "membership_generation",
+                &hex::encode(self.membership_generation),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -231,6 +239,7 @@ impl GroupDmAccept {
         b.set_epoch(self.epoch);
         b.set_sender_key(&self.sender_key);
         b.set_chain_record_key(&self.chain_record_key);
+        b.set_membership_generation(&self.membership_generation);
     }
 
     pub(super) fn read(r: group_dm_accept::Reader<'_>) -> Result<Self, CodecError> {
@@ -239,6 +248,7 @@ impl GroupDmAccept {
             epoch: r.get_epoch(),
             sender_key: fixed(r.get_sender_key(), "group sender key")?,
             chain_record_key: record_key(r.get_chain_record_key(), "group chain key")?,
+            membership_generation: fixed(r.get_membership_generation(), "membership generation")?,
         })
     }
 }

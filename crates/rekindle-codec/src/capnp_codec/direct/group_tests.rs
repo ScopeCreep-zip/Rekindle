@@ -111,6 +111,7 @@ fn group_bodies_hold_their_shapes() {
         epoch: 0,
         sender_key: [0xAB; 32],
         chain_record_key: dht_key(),
+        membership_generation: [7; 16],
     };
     assert!(!format!("{accept:?}").contains("171"));
     let mut rechained = invite.clone();

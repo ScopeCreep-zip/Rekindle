@@ -6,7 +6,8 @@
 //! lifecycle step then checks the group the opened frame names. Friendship,
 //! presence and profile kinds are never admitted here.
 
-use rekindle_codec::capnp_codec::direct::DmTypeId;
+use rekindle_codec::capnp_codec::direct::{DirectBody, DmContent, DmTypeId, GroupId};
+use rekindle_db::ratchet::Admit;
 use rekindle_dm::admission::{is_group_kind, GroupFrame};
 use rekindle_dm::{AcceptedGroup, Admission};
 
@@ -88,3 +89,54 @@ pub(crate) async fn invited_member(host: &dyn FriendHost, sender: &str, kind: Dm
         }
     }
 }
+
+/// The ratchet gate of a group key frame (`GroupDmAccept`, alone or as an
+/// init's first message) from `sender` (defect 83): its plaintext is
+/// deferred when it names a group we hold whose roster shows `sender` at
+/// another membership generation than the frame speaks for. Such a frame
+/// is a new admission whose grow has not reached us (or an ended one):
+/// nothing of it is stored, so no session of an admission we do not hold
+/// exists here, and its copy is answered later. `None` for any other
+/// kind; `Err` when the groups are unreadable (not judged).
+pub(crate) async fn key_frame_gate(
+    host: &dyn FriendHost,
+    sender: &str,
+    kind: DmTypeId,
+) -> Result<Option<Admit>, Unreadable> {
+    if kind != DmTypeId::GroupDmAccept {
+        return Ok(None);
+    }
+    let Ok(deps) = host.group_dm() else {
+        return Ok(None);
+    };
+    let held: Vec<(GroupId, [u8; 16])> = deps
+        .groups()
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, "groups unreadable; a group key frame is not judged");
+            Unreadable
+        })?
+        .into_iter()
+        .filter_map(|g| {
+            let generation = g.roster.member(sender)?.membership_generation;
+            Some((g.group_id, generation))
+        })
+        .collect();
+    Ok(Some(Box::new(move |plaintext: &[u8]| {
+        let Ok(content) = DmContent::decode(plaintext) else {
+            return true;
+        };
+        let Ok(DirectBody::GroupDmAccept(frame)) =
+            DirectBody::decode(DmTypeId::GroupDmAccept, &content.payload)
+        else {
+            return true;
+        };
+        held.iter()
+            .find(|(group, _)| *group == frame.group_id)
+            .is_none_or(|(_, generation)| *generation == frame.membership_generation)
+    })))
+}
+
+/// The groups could not be read: a frame the gate needs is not judged.
+#[derive(Debug)]
+pub(crate) struct Unreadable;
