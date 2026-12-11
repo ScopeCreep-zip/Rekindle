@@ -63,7 +63,10 @@ pub(crate) async fn member_bundle(
 }
 
 /// Our init carrying the group frame `body` to `peer` went out: remember
-/// it until they answer, keeping a resend's `retried`.
+/// it until they answer, keeping a resend's `retried`. Called for the frame
+/// that opens a fresh init, and for a frame riding our unanswered init
+/// when none is remembered (the init outlived a teardown that ended its
+/// entry): the first such frame is the one a refusal resends.
 pub(crate) fn began(host: &dyn FriendHost, peer: &str, body: &DirectBody) {
     host.stores()
         .group_first_contacts

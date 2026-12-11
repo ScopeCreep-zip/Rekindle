@@ -282,6 +282,18 @@ pub(super) async fn ratchet_frame_using(
         }
         Err(e) => return Err(ratchet_error(to, e)),
     };
+    // A group frame riding our unanswered init to a member who is not our
+    // friend, with no first contact remembered (the init outlived a
+    // teardown that ended the entry it opened with: defect 83), becomes
+    // that init's first contact, so a refusal of its prekeys resends it
+    // from a fresh slot (B6). A friend's init is the 1:1 first contact's.
+    if matches!(outgoing, Outgoing::PreKey(_))
+        && profile.is_none()
+        && crate::operations::group_dm::opens_member_session(type_id)
+        && !crate::operations::friend::state::is_accepted(host, to)
+    {
+        crate::operations::group_dm::first_contact::began(host, to, body);
+    }
     Ok(outgoing_frame(local.owner(), type_id, outgoing))
 }
 

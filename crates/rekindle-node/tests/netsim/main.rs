@@ -85,6 +85,7 @@ mod group_dm_invite_race;
 mod group_dm_readmission;
 mod group_dm_readmission_offline;
 mod group_dm_readmission_order;
+mod group_dm_readmission_rejected;
 mod group_dm_readmission_stale;
 mod group_dm_rename;
 mod group_dm_rendezvous;

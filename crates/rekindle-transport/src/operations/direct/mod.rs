@@ -178,10 +178,15 @@ fn by_message(host: &dyn FriendHost, dropped: Dropped, digest: &[u8; 32]) {
 
 /// The reply to a first contact we called `to` with, other than the
 /// receipt: their `PreKeyRejected` (B5, finding 46) is handled as one
-/// that came by message (`prekeys::on_rejected`, the one resend). A reply
-/// that did not open, or a rejection naming no unanswered init of ours, is
-/// [`Rejection::NotOurs`], a refusal (finding 46 refined); one we could
-/// not judge or apply (our own failure) is [`Rejection::Failed`] (R5).
+/// that came by message (`prekeys::on_rejected`, the one resend). Only the
+/// callee's own signed rejection is opened, past the block check alone: a
+/// group member who is not our friend answers our group first contact
+/// with it too, and the friend gate admits no `PreKeyRejected` from them
+/// (defect 83). Whether it names an unanswered init of ours is
+/// `on_rejected`'s check. A reply that did not open, or a rejection naming
+/// no unanswered init of ours, is [`Rejection::NotOurs`], a refusal
+/// (finding 46 refined); one we could not judge or apply (our own failure)
+/// is [`Rejection::Failed`] (R5).
 pub(crate) async fn on_first_contact_reply(
     host: &dyn FriendHost,
     to: &str,
@@ -190,7 +195,7 @@ pub(crate) async fn on_first_contact_reply(
     let Some(bytes) = dm::unwire(reply) else {
         return Rejection::NotOurs;
     };
-    apply_first_contact_reply(host, to, frame::open(host, bytes).await).await
+    apply_first_contact_reply(host, to, open_prekey_rejection(host, bytes, to).await).await
 }
 
 /// A departed member holds no roster entry for the call recipient.
@@ -201,7 +206,8 @@ pub(crate) async fn on_departure_reply(host: &dyn FriendHost, to: &str, reply: &
     apply_first_contact_reply(host, to, open_prekey_rejection(host, bytes, to).await).await
 }
 
-/// Only the expected recipient's signed rejection can answer a departure call.
+/// Only the expected recipient's signed rejection can answer a first
+/// contact or a departure call.
 async fn open_prekey_rejection(
     host: &dyn FriendHost,
     bytes: &[u8],
