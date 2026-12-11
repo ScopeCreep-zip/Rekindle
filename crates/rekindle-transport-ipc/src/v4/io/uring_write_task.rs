@@ -232,7 +232,7 @@ fn run_inner(
     // each send, so neither is allocated per iteration.
     let mut spare = Spare::new();
 
-    let mut ring = crate::v4::io::connection_ring("uring write task", fd, 4, 8);
+    let mut ring = crate::v4::io::connection_ring("uring write task", fd, 4, 8, None);
     let fixed_fd = types::Fixed(0);
 
     tracing::debug!(fd, "uring write task: entering main loop");

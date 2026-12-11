@@ -54,6 +54,9 @@ criterion   = { version = "0.7", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 io-uring = { git = "https://github.com/usrbinkat/io-uring", rev = "82eac08" }
+# The kernel's io_uring vocabulary the session's ring restriction is stated
+# in (`v4::syscalls::io_uring`), which a confining host applies as is.
+rustix = { version = "1", features = ["io_uring"] }
 
 [dev-dependencies]
 rekindle-transport-ipc = { path = ".", features = ["test-support"] }

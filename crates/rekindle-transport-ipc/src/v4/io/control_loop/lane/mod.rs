@@ -289,15 +289,17 @@ impl FrameLoop {
     /// Encode `frame`, send its outbound audit link, then its wire bytes on
     /// its lane's channel: the send path for every frame a lane originates.
     pub async fn emit(&self, frame: OutboundFrame) -> Result<(), LaneShutdown> {
+        let closes = closes(&frame);
         let (lane, wire) = self.encode_and_chain(frame).await?;
-        self.to_write_task(lane, Sealed::of_lane(wire)).await
+        self.to_write_task(lane, sealed(Sealed::of_lane(wire), closes)).await
     }
 
     /// [`Self::emit`] for a frame the application queued: its packet
     /// carries the frame's share of the send window to the write task.
     pub async fn emit_queued(&self, queued: Queued) -> Result<(), LaneShutdown> {
+        let closes = closes(&queued.frame);
         let (lane, wire) = self.encode_and_chain(queued.frame).await?;
-        self.to_write_task(lane, Sealed::charged(wire, queued.charge)).await
+        self.to_write_task(lane, sealed(Sealed::charged(wire, queued.charge), closes)).await
     }
 
     /// Hand `packet` to the write task on `lane`'s channel, waiting for
@@ -337,6 +339,17 @@ impl FrameLoop {
         self.outbound = outbound;
         sent
     }
+}
+
+/// Whether `frame` is the session's GOODBYE, which the write task writes
+/// after everything queued before it (`lane_channels::Sealed::closing`).
+fn closes(frame: &OutboundFrame) -> bool {
+    frame.frame_type() == FrameType::Channel(crate::v4::wire::frame_kind::ChannelKind::Goodbye)
+}
+
+/// `packet`, as the GOODBYE when `closes`.
+fn sealed(packet: Sealed, closes: bool) -> Sealed {
+    if closes { packet.closing() } else { packet }
 }
 
 /// What became of a frame its lane handled and goes on after.

@@ -42,6 +42,8 @@ use crate::v4::wire::outbound::Charge;
 pub struct Sealed {
     packet: Vec<u8>,
     charge: Option<Charge>,
+    /// The packet is the session's GOODBYE ([`Self::closing`]).
+    closes: bool,
 }
 
 impl Sealed {
@@ -49,13 +51,21 @@ impl Sealed {
     /// the send window it was charged.
     #[must_use]
     pub(crate) fn charged(packet: Vec<u8>, charge: Charge) -> Self {
-        Self { packet, charge: Some(charge) }
+        Self { packet, charge: Some(charge), closes: false }
     }
 
     /// The packet of a frame a lane originated: it was charged nothing.
     #[must_use]
     pub fn of_lane(packet: Vec<u8>) -> Self {
-        Self { packet, charge: None }
+        Self { packet, charge: None, closes: false }
+    }
+
+    /// This packet as the session's GOODBYE: what every channel holds when
+    /// the write task takes it is written before it
+    /// ([`LaneReceivers::next`]).
+    #[must_use]
+    pub(crate) fn closing(self) -> Self {
+        Self { closes: true, ..self }
     }
 
     /// The packet, and the charge to hold until it is written.
@@ -159,6 +169,22 @@ pub struct LaneReceivers {
     data_rx: crossbeam::channel::Receiver<Sealed>,
     bulk_rx: crossbeam::channel::Receiver<WireBuf>,
     room: Arc<Room>,
+    /// A GOODBYE taken and not yet given, with what the other channels
+    /// held when it was taken.
+    closing: Option<Closing>,
+}
+
+/// A GOODBYE held until what was queued before it is written: the frames
+/// the Audit, Handoff and Data channels held, in that order, and the
+/// chunks the bulk channel held, when the write task took it. As TCP's FIN
+/// follows the data queued before it (`net/ipv4/tcp_output.c`
+/// `tcp_send_fin`): the peer refuses traffic once it has read a GOODBYE
+/// (`session::state::SessionState::allows`), so a frame queued before it
+/// and written after would be lost.
+struct Closing {
+    goodbye: Sealed,
+    small: [usize; 3],
+    chunks: usize,
 }
 
 impl LaneReceivers {
@@ -180,18 +206,32 @@ impl LaneReceivers {
     /// given first, then Audit's, Handoff's and Data's. A chunk is taken
     /// only when no small frame waits. After a wait, the frame that ended
     /// it is given first: it left its channel before anything taken after.
+    ///
+    /// A GOODBYE ([`Sealed::closing`]) is the exception to Control's
+    /// precedence: it is given once every frame and chunk the other
+    /// channels held when it was taken has been, and before anything
+    /// queued after it ([`Closing`]).
     pub(crate) fn next(&mut self, mut take: impl FnMut(Sealed)) -> Next {
         loop {
+            if let Some(next) = self.next_before_goodbye(&mut take) {
+                return next;
+            }
             if self.take_small(None, &mut take) {
                 return Next::Small;
+            }
+            // A GOODBYE held with nothing given: what precedes it is
+            // decided by what it was held with.
+            if self.closing.is_some() {
+                continue;
             }
             if let Ok(chunk) = self.bulk_rx.try_recv() {
                 return Next::Bulk(chunk);
             }
             match self.wait() {
                 Woke::Small(frame) => {
-                    self.take_small(Some(frame), &mut take);
-                    return Next::Small;
+                    if self.take_small(Some(frame), &mut take) {
+                        return Next::Small;
+                    }
                 }
                 Woke::Bulk(chunk) => return Next::Bulk(chunk),
                 Woke::Closed => return Next::Closed,
@@ -201,26 +241,90 @@ impl LaneReceivers {
         }
     }
 
-    /// Give `take` the frame `first`, then every small frame waiting, up
-    /// to the coalescing bound; whether any was given. The lanes waiting
-    /// for room are told it was made.
-    fn take_small(&self, first: Option<Sealed>, take: &mut impl FnMut(Sealed)) -> bool {
+    /// While a GOODBYE is held: the frames queued before it, else a chunk
+    /// queued before it, else the GOODBYE with the Control frames after
+    /// it. `None` when none is held.
+    fn next_before_goodbye(&mut self, take: &mut impl FnMut(Sealed)) -> Option<Next> {
+        let closing = self.closing.as_mut()?;
         let mut bytes = 0;
         let mut any = false;
+        for (rx, before) in [&self.audit_rx, &self.handoff_rx, &self.data_rx].into_iter().zip(&mut closing.small) {
+            while *before > 0 && bytes < MAX_COALESCE_BYTES {
+                // A channel only this task takes from holds at least what
+                // it held; one whose lane ended holds nothing more.
+                let Ok(frame) = rx.try_recv() else {
+                    *before = 0;
+                    break;
+                };
+                *before -= 1;
+                bytes += frame.len();
+                any = true;
+                take(frame);
+            }
+        }
+        if any {
+            self.made_room();
+            return Some(Next::Small);
+        }
+        if closing.chunks > 0 {
+            if let Ok(chunk) = self.bulk_rx.try_recv() {
+                closing.chunks -= 1;
+                return Some(Next::Bulk(chunk));
+            }
+            closing.chunks = 0;
+        }
+        let Closing { goodbye, .. } = self.closing.take()?;
+        take(goodbye);
+        self.take_small(None, take);
+        Some(Next::Small)
+    }
+
+    /// Give `take` the frame `first`, then every small frame waiting, up
+    /// to the coalescing bound; whether any was given. A GOODBYE met on
+    /// the way is held, with what the other channels hold once this take
+    /// ends ([`Closing`]): no Control frame after it is taken, and the
+    /// other channels' frames, which were queued before it, still are.
+    /// The lanes waiting for room are told it was made.
+    fn take_small(&mut self, first: Option<Sealed>, take: &mut impl FnMut(Sealed)) -> bool {
+        let mut bytes = 0;
+        let mut any = false;
+        let mut goodbye = None;
+        // Whether the bound has room for another frame.
         let mut give = |frame: Sealed| {
             bytes += frame.len();
             any = true;
             take(frame);
             bytes < MAX_COALESCE_BYTES
         };
-        let mut room_left = first.is_none_or(&mut give);
-        for rx in [&self.control_rx, &self.audit_rx, &self.handoff_rx, &self.data_rx] {
+        let mut room_left = true;
+        if let Some(frame) = first {
+            if frame.closes {
+                goodbye = Some(frame);
+            } else {
+                room_left = give(frame);
+            }
+        }
+        while room_left && goodbye.is_none() {
+            match self.control_rx.try_recv() {
+                Ok(frame) if frame.closes => goodbye = Some(frame),
+                Ok(frame) => room_left = give(frame),
+                Err(_) => break,
+            }
+        }
+        for rx in [&self.audit_rx, &self.handoff_rx, &self.data_rx] {
             while room_left {
                 match rx.try_recv() {
                     Ok(frame) => room_left = give(frame),
                     Err(_) => break,
                 }
             }
+        }
+        if let Some(goodbye) = goodbye {
+            self.closing = Some(Closing {
+                goodbye,
+                small: [self.audit_rx.len(), self.handoff_rx.len(), self.data_rx.len()],
+                chunks: self.bulk_rx.len(),
+            });
         }
         if any {
             self.made_room();
@@ -307,6 +411,7 @@ impl LaneChannels {
                 data_rx,
                 bulk_rx,
                 room,
+                closing: None,
             },
         )
     }
@@ -445,6 +550,33 @@ mod tests {
         assert!(matches!(taken(&mut receivers), (frames, Next::Small) if frames == [6]));
         drop(control_tx);
         assert!(matches!(taken(&mut receivers), (frames, Next::Closed) if frames.is_empty()));
+    }
+
+    /// A GOODBYE is written after everything every channel held when the
+    /// write task took it, a transfer's chunk included, and before
+    /// anything queued after: the peer refuses traffic once it has read a
+    /// GOODBYE, so a frame queued before it and written after would be
+    /// lost.
+    #[test]
+    fn a_goodbye_is_written_after_everything_queued_before_it() {
+        let (lanes, bulk, mut receivers) = LaneChannels::new(PerLane::all(4), 2, Duration::from_secs(3600));
+        let pool = crate::v4::bulk::pool::test_pool(2, crate::v4::bulk::Policy::default());
+        let chunk = || pool.try_acquire(1, crate::v4::bulk::Class::default()).expect("a pooled buffer");
+        assert!(bulk.try_send(chunk()).is_ok(), "the bulk channel has room");
+        for (tx, byte) in [(&lanes.data_tx, 1), (&lanes.handoff_tx, 2), (&lanes.audit_tx, 3), (&lanes.control_tx, 4)] {
+            assert!(tx.try_send(packet(byte)).is_ok(), "room");
+        }
+        assert!(lanes.control_tx.try_send(packet(5).closing()).is_ok(), "room");
+        assert!(lanes.control_tx.try_send(packet(6)).is_ok(), "room");
+
+        let (frames, next) = taken(&mut receivers);
+        assert!(matches!(next, Next::Small));
+        assert_eq!(frames, [4, 3, 2, 1], "Control's before the GOODBYE, then every other lane's");
+        // Queued once the GOODBYE is taken: written after it.
+        assert!(lanes.data_tx.try_send(packet(7)).is_ok(), "room");
+        assert!(bulk.try_send(chunk()).is_ok(), "the bulk channel has room");
+        assert!(matches!(taken(&mut receivers), (frames, Next::Bulk(_)) if frames.is_empty()), "the chunk queued before it");
+        assert!(matches!(taken(&mut receivers), (frames, Next::Small) if frames == [5, 6, 7]), "the GOODBYE, then what followed it");
     }
 
     #[test]

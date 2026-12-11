@@ -137,11 +137,10 @@ fn run_inner(fd: RawFd, path: &mut InboundPath, halt: &ReadHalt) -> ReadEnd {
     let mut incoming: Option<Incoming> = None;
 
     // ── Ring setup ───────────────────────────────────────────────────
-    let mut ring = crate::v4::io::connection_ring("uring read task", fd, 64, 128);
+    // At most two unbounded io-wq workers: the task has one Recv and one
+    // poll of its wake in flight.
+    let mut ring = crate::v4::io::connection_ring("uring read task", fd, 64, 128, Some([0, 2]));
     let fixed_fd = types::Fixed(0);
-
-    let mut max_workers = [0u32, 2u32];
-    let _ = ring.submitter().register_iowq_max_workers(&mut max_workers);
 
     push_recv(&mut ring.submission(), fixed_fd, envelope_buf.as_mut_ptr(), ENVELOPE_LEN, TAG_ENVELOPE);
 

@@ -21,13 +21,23 @@ pub mod uring_read_task;
 pub mod write_task;
 
 /// The io_uring of one connection I/O task (`task`, for its messages), with
-/// `fd` registered as fixed file 0 and the ring's own fd registered.
+/// `fd` registered as fixed file 0, the ring's own fd registered, the
+/// task's io-wq worker bounds set to `max_workers` when given, and the ring
+/// restricted to what the transport states it submits
+/// (`crate::v4::syscalls::io_uring`).
 ///
 /// Call it on the thread that will drive the ring, and drive the ring from
 /// no other. The ring is single-issuer: the kernel fixes its submitter to
-/// the task that creates it and refuses a submit from any other
+/// the task that enables it and refuses a submit from any other
 /// (`EEXIST`). The ring fd registration is kept per task too: the index
 /// the ring records is only valid in the registering task's table.
+///
+/// The ring is created disabled (`IORING_SETUP_R_DISABLED`, 5.10): every
+/// registration is made, then the restriction, then the ring is enabled.
+/// A restriction takes effect only on a disabled ring and is registered
+/// once (`io_uring/register.c` `io_register_restrictions`); a ring created
+/// by a task that holds a restriction of its own (Linux 7.0) already
+/// carries that one, and the kernel refuses a second (`EBUSY`).
 ///
 /// The ring always has a single issuer, cooperative task running and
 /// submit-all. It takes the newest of these the kernel accepts: deferred
@@ -38,13 +48,25 @@ pub mod write_task;
 /// # Panics
 ///
 /// When the ring cannot be set up, the kernel lacks
-/// `IORING_FEAT_SUBMIT_STABLE` (before 5.4), or `fd` cannot be registered:
-/// the connection cannot run.
+/// `IORING_FEAT_SUBMIT_STABLE` (before 5.4), `fd` cannot be registered,
+/// the ring cannot be restricted, or it cannot be enabled: the connection
+/// cannot run, and never runs on an unrestricted ring.
 #[cfg(target_os = "linux")]
-pub(crate) fn connection_ring(task: &str, fd: std::os::unix::io::RawFd, entries: u32, cq_entries: u32) -> io_uring::IoUring {
+pub(crate) fn connection_ring(
+    task: &str,
+    fd: std::os::unix::io::RawFd,
+    entries: u32,
+    cq_entries: u32,
+    max_workers: Option<[u32; 2]>,
+) -> io_uring::IoUring {
     let base = || {
         let mut builder = io_uring::IoUring::<io_uring::squeue::Entry, io_uring::cqueue::Entry>::builder();
-        builder.setup_cqsize(cq_entries).setup_coop_taskrun().setup_single_issuer().setup_submit_all();
+        builder
+            .setup_cqsize(cq_entries)
+            .setup_coop_taskrun()
+            .setup_single_issuer()
+            .setup_submit_all()
+            .setup_r_disabled();
         builder
     };
     // `register_ring_fd` records the registered index in the ring, which
@@ -63,10 +85,50 @@ pub(crate) fn connection_ring(task: &str, fd: std::os::unix::io::RawFd, entries:
     ring.submitter()
         .register_files(&[fd])
         .unwrap_or_else(|error| panic!("io_uring register_files failed for the {task}: {error}"));
+    if let Some(mut bounds) = max_workers {
+        if let Err(error) = ring.submitter().register_iowq_max_workers(&mut bounds) {
+            tracing::warn!(task, %error, "io_uring worker bounds not set — the kernel's defaults apply");
+        }
+    }
     if let Err(error) = ring.register_ring_fd() {
         tracing::warn!(task, %error, "io_uring ring fd registration failed — fd table lookup not eliminated");
     }
+    restrict(&ring, task);
+    ring.submitter()
+        .register_enable_rings()
+        .unwrap_or_else(|error| panic!("io_uring enable failed for the {task}: {error}"));
     ring
+}
+
+/// Restrict the disabled `ring` to what the transport states it submits
+/// and registers (`crate::v4::syscalls::io_uring`), or confirm that the
+/// kernel already holds a restriction for it: one its creating task holds
+/// (`EBUSY`, the kernel's copy of the task's restriction).
+///
+/// # Panics
+///
+/// When the kernel refuses the restriction otherwise: the ring is not
+/// enabled unrestricted.
+#[cfg(target_os = "linux")]
+fn restrict(ring: &io_uring::IoUring, task: &str) {
+    use crate::v4::syscalls::io_uring::{FLAGS, OPERATIONS, REGISTRATIONS};
+    use io_uring::register::Restriction;
+
+    // A fieldless `repr(u8)` enum's value is its discriminant, which `as`
+    // reads exactly; no conversion trait exists for it.
+    let mut restrictions: Vec<Restriction> = OPERATIONS
+        .iter()
+        .map(|&operation| Restriction::sqe_op(operation as u8))
+        .chain(REGISTRATIONS.iter().map(|&registration| Restriction::register_op(registration as u8)))
+        .chain(std::iter::once(Restriction::sqe_flags_allowed(FLAGS.bits())))
+        .collect();
+    match ring.submitter().register_restrictions(&mut restrictions) {
+        Ok(()) => {}
+        Err(error) if error.raw_os_error() == Some(libc::EBUSY) => {
+            tracing::debug!(task, "io_uring ring restricted by its task's restriction");
+        }
+        Err(error) => panic!("io_uring restriction refused for the {task}: {error}"),
+    }
 }
 
 /// Tell the Control lane its connection's write task failed with `error`,
@@ -175,5 +237,88 @@ pub(crate) mod allocations {
         // Spawning allocates here; what the other thread allocated is its own.
         let (again, sum) = during(|| (0..64u64).sum::<u64>());
         assert!(made >= 1 && again == 0 && sum == 2016);
+    }
+}
+
+/// A connection's ring takes the operations the transport states
+/// (`crate::v4::syscalls::io_uring`) and refuses every other.
+#[cfg(all(test, target_os = "linux"))]
+mod ring_tests {
+    use std::io::{Read, Write};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+    use std::os::unix::net::UnixStream;
+
+    use io_uring::{opcode, types};
+
+    /// `entry` submitted on `ring`, and its completion's result.
+    ///
+    /// # Safety
+    ///
+    /// Whatever memory and descriptors `entry` names stay valid until this
+    /// returns: it returns once the entry's completion is reaped.
+    #[expect(unsafe_code, reason = "a submission names memory the kernel uses until its completion")]
+    unsafe fn completed(ring: &mut io_uring::IoUring, entry: &io_uring::squeue::Entry) -> i32 {
+        // SAFETY: the caller's, above.
+        unsafe { ring.submission().push(entry) }.expect("the submission queue has room");
+        ring.submit_and_wait(1).expect("the ring takes the entry");
+        ring.completion().next().expect("the entry's completion").result()
+    }
+
+    /// A connection's ring over one end of a socket pair, and both ends.
+    fn connected() -> (io_uring::IoUring, UnixStream, UnixStream) {
+        let (ours, peer) = UnixStream::pair().expect("a socket pair");
+        let ring = super::connection_ring("test ring", ours.as_raw_fd(), 4, 8, Some([0, 2]));
+        (ring, ours, peer)
+    }
+
+    #[test]
+    #[expect(unsafe_code, reason = "each entry names nothing, or a descriptor the kernel made for it")]
+    fn a_connection_ring_refuses_every_operation_the_transport_does_not_state() {
+        let (mut ring, _ours, _peer) = connected();
+        let socket = opcode::Socket::new(libc::AF_INET, libc::SOCK_STREAM, 0).build();
+        // SAFETY: the entry names no memory.
+        let created = unsafe { completed(&mut ring, &socket) };
+        if created >= 0 {
+            let descriptor: RawFd = created;
+            // SAFETY: the socket the kernel created for this entry, owned
+            // here alone and closed by the drop.
+            drop(unsafe { OwnedFd::from_raw_fd(descriptor) });
+        }
+        assert_eq!(created, -libc::EACCES, "no ring of the transport's creates a socket");
+        // SAFETY: the entry names no memory.
+        assert_eq!(unsafe { completed(&mut ring, &opcode::Nop::new().build()) }, -libc::EACCES);
+        let mut probe = io_uring::Probe::new();
+        assert_eq!(
+            ring.submitter().register_probe(&mut probe).map_err(|error| error.raw_os_error()),
+            Err(Some(libc::EACCES)),
+            "nothing is registered on an enabled ring"
+        );
+    }
+
+    #[test]
+    #[expect(unsafe_code, reason = "each entry names a buffer or a socket held across its completion")]
+    fn a_connection_ring_carries_what_the_transport_states() {
+        let (mut ring, ours, mut peer) = connected();
+        let sent = *b"sent";
+        let send = opcode::Send::new(types::Fixed(0), sent.as_ptr(), 4).flags(libc::MSG_NOSIGNAL).build();
+        // SAFETY: `sent` outlives the entry's completion.
+        assert_eq!(unsafe { completed(&mut ring, &send) }, 4);
+        let mut read = [0u8; 4];
+        peer.read_exact(&mut read).expect("the peer reads what the ring sent");
+        assert_eq!(read, sent);
+
+        peer.write_all(b"back").expect("the peer writes");
+        let mut received = [0u8; 4];
+        let recv = opcode::Recv::new(types::Fixed(0), received.as_mut_ptr(), 4).build();
+        // SAFETY: `received` outlives the entry's completion.
+        assert_eq!(unsafe { completed(&mut ring, &recv) }, 4);
+        assert_eq!(&received, b"back");
+
+        peer.write_all(b"x").expect("the peer writes");
+        let readable = u32::try_from(libc::POLLIN).expect("POLLIN is a small positive flag");
+        let poll = opcode::PollAdd::new(types::Fd(ours.as_raw_fd()), readable).build();
+        // SAFETY: the entry names no memory; the socket outlives it.
+        let ready = unsafe { completed(&mut ring, &poll) };
+        assert_eq!(ready & i32::from(libc::POLLIN), i32::from(libc::POLLIN), "{ready}");
     }
 }

@@ -165,4 +165,60 @@ pub mod syscalls {
         let mut seen = std::collections::BTreeSet::new();
         [SESSION, LISTENER, DIALLER, UNCOUNTED].into_iter().flatten().copied().filter(move |name| seen.insert(*name))
     }
+
+    /// What a session submits to and registers on its io_uring rings, as
+    /// the kernel's ring restrictions name them
+    /// (`IORING_RESTRICTION_*`, `include/uapi/linux/io_uring.h`).
+    ///
+    /// A seccomp filter sees `io_uring_enter`, never the operations a ring
+    /// runs: an operation creates a socket of any family through the
+    /// kernel's own path (`IORING_OP_SOCKET`, `io_uring/net.c` `io_socket`),
+    /// which no filter on `socket(2)`'s arguments reaches. A host that
+    /// admits the io_uring calls restricts its rings to these: on Linux 7.0
+    /// and later by a restriction its task holds, which the kernel copies
+    /// onto every ring the task and its threads create afterwards
+    /// (`IORING_REGISTER_RESTRICTIONS` with no ring, under
+    /// `no_new_privs`; `io_uring/register.c` `io_register_restrictions_task`,
+    /// `io_uring/io_uring.c` `io_uring_create`).
+    ///
+    /// Every ring of the transport is restricted to these itself
+    /// (`io::connection_ring`), so a session that submits anything else
+    /// fails in the transport's own tests.
+    pub mod io_uring {
+        use rustix::io_uring::{IoringOp, IoringRegisterOp, IoringSqeFlags};
+
+        /// The submission operations: a receive and a send on the
+        /// session's socket, and a poll of the read task's wake.
+        pub const OPERATIONS: &[IoringOp] = &[IoringOp::Recv, IoringOp::Send, IoringOp::PollAdd];
+
+        /// The submission flags an operation may carry: the session's
+        /// socket is the ring's fixed file 0.
+        pub const FLAGS: IoringSqeFlags = IoringSqeFlags::FIXED_FILE;
+
+        /// The registrations made once a ring is enabled: none. A ring is
+        /// created disabled, its socket, ring descriptor and worker bounds
+        /// registered, then enabled; enabling is the one registration
+        /// named, because a restriction that names no registration
+        /// restricts none (`io_uring/register.c`
+        /// `io_parse_restrictions`), and on an enabled ring enabling is
+        /// refused (`EBADFD`).
+        pub const REGISTRATIONS: &[IoringRegisterOp] = &[IoringRegisterOp::RegisterEnableRings];
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+
+            /// The operations stated are the ones the I/O tasks build
+            /// their entries with.
+            #[test]
+            fn the_operations_stated_are_the_ones_the_io_tasks_submit() {
+                let codes: Vec<u8> = OPERATIONS.iter().map(|&operation| operation as u8).collect();
+                assert_eq!(
+                    codes,
+                    [::io_uring::opcode::Recv::CODE, ::io_uring::opcode::Send::CODE, ::io_uring::opcode::PollAdd::CODE]
+                );
+                assert_eq!(FLAGS.bits(), ::io_uring::squeue::Flags::FIXED_FILE.bits());
+            }
+        }
+    }
 }
