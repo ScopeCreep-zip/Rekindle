@@ -92,3 +92,34 @@ async fn an_invite_of_an_admission_we_left_is_consumed() {
     ));
     assert!(cy.invites.lock().is_empty());
 }
+
+/// The ended admission is the one its creator signed: an invite another
+/// identity signed for the same group and generation is judged as any
+/// invite of a group we do not hold (held, as on trunk), never as a copy
+/// of the ended one.
+#[tokio::test]
+async fn another_signers_invite_naming_an_ended_admission_is_not_a_copy_of_it() {
+    let (ann, bea, cy) = (Host::new(1), Host::new(2), Host::new(3));
+    let created = created_three(&ann, &bea, &cy).await;
+    let gid = created.group.group_id;
+    on_invite(&cy, &ann.id(), frame_for(&created.invites, &cy.id()))
+        .await
+        .expect("invite");
+    decline(&cy, &gid).await.expect("decline");
+    let dan = Host::new(4);
+    let forged = create(
+        &dan,
+        gid,
+        "squad",
+        member_of(&dan.key),
+        vec![member_of(&bea.key), member_of(&cy.key)],
+        &dan.chain(),
+        &mint(),
+    )
+    .await
+    .expect("another signer's roster of the same group");
+    on_invite(&cy, &dan.id(), frame_for(&forged.invites, &cy.id()))
+        .await
+        .expect("held, as any verified invite of a group we do not hold");
+    assert_eq!(cy.invites.lock()[&gid].from, dan.id());
+}

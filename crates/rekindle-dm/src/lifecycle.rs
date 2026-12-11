@@ -220,7 +220,7 @@ pub async fn on_invite<D: GroupDmDeps + ?Sized>(
     // same creator always carries a higher one; the random generations
     // need no order.
     if deps
-        .own_admission_ended(&invite.group_id, generation_of(&roster, &me)?)
+        .own_admission_ended(&invite.group_id, from, generation_of(&roster, &me)?)
         .await?
     {
         return Err(DmError::StaleInvite);
@@ -330,7 +330,7 @@ pub async fn decline<D: GroupDmDeps + ?Sized>(
         .find(|m| m.identity == me)
         .ok_or_else(|| DmError::NotOnRoster(me.clone()))?
         .membership_generation;
-    deps.end_own_admission(group_id, membership_generation)
+    deps.end_own_admission(group_id, &pending.from, membership_generation)
         .await?;
     Ok(Outbound {
         frame: GroupDmDecline {
@@ -363,8 +363,12 @@ pub async fn leave<D: GroupDmDeps + ?Sized>(
         .member(&me)
         .ok_or_else(|| DmError::NotOnRoster(me.clone()))?
         .membership_generation;
-    deps.end_own_admission(group_id, membership_generation)
-        .await?;
+    deps.end_own_admission(
+        group_id,
+        &group.roster.creator().identity,
+        membership_generation,
+    )
+    .await?;
     deps.delete_group(group_id).await?;
     deps.publish(GroupDmEvent::Left {
         group_id: group_id_hex(group_id),

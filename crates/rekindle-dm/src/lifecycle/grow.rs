@@ -249,7 +249,7 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
             .await?;
     }
     if ours {
-        deps.end_own_admission(&gid, super::generation_of(&group.roster, &me)?)
+        deps.end_own_admission(&gid, from, super::generation_of(&group.roster, &me)?)
             .await?;
     }
     // The keys a re-admitted member sent under the admission that ended go

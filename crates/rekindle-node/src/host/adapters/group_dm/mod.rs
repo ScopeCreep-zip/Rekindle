@@ -131,6 +131,28 @@ fn invite_of(bytes: &[u8]) -> Result<GroupDmInvite, DmError> {
     }
 }
 
+impl HostGroupDm {
+    /// The keyed digest of our admission `generation` to `group_id` under
+    /// `creator`'s roster (`rekindle_crypto::group::own_ended`).
+    fn own_digest(
+        &self,
+        group_id: &GroupId,
+        creator: &str,
+        generation: &[u8; 16],
+    ) -> Result<[u8; 32], DmError> {
+        let creator: [u8; 32] = hex::decode(creator)
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .ok_or_else(|| DmError::NotOnRoster(creator.to_owned()))?;
+        Ok(own_ended::digest(
+            self.identity.secret_key_bytes(),
+            group_id,
+            &creator,
+            generation,
+        ))
+    }
+}
+
 #[async_trait::async_trait]
 impl GroupDmDeps for HostGroupDm {
     fn membership_gate(&self) -> &tokio::sync::Mutex<()> {
@@ -331,9 +353,10 @@ impl GroupDmDeps for HostGroupDm {
     async fn end_own_admission(
         &self,
         group_id: &GroupId,
+        creator: &str,
         generation: [u8; 16],
     ) -> Result<(), DmError> {
-        let digest = own_ended::digest(self.identity.secret_key_bytes(), group_id, &generation);
+        let digest = self.own_digest(group_id, creator, &generation)?;
         let now = self.host.ctx().clock.now_ms_i64();
         db!(self, "end our admission", |c, o| {
             group_dm_own_ended::end(c, o, &digest, now)
@@ -344,9 +367,10 @@ impl GroupDmDeps for HostGroupDm {
     async fn own_admission_ended(
         &self,
         group_id: &GroupId,
+        creator: &str,
         generation: [u8; 16],
     ) -> Result<bool, DmError> {
-        let digest = own_ended::digest(self.identity.secret_key_bytes(), group_id, &generation);
+        let digest = self.own_digest(group_id, creator, &generation)?;
         let now = self.host.ctx().clock.now_ms_i64();
         db!(self, "our ended admissions", |c, o| {
             group_dm_own_ended::is_ended(c, o, &digest, now)

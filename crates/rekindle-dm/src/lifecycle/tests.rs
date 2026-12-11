@@ -22,7 +22,7 @@ struct Host {
     /// Each member's ended generations per group.
     ended_admissions: Mutex<HashMap<(GroupId, String), Vec<[u8; 16]>>>,
     /// Our own ended admissions.
-    own_ended: Mutex<Vec<(GroupId, [u8; 16])>>,
+    own_ended: Mutex<Vec<(GroupId, String, [u8; 16])>>,
     rendezvous: Mutex<HashMap<GroupId, RendezvousSlot>>,
     events: Mutex<Vec<GroupDmEvent>>,
     /// Each `end_previous_admission` call: the group and the members.
@@ -191,19 +191,29 @@ impl GroupDmDeps for Host {
         }
         Ok(())
     }
-    async fn end_own_admission(&self, id: &GroupId, generation: [u8; 16]) -> Result<(), DmError> {
+    async fn end_own_admission(
+        &self,
+        id: &GroupId,
+        creator: &str,
+        generation: [u8; 16],
+    ) -> Result<(), DmError> {
+        let entry = (*id, creator.to_owned(), generation);
         let mut own = self.own_ended.lock();
-        if !own.contains(&(*id, generation)) {
-            own.push((*id, generation));
+        if !own.contains(&entry) {
+            own.push(entry);
         }
         Ok(())
     }
     async fn own_admission_ended(
         &self,
         id: &GroupId,
+        creator: &str,
         generation: [u8; 16],
     ) -> Result<bool, DmError> {
-        Ok(self.own_ended.lock().contains(&(*id, generation)))
+        Ok(self
+            .own_ended
+            .lock()
+            .contains(&(*id, creator.to_owned(), generation)))
     }
     async fn ended_admissions(&self, id: &GroupId, m: &str) -> Result<Vec<[u8; 16]>, DmError> {
         Ok(self
