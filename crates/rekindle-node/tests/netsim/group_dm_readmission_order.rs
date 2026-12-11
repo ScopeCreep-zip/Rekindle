@@ -3,14 +3,14 @@
 //! the co-member, offline while she departed and returned, must still end
 //! up reading her and being read, whichever of the two arrives first.
 
-use rekindle_ipc::protocol::IpcRequest;
-use rekindle_netsim::{Fault, Netsim};
+use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_netsim::{Fault, Netsim, Writes};
 use rekindle_transport::operations::group_dm::parse_group_id;
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
-use crate::group_dm_readmission::{invite, one_room, read_both_ways};
-use crate::harness::{eventually, SimNode};
-use crate::pair::{key, LIMIT};
+use crate::group_dm_readmission::{invite, one_room, read_both_ways, session};
+use crate::harness::{eventually, start, SimNode};
+use crate::pair::{befriend, key, LIMIT};
 
 /// `member`'s admission generation in `node`'s held roster of `gid`.
 async fn generation(node: &SimNode, gid: &str, member: &str) -> Option<[u8; 16]> {
@@ -84,6 +84,9 @@ async fn accept_before_grow(kind: Departure, sim: &Netsim, nodes: &[SimNode], gi
         "Bea applied the grow"
     );
     read_both_ways(sim, &nodes[1], &nodes[2], gid, "accept first").await;
+    // The creator's rotation after the departure reaches the returning
+    // member, and hers reaches the creator (review of #124, limit (c)).
+    read_both_ways(sim, &nodes[0], &nodes[2], gid, "creator").await;
 }
 
 /// Decline variant: Cat never accepted the first invite.
@@ -100,4 +103,80 @@ async fn a_returning_leavers_accept_before_the_grow_still_reads_both_ways() {
     accept(&nodes[2], &gid).await;
     read_both_ways(&sim, &nodes[1], &nodes[2], &gid, "before").await;
     accept_before_grow(Departure::Leave, &sim, &nodes, &gid).await;
+}
+
+/// Review of #124, finding 5: nothing of Bea's reaches Cat. Cat's decline
+/// of a room Bea holds no group of is her first frame to Bea and opens
+/// their session; her key for the room they share then rides it. The
+/// decline, sent again for want of Bea's answer, is a re-delivered init
+/// that removes no one on Bea's side, and must not end the session the
+/// shared room uses (unfixed, Bea ends it and holds none).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_departure_from_another_room_keeps_the_shared_rooms_session() {
+    let (sim, mut nodes) = start(3, 300).await;
+    for (node, name) in nodes.iter_mut().zip(["Ann", "Bea", "Cat"]) {
+        node.unlock_new_identity(name).await;
+    }
+    befriend(&sim, &nodes[1], &nodes[0]).await;
+    befriend(&sim, &nodes[2], &nodes[0]).await;
+    let cat = key(&nodes[2]);
+    let mut rooms = Vec::new();
+    for name in ["shared", "other"] {
+        let gid: String = serde_json::from_value(
+            nodes[0]
+                .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
+                    name: name.to_owned(),
+                    members: vec![key(&nodes[1]), cat.clone()],
+                    origin_peer: None,
+                }))
+                .await,
+        )
+        .expect("the group id");
+        for node in &nodes[1..] {
+            assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
+        }
+        rooms.push(gid);
+    }
+    let (shared, other) = (&rooms[0], &rooms[1]);
+    // Nothing of Bea's reaches Cat, by call or by the room's rendezvous
+    // record: Cat's init toward her stays unanswered.
+    let rendezvous = {
+        let stores = nodes[0].host.identity_stores();
+        let guard = stores.vault.lock();
+        let vault = guard.as_ref().expect("an unlocked vault");
+        rekindle_vault::typed::group_rendezvous::load(vault, shared)
+            .expect("the vault read")
+            .expect("Ann minted the room's record")
+            .record_key
+    };
+    sim.fault(Fault::WriteFails {
+        node: 1,
+        of: Writes::Record(rendezvous),
+    });
+    sim.fault(Fault::DropFrom {
+        node: 1,
+        per_mille: 1000,
+    });
+    accept(&nodes[1], shared).await;
+    // Cat's first frame to Bea, the decline of the other room, opens their
+    // session (init K); her key for the shared room then rides it. Bea's
+    // answers are lost, so the decline is sent again: a re-delivered init K
+    // that removes no one on Bea's side.
+    nodes[2]
+        .ok(IpcRequest::GroupDm(
+            Departure::Decline.request(other.clone()),
+        ))
+        .await;
+    accept(&nodes[2], shared).await;
+    let _ = eventually(&sim, LIMIT * 4, || async { false }).await;
+    assert!(
+        session(&nodes[1], &cat).await.1,
+        "the shared room's session survives the re-delivered departure"
+    );
+    sim.fault(Fault::Heal);
+    sim.fault(Fault::DropFrom {
+        node: 1,
+        per_mille: 0,
+    });
+    read_both_ways(&sim, &nodes[1], &nodes[2], shared, "shared room").await;
 }

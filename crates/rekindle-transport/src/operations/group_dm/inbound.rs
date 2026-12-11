@@ -82,11 +82,14 @@ pub async fn apply(
     // session behind from a member who is not our friend: their new
     // admission's first contact must find none (ruling Q1).
     if let (Ok(None), Some(base_key)) = (&reply, opened_by_init) {
-        if matches!(
-            body,
-            DirectBody::GroupDmLeave(_) | DirectBody::GroupDmDecline(_)
-        ) {
-            super::pairwise::forget_stale_departure_session(host, sender, base_key).await;
+        let departed = match body {
+            DirectBody::GroupDmLeave(l) => Some(l.group_id),
+            DirectBody::GroupDmDecline(d) => Some(d.group_id),
+            _ => None,
+        };
+        if let Some(group_id) = departed {
+            super::pairwise::forget_stale_departure_session(host, &group_id, sender, base_key)
+                .await;
         }
     }
     // A departure that removed no one, from someone we now share nothing

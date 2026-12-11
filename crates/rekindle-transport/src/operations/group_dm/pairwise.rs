@@ -248,14 +248,21 @@ async fn established_with(host: &dyn FriendHost, peer: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// The session a stale departure's PreKeyInit (`base_key`) opened with
-/// `sender`, ended when `sender` is not our accepted friend; a friend's
-/// session, or one the init did not open, stays. Logged with a tag only.
+/// The session a stale departure from `group_id` opened with `sender` (its
+/// PreKeyInit's `base_key`), ended when `sender` is not our accepted friend
+/// and shares no other group we hold; a friend's session, one another room
+/// still uses (a re-delivered init carries the live session's base key,
+/// review of #124 finding 5), or one the init did not open, stays. Logged
+/// with a tag only.
 pub(crate) async fn forget_stale_departure_session(
     host: &dyn FriendHost,
+    group_id: &GroupId,
     sender: &str,
     base_key: [u8; 32],
 ) {
+    if shares_another_group(host, group_id, sender).await {
+        return;
+    }
     if matches!(
         friendship_authoritative(host, sender).await,
         Ok(Some(FriendshipState::Accepted)) | Err(_)
@@ -276,6 +283,23 @@ pub(crate) async fn forget_stale_departure_session(
         ),
         Ok(false) => {}
         Err(e) => tracing::warn!(error = %e, "stale departure's session not ended"),
+    }
+}
+
+/// Whether `member` is on the roster of a group we hold other than
+/// `group_id`; an unreadable store counts as shared, so nothing ends.
+async fn shares_another_group(host: &dyn FriendHost, group_id: &GroupId, member: &str) -> bool {
+    let Ok(deps) = host.group_dm() else {
+        return true;
+    };
+    match deps.groups().await {
+        Ok(held) => held
+            .iter()
+            .any(|g| g.group_id != *group_id && g.roster.contains(member)),
+        Err(e) => {
+            tracing::warn!(error = %e, "groups unreadable; stale departure's session kept");
+            true
+        }
     }
 }
 
