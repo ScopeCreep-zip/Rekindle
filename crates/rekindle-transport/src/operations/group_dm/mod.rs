@@ -37,6 +37,7 @@ pub(crate) use pairwise::{
 };
 pub use pairwise::{
     end_former_member_sessions, end_previous_admission, sweep_former_member_sessions,
+    sweep_own_ended,
 };
 pub use review::{key_changes, send_reviewed};
 pub use view::{find, list, mark_read, messages};
@@ -58,7 +59,7 @@ pub(crate) fn friend_error(e: &DmError) -> FriendError {
         DmError::AlreadyMember(_)
         | DmError::StaleEpoch { .. }
         | DmError::ConflictingKey(_)
-        | DmError::AdmissionEnded(_)
+        | DmError::AdmissionEnded
         | DmError::StaleInvite => FriendError::Conflict(e.to_string()),
         DmError::Storage(_) | DmError::Crypto(_) | DmError::EpochExhausted => {
             FriendError::Failed(e.to_string())
@@ -69,7 +70,7 @@ pub(crate) fn friend_error(e: &DmError) -> FriendError {
         | DmError::NotOnRoster(_)
         | DmError::Codec(_)
         | DmError::KeyMissing { .. } => FriendError::Invalid(e.to_string()),
-        DmError::ChainMissing(_) | DmError::AdmissionNotHeld(_) => {
+        DmError::ChainMissing(_) | DmError::AdmissionNotHeld => {
             FriendError::NotReady(e.to_string())
         }
     }
@@ -134,7 +135,7 @@ pub(crate) async fn send_key_frames(
     for (to, frame) in copies {
         let body = DirectBody::GroupDmAccept(frame);
         if let Err(e) = friend_control::enqueue_when_ready(host, &to, &body).await {
-            tracing::warn!(to = %to, error = %e, "group key frame not committed to this member");
+            tracing::warn!(peer_tag = %rekindle_utils::log_scrub::tag(&to), error = %e, "group key frame not committed to this member");
             first_error.get_or_insert(e);
         }
     }

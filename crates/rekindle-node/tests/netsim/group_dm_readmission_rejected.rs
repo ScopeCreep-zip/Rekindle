@@ -141,18 +141,30 @@ pub(crate) async fn left_with_first_contact_unanswered() -> Left {
     Left { sim, nodes, gid, x }
 }
 
-/// Ann invites Cat again and Bea applies the grow; Cat's re-invite ended
-/// what her previous admission left.
+/// Ann invites Cat again and Bea applies the grow. Cat's re-invite archives
+/// what her previous admission left (#124): her own Y, active until then,
+/// and X, both kept to decrypt late frames and never sent on again.
 pub(crate) async fn re_invited(left: &Left) {
     let Left {
         sim, nodes, gid, x, ..
     } = left;
     let (bea, cat) = (key(&nodes[1]), key(&nodes[2]));
+    assert!(
+        active_base_key(&nodes[2], &bea).await.is_some(),
+        "before the re-invite, Cat's Y is active toward Bea"
+    );
     invite(&nodes[0], gid, &cat).await;
     assert!(eventually(sim, LIMIT, || pending(&nodes[2], gid)).await);
     assert!(
-        eventually(sim, LIMIT, || async { !holds(&nodes[2], &bea, *x).await }).await,
-        "Cat's re-invite ended her previous admission's X"
+        eventually(sim, LIMIT, || async {
+            active_base_key(&nodes[2], &bea).await.is_none()
+        })
+        .await,
+        "Cat's re-invite archived her previous admission: nothing of it is sent on"
+    );
+    assert!(
+        holds(&nodes[2], &bea, *x).await,
+        "X is kept, archived, to decrypt a late frame"
     );
     assert!(
         eventually(sim, LIMIT * 4, || roster_has(&nodes[1], gid, &cat)).await,

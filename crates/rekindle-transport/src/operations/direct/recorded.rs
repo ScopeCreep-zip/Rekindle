@@ -29,7 +29,7 @@ pub(super) fn recorded(
             });
         }
         Err(RatchetError::Deferred) => {
-            tracing::debug!(from = %sender_hex, ?type_id,
+            tracing::debug!(peer_tag = %rekindle_utils::log_scrub::tag(&sender_hex), ?type_id,
                 "a group key frame for an admission we do not hold yet; answered later");
             return Err(Dropped::NotYet);
         }

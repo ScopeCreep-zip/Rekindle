@@ -1,6 +1,6 @@
 //! An admission of ours to a group DM that we ended, kept only as a keyed
-//! digest of (group, creator, generation) (#124): a later copy of an invite or key frame for it is judged
-//! by equality, and the row names no group to whoever reads the database.
+//! digest of (group, creator, generation) (#124): a later copy of an invite
+//! or grow for it is judged by equality, and the row names no group to whoever reads the database.
 //! The key is derived from our identity secret under its own context
 //! (`docs/security/crypto-primitives.md` §7: BLAKE3 for domain-separated
 //! identifiers); without it a digest cannot be tested against a group id.

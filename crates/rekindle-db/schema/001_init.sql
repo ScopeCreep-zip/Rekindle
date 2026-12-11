@@ -286,9 +286,10 @@ CREATE TABLE IF NOT EXISTS group_dm_ended_admissions (
     ) ON DELETE CASCADE
 );
 -- An admission of ours to a group DM that we ended (#124), as a keyed
--- digest of (group, generation) only: the row names no group, and goes
--- one DELIVERY_HORIZON after it was ended, past which no copy of an invite
--- or key frame for it is still owed delivery.
+-- digest of (group, creator, generation) only: the row names no group, and
+-- goes one DELIVERY_HORIZON after it was ended (at the next end, and at
+-- unlock), past which no copy of an invite or grow for it is still owed
+-- delivery. Only invites and grows are judged by it.
 CREATE TABLE IF NOT EXISTS group_dm_own_ended (
     owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
     digest BLOB NOT NULL CHECK (length(digest) = 32),

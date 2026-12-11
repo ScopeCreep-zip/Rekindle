@@ -21,13 +21,13 @@ pub enum DmError {
     NotOnRoster(String),
     /// A member's key frame speaks for an admission of theirs our roster
     /// does not show and never did: its grow has not reached us (defect 83).
-    #[error("a key frame of {0} for an admission the roster does not hold")]
-    AdmissionNotHeld(String),
+    #[error("a key frame for an admission the roster does not hold")]
+    AdmissionNotHeld,
     /// A member's key frame speaks for an admission of theirs a signed
     /// roster ended (a departure or a re-admission replaced it): stale,
     /// consumed unapplied (defect 83).
-    #[error("a key frame of {0} for an admission the roster ended")]
-    AdmissionEnded(String),
+    #[error("a key frame for an admission the roster ended")]
+    AdmissionEnded,
     /// A creator's invite for an admission of ours we ended (declined,
     /// left, re-admitted past), or no newer than the invite we hold: a late
     /// copy (an outbox re-send of an unacknowledged one), consumed unstored

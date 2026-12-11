@@ -123,3 +123,47 @@ async fn another_signers_invite_naming_an_ended_admission_is_not_a_copy_of_it() 
         .expect("held, as any verified invite of a group we do not hold");
     assert_eq!(cy.invites.lock()[&gid].from, dan.id());
 }
+
+/// A late copy of an older grow (fifth review of #124, finding 2). The grow
+/// adding Dan was sent to the pending Cy, and only a late copy of it
+/// arrives. Meanwhile Cy declined, Dan declined, and Ann invited Cy again.
+/// The old grow's roster extends the new invite's (Dan is after the kept
+/// members), so without the guard it replaced the pending re-invite with
+/// the admission Cy declined. It is consumed, and the re-invite stays.
+#[tokio::test]
+async fn a_late_grow_never_replaces_a_newer_pending_invite() {
+    let (ann, bea, cy, dan) = (Host::new(1), Host::new(2), Host::new(3), Host::new(4));
+    let created = created_three(&ann, &bea, &cy).await;
+    let gid = created.group.group_id;
+    on_invite(&cy, &ann.id(), frame_for(&created.invites, &cy.id()))
+        .await
+        .expect("invite");
+    let grown = grow_with(&ann, &gid, vec![member_of(&dan.key)])
+        .await
+        .expect("Dan added");
+    let late_grow = frame_for(&grown.grows, &cy.id());
+    on_invite(&dan, &ann.id(), frame_for(&grown.invites, &dan.id()))
+        .await
+        .expect("Dan's invite");
+    for who in [&cy, &dan] {
+        let out = decline(who, &gid).await.expect("decline");
+        on_decline(&ann, &who.id(), &out.frame)
+            .await
+            .expect("the decline applies");
+    }
+    let again = frame_for(
+        &grow_with(&ann, &gid, vec![member_of(&cy.key)])
+            .await
+            .expect("re-invite")
+            .invites,
+        &cy.id(),
+    );
+    on_invite(&cy, &ann.id(), again.clone())
+        .await
+        .expect("the re-invite is held");
+    assert!(matches!(
+        on_roster_grow(&cy, &ann.id(), &late_grow).await,
+        Err(DmError::StaleInvite)
+    ));
+    assert_eq!(cy.invites.lock()[&gid].invite, again, "the re-invite held");
+}

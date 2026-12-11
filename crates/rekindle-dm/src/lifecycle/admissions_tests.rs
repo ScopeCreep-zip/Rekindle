@@ -68,7 +68,7 @@ async fn the_grow_first_ends_the_old_admission_and_a_new_one_waits_only_until_se
     );
     assert!(matches!(
         on_member_key(&bea, &cy.id(), &key_of(gid, [0; 16])).await,
-        Err(DmError::AdmissionEnded(_))
+        Err(DmError::AdmissionEnded)
     ));
     assert_eq!(
         on_member_left(&bea, &cy.id(), &left.frame)
@@ -78,7 +78,7 @@ async fn the_grow_first_ends_the_old_admission_and_a_new_one_waits_only_until_se
     );
     assert!(matches!(
         on_member_key(&bea, &cy.id(), &key_of(gid, [7; 16])).await,
-        Err(DmError::AdmissionNotHeld(_))
+        Err(DmError::AdmissionNotHeld)
     ));
     on_invite(&cy, &ann.id(), frame_for(&grown.invites, &cy.id()))
         .await
@@ -119,7 +119,7 @@ async fn a_departure_records_the_admission_it_ends() {
         .expect("the grow adds Cy back");
     assert!(matches!(
         on_member_key(&bea, &cy.id(), &key_of(gid, [0; 16])).await,
-        Err(DmError::AdmissionEnded(_))
+        Err(DmError::AdmissionEnded)
     ));
 }
 
@@ -165,7 +165,7 @@ async fn a_key_copy_is_judged_by_its_recipients_admission() {
     early.recipient_generation = [6; 16];
     assert!(matches!(
         on_member_key(&bea, &cy.id(), &early).await,
-        Err(DmError::AdmissionNotHeld(_))
+        Err(DmError::AdmissionNotHeld)
     ));
     remove_member(&ann, &gid, &bea.id()).await.expect("removed");
     let grown = grow_with(&ann, &gid, vec![member_of(&bea.key)])
@@ -186,7 +186,7 @@ async fn a_key_copy_is_judged_by_its_recipients_admission() {
     );
     assert!(matches!(
         on_member_key(&bea, &cy.id(), &key_of(gid, [0; 16])).await,
-        Err(DmError::AdmissionEnded(_))
+        Err(DmError::AdmissionEnded)
     ));
     let mut current = key_of(gid, [0; 16]);
     current.recipient_generation = mine;
@@ -196,7 +196,7 @@ async fn a_key_copy_is_judged_by_its_recipients_admission() {
     assert!(
         !matches!(
             judged,
-            Err(DmError::AdmissionEnded(_) | DmError::AdmissionNotHeld(_))
+            Err(DmError::AdmissionEnded | DmError::AdmissionNotHeld)
         ),
         "a copy for the admission we hold passes the binding: {judged:?}"
     );

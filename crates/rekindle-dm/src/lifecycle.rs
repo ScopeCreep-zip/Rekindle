@@ -218,6 +218,34 @@ pub async fn create<D: GroupDmDeps + ?Sized>(
     })
 }
 
+/// Whether `invite` (an invite, or the invite a grow carries), signed by
+/// `from` and naming us in `roster`, is a late copy to consume before it
+/// changes anything (#124 run 10; fifth review finding 2): one for an
+/// admission of ours we ended (the creator's outbox re-sends a row whose
+/// ack was lost, after we declined it), or one no newer than the invite we
+/// hold from the same creator. The creator's key epoch, signed into every
+/// invite, moves up on each grow and removal, so a later roster of the
+/// same creator always carries a higher one; the random generations need
+/// no order.
+pub(super) async fn late_copy<D: GroupDmDeps + ?Sized>(
+    deps: &D,
+    from: &str,
+    invite: &GroupDmInvite,
+    roster: &Roster,
+    me: &str,
+) -> Result<bool, DmError> {
+    if deps
+        .own_admission_ended(&invite.group_id, from, generation_of(roster, me)?)
+        .await?
+    {
+        return Ok(true);
+    }
+    let held = deps.invites().await?;
+    Ok(held.iter().any(|p| {
+        p.invite.group_id == invite.group_id && p.from == from && p.invite.epoch >= invite.epoch
+    }))
+}
+
 /// A creator's invite over `from`'s session: verified, we are on its
 /// roster, and held until we answer it.
 ///
@@ -238,23 +266,7 @@ pub async fn on_invite<D: GroupDmDeps + ?Sized>(
     if deps.group(&invite.group_id).await?.is_some() {
         return Err(DmError::AlreadyMember(group_id_hex(&invite.group_id)));
     }
-    // A late copy is consumed before it ends anything (#124 run 10): one
-    // for an admission of ours we ended (the creator's outbox re-sends an
-    // invite whose ack was lost, after we declined it), or one no newer
-    // than the invite we hold. The creator's key epoch, signed into every
-    // invite, moves up on each grow and removal, so a later invite of the
-    // same creator always carries a higher one; the random generations
-    // need no order.
-    if deps
-        .own_admission_ended(&invite.group_id, from, generation_of(&roster, &me)?)
-        .await?
-    {
-        return Err(DmError::StaleInvite);
-    }
-    let held = deps.invites().await?;
-    if held.iter().any(|p| {
-        p.invite.group_id == invite.group_id && p.from == from && p.invite.epoch >= invite.epoch
-    }) {
+    if late_copy(deps, from, &invite, &roster, &me).await? {
         return Err(DmError::StaleInvite);
     }
     // This invite is a new admission: a pairwise session an earlier one
@@ -482,8 +494,8 @@ pub async fn on_member_key<D: GroupDmDeps + ?Sized>(
     .await?;
     match both_admissions(sent, received) {
         KeyAdmission::Current => {}
-        KeyAdmission::Ended => return Err(DmError::AdmissionEnded(from.to_owned())),
-        KeyAdmission::NotYet => return Err(DmError::AdmissionNotHeld(from.to_owned())),
+        KeyAdmission::Ended => return Err(DmError::AdmissionEnded),
+        KeyAdmission::NotYet => return Err(DmError::AdmissionNotHeld),
     }
     let incoming = GroupSenderKey::new(frame.epoch, frame.sender_key);
     let held = deps.latest_sender_key(&frame.group_id, from).await?;

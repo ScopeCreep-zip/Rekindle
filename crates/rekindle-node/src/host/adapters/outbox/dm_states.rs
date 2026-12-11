@@ -23,6 +23,7 @@ pub(super) async fn publish_states(
     forget_removed(&friends).await;
     friends.sweep_participant_writers().await;
     rekindle_transport::operations::group_dm::sweep_former_member_sessions(&friends).await;
+    rekindle_transport::operations::group_dm::sweep_own_ended(&friends).await;
     loop {
         // Biased, stop first: a lock beside a queued change publishes
         // nothing more (the rows hold the states).

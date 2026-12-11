@@ -37,3 +37,18 @@ fn ending_it_again_restarts_its_age() {
     end(&conn, OWNER, &a, DAY_MS * 5).unwrap();
     assert!(is_ended(&conn, OWNER, &a, DAY_MS * 5 + max_age_ms()).unwrap());
 }
+
+/// A row past its age goes at the unlock sweep even when nothing more is
+/// ended (fifth review of #124, finding 1); one within it stays.
+#[test]
+fn the_sweep_deletes_a_row_past_its_age_without_another_end() {
+    let conn = fixture::conn();
+    end(&conn, OWNER, &[1; 32], DAY_MS).unwrap();
+    end(&conn, OWNER, &[2; 32], DAY_MS * 2).unwrap();
+    assert_eq!(prune(&conn, OWNER, DAY_MS + max_age_ms()).unwrap(), 0);
+    assert_eq!(prune(&conn, OWNER, DAY_MS + max_age_ms() + 1).unwrap(), 1);
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM group_dm_own_ended", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 1, "only the row within its age is left");
+}

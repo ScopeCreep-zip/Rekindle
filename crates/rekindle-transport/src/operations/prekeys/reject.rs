@@ -210,11 +210,11 @@ pub(crate) async fn rejection_reply(
         {
             Ok(true) => {}
             Ok(false) => {
-                tracing::debug!(to = %to, "PreKeyRejected repeat not sent: the sender's limit");
+                tracing::debug!(peer_tag = %rekindle_utils::log_scrub::tag(to), "PreKeyRejected repeat not sent: the sender's limit");
                 return RejectionReply::Refused;
             }
             Err(e) => {
-                tracing::warn!(to = %to, error = %e, "PreKeyRejected repeat not recorded; not sent");
+                tracing::warn!(peer_tag = %rekindle_utils::log_scrub::tag(to), error = %e, "PreKeyRejected repeat not recorded; not sent");
                 return RejectionReply::Unjudged;
             }
         }
@@ -222,7 +222,7 @@ pub(crate) async fn rejection_reply(
     match dm::frame::wire(&rejected.frame) {
         Ok(reply) => RejectionReply::Reply(reply),
         Err(e) => {
-            tracing::info!(to = %to, error = %e, "PreKeyRejected reply not wired");
+            tracing::info!(peer_tag = %rekindle_utils::log_scrub::tag(to), error = %e, "PreKeyRejected reply not wired");
             RejectionReply::Unjudged
         }
     }
@@ -233,7 +233,7 @@ pub(crate) async fn rejection_reply(
 /// or as a call's reply, and a message-borne copy is no call waiting on it.
 pub(crate) fn send_rejection(host: &dyn FriendHost, to: &str, rejected: FramedRejection) {
     if rejected.repeat_of.is_some() {
-        tracing::debug!(to = %to, "PreKeyRejected not sent: one already went for this init");
+        tracing::debug!(peer_tag = %rekindle_utils::log_scrub::tag(to), "PreKeyRejected not sent: one already went for this init");
         return;
     }
     let frame = rejected.frame;

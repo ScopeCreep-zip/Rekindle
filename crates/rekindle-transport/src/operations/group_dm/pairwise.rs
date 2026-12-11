@@ -341,6 +341,25 @@ pub async fn sweep_former_member_sessions(host: &dyn FriendHost) {
     }
 }
 
+/// Delete our ended admissions past their age (`group_dm_own_ended`), once
+/// at unlock: a row otherwise goes only at the next end, and a device that
+/// ends nothing more would keep it (fifth review of #124, finding 1).
+pub async fn sweep_own_ended(host: &dyn FriendHost) {
+    let Ok(owner) = state::owner(host) else {
+        return;
+    };
+    let now = host.clock().now_ms_i64();
+    if let Ok(gone) = state::db_call!(host, "sweep our ended admissions", move |conn| {
+        rekindle_db::repo::group_dm_own_ended::prune(conn, &owner, now)
+    })
+    .await
+    {
+        if gone > 0 {
+            tracing::debug!(gone, "ended group admissions past their age deleted");
+        }
+    }
+}
+
 /// Whether `sender`'s `PreKeyRejected` by message may reach its handler
 /// although the friend gate admits none from a peer who is not our friend
 /// (defect 103; run 5 of #124's proof): they are on a roster of a group we

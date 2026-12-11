@@ -123,15 +123,16 @@ pub async fn apply(
         // A key of an admission our roster ended is consumed as any stale
         // control: applied as nothing, so a chain's cursor and our ack step
         // past it (review of #124, S2); never kept for a replay.
-        Err(rekindle_dm::DmError::AdmissionEnded(_)) => {
+        Err(rekindle_dm::DmError::AdmissionEnded) => {
             tracing::debug!(
                 peer_tag = %rekindle_utils::log_scrub::tag(sender),
                 "stale group key of an ended admission consumed"
             );
             true
         }
-        // A late copy of an invite for an admission of ours we ended, or no
-        // newer than the one we hold, is consumed the same way: acked as any
+        // A late copy of an invite (or of the invite a grow carries) for
+        // an admission of ours we ended, or no newer than the one we hold,
+        // is consumed the same way: acked as any
         // invite is, so the creator's outbox row clears, and never stored.
         Err(rekindle_dm::DmError::StaleInvite) => {
             tracing::debug!(

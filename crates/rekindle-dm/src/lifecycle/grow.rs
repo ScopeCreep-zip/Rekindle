@@ -284,13 +284,19 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
 }
 
 /// The grown invite replaces the unanswered one from the same creator,
-/// when it extends that one's roster; the held one stays otherwise.
+/// when it extends that one's roster; the held one stays otherwise. A late
+/// copy of an older grow (an admission of ours we ended, or an epoch no
+/// newer than the held invite's) is consumed first, as
+/// [`super::on_invite`] consumes one ([`super::late_copy`]).
 async fn replace_pending<D: GroupDmDeps + ?Sized>(
     deps: &D,
     from: &str,
     invite: &GroupDmInvite,
     roster: &Roster,
 ) -> Result<(), DmError> {
+    if super::late_copy(deps, from, invite, roster, &deps.own_identity()).await? {
+        return Err(DmError::StaleInvite);
+    }
     let pending = deps
         .take_invite(&invite.group_id)
         .await?
@@ -299,8 +305,8 @@ async fn replace_pending<D: GroupDmDeps + ?Sized>(
         if pending.from != from {
             return Err(DmError::NotOnRoster(from.to_owned()));
         }
-        // A member it re-admits is ended at our accept, which ends
-        // every earlier admission's state.
+        // A member it re-admits is the new admission's at our accept,
+        // where every earlier admission's state is ended or archived.
         extends(&held, roster).map(|_| ())
     });
     let kept = match checked {
