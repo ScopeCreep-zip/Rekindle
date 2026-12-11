@@ -123,20 +123,35 @@ pub(crate) async fn key_frame_gate(
         })
         .collect();
     Ok(Some(Box::new(move |plaintext: &[u8]| {
-        let Ok(content) = DmContent::decode(plaintext) else {
-            return true;
-        };
-        let Ok(DirectBody::GroupDmAccept(frame)) =
-            DirectBody::decode(DmTypeId::GroupDmAccept, &content.payload)
-        else {
-            return true;
-        };
-        held.iter()
-            .find(|(group, _)| *group == frame.group_id)
-            .is_none_or(|(_, generation)| *generation == frame.membership_generation)
+        admits(&held, plaintext)
     })))
+}
+
+/// The gate's judgement of a key frame's `plaintext` against `held`, the
+/// groups we hold with the sender's generation in each: deferred (`false`)
+/// only for a `GroupDmAccept` naming one of them at another generation.
+/// A group we do not hold, or anything that is no key frame, is admitted
+/// here and judged as before: over an established session it is still
+/// refused (ruling Q1), and from a sender on no roster
+/// `direct::pending_grow` decides.
+fn admits(held: &[(GroupId, [u8; 16])], plaintext: &[u8]) -> bool {
+    let Ok(content) = DmContent::decode(plaintext) else {
+        return true;
+    };
+    let Ok(DirectBody::GroupDmAccept(frame)) =
+        DirectBody::decode(DmTypeId::GroupDmAccept, &content.payload)
+    else {
+        return true;
+    };
+    held.iter()
+        .find(|(group, _)| *group == frame.group_id)
+        .is_none_or(|(_, generation)| *generation == frame.membership_generation)
 }
 
 /// The groups could not be read: a frame the gate needs is not judged.
 #[derive(Debug)]
 pub(crate) struct Unreadable;
+
+#[cfg(test)]
+#[path = "admission_tests.rs"]
+mod tests;

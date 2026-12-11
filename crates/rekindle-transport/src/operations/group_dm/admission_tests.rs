@@ -1,0 +1,62 @@
+//! The key frame gate's edges (defect 83, review of #124 limit (a)): it
+//! defers only a `GroupDmAccept` naming a group we hold at a generation
+//! our roster does not show for its sender.
+
+use rekindle_codec::capnp_codec::direct::{
+    ContentHint, DirectBody, DmContent, GroupDmAccept, GroupDmLeave,
+};
+
+use super::admits;
+
+const HELD: [u8; 16] = [1; 16];
+const OURS: [u8; 16] = [7; 16];
+
+fn plaintext(body: &DirectBody) -> Vec<u8> {
+    DmContent {
+        content_hint: ContentHint::Default,
+        sent_at_ms: 0,
+        payload: body.encode().unwrap(),
+        stream_seq: 0,
+        chain_seq: 0,
+    }
+    .encode()
+    .unwrap()
+}
+
+fn key_frame(group_id: [u8; 16], membership_generation: [u8; 16]) -> Vec<u8> {
+    plaintext(&DirectBody::GroupDmAccept(GroupDmAccept {
+        group_id,
+        epoch: 1,
+        sender_key: [2; 32],
+        chain_record_key: format!("VLD0:{}", "a".repeat(43)),
+        membership_generation,
+    }))
+}
+
+#[test]
+fn only_a_held_groups_key_frame_at_another_generation_is_deferred() {
+    let held = [(HELD, OURS)];
+    assert!(
+        admits(&held, &key_frame(HELD, OURS)),
+        "the generation we hold"
+    );
+    assert!(
+        !admits(&held, &key_frame(HELD, [8; 16])),
+        "an admission our roster does not show yet"
+    );
+    assert!(
+        admits(&held, &key_frame([9; 16], [8; 16])),
+        "a group we do not hold: judged as before (Q1, or pending_grow)"
+    );
+    assert!(
+        admits(&[], &key_frame(HELD, [8; 16])),
+        "we hold no group of theirs"
+    );
+    let leave = plaintext(&DirectBody::GroupDmLeave(GroupDmLeave {
+        group_id: HELD,
+        epoch: 1,
+        membership_generation: [8; 16],
+    }));
+    assert!(admits(&held, &leave), "not a key frame");
+    assert!(admits(&held, b"not content"), "not content");
+}

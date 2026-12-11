@@ -172,3 +172,7 @@ fn refused_over_established(
         _ => RatchetError::EstablishedSession,
     }
 }
+
+#[cfg(test)]
+#[path = "admit_tests.rs"]
+mod tests;
