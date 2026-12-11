@@ -271,6 +271,20 @@ CREATE TABLE IF NOT EXISTS group_dm_invites (
 -- (`ratchet::forget_unshared`); a friendship row of any state deletes the
 -- mark, so a session of someone who is or was a friend is never ended so
 -- (plan E2.5h).
+-- Defect 83 (review of #124, S2): each member's admissions a signed
+-- roster of the group replaced (a departure, a re-admission). A key frame
+-- naming one is of an ended admission, consumed as stale; one naming a
+-- generation never seen is not yet ours to apply.
+CREATE TABLE IF NOT EXISTS group_dm_ended_admissions (
+    owner_key TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    member TEXT NOT NULL CHECK (length(member) = 64),
+    generation BLOB NOT NULL CHECK (length(generation) = 16),
+    PRIMARY KEY (owner_key, group_id, member, generation),
+    FOREIGN KEY (owner_key, group_id) REFERENCES group_dms (
+        owner_key, group_id
+    ) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS group_dm_peers (
     owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
     peer TEXT NOT NULL CHECK (length(peer) = 64),

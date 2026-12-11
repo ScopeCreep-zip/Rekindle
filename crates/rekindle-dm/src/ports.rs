@@ -173,6 +173,23 @@ pub trait GroupDmDeps: Send + Sync {
     /// Delete every key and the chain of `member` in the group.
     async fn delete_member_keys(&self, group_id: &GroupId, member: &str) -> Result<(), DmError>;
 
+    /// Record `generation` as an admission of `member` to `group_id` that a
+    /// signed roster ended (a departure, a re-admission); kept with the
+    /// group and deleted with it (defect 83).
+    async fn end_admission(
+        &self,
+        group_id: &GroupId,
+        member: &str,
+        generation: [u8; 16],
+    ) -> Result<(), DmError>;
+
+    /// Every generation of `member` in `group_id` recorded as ended.
+    async fn ended_admissions(
+        &self,
+        group_id: &GroupId,
+        member: &str,
+    ) -> Result<Vec<[u8; 16]>, DmError>;
+
     /// Hold a verified invite until we answer it.
     async fn stash_invite(&self, invite: &PendingInvite) -> Result<(), DmError>;
 
@@ -205,11 +222,15 @@ pub trait GroupDmDeps: Send + Sync {
     /// sessions end.
     /// `creator` signed the roster: only our departure from `group_id`
     /// that creator's roster held is cancelled by it.
+    ///
+    /// # Errors
+    /// The teardown did not complete: the roster that asked is not stored,
+    /// so it is applied again from its replay.
     async fn end_previous_admission(
         &self,
         group_id: &GroupId,
         creator: &str,
         members: &[String],
         whose: AdmissionChanged,
-    );
+    ) -> Result<(), DmError>;
 }

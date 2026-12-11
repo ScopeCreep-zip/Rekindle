@@ -120,6 +120,16 @@ pub async fn apply(
             }
             true
         }
+        // A key of an admission our roster ended is consumed as any stale
+        // control: applied as nothing, so a chain's cursor and our ack step
+        // past it (review of #124, S2); never kept for a replay.
+        Err(rekindle_dm::DmError::AdmissionEnded(_)) => {
+            tracing::debug!(
+                peer_tag = %rekindle_utils::log_scrub::tag(sender),
+                "stale group key of an ended admission consumed"
+            );
+            true
+        }
         Err(e) => {
             tracing::info!(from = %sender, kind = ?body.type_id(), error = %friend_error(&e),
                 "group frame refused");

@@ -21,7 +21,10 @@ use crate::group::{self, group_id_hex, KeyUpdate, Roster};
 use crate::ports::{AdmissionChanged, GroupDmDeps, GroupState, PendingInvite, RendezvousMint};
 use crate::sender_key;
 
+mod admissions;
 mod grow;
+use admissions::admission_of;
+pub use admissions::{key_admission, on_decline, on_member_left, remove_member, KeyAdmission};
 pub use grow::{grow, on_roster_grow, Grown};
 
 /// A frame and the members to send it to.
@@ -221,7 +224,7 @@ pub async fn on_invite<D: GroupDmDeps + ?Sized>(
         &roster.others(&me),
         AdmissionChanged::Ours,
     )
-    .await;
+    .await?;
     let mut members = Vec::with_capacity(roster.members().len());
     for m in roster.members() {
         members.push(member(deps, &m.identity).await);
@@ -394,87 +397,6 @@ async fn rotate_in<D: GroupDmDeps + ?Sized>(
     })
 }
 
-/// `who` is gone from `group_id` (its leave, its decline, or our block of
-/// it): off our roster, its keys deleted, and our key rotated to the rest.
-///
-/// # Errors
-/// No such group, `who` not on it, or storage.
-pub async fn remove_member<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    group_id: &GroupId,
-    who: &str,
-) -> Result<Outbound<GroupDmAccept>, DmError> {
-    let _membership = deps.membership_gate().lock().await;
-    let group = held_group(deps, group_id).await?;
-    remove_from(deps, &group, who).await
-}
-
-async fn remove_from<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    group: &GroupState,
-    who: &str,
-) -> Result<Outbound<GroupDmAccept>, DmError> {
-    let group_id = &group.group_id;
-    if who == deps.own_identity() {
-        return Err(DmError::InvalidRoster("we leave with leave()".into()));
-    }
-    let roster = group
-        .roster
-        .without(who)
-        .ok_or_else(|| DmError::NotOnRoster(who.to_owned()))?;
-    deps.delete_member_keys(group_id, who).await?;
-    deps.publish(GroupDmEvent::Left {
-        group_id: group_id_hex(group_id),
-        member: member(deps, who).await,
-    });
-    rotate_in(deps, group, &roster).await
-}
-
-/// A member's `GroupDmLeave` over `from`'s session.
-///
-/// # Errors
-/// Storage or key rotation failed.
-pub async fn on_member_left<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    from: &str,
-    leave: &GroupDmLeave,
-) -> Result<Option<Outbound<GroupDmAccept>>, DmError> {
-    on_departure(deps, &leave.group_id, from, leave.membership_generation).await
-}
-
-/// An invitee's `GroupDmDecline` over `from`'s session: it held our key
-/// from the invite, so it leaves as a member does.
-///
-/// # Errors
-/// Storage or key rotation failed.
-pub async fn on_decline<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    from: &str,
-    decline: &GroupDmDecline,
-) -> Result<Option<Outbound<GroupDmAccept>>, DmError> {
-    on_departure(deps, &decline.group_id, from, decline.membership_generation).await
-}
-
-async fn on_departure<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    group_id: &GroupId,
-    from: &str,
-    generation: [u8; 16],
-) -> Result<Option<Outbound<GroupDmAccept>>, DmError> {
-    let _membership = deps.membership_gate().lock().await;
-    let Some(group) = deps.group(group_id).await? else {
-        return Ok(None);
-    };
-    if group
-        .roster
-        .member(from)
-        .is_none_or(|m| m.membership_generation != generation)
-    {
-        return Ok(None);
-    }
-    remove_from(deps, &group, from).await.map(Some)
-}
-
 /// A member's sending key (its accept, or a rotation's resend) over
 /// `from`'s session. Epochs only move up. A member's first key is a join,
 /// answered with our current key to that member.
@@ -492,11 +414,14 @@ pub async fn on_member_key<D: GroupDmDeps + ?Sized>(
     if !group.roster.contains(from) || from == deps.own_identity() {
         return Err(DmError::NotOnRoster(from.to_owned()));
     }
-    // A key of an admission our roster does not show is not applied: its
-    // grow has not reached us (the transport defers such a frame before
-    // its session is stored), or it is of an ended admission.
-    if frame.membership_generation != generation_of(&group.roster, from)? {
-        return Err(DmError::AdmissionNotHeld(from.to_owned()));
+    // A key of an admission our roster does not show is not applied: an
+    // ended one is stale (consumed, as any stale control), and one never
+    // seen waits for its grow (the transport defers such a frame before
+    // its session is stored).
+    match admission_of(deps, &group, from, frame.membership_generation).await? {
+        KeyAdmission::Current => {}
+        KeyAdmission::Ended => return Err(DmError::AdmissionEnded(from.to_owned())),
+        KeyAdmission::NotYet => return Err(DmError::AdmissionNotHeld(from.to_owned())),
     }
     let incoming = GroupSenderKey::new(frame.epoch, frame.sender_key);
     let held = deps.latest_sender_key(&frame.group_id, from).await?;

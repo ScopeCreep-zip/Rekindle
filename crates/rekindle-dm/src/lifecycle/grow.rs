@@ -245,12 +245,15 @@ pub async fn on_roster_grow<D: GroupDmDeps + ?Sized>(
         (readmitted.clone(), AdmissionChanged::Theirs)
     };
     if !ended.is_empty() {
-        deps.end_previous_admission(&gid, from, &ended, whose).await;
+        deps.end_previous_admission(&gid, from, &ended, whose)
+            .await?;
     }
     // The keys a re-admitted member sent under the admission that ended go
     // with it, as a departure's do (`remove_from`): their next key is a
     // join, answered with ours, since our rotation here skips them.
     for m in readmitted.iter().filter(|m| **m != me) {
+        deps.end_admission(&gid, m, super::generation_of(&group.roster, m)?)
+            .await?;
         deps.delete_member_keys(&gid, m).await?;
     }
     deps.put_sender_key(&gid, from, &incoming).await?;

@@ -19,12 +19,16 @@ struct Host {
     keys: Mutex<HashMap<(GroupId, String), GroupSenderKey>>,
     invites: Mutex<HashMap<GroupId, PendingInvite>>,
     chains: Mutex<HashMap<(GroupId, String), String>>,
+    /// Each member's ended generations per group.
+    ended_admissions: Mutex<HashMap<(GroupId, String), Vec<[u8; 16]>>>,
     rendezvous: Mutex<HashMap<GroupId, RendezvousSlot>>,
     events: Mutex<Vec<GroupDmEvent>>,
     /// Each `end_previous_admission` call: the group and the members.
     ended: Mutex<Vec<(GroupId, Vec<String>, AdmissionChanged)>>,
     /// The signer each `end_previous_admission` call named, in order.
     signers: Mutex<Vec<String>>,
+    /// Whether the next teardown fails (a store that refused).
+    teardown_fails: Mutex<bool>,
 }
 
 /// The creator's minted rendezvous record (decision 67 item 3).
@@ -71,10 +75,12 @@ impl Host {
             keys: Mutex::default(),
             invites: Mutex::default(),
             chains: Mutex::default(),
+            ended_admissions: Mutex::default(),
             rendezvous: Mutex::default(),
             events: Mutex::default(),
             ended: Mutex::default(),
             signers: Mutex::default(),
+            teardown_fails: Mutex::default(),
         }
     }
     fn id(&self) -> String {
@@ -128,6 +134,7 @@ impl GroupDmDeps for Host {
     async fn delete_group(&self, id: &GroupId) -> Result<(), DmError> {
         self.groups.lock().remove(id);
         self.keys.lock().retain(|(g, _), _| g != id);
+        self.ended_admissions.lock().retain(|(g, _), _| g != id);
         Ok(())
     }
     async fn put_sender_key(
@@ -168,6 +175,27 @@ impl GroupDmDeps for Host {
         self.chains.lock().remove(&(*id, m.to_owned()));
         Ok(())
     }
+    async fn end_admission(
+        &self,
+        id: &GroupId,
+        m: &str,
+        generation: [u8; 16],
+    ) -> Result<(), DmError> {
+        let mut ended = self.ended_admissions.lock();
+        let list = ended.entry((*id, m.to_owned())).or_default();
+        if !list.contains(&generation) {
+            list.push(generation);
+        }
+        Ok(())
+    }
+    async fn ended_admissions(&self, id: &GroupId, m: &str) -> Result<Vec<[u8; 16]>, DmError> {
+        Ok(self
+            .ended_admissions
+            .lock()
+            .get(&(*id, m.to_owned()))
+            .cloned()
+            .unwrap_or_default())
+    }
     async fn stash_invite(&self, invite: &PendingInvite) -> Result<(), DmError> {
         self.invites
             .lock()
@@ -196,7 +224,10 @@ impl GroupDmDeps for Host {
         creator: &str,
         members: &[String],
         whose: AdmissionChanged,
-    ) {
+    ) -> Result<(), DmError> {
+        if *self.teardown_fails.lock() {
+            return Err(DmError::Storage("the teardown failed".into()));
+        }
         // Ended before the new admission is stored (the port's contract).
         let group = self.groups.lock().get(group_id).map(|g| g.roster.clone());
         for m in members {
@@ -207,6 +238,7 @@ impl GroupDmDeps for Host {
         }
         self.ended.lock().push((*group_id, members.to_vec(), whose));
         self.signers.lock().push(creator.to_owned());
+        Ok(())
     }
 }
 
@@ -262,6 +294,8 @@ async fn three() -> (Host, Host, Host, GroupId) {
     (ann, bea, cy, gid)
 }
 
+#[path = "admissions_tests.rs"]
+mod admissions_tests;
 #[path = "grow_tests.rs"]
 mod grow_tests;
 

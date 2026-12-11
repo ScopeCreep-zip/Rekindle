@@ -1,12 +1,13 @@
-//! The key frame gate's edges (defect 83, review of #124 limit (a)): it
-//! defers only a `GroupDmAccept` naming a group we hold at a generation
-//! our roster does not show for its sender.
+//! The key frame gate's edges (defect 83, review of #124 limit (a) and S2):
+//! it defers only a `GroupDmAccept` naming a group we hold at a generation
+//! our roster never showed for its sender; an ended one is admitted, to be
+//! consumed as stale.
 
 use rekindle_codec::capnp_codec::direct::{
     ContentHint, DirectBody, DmContent, GroupDmAccept, GroupDmLeave,
 };
 
-use super::admits;
+use super::{admits, HeldAdmission};
 
 const HELD: [u8; 16] = [1; 16];
 const OURS: [u8; 16] = [7; 16];
@@ -35,7 +36,11 @@ fn key_frame(group_id: [u8; 16], membership_generation: [u8; 16]) -> Vec<u8> {
 
 #[test]
 fn only_a_held_groups_key_frame_at_another_generation_is_deferred() {
-    let held = [(HELD, OURS)];
+    let held = [HeldAdmission {
+        group_id: HELD,
+        current: OURS,
+        ended: vec![[5; 16]],
+    }];
     assert!(
         admits(&held, &key_frame(HELD, OURS)),
         "the generation we hold"
@@ -46,7 +51,7 @@ fn only_a_held_groups_key_frame_at_another_generation_is_deferred() {
     );
     assert!(
         admits(&held, &key_frame([9; 16], [8; 16])),
-        "a group we do not hold: judged as before (Q1, or pending_grow)"
+        "a group we do not hold: judged as before (Q1)"
     );
     assert!(
         admits(&[], &key_frame(HELD, [8; 16])),

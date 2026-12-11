@@ -232,22 +232,6 @@ fn stored(result: Result<(), FriendError>) -> bool {
     }
 }
 
-/// End every ratchet session with `peer`, a former group member who is no
-/// friend of ours: a later message to them opens a new one. A removal, a
-/// block or a re-add never ends sessions (plan E2.5h). Logged on failure.
-pub(crate) async fn forget_session(host: &dyn FriendHost, peer: &str) {
-    let (Ok(db), Ok(local), Ok(theirs)) = (
-        host.db(),
-        host.local_party(),
-        rekindle_types::key_format::public_key_hex(peer),
-    ) else {
-        return;
-    };
-    if let Err(e) = rekindle_db::ratchet::forget(&db, &local.owner(), &theirs.to_bytes()).await {
-        tracing::error!(peer = %peer, error = %e, "session with former friend not forgotten");
-    }
-}
-
 /// End every established session with `peer`, keeping our initiations
 /// they have not answered ([`rekindle_db::ratchet::forget_established`]).
 pub(crate) async fn forget_established(host: &dyn FriendHost, peer: &str) {

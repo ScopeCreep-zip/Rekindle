@@ -26,9 +26,9 @@ pub use admission::{admit, is_lobby_kind, AcceptedGroup, Admission, GroupFrame};
 pub use error::DmError;
 pub use group::{build_invite, invite_refused, rename_refused, verify_invite, KeyUpdate, Roster};
 pub use lifecycle::{
-    accept, create, decline, grow, leave, on_decline, on_invite, on_member_chain, on_member_key,
-    on_member_left, on_roster_grow, open_received, remove_member, rotate_own_key, seal_for_send,
-    Created, Grown, Outbound,
+    accept, create, decline, grow, key_admission, leave, on_decline, on_invite, on_member_chain,
+    on_member_key, on_member_left, on_roster_grow, open_received, remove_member, rotate_own_key,
+    seal_for_send, Created, Grown, KeyAdmission, Outbound,
 };
 pub use ports::{
     AdmissionChanged, GroupDmDeps, GroupState, PendingInvite, RendezvousMint, RendezvousSlot,

@@ -9,6 +9,7 @@ pub(crate) mod chain;
 use std::sync::Arc;
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId, GroupDmInvite, GroupId};
+use rekindle_db::repo::group_dm_ended_admissions;
 use rekindle_db::repo::group_dm_invites::{self, InviteRow};
 use rekindle_db::repo::group_dm_rendezvous;
 use rekindle_db::repo::group_dms::{self, GroupDmRow};
@@ -300,6 +301,31 @@ impl GroupDmDeps for HostGroupDm {
         .map(|_| ())
     }
 
+    async fn end_admission(
+        &self,
+        group_id: &GroupId,
+        member: &str,
+        generation: [u8; 16],
+    ) -> Result<(), DmError> {
+        let (id, member) = (group_id_hex(group_id), member.to_owned());
+        db!(self, "end an admission", |c, o| {
+            group_dm_ended_admissions::end(c, o, &id, &member, &generation)
+        })
+        .await
+    }
+
+    async fn ended_admissions(
+        &self,
+        group_id: &GroupId,
+        member: &str,
+    ) -> Result<Vec<[u8; 16]>, DmError> {
+        let (id, member) = (group_id_hex(group_id), member.to_owned());
+        db!(self, "ended admissions", |c, o| {
+            group_dm_ended_admissions::of(c, o, &id, &member)
+        })
+        .await
+    }
+
     async fn stash_invite(&self, invite: &PendingInvite) -> Result<(), DmError> {
         let row = InviteRow {
             group_id: group_id_hex(&invite.invite.group_id),
@@ -388,11 +414,12 @@ impl GroupDmDeps for HostGroupDm {
         creator: &str,
         members: &[String],
         whose: rekindle_dm::AdmissionChanged,
-    ) {
+    ) -> Result<(), DmError> {
         rekindle_transport::operations::group_dm::end_previous_admission(
             &self.host, group_id, creator, members, whose,
         )
-        .await;
+        .await
+        .map_err(|e| DmError::Storage(e.to_string()))
     }
 }
 

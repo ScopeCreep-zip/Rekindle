@@ -160,28 +160,28 @@ pub(crate) async fn drop_sessions(host: &dyn FriendHost, members: &[String]) {
 /// friend and shares no other group we hold, the session a previous
 /// admission left ends, before the new admission is stored: every session
 /// when the admission is ours, only an established one when it is theirs
-/// ([`AdmissionChanged`]). A friend's 1:1 session is never ended, and an
-/// unreadable friend row, group list or session ends nothing.
+/// ([`AdmissionChanged`]). A friend's 1:1 session is never ended.
+///
+/// # Errors
+/// An unreadable friend row, group list or session, or a failed deletion:
+/// the caller fails the roster that asked, so it is applied again later
+/// and never stored over sessions it should have ended (review of #124).
 pub async fn end_previous_admission(
     host: &dyn FriendHost,
     group_id: &GroupId,
     creator: &str,
     members: &[String],
     whose: AdmissionChanged,
-) {
-    let own = state::own_identity(host).map(|o| o.public_key).ok();
-    let Ok(deps) = host.group_dm() else {
-        return;
-    };
-    let held = match deps.groups().await {
-        Ok(groups) => groups,
-        Err(e) => {
-            tracing::warn!(error = %e, "groups unreadable; previous admission's sessions kept");
-            return;
-        }
-    };
+) -> Result<(), FriendError> {
+    let own = state::own_identity(host)?.public_key;
+    let held = host
+        .group_dm()?
+        .groups()
+        .await
+        .map_err(|e| super::friend_error(&e))?;
+    let (db, local) = (host.db()?, host.local_party()?);
     for member in members {
-        if own.as_deref() == Some(member.as_str()) {
+        if *member == own {
             continue;
         }
         let cancelled =
@@ -195,24 +195,37 @@ pub async fn end_previous_admission(
         {
             continue;
         }
-        if matches!(
-            friendship_authoritative(host, member).await,
-            Ok(Some(FriendshipState::Accepted)) | Err(_)
-        ) {
+        let friendship = friendship_authoritative(host, member)
+            .await
+            .map_err(|_| FriendError::Failed("friendship unreadable".into()))?;
+        if friendship == Some(FriendshipState::Accepted) {
             continue;
         }
-        let ends = match whose {
-            AdmissionChanged::Ours => holds_record(host, member).await,
-            AdmissionChanged::Theirs => established_with(host, member).await,
+        let address = crate::operations::dm::frame::peer_address(member)?;
+        let ended = match whose {
+            AdmissionChanged::Ours => {
+                let held = rekindle_db::ratchet::session_peers(&db, &local.owner())
+                    .await
+                    .map_err(|e| ratchet_failed(&e))?
+                    .iter()
+                    .any(|p| p == member);
+                if held {
+                    rekindle_db::ratchet::forget(&db, &local.owner(), &address.identity)
+                        .await
+                        .map_err(|e| ratchet_failed(&e))?;
+                }
+                held
+            }
+            AdmissionChanged::Theirs => {
+                rekindle_db::ratchet::forget_established(&db, &local, &address)
+                    .await
+                    .map_err(|e| ratchet_failed(&e))?
+            }
         };
-        if !ends {
+        if !ended {
             continue;
         }
         host.stores().group_first_contacts.lock().remove(member);
-        match whose {
-            AdmissionChanged::Ours => state::forget_session(host, member).await,
-            AdmissionChanged::Theirs => state::forget_established(host, member).await,
-        }
         tracing::info!(
             peer_tag = %rekindle_utils::log_scrub::tag(member),
             ours = whose == AdmissionChanged::Ours,
@@ -220,32 +233,12 @@ pub async fn end_previous_admission(
             "pairwise session from a previous group admission ended; awaiting their first contact"
         );
     }
+    Ok(())
 }
 
-/// Whether we hold any session record with `peer`; an unreadable store
-/// counts as not.
-async fn holds_record(host: &dyn FriendHost, peer: &str) -> bool {
-    let (Ok(db), Ok(local)) = (host.db(), host.local_party()) else {
-        return false;
-    };
-    rekindle_db::ratchet::session_peers(&db, &local.owner())
-        .await
-        .is_ok_and(|peers| peers.iter().any(|p| p == peer))
-}
-
-/// Whether our active session with `peer` is established (something of
-/// theirs decrypted under it); an unreadable one counts as not.
-async fn established_with(host: &dyn FriendHost, peer: &str) -> bool {
-    let (Ok(db), Ok(local), Ok(address)) = (
-        host.db(),
-        host.local_party(),
-        crate::operations::dm::frame::peer_address(peer),
-    ) else {
-        return false;
-    };
-    rekindle_db::ratchet::is_established(&db, &local.owner(), &address)
-        .await
-        .unwrap_or(false)
+/// A ratchet store failure, as a teardown reports it.
+fn ratchet_failed(e: &rekindle_db::ratchet::RatchetError) -> FriendError {
+    FriendError::Failed(format!("previous admission's sessions: {e}"))
 }
 
 /// The session a stale departure from `group_id` opened with `sender` (its

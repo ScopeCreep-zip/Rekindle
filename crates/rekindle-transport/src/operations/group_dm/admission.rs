@@ -109,32 +109,49 @@ pub(crate) async fn key_frame_gate(
     let Ok(deps) = host.group_dm() else {
         return Ok(None);
     };
-    let held: Vec<(GroupId, [u8; 16])> = deps
-        .groups()
-        .await
-        .map_err(|e| {
-            tracing::warn!(error = %e, "groups unreadable; a group key frame is not judged");
-            Unreadable
-        })?
-        .into_iter()
-        .filter_map(|g| {
-            let generation = g.roster.member(sender)?.membership_generation;
-            Some((g.group_id, generation))
-        })
-        .collect();
+    let unreadable = |e: rekindle_dm::DmError| {
+        tracing::warn!(error = %e, "groups unreadable; a group key frame is not judged");
+        Unreadable
+    };
+    let mut held = Vec::new();
+    for g in deps.groups().await.map_err(unreadable)? {
+        let Some(current) = g.roster.member(sender).map(|m| m.membership_generation) else {
+            continue;
+        };
+        let ended = deps
+            .ended_admissions(&g.group_id, sender)
+            .await
+            .map_err(unreadable)?;
+        held.push(HeldAdmission {
+            group_id: g.group_id,
+            current,
+            ended,
+        });
+    }
     Ok(Some(Box::new(move |plaintext: &[u8]| {
         admits(&held, plaintext)
     })))
 }
 
-/// The gate's judgement of a key frame's `plaintext` against `held`, the
-/// groups we hold with the sender's generation in each: deferred (`false`)
-/// only for a `GroupDmAccept` naming one of them at another generation.
-/// A group we do not hold, or anything that is no key frame, is admitted
+/// The sender's admissions in one group we hold.
+struct HeldAdmission {
+    group_id: GroupId,
+    /// The generation our roster shows for them.
+    current: [u8; 16],
+    /// The generations of theirs our roster ended.
+    ended: Vec<[u8; 16]>,
+}
+
+/// The gate's judgement of a key frame's `plaintext` against `held`:
+/// deferred (`false`) only for a `GroupDmAccept` naming a group we hold at
+/// a generation our roster never showed for its sender
+/// ([`rekindle_dm::KeyAdmission::NotYet`]). One of an ended admission is
+/// admitted, to be consumed as stale (`on_member_key`), never deferred. A
+/// group we do not hold, or anything that is no key frame, is admitted
 /// here and judged as before: over an established session it is still
-/// refused (ruling Q1), and from a sender on no roster
-/// `direct::pending_grow` decides.
-fn admits(held: &[(GroupId, [u8; 16])], plaintext: &[u8]) -> bool {
+/// refused (ruling Q1). A sender on none of our rosters never reaches the
+/// gate: admission refuses their frame before any prekey is looked up.
+fn admits(held: &[HeldAdmission], plaintext: &[u8]) -> bool {
     let Ok(content) = DmContent::decode(plaintext) else {
         return true;
     };
@@ -144,8 +161,11 @@ fn admits(held: &[(GroupId, [u8; 16])], plaintext: &[u8]) -> bool {
         return true;
     };
     held.iter()
-        .find(|(group, _)| *group == frame.group_id)
-        .is_none_or(|(_, generation)| *generation == frame.membership_generation)
+        .find(|h| h.group_id == frame.group_id)
+        .is_none_or(|h| {
+            rekindle_dm::key_admission(h.current, &h.ended, frame.membership_generation)
+                != rekindle_dm::KeyAdmission::NotYet
+        })
 }
 
 /// The groups could not be read: a frame the gate needs is not judged.

@@ -20,10 +20,14 @@ pub enum DmError {
     #[error("{0} is not on the group's roster")]
     NotOnRoster(String),
     /// A member's key frame speaks for an admission of theirs our roster
-    /// does not show: a newer one whose grow has not reached us, or an
-    /// ended one (defect 83).
+    /// does not show and never did: its grow has not reached us (defect 83).
     #[error("a key frame of {0} for an admission the roster does not hold")]
     AdmissionNotHeld(String),
+    /// A member's key frame speaks for an admission of theirs a signed
+    /// roster ended (a departure or a re-admission replaced it): stale,
+    /// consumed unapplied (defect 83).
+    #[error("a key frame of {0} for an admission the roster ended")]
+    AdmissionEnded(String),
     /// We hold no such group (or no such pending invite).
     #[error("unknown group {0}")]
     UnknownGroup(String),
