@@ -335,6 +335,30 @@ async fn an_equivocating_creator_split_is_visible_on_the_side_that_ended() {
 }
 
 /// `node`'s session with `peer`: (held, established).
+/// The base key of `node`'s active session toward `peer`, if any.
+pub(crate) async fn active_base_key(node: &SimNode, peer: &str) -> Option<[u8; 32]> {
+    let host = node.host.friend_host();
+    let db = host.db().expect("the DB");
+    let owner = host.local_party().expect("unlocked").owner();
+    let address = rekindle_transport::operations::dm::frame::peer_address(peer).expect("a key");
+    rekindle_db::ratchet::active_base_key(&db, &owner, &address)
+        .await
+        .expect("read")
+}
+
+/// A fingerprint of `node`'s stored session record toward `peer`: equal
+/// before and after exactly when nothing was stored over it, archived
+/// sessions included.
+pub(crate) async fn record_digest(node: &SimNode, peer: &str) -> [u8; 32] {
+    let host = node.host.friend_host();
+    let db = host.db().expect("the DB");
+    let owner = host.local_party().expect("unlocked").owner();
+    let address = rekindle_transport::operations::dm::frame::peer_address(peer).expect("a key");
+    rekindle_db::ratchet::record_digest(&db, &owner, &address)
+        .await
+        .expect("read")
+}
+
 pub(crate) async fn session(node: &SimNode, peer: &str) -> (bool, bool) {
     let host = node.host.friend_host();
     let db = host.db().expect("the DB");

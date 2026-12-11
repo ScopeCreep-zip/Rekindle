@@ -8,7 +8,7 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::{Fault, Netsim};
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
-use crate::group_dm_readmission::{invite, one_room, read_both_ways, session};
+use crate::group_dm_readmission::{invite, one_room, read_both_ways, record_digest, session};
 use crate::group_dm_readmission_order::{first_contact_for, generation, handshake_rows};
 use crate::harness::{eventually, SimNode};
 use crate::pair::{key, LIMIT};
@@ -92,6 +92,7 @@ async fn a_stale_accept_after_the_grow_opens_nothing_and_the_new_one_reads() {
     // was cut off): unestablished, so the grow's teardown keeps it.
     let before = session(&nodes[1], &cat).await;
     assert!(!before.1, "nothing of Cat's decrypted at Bea yet");
+    let stored = record_digest(&nodes[1], &cat).await;
     sim.fault(Fault::Heal);
     assert!(
         eventually(&sim, LIMIT * 8, || async {
@@ -105,6 +106,11 @@ async fn a_stale_accept_after_the_grow_opens_nothing_and_the_new_one_reads() {
         session(&nodes[1], &cat).await,
         before,
         "J0 stored nothing on Bea's side"
+    );
+    assert_eq!(
+        record_digest(&nodes[1], &cat).await,
+        stored,
+        "J0 stored nothing on Bea's side: her record with Cat is byte for byte as it was"
     );
     accept(&nodes[2], &gid).await;
     read_both_ways(&sim, &nodes[1], &nodes[2], &gid, "after J0").await;

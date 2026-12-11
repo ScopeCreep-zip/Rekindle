@@ -12,13 +12,23 @@ use rekindle_netsim::{Fault, Netsim, Writes};
 
 use crate::group_dm::{reads, send};
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
-use crate::group_dm_readmission::{invite, session};
+use crate::group_dm_readmission::{active_base_key, invite, session};
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{befriend, key, LIMIT};
 
-/// Run 6's order up to Bea applying Cat's decline, at `seed`: the sim, its
-/// nodes, the room and its rendezvous record.
-async fn declined(seed: u64) -> (Netsim, Vec<SimNode>, String, String) {
+/// Run 6's order up to Bea applying Cat's decline, at `seed`.
+struct Declined {
+    sim: Netsim,
+    nodes: Vec<SimNode>,
+    gid: String,
+    rendezvous: String,
+    /// Whether Cat's decline D carried a base key above Bea's X: the
+    /// crossing at Bea then placed D active and archived X.
+    d_above_x: bool,
+}
+
+/// Run 6's order up to Bea applying Cat's decline, at `seed`.
+async fn declined(seed: u64) -> Declined {
     let (sim, mut nodes) = start(3, seed).await;
     for (node, name) in nodes.iter_mut().zip(["Ann", "Bea", "Cat"]) {
         node.unlock_new_identity(name).await;
@@ -63,6 +73,7 @@ async fn declined(seed: u64) -> (Netsim, Vec<SimNode>, String, String) {
         eventually(&sim, LIMIT, || async { session(&nodes[1], &cat).await.0 }).await,
         "Bea's X is her active session toward Cat"
     );
+    let x = active_base_key(&nodes[1], &cat).await.expect("X");
     // 2. Cat declines: her decline reaches Bea (only Bea's sends are lost)
     // as an initiation over X, and both Ann and Bea apply it.
     nodes[2]
@@ -77,7 +88,18 @@ async fn declined(seed: u64) -> (Netsim, Vec<SimNode>, String, String) {
             "node {at} applied the decline"
         );
     }
-    (sim, nodes, gid, rendezvous)
+    // D is Cat's own init toward Bea, still unanswered (Bea's sends are
+    // lost), so Cat's teardown kept it active.
+    let d = active_base_key(&nodes[2], &key(&nodes[1]))
+        .await
+        .expect("D");
+    Declined {
+        sim,
+        nodes,
+        gid,
+        rendezvous,
+        d_above_x: d > x,
+    }
 }
 
 /// The rest of run 6's order after [`declined`]: the re-invite, Cat's
@@ -121,7 +143,7 @@ async fn returned(sim: &Netsim, nodes: &[SimNode], gid: &str, rendezvous: String
 }
 
 /// Whether `a` and `b` each read what the other sends in `gid`.
-async fn both_read(sim: &Netsim, a: &SimNode, b: &SimNode, gid: &str) -> (bool, bool) {
+pub(crate) async fn both_read(sim: &Netsim, a: &SimNode, b: &SimNode, gid: &str) -> (bool, bool) {
     let mut read = Vec::new();
     for (from, to) in [(a, b), (b, a)] {
         let body = format!("run 6 from {}", from.index);
@@ -131,41 +153,43 @@ async fn both_read(sim: &Netsim, a: &SimNode, b: &SimNode, gid: &str) -> (bool, 
     (read[0], read[1])
 }
 
-/// Run 6 itself (seed 500): Cat's decline D outranks Bea's unanswered
-/// X, so the crossing archives X, and Bea's teardown of D left her no
-/// active session. X then opens at Cat first, and Bea's join reply opened
-/// a fresh initiation Cat refused over X: Cat never read Bea. Now the
-/// teardown makes X active again and the reply rides it.
+/// Run 6 itself: Cat's decline D outranks Bea's unanswered X, so the
+/// crossing archives X, and Bea's teardown of D left her no active
+/// session. X then opens at Cat first, and Bea's join reply opened a fresh
+/// initiation Cat refused over X: Cat never read Bea. Now the teardown
+/// makes X active again and the reply rides it.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_decline_crossing_the_first_contact_leaves_it_active_and_both_read() {
-    let (sim, nodes, gid, rendezvous) = declined(500).await;
+    let run = declined(507).await;
+    assert!(run.d_above_x, "seed 507 is the crossing D wins at Bea");
     assert!(
-        session(&nodes[1], &key(&nodes[2])).await.0,
+        session(&run.nodes[1], &key(&run.nodes[2])).await.0,
         "Bea's X is active again once the decline's session ended"
     );
     assert!(
-        returned(&sim, &nodes, &gid, rendezvous).await,
+        returned(&run.sim, &run.nodes, &run.gid, run.rendezvous.clone()).await,
         "X opened at Cat first"
     );
     assert_eq!(
-        both_read(&sim, &nodes[1], &nodes[2], &gid).await,
+        both_read(&run.sim, &run.nodes[1], &run.nodes[2], &run.gid).await,
         (true, true),
         "Cat reads Bea, and Bea reads Cat"
     );
 }
 
-/// The reverse crossing (seed 501): X outranks D and stays active, as it
-/// did before the fix; the same order ends with both reading.
+/// The reverse crossing: X outranks D and stays active, as it did before
+/// the fix; the same order ends with both reading.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_first_contact_the_decline_does_not_outrank_stays_active_and_both_read() {
-    let (sim, nodes, gid, rendezvous) = declined(501).await;
-    assert!(session(&nodes[1], &key(&nodes[2])).await.0);
+    let run = declined(502).await;
+    assert!(!run.d_above_x, "seed 502 is the crossing X wins at Bea");
+    assert!(session(&run.nodes[1], &key(&run.nodes[2])).await.0);
     assert!(
-        returned(&sim, &nodes, &gid, rendezvous).await,
+        returned(&run.sim, &run.nodes, &run.gid, run.rendezvous.clone()).await,
         "X opened at Cat first"
     );
     assert_eq!(
-        both_read(&sim, &nodes[1], &nodes[2], &gid).await,
+        both_read(&run.sim, &run.nodes[1], &run.nodes[2], &run.gid).await,
         (true, true)
     );
 }

@@ -10,7 +10,7 @@ use rekindle_transport::operations::group_dm::parse_group_id;
 use rekindle_types::message::SendState;
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
-use crate::group_dm_readmission::{invite, one_room, read_both_ways, session};
+use crate::group_dm_readmission::{invite, one_room, read_both_ways, record_digest, session};
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{befriend, key, LIMIT};
 
@@ -111,7 +111,11 @@ async fn accept_before_grow(kind: Departure, sim: &Netsim, nodes: &[SimNode], gi
     });
     // Cat's frames reach Bea (her accept among them) while Ann's cannot.
     let bea = key(&nodes[1]);
-    let (calls, held) = (calls_to(sim, 1, 2), session(&nodes[1], &cat).await);
+    let (calls, held, stored) = (
+        calls_to(sim, 1, 2),
+        session(&nodes[1], &cat).await,
+        record_digest(&nodes[1], &cat).await,
+    );
     let attempts = accept_row(&nodes[2], &bea, gid)
         .await
         .expect("Cat's accept to Bea is queued");
@@ -140,6 +144,11 @@ async fn accept_before_grow(kind: Departure, sim: &Netsim, nodes: &[SimNode], gi
         session(&nodes[1], &cat).await,
         held,
         "the deferred accept stored nothing: Bea's session with Cat is as it was"
+    );
+    assert_eq!(
+        record_digest(&nodes[1], &cat).await,
+        stored,
+        "the deferred accept stored nothing: Bea's record with Cat is byte for byte as it was"
     );
     sim.fault(Fault::Heal);
     sim.fault(Fault::DropFrom {

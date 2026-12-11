@@ -56,6 +56,41 @@ pub async fn is_known_init(
     .await
 }
 
+/// The base key of our active session with `peer`: ours for our own
+/// unanswered or answered init, theirs for one they opened. A base key
+/// travels in clear in its PreKeyInit, so it names nothing secret; tests
+/// read it to tell which way a crossing went.
+///
+/// # Errors
+/// The database refused.
+pub async fn active_base_key(
+    db: &Db,
+    owner: &[u8; 32],
+    peer: &PeerAddress,
+) -> Result<Option<[u8; 32]>, RatchetError> {
+    let (owner, peer) = (*owner, peer.clone());
+    in_transaction(db, move |conn| {
+        Ok(load(conn, &owner, &peer)?.active_base_key().copied())
+    })
+    .await
+}
+
+/// A fingerprint of our stored session record with `peer`
+/// ([`rekindle_crypto::signal::record::SessionRecord::digest`]): equal
+/// before and after exactly when nothing of it was stored over, archived
+/// sessions included. A missing record reads as the empty one's.
+///
+/// # Errors
+/// The database refused.
+pub async fn record_digest(
+    db: &Db,
+    owner: &[u8; 32],
+    peer: &PeerAddress,
+) -> Result<[u8; 32], RatchetError> {
+    let (owner, peer) = (*owner, peer.clone());
+    in_transaction(db, move |conn| Ok(load(conn, &owner, &peer)?.digest())).await
+}
+
 /// Every peer we hold a session record with (64-hex identity keys).
 ///
 /// # Errors
