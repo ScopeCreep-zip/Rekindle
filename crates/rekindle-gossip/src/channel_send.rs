@@ -46,18 +46,21 @@ pub async fn send_to_channel_peers<D: GossipDeps>(
 /// session scope. For a message that must leave while the session is
 /// being torn down, whose scope is about to be cancelled: the
 /// `VoiceLeave` sent when the user quits or logs out mid-call (plan
-/// C7.27).
+/// C7.27). How many peers it was handed off to: `0` with no peers, or
+/// when every send failed.
+///
+/// # Errors
+/// The envelope could not be signed or encoded.
 pub async fn send_to_channel_peers_now<D: GossipDeps>(
     deps: Arc<D>,
     community_id: &str,
     envelope: &CommunityEnvelope,
     peers: Vec<PeerInfo>,
-) -> Result<(), GossipError> {
+) -> Result<usize, GossipError> {
     let Some(signed_bytes) = sign_for_channel(&deps, community_id, envelope, &peers)? else {
-        return Ok(());
+        return Ok(0);
     };
-    fan_out(deps, community_id.to_string(), peers, signed_bytes).await;
-    Ok(())
+    Ok(fan_out(deps, community_id.to_string(), peers, signed_bytes).await)
 }
 
 /// Sign a channel-scoped envelope (`ttl = 0`: honest receivers never
@@ -81,24 +84,26 @@ fn sign_for_channel<D: GossipDeps>(
     Ok(Some(gossip_datagram(&signed)?))
 }
 
-/// Send `data` to every peer concurrently and wait for all of them.
+/// Send `data` to every peer concurrently and wait for all of them. How
+/// many peers it was handed off to.
 async fn fan_out<D: GossipDeps>(
     deps: Arc<D>,
     community_id: String,
     peers: Vec<PeerInfo>,
     data: Vec<u8>,
-) {
+) -> usize {
     let mut set = tokio::task::JoinSet::new();
     for peer in peers {
         let deps = Arc::clone(&deps);
         let cid = community_id.clone();
         let data = data.clone();
-        set.spawn(
-            async move {
-                send_to_one_peer(deps, cid, peer, data).await;
-            }
-            .in_current_span(),
-        );
+        set.spawn(async move { send_to_one_peer(deps, cid, peer, data).await }.in_current_span());
     }
-    while set.join_next().await.is_some() {}
+    let mut handed_off = 0;
+    while let Some(sent) = set.join_next().await {
+        if sent.unwrap_or(false) {
+            handed_off += 1;
+        }
+    }
+    handed_off
 }

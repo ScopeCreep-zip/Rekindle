@@ -86,8 +86,9 @@ pub async fn join_voice_channel<D: VoiceSessionDeps + ?Sized>(
 /// repeat VoiceJoin as a roster upsert (`voice_join_apply` →
 /// `add_peer`), and the gossip dedup key for Control payloads is a
 /// full content hash, so the new-blob envelope is never dropped as a
-/// duplicate. No-op when not in a community voice channel.
-pub fn reannounce_voice_route<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) {
+/// duplicate. No-op when not in a community voice channel, and once our
+/// leave of the session began (`VoiceTransport::begin_leave`, defect 100).
+pub async fn reannounce_voice_route<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) {
     let (channel_id, community_id) = deps.active_channel_info();
     let Some(cid) = community_id else {
         return;
@@ -106,7 +107,17 @@ pub fn reannounce_voice_route<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) {
         display_name: deps.my_display_name(),
         session_key: our_session_key(&**deps, &cid, &channel_id),
     });
+    let Some(transport) = deps.current_shared_transport() else {
+        return;
+    };
+    // Enqueued under the transport's lock, checked against our leave there.
+    let session = transport.lock().await;
+    if session.is_leaving() {
+        tracing::debug!("voice route re-announce skipped: we are leaving the channel");
+        return;
+    }
     deps.send_community_envelope(&cid, &envelope);
+    drop(session);
     tracing::info!(
         community = %cid,
         channel = %channel_id,
@@ -114,12 +125,22 @@ pub fn reannounce_voice_route<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) {
     );
 }
 
-/// Tell the channel we are leaving: `VoiceLeave` to every rostered peer,
-/// awaited until handed to Veilid, then the same envelope to the
-/// community mesh for members not on the call. No-op outside a community
-/// voice channel. The Leave button and the end of a session (quit,
-/// logout) share it, so a peer that quits leaves the roster at once
-/// instead of after 180 s of presence staleness (plan C7.27).
+/// Tell the channel we are leaving: `VoiceLeave` to every rostered peer
+/// and to the community mesh for members not on the call, both at once and
+/// awaited until handed to Veilid, for at most
+/// [`rekindle_types::config::VOICE_LEAVE_HANDOFF`]: past it the send is cut
+/// and logged, never retried. No-op outside a community voice channel. The
+/// Leave button and the end of a session (quit, logout) share it, so a peer
+/// that quits leaves the roster at once instead of at its beat's expiry
+/// (plan C7.27, defect 100). Both copies are awaited, never spawned on the
+/// session's scope, which a quit closes next.
+///
+/// Our leave begins first (`VoiceTransport::begin_leave`): every join or
+/// ack we would announce for this session is refused from then on, the
+/// presence reconcile the session's end triggers among them, so none is
+/// enqueued after the leave. Order on the wire is by enqueue only: a join
+/// enqueued before it may still be handed off after it, and the
+/// receivers' ordering rule closes that (defect 82).
 ///
 /// The channel session ends first (its keys, its queued key deliveries,
 /// plans C7.20, C7.29): no media key of the session is attempted once
@@ -130,14 +151,25 @@ pub async fn announce_leave<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) {
     let Some(cid) = community_id else {
         return;
     };
+    if let Some(transport) = deps.current_shared_transport() {
+        transport.lock().await.begin_leave();
+    }
     deps.end_channel_session(&cid, &channel_id).await;
     deps.log_voice_membership(&cid, &channel_id, false);
     let envelope = CommunityEnvelope::control(ControlPayload::VoiceLeave {
         channel_id: channel_id.clone(),
     });
-    deps.send_channel_envelope_now(&cid, &channel_id, &envelope)
-        .await;
-    deps.send_community_envelope(&cid, &envelope);
+    let sends = async {
+        tokio::join!(
+            deps.send_channel_envelope_now(&cid, &channel_id, &envelope),
+            deps.send_community_envelope_now(&cid, &envelope),
+        )
+    };
+    match tokio::time::timeout(rekindle_types::config::VOICE_LEAVE_HANDOFF, sends).await {
+        Ok((0, 0)) => tracing::info!("voice leave handed off to no peer"),
+        Ok((direct, mesh)) => tracing::info!(direct, mesh, "voice leave handed off"),
+        Err(_) => tracing::info!("voice leave cut before its hand-off finished"),
+    }
 }
 
 /// User clicked Leave. Announces the leave, tears down the voice session,

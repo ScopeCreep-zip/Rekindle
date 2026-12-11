@@ -33,7 +33,8 @@ impl HostGovernance {
     /// send: the sends at a session's end (the quit's beat hint, a leave's
     /// notice), when the unlock scope a spawned fan-out runs in has closed
     /// (Linux W5b). Nothing is held without peers: no session follows to
-    /// send it. The number of peers sent to.
+    /// send it. The number of peers it was handed off to, never the number
+    /// selected.
     ///
     /// # Errors
     /// The envelope could not be signed or encoded.

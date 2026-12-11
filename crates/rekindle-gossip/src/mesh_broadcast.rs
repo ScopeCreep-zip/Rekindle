@@ -137,7 +137,9 @@ pub fn send_to_mesh_raw<D: GossipDeps>(
 /// send: the send at a session's end (the quit's beat hint, plan E3.4), when
 /// the session's scope is already closed and [`send_to_mesh`]'s spawned
 /// fan-out would be dropped. Nothing is queued without peers: no session
-/// follows to drain it. Returns the number of peers sent to.
+/// follows to drain it. Returns the number of peers it was handed to
+/// Veilid for (a first send or its retry over a re-resolved route); a peer
+/// whose sends both failed is not counted, and none selected is `0`.
 ///
 /// # Errors
 /// The envelope could not be signed or encoded.
@@ -149,15 +151,13 @@ pub async fn send_to_mesh_awaited<D: GossipDeps>(
     let signed = sign_and_record(&deps, community_id, envelope)?;
     let peers = deps.current_peers(community_id).unwrap_or_default();
     let selected = select_fanout(&*deps, community_id, peers);
-    let sent = selected.len();
-    fan_out(
+    Ok(fan_out(
         deps,
         community_id.to_owned(),
         selected,
         gossip_datagram(&signed)?,
     )
-    .await;
-    Ok(sent)
+    .await)
 }
 
 /// The architecture §3 fan-out of `peers`, the most reliable first.
@@ -173,13 +173,13 @@ fn select_fanout<D: GossipDeps>(
 }
 
 /// Send `data` to each of `selected`, one owned task per peer (M9.6), and
-/// wait for them all.
+/// wait for them all. How many peers it was handed off to.
 async fn fan_out<D: GossipDeps>(
     deps: Arc<D>,
     community_id: String,
     selected: Vec<PeerInfo>,
     data: Vec<u8>,
-) {
+) -> usize {
     let mut set = tokio::task::JoinSet::new();
     for peer in selected {
         let deps = Arc::clone(&deps);
@@ -187,17 +187,24 @@ async fn fan_out<D: GossipDeps>(
         let data = data.clone();
         set.spawn(async move { send_to_one_peer(deps, cid, peer, data).await }.in_current_span());
     }
-    while set.join_next().await.is_some() {}
+    let mut handed_off = 0;
+    while let Some(sent) = set.join_next().await {
+        if sent.unwrap_or(false) {
+            handed_off += 1;
+        }
+    }
+    handed_off
 }
 
 /// One peer send + route re-resolve + retry. Records the peer's
-/// reliability on the first attempt's outcome.
+/// reliability on the first attempt's outcome. Whether the data was
+/// handed off to Veilid (by the first send or the retry).
 pub(crate) async fn send_to_one_peer<D: GossipDeps>(
     deps: Arc<D>,
     community_id: String,
     peer: PeerInfo,
     data: Vec<u8>,
-) {
+) -> bool {
     let first = if peer.route_blob.is_empty() {
         // Peer published presence before its route allocation finished
         // (the registry warns "our_route_blob is None" on that path).
@@ -209,7 +216,7 @@ pub(crate) async fn send_to_one_peer<D: GossipDeps>(
 
     if first.is_ok() {
         deps.record_peer_reliability(&community_id, &peer.pseudonym_key, true);
-        return;
+        return true;
     }
 
     deps.record_peer_reliability(&community_id, &peer.pseudonym_key, false);
@@ -259,16 +266,20 @@ pub(crate) async fn send_to_one_peer<D: GossipDeps>(
             peer = %peer.pseudonym_key,
             "no fresh route found in DHT",
         );
-        return;
+        return false;
     };
 
-    if let Err(error) = deps.send_app_message(&fresh_blob, data).await {
-        tracing::warn!(
-            community = %community_id,
-            peer = %peer.pseudonym_key,
-            %error,
-            "re-resolved route still failed",
-        );
+    match deps.send_app_message(&fresh_blob, data).await {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(
+                community = %community_id,
+                peer = %peer.pseudonym_key,
+                %error,
+                "re-resolved route still failed",
+            );
+            false
+        }
     }
 }
 

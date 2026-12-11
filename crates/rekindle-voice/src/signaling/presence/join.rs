@@ -123,6 +123,13 @@ async fn voice_join_apply(
     // x.grp.mem.intro pattern: the introduction carries the member).
     // Without a media route there is nothing to introduce us by; the ack
     // goes out when the route is back and re-announced.
+    // Enqueued under the transport's lock, checked against our leave there
+    // (`VoiceTransport::begin_leave`, defect 100): once we are leaving, a
+    // peer's join gets no ack of ours.
+    let session = transport.lock().await;
+    if session.is_leaving() {
+        return;
+    }
     if let Some(route_blob) = deps.our_media_route_blob() {
         let ack = CommunityEnvelope::control(ControlPayload::VoiceJoinAck {
             channel_id: channel_id.to_string(),
@@ -139,6 +146,7 @@ async fn voice_join_apply(
     } else {
         tracing::warn!(community = %community_id, channel = %channel_id, "voice join ack not sent: no media route");
     }
+    drop(session);
 
     // Mutual-join race: if WE are still unseen (joined moments ago and
     // nobody acked yet), this peer's VoiceJoin is itself evidence the
@@ -208,6 +216,7 @@ pub(in crate::signaling) async fn send_confirmed_if_first(
 }
 
 /// Apply and publish one handshake leg on the same lock as LocalJoined.
+/// Our confirmation is not sent once our leave began.
 pub(super) async fn advance_handshake(
     deps: &dyn VoiceSignalingDeps,
     community_id: &str,
@@ -216,7 +225,13 @@ pub(super) async fn advance_handshake(
     stage: JoinHandshake,
     peer: Option<(String, String)>,
 ) -> bool {
-    let session = transport.lock().await.session_state();
+    // Held across the leg, so a confirmation is never enqueued after our
+    // leave began (`VoiceTransport::begin_leave`, defect 100).
+    let held = transport.lock().await;
+    if stage == JoinHandshake::Connected && held.is_leaving() {
+        return false;
+    }
+    let session = held.session_state();
     session.advance_handshake(stage, |media_ready| {
         if stage == JoinHandshake::Connected {
             let confirmed = CommunityEnvelope::control(ControlPayload::VoiceJoinConfirmed {

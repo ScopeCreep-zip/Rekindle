@@ -394,10 +394,9 @@ pub trait VoiceSessionDeps: MediaKeySource + Send + Sync + 'static {
     /// leave_voice flow to broadcast the right scope.
     fn active_channel_info(&self) -> (String, Option<String>);
 
-    /// Send a community gossip envelope (fire-and-forget). Used by
-    /// the leave_voice / join_community_voice flows to fan out
-    /// VoiceLeave / VoiceJoin. Adapter delegates to
-    /// `services::community::send_to_mesh` (Phase 20 will own).
+    /// Send a community gossip envelope (fire-and-forget, spawned on the
+    /// session's scope). Used by the join flows to fan out `VoiceJoin`;
+    /// the leave awaits [`Self::send_community_envelope_now`] instead.
     fn send_community_envelope(
         &self,
         community_id: &str,
@@ -408,13 +407,24 @@ pub trait VoiceSessionDeps: MediaKeySource + Send + Sync + 'static {
     /// roster and return once the sends are handed to Veilid. Unlike
     /// [`Self::send_community_envelope`] it does not spawn onto the
     /// session scope, so it still delivers while the session is being
-    /// torn down: the `VoiceLeave` of a quit or logout (plan C7.27).
+    /// torn down: the `VoiceLeave` of a quit or logout (plan C7.27). How
+    /// many peers it was handed off to (`0`: none on the roster, or none
+    /// took it).
     async fn send_channel_envelope_now(
         &self,
         community_id: &str,
         channel_id: &str,
         envelope: &rekindle_codec::community::envelope::CommunityEnvelope,
-    );
+    ) -> usize;
+
+    /// [`Self::send_community_envelope`], awaited until handed to Veilid
+    /// instead of spawned: the leave's mesh copy (defect 100). How many
+    /// peers it was handed off to.
+    async fn send_community_envelope_now(
+        &self,
+        community_id: &str,
+        envelope: &rekindle_codec::community::envelope::CommunityEnvelope,
+    ) -> usize;
 
     /// DB analytics: log a voice join / leave event into the
     /// per-owner SQLite analytics table. Best-effort.

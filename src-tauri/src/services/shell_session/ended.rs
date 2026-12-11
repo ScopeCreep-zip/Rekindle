@@ -126,8 +126,14 @@ fn show_login(app: &tauri::AppHandle, signed_out: Option<&str>) {
 /// claim, so peers drop us at once instead of after 180 s of presence
 /// staleness (plan C7.27).
 ///
-/// The steps run in order as one task on their own scope, which the end
-/// waits for up to `LEAVE_ON_END_WAIT`. Past it the step then running is
+/// The calls' ends and the voice leave run at once (defect 100): neither
+/// uses what the other tears down (a call's media stops only when that call
+/// owns the voice engine, and the leave only runs while a community channel
+/// holds it), and in one serial budget a slow leave would starve the calls'
+/// ends, or the reverse. Stopping voice and the presence row follow both.
+/// It all runs as one task on its own scope, which the end waits for up to
+/// `LEAVE_ON_END_WAIT`; the leave bounds its own hand-off inside it
+/// (`rekindle_types::config::VOICE_LEAVE_HANDOFF`). Past it the step then running is
 /// named in the log and the task is stopped: an unsent leave message is
 /// simply not delivered, and the presence write is a record-pool call,
 /// which runs on the pool's own scope and is never aborted (C7.6g).
@@ -149,12 +155,18 @@ async fn leave_calls_and_voice(app: &tauri::AppHandle, state: &Arc<AppState>) {
             .and_then(|engine| engine.community_id.clone());
         let calls =
             services::calls_adapter::CallsAdapter::new(Arc::clone(&state_task), app.clone(), pool);
-        rekindle_calls::signaling::end_all_calls(calls.as_ref(), "signed out").await;
+        let voice = services::voice_runtime::build_voice_session_deps(&app, &state_task).ok();
 
-        *step_task.lock() = "announce voice leave";
-        if let Ok(voice) = services::voice_runtime::build_voice_session_deps(&app, &state_task) {
-            rekindle_voice::session::announce_leave(&voice).await;
-        }
+        *step_task.lock() = "end calls and announce voice leave";
+        at_once(
+            rekindle_calls::signaling::end_all_calls(calls.as_ref(), "signed out"),
+            async {
+                if let Some(voice) = &voice {
+                    rekindle_voice::session::announce_leave(voice).await;
+                }
+            },
+        )
+        .await;
 
         *step_task.lock() = "shut down voice";
         shutdown_voice(&state_task, &VoiceShutdownOpts::FULL).await;
@@ -170,3 +182,16 @@ async fn leave_calls_and_voice(app: &tauri::AppHandle, state: &Arc<AppState>) {
         tracing::info!(step, %stuck, "session end: leaving calls and voice ran past its wait");
     }
 }
+
+/// Run the calls' ends and the voice leave at once: a hung one never holds
+/// the other back (defect 100).
+async fn at_once(
+    calls: impl std::future::Future<Output = ()>,
+    voice: impl std::future::Future<Output = ()>,
+) {
+    tokio::join!(calls, voice);
+}
+
+#[cfg(test)]
+#[path = "ended_tests.rs"]
+mod tests;

@@ -28,10 +28,10 @@ use crate::transport::{VoicePacket, VoiceTransport};
 use crate::{VoiceError, VoiceFrameSender};
 use rekindle_lifecycle::SessionScope;
 
-const COMMUNITY: &str = "community";
-const CHANNEL: &str = "voice";
+pub(super) const COMMUNITY: &str = "community";
+pub(super) const CHANNEL: &str = "voice";
 
-struct NoQueuedKeys;
+pub(super) struct NoQueuedKeys;
 
 #[async_trait]
 impl MediaKeyOutbox for NoQueuedKeys {
@@ -47,13 +47,35 @@ impl MediaKeyOutbox for NoQueuedKeys {
 /// The joiner: one community voice channel, one media route, and the
 /// envelopes it sends to the community mesh.
 #[derive(Default)]
-struct Joiner {
-    keys: ChannelSenderKeyStore,
-    mesh: Mutex<Vec<CommunityEnvelope>>,
+pub(super) struct Joiner {
+    pub(super) keys: ChannelSenderKeyStore,
+    pub(super) mesh: Mutex<Vec<CommunityEnvelope>>,
     /// The leave path's steps, in order.
-    steps: Mutex<Vec<&'static str>>,
+    pub(super) steps: Mutex<Vec<&'static str>>,
     /// The current session's egress scope, as the engine handle holds it.
     egress: Mutex<Option<Arc<SessionScope>>>,
+    /// The current session's transport; a stop ends it and the next
+    /// session gets a new one, as the engine does.
+    pub(super) session: Session,
+    /// The awaited mesh send never returns (a hung first hop).
+    pub(super) mesh_hangs: AtomicBool,
+}
+
+/// The engine's transport slot.
+pub(super) struct Session(Mutex<Arc<tokio::sync::Mutex<VoiceTransport>>>);
+
+impl Default for Session {
+    fn default() -> Self {
+        Self(Mutex::new(Arc::new(tokio::sync::Mutex::new(
+            VoiceTransport::new(CHANNEL.into()),
+        ))))
+    }
+}
+
+impl Session {
+    pub(super) fn current(&self) -> Arc<tokio::sync::Mutex<VoiceTransport>> {
+        Arc::clone(&self.0.lock())
+    }
 }
 
 /// A frame sender that accepts every datagram.
@@ -178,7 +200,7 @@ impl VoiceSessionDeps for Joiner {
         unreachable!("not on the leave path")
     }
     fn current_shared_transport(&self) -> Option<Arc<tokio::sync::Mutex<VoiceTransport>>> {
-        unreachable!("not on the leave path")
+        Some(self.session.current())
     }
     fn current_voice_flags(&self) -> Result<(Arc<AtomicBool>, Arc<AtomicBool>), VoiceError> {
         unreachable!("not on the leave path")
@@ -192,13 +214,27 @@ impl VoiceSessionDeps for Joiner {
     fn send_community_envelope(&self, _: &str, envelope: &CommunityEnvelope) {
         self.mesh.lock().push(envelope.clone());
     }
-    async fn send_channel_envelope_now(&self, _: &str, _: &str, envelope: &CommunityEnvelope) {
+    async fn send_channel_envelope_now(
+        &self,
+        _: &str,
+        _: &str,
+        envelope: &CommunityEnvelope,
+    ) -> usize {
         if matches!(
             envelope.as_control(),
             Some(ControlPayload::VoiceLeave { .. })
         ) {
             self.steps.lock().push("leave sent to the roster");
         }
+        1
+    }
+    async fn send_community_envelope_now(&self, _: &str, envelope: &CommunityEnvelope) -> usize {
+        self.mesh.lock().push(envelope.clone());
+        if self.mesh_hangs.load(std::sync::atomic::Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        self.steps.lock().push("leave sent to the mesh");
+        1
     }
     fn log_voice_membership(&self, _: &str, _: &str, _: bool) {}
     fn our_media_route_blob(&self) -> Option<Vec<u8>> {
@@ -229,7 +265,9 @@ impl VoiceSessionDeps for Joiner {
             },
         }
     }
-    fn stop_devices_and_clear_engine(&self) {}
+    fn stop_devices_and_clear_engine(&self) {
+        *self.session.0.lock() = Session::default().current();
+    }
     async fn end_channel_session(&self, community_id: &str, channel_id: &str) {
         self.steps.lock().push("session ended");
         crate::signaling::end_media_key_session(
@@ -291,13 +329,13 @@ async fn leave_then_rejoin_announces_a_join_the_peer_admits() {
     let mut peer = DedupCache::new(1024);
 
     // First session: the join the peer applies.
-    crate::session::reannounce_voice_route(&joiner);
+    crate::session::reannounce_voice_route(&joiner).await;
     let (first, first_key) = last_join(&joiner);
     assert!(peer_admits(&mut peer, &first));
 
     // Leave, and rejoin 0.45 s later on the same media route.
     crate::session::leave_voice(&joiner).await.expect("leaves");
-    crate::session::reannounce_voice_route(&joiner);
+    crate::session::reannounce_voice_route(&joiner).await;
     let (rejoin, rejoin_key) = last_join(&joiner);
 
     assert_ne!(rejoin_key, first_key, "a rejoin is a new channel session");
@@ -315,9 +353,9 @@ async fn leave_then_rejoin_announces_a_join_the_peer_admits() {
 #[tokio::test]
 async fn leave_right_after_a_rejoin_ends_the_session_before_the_leave() {
     let joiner = Arc::new(Joiner::default());
-    crate::session::reannounce_voice_route(&joiner);
+    crate::session::reannounce_voice_route(&joiner).await;
     crate::session::leave_voice(&joiner).await.expect("leaves");
-    crate::session::reannounce_voice_route(&joiner);
+    crate::session::reannounce_voice_route(&joiner).await;
     joiner.steps.lock().clear();
 
     crate::session::leave_voice(&joiner).await.expect("leaves");

@@ -86,6 +86,9 @@ pub struct VoiceTransport {
     media: Arc<MediaRoster>,
     /// Scope the per-peer egress drivers run in; set by `init`.
     scope: Option<Arc<rekindle_lifecycle::SessionScope>>,
+    /// Our leave of this session has begun ([`Self::begin_leave`]): from
+    /// then on nothing of ours announces a join (defect 100).
+    leaving: bool,
 }
 
 /// Whether a per-peer send error is a Veilid `NoConnection`.
@@ -127,7 +130,27 @@ impl VoiceTransport {
             session_state: Arc::default(),
             media: Arc::default(),
             scope: None,
+            leaving: false,
         }
+    }
+
+    /// Our leave of this session begins: every join or ack we would send
+    /// for it is refused from now on ([`Self::is_leaving`]). It is set
+    /// under this transport's lock before the leave is enqueued, and each
+    /// announcer checks it under the same lock while it enqueues, so no
+    /// join of ours is enqueued after our leave. Order on the wire is by
+    /// enqueue only: a join enqueued earlier may still be handed off after
+    /// the leave (its mesh copy is a spawned fan-out, the leave's is
+    /// awaited), and the receiver's ordering rule closes that (defect 82).
+    /// A rejoin is a new session with a new transport.
+    pub fn begin_leave(&mut self) {
+        self.leaving = true;
+    }
+
+    /// Whether our leave of this session has begun ([`Self::begin_leave`]).
+    #[must_use]
+    pub fn is_leaving(&self) -> bool {
+        self.leaving
     }
 
     /// Handshake and media readiness, independent of the async transport lock.
