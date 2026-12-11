@@ -153,6 +153,14 @@ pub enum RatchetError {
     /// (defect 83).
     #[error("deferred: the message's admission is not held yet")]
     Deferred,
+    /// A PreKeyInit whose first message its [`Admit`] judged stale
+    /// ([`Verdict::Consume`]): rolled back as a deferral is, so no session
+    /// exists, no prekey is used and nothing is recorded, but the copy is
+    /// answered as received, so the sender's row settles (defect 83: a key
+    /// of an admission our roster ended must not open a session the
+    /// member's new admission is then refused over).
+    #[error("consumed unopened: the message's admission ended")]
+    Stale,
     /// A `SessionResetAccept` init from a peer we asked no reset of (B11;
     /// plan audit D-4): refused before any prekey is looked up.
     #[error("refused a session reset we did not request")]
@@ -290,17 +298,37 @@ pub async fn encrypt_record_and_log_outbound(
     .await
 }
 
-/// Whether a decrypted plaintext may be applied now. It is judged inside
-/// the step's transaction, before anything is stored, so a deferred
-/// message leaves the session and the prekeys as they were (defect 83: a
-/// group accept speaking for an admission our roster does not show yet).
-pub type Admit = Box<dyn Fn(&[u8]) -> bool + Send>;
+/// What an [`Admit`] makes of a decrypted plaintext (defect 83).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Applied now.
+    Admit,
+    /// Not yet (a group accept speaking for an admission our roster does
+    /// not show): nothing is stored, and the copy is answered later.
+    Defer,
+    /// Stale (a group accept of an admission our roster ended): consumed.
+    /// A PreKeyInit so judged is rolled back as a deferral is
+    /// ([`RatchetError::Stale`]); a ratchet message over a session that
+    /// already exists is applied, and its handler consumes it.
+    Consume,
+}
 
-/// [`RatchetError::Deferred`] when `admit` judges `plaintext` not
-/// admissible yet.
-pub(super) fn admitted(admit: Option<&Admit>, plaintext: &[u8]) -> Result<(), RatchetError> {
-    match admit {
-        Some(admit) if !admit(plaintext) => Err(RatchetError::Deferred),
+/// Whether a decrypted plaintext may be applied now. It is judged inside
+/// the step's transaction, before anything is stored, so a deferred or
+/// consumed init leaves the session and the prekeys as they were.
+pub type Admit = Box<dyn Fn(&[u8]) -> Verdict + Send>;
+
+/// How `admit` judges `plaintext`: [`RatchetError::Deferred`] for one not
+/// admissible yet, and, when the step would open a session (`opens`, a
+/// PreKeyInit), [`RatchetError::Stale`] for one it consumes.
+pub(super) fn admitted(
+    admit: Option<&Admit>,
+    plaintext: &[u8],
+    opens: bool,
+) -> Result<(), RatchetError> {
+    match admit.map(|admit| admit(plaintext)) {
+        Some(Verdict::Defer) => Err(RatchetError::Deferred),
+        Some(Verdict::Consume) if opens => Err(RatchetError::Stale),
         _ => Ok(()),
     }
 }
@@ -326,7 +354,7 @@ pub async fn decrypt_and_record_inbound(
         let record = load(conn, &owner, &peer)?;
         let (next, plaintext) =
             record.decrypt(&message, &ad_extra, local.now_ms, local.rng.as_ref())?;
-        admitted(admit.as_ref(), &plaintext)?;
+        admitted(admit.as_ref(), &plaintext, false)?;
         store(conn, &owner, &peer, &next, local.now_ms)?;
         let mut inbound = record_inbound(conn, &local, &peer, &message, type_id, plaintext)?;
         inbound.ended_session = ended(&record, &next);

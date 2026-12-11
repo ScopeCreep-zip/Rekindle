@@ -7,6 +7,8 @@ use rekindle_codec::capnp_codec::direct::{
     ContentHint, DirectBody, DmContent, GroupDmAccept, GroupDmLeave,
 };
 
+use rekindle_db::ratchet::Verdict;
+
 use super::{admits, HeldAdmission};
 
 const HELD: [u8; 16] = [1; 16];
@@ -41,20 +43,34 @@ fn only_a_held_groups_key_frame_at_another_generation_is_deferred() {
         current: OURS,
         ended: vec![[5; 16]],
     }];
-    assert!(
+    assert_eq!(
         admits(&held, &key_frame(HELD, OURS)),
+        Verdict::Admit,
         "the generation we hold"
     );
-    assert!(
-        !admits(&held, &key_frame(HELD, [8; 16])),
+    assert_eq!(
+        admits(&held, &key_frame(HELD, [8; 16])),
+        Verdict::Defer,
         "an admission our roster does not show yet"
     );
-    assert!(
+    assert_eq!(
+        admits(&held, &key_frame(HELD, [5; 16])),
+        Verdict::Consume,
+        "an admission the roster ended: consumed, never opened or deferred"
+    );
+    assert_eq!(
+        admits(&held, &key_frame(HELD, [0; 16])),
+        Verdict::Consume,
+        "the first admission's, while the roster shows a later one"
+    );
+    assert_eq!(
         admits(&held, &key_frame([9; 16], [8; 16])),
+        Verdict::Admit,
         "a group we do not hold: judged as before (Q1)"
     );
-    assert!(
+    assert_eq!(
         admits(&[], &key_frame(HELD, [8; 16])),
+        Verdict::Admit,
         "we hold no group of theirs"
     );
     let leave = plaintext(&DirectBody::GroupDmLeave(GroupDmLeave {
@@ -62,6 +78,6 @@ fn only_a_held_groups_key_frame_at_another_generation_is_deferred() {
         epoch: 1,
         membership_generation: [8; 16],
     }));
-    assert!(admits(&held, &leave), "not a key frame");
-    assert!(admits(&held, b"not content"), "not content");
+    assert_eq!(admits(&held, &leave), Verdict::Admit, "not a key frame");
+    assert_eq!(admits(&held, b"not content"), Verdict::Admit, "not content");
 }

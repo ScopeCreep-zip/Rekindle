@@ -33,6 +33,13 @@ pub(super) fn recorded(
                 "a group key frame for an admission we do not hold yet; answered later");
             return Err(Dropped::NotYet);
         }
+        Err(RatchetError::Stale) => {
+            tracing::debug!(
+                ?type_id,
+                "a group key frame of an ended admission; consumed unopened"
+            );
+            return Err(Dropped::Stale);
+        }
         Err(e) => {
             tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: ratchet step failed");
             return Err(ratchet_dropped(&e));

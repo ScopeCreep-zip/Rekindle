@@ -171,6 +171,7 @@ fn by_message(host: &dyn FriendHost, dropped: Dropped, digest: &[u8; 32]) {
         | Dropped::InFlight
         | Dropped::Refused
         | Dropped::NotYet
+        | Dropped::Stale
         | Dropped::Failed => {}
     }
 }
@@ -359,7 +360,8 @@ pub async fn receive_call(host: &dyn FriendHost, datagram: &[u8], route: Option<
             re_sent(host, &from, copy, route).await;
             return Called::Answered(Vec::new());
         }
-        Err(Dropped::Blocked) => return Called::Answered(Vec::new()),
+        // Consumed unopened: the receipt settles the sender's row.
+        Err(Dropped::Blocked | Dropped::Stale) => return Called::Answered(Vec::new()),
         Err(Dropped::Refused) => return Called::Answered(NAK.to_vec()),
         // Not judged, or refused only until the accept of our request
         // lands (finding GDI1): the caller attempts it again.

@@ -99,6 +99,12 @@ pub enum Dropped {
     /// sender's receipted row is attempted again after the accept lands;
     /// a chain entry stays pending.
     NotYet,
+    /// A PreKeyInit carrying a group key of an admission our roster ended
+    /// (defect 83, [`rekindle_db::ratchet::RatchetError::Stale`]): rolled
+    /// back, so no session exists, but answered as received, as a
+    /// duplicate is: a call gets the receipt, so the sender's row settles,
+    /// and a chain entry is passed. It is never stored or applied.
+    Stale,
     /// Not judged: an internal error of ours (no unlocked identity, our
     /// database, the block-list or friendship read, or framing our reply
     /// failed). Not a refusal: a call is answered [`super::RETRY_LATER`],

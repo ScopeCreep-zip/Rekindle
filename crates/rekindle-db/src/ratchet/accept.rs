@@ -7,7 +7,7 @@ use rusqlite::Connection;
 
 use super::{
     admitted, ended, in_transaction, load, record_inbound, store, Accepted, Admit, LocalParty,
-    PeerAddress, RatchetError,
+    PeerAddress, RatchetError, Verdict,
 };
 use crate::prekeys;
 use crate::repo::{identity_text, signal_identities};
@@ -57,11 +57,12 @@ pub enum Reinitiation {
 ///   [`RatchetError::ReplayedLastResortInit`] (B9), dropped silently. It is
 ///   judged after the first message decrypts, so an unauthenticated init
 ///   cannot probe the replay set;
-/// - a message `admit` defers is [`RatchetError::Deferred`]. Over an
-///   established session the init's first message is decrypted from the
-///   prekeys it names without consuming them, only to ask `admit`: a
-///   deferred one is [`RatchetError::Deferred`], any other is still
-///   [`RatchetError::EstablishedSession`].
+/// - a message `admit` defers is [`RatchetError::Deferred`], and one it
+///   consumes is [`RatchetError::Stale`]: either way nothing is stored, no
+///   prekey is used and nothing is recorded. Over an established session
+///   the init's first message is decrypted from the prekeys it names
+///   without consuming them, only to ask `admit`: any message it neither
+///   defers nor consumes is still [`RatchetError::EstablishedSession`].
 pub async fn accept_init(
     db: &Db,
     local: &LocalParty,
@@ -85,7 +86,7 @@ pub async fn accept_init(
         if record.has_base_key(&init.base_key) {
             let (next, plaintext) =
                 record.receive_known_init(&init, &ad_extra, local.now_ms, local.rng.as_ref())?;
-            admitted(admit.as_ref(), &plaintext)?;
+            admitted(admit.as_ref(), &plaintext, true)?;
             store(conn, &owner, &peer, &next, local.now_ms)?;
             let mut inbound =
                 record_inbound(conn, &local, &peer, &init.message, type_id, plaintext)?;
@@ -127,7 +128,7 @@ pub async fn accept_init(
         } else {
             record.insert_from_init(&init, &keys, &ad_extra, local.now_ms, local.rng.as_ref())
         }?;
-        admitted(admit.as_ref(), &plaintext)?;
+        admitted(admit.as_ref(), &plaintext, true)?;
         if prekeys::is_last_resort_only(&init) && prekeys::lr_init_seen(conn, &owner, &init)? {
             return Err(RatchetError::ReplayedLastResortInit);
         }
@@ -147,9 +148,9 @@ pub async fn accept_init(
     .await
 }
 
-/// Why an init over our established session is refused: deferred when
-/// `admit` defers its first message (decrypted from the prekeys it names,
-/// nothing consumed or stored), else ruling Q1's
+/// Why an init over our established session is refused: deferred or
+/// consumed unopened when `admit` so judges its first message (decrypted
+/// from the prekeys it names, nothing consumed or stored), else ruling Q1's
 /// [`RatchetError::EstablishedSession`], as it is with no `admit` or when
 /// the message does not open.
 fn refused_over_established(
@@ -168,8 +169,12 @@ fn refused_over_established(
     };
     let keys = secrets.keys(&local.identity);
     match record.insert_from_init(init, &keys, ad_extra, local.now_ms, local.rng.as_ref()) {
-        Ok((_, plaintext)) if !admit(&plaintext) => RatchetError::Deferred,
-        _ => RatchetError::EstablishedSession,
+        Ok((_, plaintext)) => match admit(&plaintext) {
+            Verdict::Defer => RatchetError::Deferred,
+            Verdict::Consume => RatchetError::Stale,
+            Verdict::Admit => RatchetError::EstablishedSession,
+        },
+        Err(_) => RatchetError::EstablishedSession,
     }
 }
 

@@ -7,7 +7,7 @@
 //! presence and profile kinds are never admitted here.
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmContent, DmTypeId, GroupId};
-use rekindle_db::ratchet::Admit;
+use rekindle_db::ratchet::{Admit, Verdict};
 use rekindle_dm::admission::{is_group_kind, GroupFrame};
 use rekindle_dm::{AcceptedGroup, Admission};
 
@@ -142,30 +142,36 @@ struct HeldAdmission {
     ended: Vec<[u8; 16]>,
 }
 
-/// The gate's judgement of a key frame's `plaintext` against `held`:
-/// deferred (`false`) only for a `GroupDmAccept` naming a group we hold at
-/// a generation our roster never showed for its sender
-/// ([`rekindle_dm::KeyAdmission::NotYet`]). One of an ended admission is
-/// admitted, to be consumed as stale (`on_member_key`), never deferred. A
-/// group we do not hold, or anything that is no key frame, is admitted
+/// The gate's judgement of a key frame's `plaintext` against `held`, for
+/// a `GroupDmAccept` naming a group we hold:
+/// - at the generation our roster shows for its sender: admitted;
+/// - at one our roster ended: consumed ([`Verdict::Consume`]). Carried by
+///   a PreKeyInit it is rolled back unopened and answered as received; over
+///   a session that exists, `on_member_key` consumes it as stale. Never
+///   deferred, so a friend's chain is never pinned behind it;
+/// - at one never seen: deferred, until its grow reaches us.
+///
+/// A group we do not hold, or anything that is no key frame, is admitted
 /// here and judged as before: over an established session it is still
 /// refused (ruling Q1). A sender on none of our rosters never reaches the
 /// gate: admission refuses their frame before any prekey is looked up.
-fn admits(held: &[HeldAdmission], plaintext: &[u8]) -> bool {
+fn admits(held: &[HeldAdmission], plaintext: &[u8]) -> Verdict {
     let Ok(content) = DmContent::decode(plaintext) else {
-        return true;
+        return Verdict::Admit;
     };
     let Ok(DirectBody::GroupDmAccept(frame)) =
         DirectBody::decode(DmTypeId::GroupDmAccept, &content.payload)
     else {
-        return true;
+        return Verdict::Admit;
     };
-    held.iter()
-        .find(|h| h.group_id == frame.group_id)
-        .is_none_or(|h| {
-            rekindle_dm::key_admission(h.current, &h.ended, frame.membership_generation)
-                != rekindle_dm::KeyAdmission::NotYet
-        })
+    let Some(h) = held.iter().find(|h| h.group_id == frame.group_id) else {
+        return Verdict::Admit;
+    };
+    match rekindle_dm::key_admission(h.current, &h.ended, frame.membership_generation) {
+        rekindle_dm::KeyAdmission::Current => Verdict::Admit,
+        rekindle_dm::KeyAdmission::Ended => Verdict::Consume,
+        rekindle_dm::KeyAdmission::NotYet => Verdict::Defer,
+    }
 }
 
 /// The groups could not be read: a frame the gate needs is not judged.
