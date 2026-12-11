@@ -23,6 +23,8 @@ struct Host {
     events: Mutex<Vec<GroupDmEvent>>,
     /// Each `end_previous_admission` call: the group and the members.
     ended: Mutex<Vec<(GroupId, Vec<String>, AdmissionChanged)>>,
+    /// The signer each `end_previous_admission` call named, in order.
+    signers: Mutex<Vec<String>>,
 }
 
 /// The creator's minted rendezvous record (decision 67 item 3).
@@ -72,6 +74,7 @@ impl Host {
             rendezvous: Mutex::default(),
             events: Mutex::default(),
             ended: Mutex::default(),
+            signers: Mutex::default(),
         }
     }
     fn id(&self) -> String {
@@ -190,7 +193,7 @@ impl GroupDmDeps for Host {
     async fn end_previous_admission(
         &self,
         group_id: &GroupId,
-        _creator: &str,
+        creator: &str,
         members: &[String],
         whose: AdmissionChanged,
     ) {
@@ -203,6 +206,7 @@ impl GroupDmDeps for Host {
             );
         }
         self.ended.lock().push((*group_id, members.to_vec(), whose));
+        self.signers.lock().push(creator.to_owned());
     }
 }
 

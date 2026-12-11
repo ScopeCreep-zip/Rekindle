@@ -228,6 +228,8 @@ async fn a_member_held_at_an_older_generation_is_re_admitted_and_its_state_ended
     let (ann, bea, cy, gid) = three().await;
     bea.ended.lock().clear();
     cy.ended.lock().clear();
+    bea.signers.lock().clear();
+    cy.signers.lock().clear();
     let left = leave(&cy, &gid).await.expect("leave");
     on_member_left(&ann, &cy.id(), &left.frame)
         .await
@@ -246,6 +248,9 @@ async fn a_member_held_at_an_older_generation_is_re_admitted_and_its_state_ended
         *bea.ended.lock(),
         vec![(gid, vec![cy.id()], AdmissionChanged::Theirs)]
     );
+    // Only a roster the group's creator signed names whose queued
+    // departures it ends (review of #124, finding 4).
+    assert_eq!(*bea.signers.lock(), vec![ann.id()], "the grow's signer");
     assert!(!out.to.contains(&cy.id()), "not over the ended state");
     assert!(
         bea.latest_sender_key(&gid, &cy.id())
@@ -266,6 +271,7 @@ async fn a_member_held_at_an_older_generation_is_re_admitted_and_its_state_ended
     let ended = cy.ended.lock().clone();
     assert_eq!(ended.len(), 1);
     assert_eq!(ended[0].2, AdmissionChanged::Ours);
+    assert_eq!(*cy.signers.lock(), vec![ann.id()], "the invite's signer");
     let mut others = ended[0].1.clone();
     others.sort();
     let mut want = vec![ann.id(), bea.id()];

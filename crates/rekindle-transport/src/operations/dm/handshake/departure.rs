@@ -284,3 +284,7 @@ pub(crate) fn departs_from(
         _ => false,
     }
 }
+
+#[cfg(test)]
+#[path = "departure_tests.rs"]
+mod tests;
