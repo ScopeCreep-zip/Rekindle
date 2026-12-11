@@ -49,7 +49,7 @@ fn encrypt(record: &mut SessionRecord, plaintext: &[u8]) -> Outgoing {
 /// `from`'s initiation toward `to` whose base key is above (`above`) or
 /// below `base`: crossing initiations are placed by their base keys.
 fn crossing(from: &BobKeys, to: &BobKeys, base: &[u8; 32], above: bool) -> PreKeyInit {
-    (100..)
+    (100..400)
         .map(|seed| {
             initiate(
                 from,
@@ -60,7 +60,7 @@ fn crossing(from: &BobKeys, to: &BobKeys, base: &[u8; 32], above: bool) -> PreKe
             .1
         })
         .find(|init| (init.base_key > *base) == above)
-        .unwrap()
+        .expect("a crossing either way within 300 seeds")
 }
 
 /// Bea's first contact X is pending when Cat's initiation D crosses it
