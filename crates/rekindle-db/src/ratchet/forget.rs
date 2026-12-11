@@ -7,7 +7,7 @@ use rusqlite::{params, Connection};
 use rekindle_crypto::signal::SessionRecord;
 
 use super::{in_transaction, load, store, LocalParty, PeerAddress, RatchetError};
-use crate::repo::identity_text;
+use crate::repo::{group_dm_peers, identity_text};
 use crate::Db;
 
 /// End every session with `peer`: a pairwise session with a former group
@@ -57,16 +57,7 @@ pub async fn forget_unshared(
     lists_peer: Box<dyn Fn(&[u8]) -> bool + Send>,
 ) -> Result<bool, RatchetError> {
     in_transaction(db, move |conn| {
-        let shared: bool = conn.query_row(
-            "SELECT NOT EXISTS (SELECT 1 FROM group_dm_peers WHERE owner_key = ?1 AND peer = ?2) \
-             OR EXISTS (SELECT 1 FROM friends WHERE owner_key = ?1 AND public_key = ?2) \
-             OR EXISTS (SELECT 1 FROM group_dms g, json_each(g.roster) m \
-                        WHERE g.owner_key = ?1 AND json_extract(m.value, '$.identity') = ?2) \
-             OR EXISTS (SELECT 1 FROM outbox WHERE owner_key = ?1 AND stream = ?3)",
-            params![owner, peer, format!("friend_handshake:{peer}")],
-            |row| row.get(0),
-        )?;
-        if shared || invited(conn, &owner, lists_peer.as_ref())? {
+        if group_dm_peers::still_shared(conn, &owner, &peer, lists_peer.as_ref())? {
             return Ok(false);
         }
         crate::erase::delete(
@@ -74,29 +65,10 @@ pub async fn forget_unshared(
             "DELETE FROM ratchet_sessions WHERE owner_key = ?1 AND peer_identity = ?2",
             params![owner, peer],
         )?;
-        conn.execute(
-            "DELETE FROM group_dm_peers WHERE owner_key = ?1 AND peer = ?2",
-            params![owner, peer],
-        )?;
+        group_dm_peers::unmark(conn, &owner, &peer)?;
         Ok(true)
     })
     .await
-}
-
-/// Whether a held invite names the peer, as `lists_peer` reads its body.
-fn invited(
-    conn: &Connection,
-    owner: &str,
-    lists_peer: &(dyn Fn(&[u8]) -> bool + Send),
-) -> Result<bool, RatchetError> {
-    let mut stmt = conn.prepare("SELECT invite FROM group_dm_invites WHERE owner_key = ?1")?;
-    let mut rows = stmt.query(params![owner])?;
-    while let Some(row) = rows.next()? {
-        if lists_peer(&row.get::<_, Vec<u8>>(0)?) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// End the session with `peer` that the PreKeyInit with `base_key` opened,
