@@ -141,10 +141,13 @@ mod tests {
 {"id":"osc:lat/io.nop?ring=coop","value":634.0}
 {"id":"osc:lat/sync.wake","value":0.0}
 "#;
-        let floors = parse_jsonl_floors(content);
-        assert_eq!(floors.len(), 2); // sync.wake excluded (value=0)
-        assert_eq!(floors["osc:bw/mem.copy?size=64k"], 1524.5);
-        assert_eq!(floors["osc:lat/io.nop?ring=coop"], 634.0);
+        // Every floor read, each the value its line states; sync.wake,
+        // whose value is 0, is no floor.
+        let read = BTreeMap::from([
+            ("osc:bw/mem.copy?size=64k".to_owned(), 1524.5),
+            ("osc:lat/io.nop?ring=coop".to_owned(), 634.0),
+        ]);
+        assert_eq!(parse_jsonl_floors(content), read);
     }
 
     #[test]
