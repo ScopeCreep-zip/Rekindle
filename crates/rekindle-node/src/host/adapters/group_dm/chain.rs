@@ -6,7 +6,7 @@
 //! for a 1:1 chain) before the key leaves us.
 
 use rekindle_transport::operations::dm::stream::ParticipantWriter;
-use rekindle_transport::operations::friend::{FriendError, FriendHost};
+use rekindle_transport::operations::friend::{FriendError, FriendHost, ParticipantGate};
 use rekindle_vault::typed::owner_keys::{self, OwnerEntry};
 
 use crate::host::adapters::friends::HostFriends;
@@ -34,22 +34,39 @@ pub(crate) fn held(
     }))
 }
 
-/// Our group chain for `group_id` (32 hex), made when none is saved.
+/// Our group chain for `group_id` (32 hex), made when none is saved; with
+/// `of_held_group`, only for a group we hold, read under the gate a leave
+/// commits under (defect 53).
 ///
 /// # Errors
-/// Locked, the network not ready, or the vault.
+/// Locked, the network not ready, the vault, or (`of_held_group`) the
+/// group is not held.
 pub(crate) async fn writer(
     host: &HostFriends,
-    group_id: &str,
+    gate: &ParticipantGate,
+    of_held_group: bool,
 ) -> Result<ParticipantWriter, FriendError> {
-    let gate = host.stores().participant_gate(group_id);
-    let _one = gate.lock().await;
+    let group_id = gate.peer();
     if let Some(entry) = saved(host, group_id)? {
         return Ok(ParticipantWriter {
             record_key: entry.record_key,
             writer: entry.keypair,
             created: false,
         });
+    }
+    if of_held_group {
+        let id = rekindle_transport::operations::group_dm::parse_group_id(group_id)?;
+        let held = host
+            .group_dm()?
+            .group(&id)
+            .await
+            .map_err(|_| FriendError::Failed("group not read".into()))?
+            .is_some();
+        if !held {
+            return Err(FriendError::NotFound(
+                "not a held group: no group chain is made".into(),
+            ));
+        }
     }
     let pool = host
         .node()?

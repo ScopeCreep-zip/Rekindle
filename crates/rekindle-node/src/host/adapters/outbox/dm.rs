@@ -139,6 +139,7 @@ async fn publish_states(
     stop: CancellationToken,
 ) {
     forget_removed(&friends).await;
+    friends.sweep_participant_writers().await;
     loop {
         // Biased, stop first: a lock beside a queued change publishes
         // nothing more (the rows hold the states).
@@ -465,11 +466,13 @@ impl DmOutbox for DmStream {
         client_id: String,
         payload: Vec<u8>,
         list: rekindle_db::repo::outbox::ListWrite,
-    ) -> Result<Vec<rekindle_db::repo::outbox::Row>, FriendError> {
+    ) -> Result<Option<Vec<rekindle_db::repo::outbox::Row>>, FriendError> {
         let row = self.0.new_row(handshake_entry(to, client_id, payload));
         let failed_rows =
             (self.0.deps().mark_removing(to, row, list).await).map_err(|e| failed(&e))?;
-        self.0.wake();
+        if failed_rows.is_some() {
+            self.0.wake();
+        }
         Ok(failed_rows)
     }
 

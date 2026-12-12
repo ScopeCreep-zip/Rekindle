@@ -172,8 +172,7 @@ impl HostGovernance {
 
     /// The inviter's current route from its `M`/6 (forced: it changes when
     /// the inviter comes back); `None` while it holds none or it does not
-    /// verify. The read's seq goes to the transport's dead-route rule (plan
-    /// RV1g B3, RH1r-c S2/S3).
+    /// verify.
     pub(crate) async fn inviter_route(
         &self,
         community: &str,

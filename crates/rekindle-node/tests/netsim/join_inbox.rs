@@ -146,6 +146,31 @@ async fn join_inbox_route_dead() {
     assert!(holds_key(&community, 1).await);
 }
 
+/// The joiner's bootstrap call is lost (calls to the inviter stall past
+/// their deadline) while its announce reaches the inviter by gossip: the
+/// inviter merges the join, the invite's one use is spent and its inbox
+/// retires before the joiner's locator lands. The merge queues the key
+/// (plan E3.2 D16, RV2d), so the joiner holds it.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_joiner_merged_by_gossip_gets_its_key_when_the_bootstrap_call_is_lost() {
+    let mut community = Community::create(4, 7937).await;
+    let link = community.invite().await;
+    community.sim.quiesce().await;
+    community.sim.fault(Fault::CallStalls {
+        node: community.nodes[0].index,
+        stall: Some(Duration::from_hours(24)),
+    });
+    join(&community, 1, link).await;
+    assert!(
+        contains(&community, &community.pseudonym(1).await).await,
+        "the inviter merges the join"
+    );
+    assert!(
+        holds_key(&community, 1).await,
+        "the key reaches a joiner the inviter merged by gossip"
+    );
+}
+
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn join_inbox_concurrent() {
     let mut community = Community::create(6, 7932).await;

@@ -24,7 +24,6 @@ use crate::operations::dm::stream as dm_stream;
 use crate::operations::dm::{
     client_id_text, hint_for, mint_client_id, parse_client_id, send_to_peer,
 };
-use crate::operations::friend::inbox::records;
 use crate::operations::friend::{state, FriendError, FriendHost};
 
 /// The outbox stream of a group (`group_dm:<group_id>`), also the
@@ -83,6 +82,23 @@ pub fn parse_inner(plain: &[u8]) -> Result<GroupContentInner, String> {
     })
 }
 
+/// The reason a row to a group we no longer hold settles with.
+const LEFT_GROUP: &str = "You left this group";
+
+/// `Superseded` for each of `n` rows when the group read says we no longer
+/// hold it (we left; our leave also failed the rows it found, defect 57):
+/// such a row can never be sent, and it leaves its stream instead of
+/// wedging it, so a post after we are added again goes on. Only the read's
+/// `None` proves that; a failed read is `None` here and the attempt goes on
+/// to its own outcome.
+async fn left_group(host: &dyn FriendHost, id: &GroupId, n: usize) -> Option<Vec<Attempt>> {
+    let deps = host.group_dm().ok()?;
+    match deps.group(id).await {
+        Ok(None) => Some(vec![Attempt::Superseded(LEFT_GROUP.to_string()); n]),
+        Ok(Some(_)) | Err(_) => None,
+    }
+}
+
 pub(super) async fn held(host: &dyn FriendHost, id: &GroupId) -> Result<GroupState, FriendError> {
     let deps = host.group_dm()?;
     deps.group(id)
@@ -107,6 +123,10 @@ pub async fn send(
     body: &str,
     reply_to: Option<&str>,
 ) -> Result<String, FriendError> {
+    // The group's gate across the membership check and the enqueue (I6,
+    // finding 4 of the fourth #113 review): a leave takes the same gate
+    // and fails the rows queued before it, so no post is queued after it.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
     held(host, &parse_group_id(group_id)?).await?;
     let reply_to = reply_to.map(parse_client_id).transpose()?;
     let owner = state::owner(host)?;
@@ -135,6 +155,7 @@ pub async fn send(
         expire_seconds,
     };
     host.outbox()?.enqueue_group(group_id, dm).await?;
+    drop(gate);
     if expire_seconds > 0 {
         crate::operations::dm::disappearing::wake(host);
     }
@@ -197,6 +218,9 @@ pub async fn attempt(
                 .collect()
         }
     };
+    if let Some(left) = left_group(host, &id, rows.len()).await {
+        return left;
+    }
     let mut outcomes: Vec<Option<Attempt>> = Vec::with_capacity(rows.len());
     let (mut slots, mut frames, mut sealed) = (Vec::new(), Vec::new(), Vec::new());
     for row in rows {
@@ -241,6 +265,9 @@ pub async fn append_frames(
         Ok(id) => id,
         Err(e) => return vec![Attempt::Wedged(e.to_string())],
     };
+    if let Some(left) = left_group(host, &id, frames.len()).await {
+        return left;
+    }
     let (landed, appended) = append(host, &id, group_id, frames).await;
     dm_outbox::landing(frames.len(), landed, appended)
 }
@@ -296,11 +323,20 @@ async fn append_runs(
     landed: &mut usize,
 ) -> Result<(), FriendError> {
     let group = held(host, id).await?;
-    let ours = host.group_chain_writer(group_id).await?;
+    let ours = {
+        let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
+        host.group_chain_writer(&gate, true).await?
+    };
     if ours.created {
         announce(host, &group, &ours.record_key).await?;
     }
-    let port = records(host)?;
+    // Each write gated to this group and this chain (defect 53): a leave
+    // waits for one write at most and refuses every later one.
+    let port = crate::operations::friend::gated(
+        host,
+        crate::operations::friend::WrittenChain::Group(group_id.to_string()),
+        &ours.record_key,
+    )?;
     let stream = stream_name(group_id);
     dm_stream::append_noted(host, port.as_ref(), &ours, &stream, frames, landed).await?;
     super::retire::retire(host, group_id, &ours, port.as_ref()).await;

@@ -37,21 +37,6 @@ fn decode(payload: &[u8]) -> Option<([u8; 32], &str)> {
     (!record.is_empty()).then_some((hash, record))
 }
 
-/// The inviter's route read for an attempt, when it may be called: none
-/// read, or a blob the transport knows dead (plan RV1g B3: Veilid's
-/// `RouteChange`, until a newer `M`/6, a probe's answer or the failure
-/// cache's expiry), defers the row without a call.
-fn callable(
-    read: Option<Vec<u8>>,
-    dead: impl FnOnce(&[u8]) -> bool,
-) -> Result<Vec<u8>, AttemptOutcome> {
-    match read {
-        Some(route) if dead(&route) => Err(AttemptOutcome::Deferred),
-        Some(route) => Ok(route),
-        None => Err(AttemptOutcome::Deferred),
-    }
-}
-
 /// Say an attempt that did not land (diag RC3, the AB1 `route_trace`
 /// pattern): at info, so a real-app log shows the row draining; the
 /// community id and the attempt number only, no name or content.
@@ -93,17 +78,9 @@ impl StreamSender for BootstrapSender {
         if governance.join_confirmed(community).await {
             return AttemptOutcome::Receipted;
         }
-        let reason = if read.is_some() {
-            "the inviter's route is known dead"
-        } else {
-            "the inviter's route was not read"
-        };
-        let route = match callable(read, |blob| governance.route_declared_dead(blob)) {
-            Ok(route) => route,
-            Err(outcome) => {
-                not_landed(community, row, reason);
-                return outcome;
-            }
+        let Some(route) = read else {
+            not_landed(community, row, "the inviter's route was not read");
+            return AttemptOutcome::Deferred;
         };
         if !governance.holds_community(community) {
             return AttemptOutcome::Superseded(LEFT.to_owned());

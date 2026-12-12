@@ -231,9 +231,10 @@ pnpm test:app:cross
 
 On each run Alice's agent sends Bob's agent the values from
 `[cross-baton] <name>=<value>` for `alice-friend-code` and
-`community-invite`. Bob's agent writes just the value to a temporary
-file in its local `$REKINDLE_CROSS_BATONS` directory and renames it
-to `<name>` when complete. Use a fresh directory on each machine
+`community-invite`, and Bob's agent sends Alice's agent the value for
+`bob-friend-code`. The receiving agent writes just the value to a
+temporary file in its local `$REKINDLE_CROSS_BATONS` directory and
+renames it to `<name>` when complete. Use a fresh directory on each machine
 for each run. A missing baton fails after 10 minutes by default
 (`REKINDLE_CROSS_BATON_TIMEOUT_MS` overrides the wait). The apps
 coordinate live actions via `cross-step` DMs after the friend
@@ -262,6 +263,11 @@ Mac half also starts a headless peer, Cara (`rekindled` driven by the
 `rekindle` CLI, as in `fleet.ts`), and Alice, Bob and Cara each see the
 others' posts. Cara then leaves and rejoins. Bob and Cara exchange
 messages without a friendship between them.
+Then Alice removes Bob through the confirm and each side's Friends list
+drops the other (`removal-committed` and `removal-seen` marks). Bob
+publishes a fresh code as `bob-friend-code`, Alice adds him again by it,
+and a DM goes each way and is delivered. The step records whether the
+chat from before the removal stayed open and what history it shows.
 
 For the separate calls run, set the same roles and fresh directories,
 then run `pnpm exec wdio run e2e/app/wdio.cross-devices.conf.ts` on both

@@ -115,7 +115,7 @@ impl HostOutbox {
         peer: &str,
         unfriended: NewOutboxRow,
         list: repo::ListWrite,
-    ) -> Result<Vec<repo::Row>, OutboxError> {
+    ) -> Result<Option<Vec<repo::Row>>, OutboxError> {
         let (db, owner) = self.db()?;
         let peer = peer.to_owned();
         db.call(move |conn| {
@@ -129,7 +129,7 @@ impl HostOutbox {
                 deadline: unfriended.deadline,
                 depends_on: None,
             };
-            rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
+            rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
                 rekindle_db::repo::friends::mark_removing(conn, &owner, &peer, &row)
             })
         })
@@ -184,6 +184,24 @@ impl HostOutbox {
             retry: None,
         });
         Ok(true)
+    }
+
+    /// [`repo::fill_payload`]: `client_id`'s kept row takes `payload` when
+    /// `replaceable` accepts its stored one.
+    ///
+    /// # Errors
+    /// The storage failed; nothing changed.
+    pub(super) async fn fill_payload(
+        &self,
+        client_id: &str,
+        payload: Vec<u8>,
+        replaceable: fn(&[u8]) -> bool,
+    ) -> Result<bool, OutboxError> {
+        let (db, owner) = self.db()?;
+        let client_id = client_id.to_owned();
+        db.call(move |conn| repo::fill_payload(conn, &owner, &client_id, &payload, replaceable))
+            .await
+            .map_err(|e| storage(&e))
     }
 
     /// The open database and the owner its rows belong to.

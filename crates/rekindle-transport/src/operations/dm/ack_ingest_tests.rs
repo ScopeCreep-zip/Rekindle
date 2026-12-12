@@ -64,7 +64,7 @@ impl DmOutbox for Rows {
         _: String,
         _: Vec<u8>,
         _: ListWrite,
-    ) -> Result<Vec<Row>, FriendError> {
+    ) -> Result<Option<Vec<Row>>, FriendError> {
         Err(unused())
     }
     fn echo_failed(&self, _: Vec<Row>, _: &str) {}

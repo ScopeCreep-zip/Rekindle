@@ -18,7 +18,9 @@ use parking_lot::{Mutex, RwLock};
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_records::lease::LeaseId;
 use rekindle_transport::operations::friend::watch_retry::WatchTarget;
-use rekindle_transport::operations::friend::{BackendHold, FriendError, FriendHost, FriendStores};
+use rekindle_transport::operations::friend::{
+    BackendHold, FriendError, FriendHost, FriendStores, ParticipantGate,
+};
 use rekindle_transport::{Session, TransportNode};
 use rekindle_types::friend_store::FriendStore;
 use rekindle_types::intent::IntentKind;
@@ -84,6 +86,12 @@ pub struct HostFriends {
 }
 
 impl HostFriends {
+    /// Forget the saved dm writers of conversations that ended
+    /// (`participant::sweep`).
+    pub(crate) async fn sweep_participant_writers(&self) {
+        participant::sweep(self).await;
+    }
+
     /// Spend one of the code slot's roll tokens (plan RV2e).
     /// A spend is saved at once; with no budget attached nothing is spent.
     pub(super) fn spend_code_roll(&self) -> bool {
@@ -209,9 +217,9 @@ impl FriendHost for HostFriends {
 
     async fn participant_writer(
         &self,
-        peer: &str,
+        gate: &ParticipantGate,
     ) -> Result<rekindle_transport::operations::dm::stream::ParticipantWriter, FriendError> {
-        participant::writer(self, peer).await
+        participant::writer(self, gate).await
     }
 
     async fn held_participant_writer(
@@ -228,9 +236,10 @@ impl FriendHost for HostFriends {
 
     async fn group_chain_writer(
         &self,
-        group_id: &str,
+        gate: &ParticipantGate,
+        of_held_group: bool,
     ) -> Result<rekindle_transport::operations::dm::stream::ParticipantWriter, FriendError> {
-        super::group_dm::chain::writer(self, group_id).await
+        super::group_dm::chain::writer(self, gate, of_held_group).await
     }
 
     async fn held_group_chain_writer(
@@ -324,13 +333,20 @@ impl FriendHost for HostFriends {
         // Releasing the friend's lease closes the record, which is what
         // ends its watch; the key-to-friend mapping is the projection's.
         watch::release_participant(self, peer).await;
-        participant::forget(self, peer);
         self.ctx.friend_stores.watch_retries.lock().forget(peer);
         let lease = self.ctx.friend_watches.leases.lock().remove(peer);
         let pool = self.node().ok().and_then(|node| node.records());
         if let (Some(lease), Some(pool)) = (lease, pool) {
             pool.release(lease).await;
         }
+    }
+
+    fn forget_participant_writer(&self, gate: &ParticipantGate) {
+        participant::forget(self, gate.peer());
+    }
+
+    fn saved_writer_key(&self, gate: &ParticipantGate) -> Option<String> {
+        participant::saved_key(self, gate.peer())
     }
 
     async fn keep_request_inbox(

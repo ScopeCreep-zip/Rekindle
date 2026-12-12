@@ -66,6 +66,11 @@ pub async fn apply(host: &dyn FriendHost, sender: &str, body: &DirectBody) -> bo
         // are our friend or share another group with us.
         super::pairwise::drop_sessions(host, &[sender.to_string()]).await;
     }
+    // A member added (or added again) is on our roster only from here; a
+    // refused grow logs below as a refused frame.
+    if reply.is_ok() && matches!(body, DirectBody::GroupDmRosterGrow(_)) {
+        tracing::info!("group DM roster grow applied");
+    }
     match reply {
         Ok(None) => {
             member_key_held(host, sender, body).await;

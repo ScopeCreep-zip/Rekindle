@@ -5,16 +5,11 @@
 //! its single remote test ping of that route is lost on the slow round
 //! trip ([`Fault::RemoteTestLost`]), so Veilid removes the import and tells
 //! the joiner alone `dead_remote` (0.5.8 `ping_validator.rs:741-744`). The
-//! inviter's loopback passes, so it never republishes: only the failure
-//! cache's expiry (120 s) or a probe can revive the blob on the joiner.
-//! With the probe, the bootstrap attempt whose `M`/6 read finds the same
-//! blob at the same seq one `REFETCH_GAP` after the death probes it, the
-//! probe answers, and the same attempt's exchange lands: the inviter merges
-//! the joiner's `MemberJoined` well before the failure cache would have let
-//! the blob be called again.
-//!
-//! Fails without RC2 (`DeadRoutes::observe` never asking for a probe): the
-//! joiner refuses the blob until `FAILURE_CACHE` expires.
+//! inviter's loopback passes, so it never republishes. The import's
+//! eviction keeps the blob, so the next bootstrap attempt imports the same
+//! blob again and calls it; once the route answers, that attempt's exchange
+//! lands and the inviter merges the joiner's `MemberJoined` well before the
+//! old failure cache would have let the blob be called again.
 
 use std::time::Duration;
 
@@ -27,7 +22,7 @@ use crate::harness::{eventually, Community};
 use crate::join_alone::holds_member;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_live_inviter_route_whose_test_ping_was_lost_is_probed_and_the_join_lands() {
+async fn a_live_inviter_route_whose_test_ping_was_lost_is_imported_again_and_the_join_lands() {
     let mut community = Community::create(2, 4311).await;
     let link = community.invite().await;
     community.sim.quiesce().await;
@@ -71,8 +66,9 @@ async fn a_live_inviter_route_whose_test_ping_was_lost_is_probed_and_the_join_la
         node: inviter,
         stall: None,
     });
-    // One re-fetch gap, the bootstrap backoff step that reaches it, and the
-    // probe and exchange round trips: inside the failure cache.
+    // The bootstrap backoff step after the stall ends and the exchange's
+    // round trip: inside the bound the old probe needed (one re-fetch gap
+    // and its backoff step), and so inside the failure cache.
     let bound = REFETCH_GAP + Duration::from_secs(40);
     assert!(bound < FAILURE_CACHE);
     assert!(
@@ -80,6 +76,6 @@ async fn a_live_inviter_route_whose_test_ping_was_lost_is_probed_and_the_join_la
             holds_member(&community, 0, &pseudonym)
         })
         .await,
-        "the probe revives the inviter's route and the inviter merges the joiner's MemberJoined"
+        "the joiner imports the inviter's unchanged route again and the inviter merges the joiner's MemberJoined"
     );
 }

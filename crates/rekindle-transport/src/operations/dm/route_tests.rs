@@ -1,11 +1,9 @@
-//! Plan RV1g B1 on the 1:1 path: a peer route Veilid declared dead
-//! (`RouteChange.dead_remote`, `ping_validator.rs:740-744`) never reaches
-//! the route port again from a 1:1 send, even when a cache write that took
-//! no verdict (a presence watch's subkey 6, a request's or an accept's
-//! route) put the blob back: `route::import` refuses it and forgets it.
-//!
-//! Fails when `route::import` imports through the port directly
-//! (`node.routes().import(blob)`) instead of `TransportNode::import_route`.
+//! A peer's route outlives Veilid's eviction of our import of it
+//! (`RouteChange.dead_remote_routes` after one failed remote route test,
+//! 0.5.8 `ping_validator.rs:706-752`): the blob stays cached and the very
+//! next 1:1 send imports it again, since Veilid's import is idempotent and
+//! rebuilds an absent entry (`route_remote.rs:21-28`). A blob that does not
+//! import is forgotten.
 
 use std::sync::Arc;
 
@@ -14,7 +12,9 @@ use rekindle_records::port::{
 };
 use rekindle_types::config::{SafetyProfile, TransportConfig};
 
-use super::{cache, cached, cached_route};
+use super::{
+    cache, cache_if_unchanged, cached, cached_at, cached_route, invalidate, invalidate_blob,
+};
 use crate::broadcast::node::TransportNode;
 use crate::liveness::receipt_tests::OneRoute;
 
@@ -67,26 +67,122 @@ fn node() -> (Arc<OneRoute>, TransportNode) {
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_one_to_one_send_never_imports_a_route_veilid_declared_dead() {
+async fn an_evicted_import_keeps_the_blob_and_the_next_send_imports_it_again() {
     let (routes, node) = node();
-    // A live blob reaches the port (whose import fails, so it is forgotten).
-    cache(&node, "ola", b"live".to_vec());
+    let now = tokio::time::Instant::now();
+    cache(&node, "ola", b"old".to_vec());
+    assert_eq!(cached_route(&node, "ola").unwrap().1.as_str(), "old");
+    assert_eq!(
+        node.on_dead_remote_routes(&["old".into()]),
+        ["ola"],
+        "the peer holding the evicted blob is reported"
+    );
+    assert_eq!(
+        cached(&node, "ola").as_deref(),
+        Some(b"old".as_slice()),
+        "the blob stays cached"
+    );
+    assert_eq!(
+        cached_route(&node, "ola").unwrap().1.as_str(),
+        "old",
+        "the next send imports the same blob"
+    );
+    assert_eq!(routes.imports(), 2);
+    assert_eq!(now.elapsed(), std::time::Duration::ZERO, "with no wait");
+
+    cache(&node, "ola", vec![0xff]);
     assert!(cached_route(&node, "ola").is_none());
-    assert_eq!(routes.imports(), 1, "a live blob is imported");
     assert_eq!(
         cached(&node, "ola"),
         None,
-        "a blob that did not import is forgotten"
+        "a blob that does not import is forgotten"
+    );
+}
+
+/// Review of cut 1, finding 4: a probe of route A answers late. Any
+/// change of the cached route since the probe began (a newer B, B
+/// withdrawn, B invalidated by a failed send) leaves the change in place;
+/// with nothing changed, or only A cached again, the answer caches A.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_late_probe_answer_never_undoes_a_route_change() {
+    let (_, node) = node();
+    let a = b"route-a".to_vec();
+    cache(&node, "peer", a.clone());
+
+    let (_, began) = cached_at(&node, "peer");
+    cache(&node, "peer", b"route-b".to_vec());
+    assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
+    assert_eq!(
+        cached(&node, "peer").as_deref(),
+        Some(&b"route-b"[..]),
+        "a newer B stays"
     );
 
-    // Veilid's remote route test declared Ola's route dead; a cache write
-    // that took no verdict put it back.
-    node.liveness().declare_dead_by_veilid(&[b"dead".to_vec()]);
-    cache(&node, "ola", b"dead".to_vec());
-    assert!(
-        cached_route(&node, "ola").is_none(),
-        "no target for a dead route"
+    let (_, began) = cached_at(&node, "peer");
+    invalidate(&node, "peer");
+    assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
+    assert_eq!(cached(&node, "peer"), None, "a withdrawal stays");
+
+    cache(&node, "peer", b"route-b".to_vec());
+    let (_, began) = cached_at(&node, "peer");
+    invalidate_blob(&node, "peer", b"route-b");
+    assert!(!cache_if_unchanged(&node, "peer", a.clone(), began));
+    assert_eq!(cached(&node, "peer"), None, "an invalidation stays");
+
+    let (_, began) = cached_at(&node, "peer");
+    assert!(cache_if_unchanged(&node, "peer", a.clone(), began));
+    assert_eq!(
+        cached(&node, "peer"),
+        Some(a.clone()),
+        "nothing changed: A is cached"
     );
-    assert_eq!(routes.imports(), 1, "the dead blob never reached the port");
-    assert_eq!(cached(&node, "ola"), None, "the dead blob is forgotten");
+
+    let (_, began) = cached_at(&node, "peer");
+    cache(&node, "peer", a.clone());
+    assert!(
+        cache_if_unchanged(&node, "peer", a, began),
+        "the same blob cached again is no change"
+    );
+}
+
+/// Review of cut 1 (third review, 1): the suspect round reads the held
+/// route and its generation together, before the profile read awaits. A
+/// route installed between that capture and the probe's answer (the watch
+/// installing B while a lagging replica returned A) wins: the answer of A
+/// neither caches A nor clears the peer's failure state.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_probe_answer_after_a_route_change_since_its_capture_changes_nothing() {
+    use super::super::route_health::settle_answer;
+    let (_, node) = node();
+    let a = b"route-a".to_vec();
+    cache(&node, "peer", a.clone());
+    let live = node.liveness();
+    let (held, began) = cached_at(&node, "peer");
+    assert_eq!(held.as_deref(), Some(&a[..]));
+    live.begin_round("peer", held);
+    assert!(live.failure_cached("peer", &a), "A is under suspicion");
+
+    cache(&node, "peer", b"route-b".to_vec());
+    assert_eq!(settle_answer(&node, "peer", a.clone(), began), None);
+    assert_eq!(
+        cached(&node, "peer").as_deref(),
+        Some(&b"route-b"[..]),
+        "B stays"
+    );
+    assert!(
+        live.failure_cached("peer", &a),
+        "the failure state is not cleared"
+    );
+
+    let (_, began) = cached_at(&node, "peer");
+    assert!(settle_answer(&node, "peer", a.clone(), began).is_some());
+    assert_eq!(
+        cached(&node, "peer"),
+        Some(a.clone()),
+        "nothing moved: A is cached"
+    );
+    assert!(
+        !live.failure_cached("peer", &a),
+        "and its failure state cleared"
+    );
 }

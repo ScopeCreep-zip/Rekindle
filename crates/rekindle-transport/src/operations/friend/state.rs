@@ -248,39 +248,85 @@ pub(crate) async fn forget_session(host: &dyn FriendHost, peer: &str) {
     }
 }
 
-/// Delete a friend's row and their pending request in one transaction,
-/// and wait for it.
-pub(crate) async fn write_forget(host: &dyn FriendHost, public_key: &str) -> bool {
+/// What a network handler's compare-and-set did (#113 invariant I2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Written {
+    /// The transition applied.
+    Applied,
+    /// The friendship was not in a state it may leave for this one: a
+    /// logged no-op.
+    Unchanged,
+    /// The write failed.
+    Failed,
+}
+
+fn written(
+    host: &dyn FriendHost,
+    public_key: &str,
+    result: Result<Option<Vec<rekindle_db::repo::outbox::Row>>, FriendError>,
+    reason: &str,
+) -> Written {
+    match result {
+        Ok(Some(rows)) => {
+            echo_failed(host, public_key, rows, reason);
+            Written::Applied
+        }
+        Ok(None) => Written::Unchanged,
+        Err(e) => {
+            tracing::warn!(error = %e, "friend write failed; the projection is left as stored");
+            Written::Failed
+        }
+    }
+}
+
+/// Delete a friend we are removing, with their pending request, in one
+/// transaction, only while the row is still that removal (I2: a re-add
+/// that replaced it is kept).
+pub(crate) async fn write_forget_removing(host: &dyn FriendHost, public_key: &str) -> Written {
     let Ok(owner) = owner(host) else {
-        return false;
+        return Written::Failed;
     };
     let pk = public_key.to_string();
     let list = super::list_record::list_write(host);
     let failed = db_call!(host, "forget friend", move |conn| {
-        rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
-            rekindle_db::repo::friends::forget(conn, &owner, &pk)
+        rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
+            rekindle_db::repo::friends::forget_removing(conn, &owner, &pk)
         })
     })
     .await;
-    stored(failed.map(|rows| echo_failed(host, public_key, rows, "the friendship ended")))
+    written(host, public_key, failed, "the friendship ended")
+}
+
+/// The stored state of our friendship with `public_key`, read from the
+/// database (under the conversation's gate, the state every transition
+/// compares against).
+pub(crate) async fn stored_friendship(
+    host: &dyn FriendHost,
+    public_key: &str,
+) -> Result<Option<FriendshipState>, FriendError> {
+    let (owner, pk) = (owner(host)?, public_key.to_string());
+    db_call!(host, "read friendship", move |conn| {
+        rekindle_db::repo::friends::stored_state(conn, &owner, &pk)
+    })
+    .await
 }
 
 /// `public_key` removed us: their row, their request and their queue, in
 /// one transaction (the sessions with them stay, plan E2.5h); whether it
 /// was stored.
-pub(crate) async fn write_unfriended(host: &dyn FriendHost, public_key: &str) -> bool {
+pub(crate) async fn write_unfriended(host: &dyn FriendHost, public_key: &str) -> Written {
     let Ok(owner) = owner(host) else {
-        return false;
+        return Written::Failed;
     };
     let pk = public_key.to_string();
     let list = super::list_record::list_write(host);
     let failed = db_call!(host, "forget the friend who removed us", move |conn| {
-        rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
+        rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
             rekindle_db::repo::friends::unfriended(conn, &owner, &pk)
         })
     })
     .await;
-    stored(failed.map(|rows| echo_failed(host, public_key, rows, "the friend removed us")))
+    written(host, public_key, failed, "the friend removed us")
 }
 
 /// Their `UnfriendedAck`: our `Unfriended` row to `public_key` settles

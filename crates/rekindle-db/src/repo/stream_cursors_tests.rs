@@ -17,6 +17,7 @@ fn a_cursor_only_moves_up() {
 #[test]
 fn a_friendship_that_ends_forgets_its_dm_cursor() {
     let conn = fixture::conn();
+    crate::repo::friends::insert_accepted(&conn, OWNER, "w", "W", 1).unwrap();
     advance(&conn, OWNER, "dm", "w", 3, 1).unwrap();
     advance(&conn, OWNER, "other", "w", 2, 1).unwrap();
     crate::repo::friends::forget(&conn, OWNER, "w").unwrap();

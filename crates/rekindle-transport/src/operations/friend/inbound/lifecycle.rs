@@ -73,10 +73,22 @@ pub(crate) async fn on_unfriended(host: &dyn FriendHost, sender: &str) -> bool {
     // and committed once the removal stands (live A/B 2026-10-23: framed
     // after, it found no session and was never sent, so the peer re-sent
     // its Unfriended until the deadline).
+    // Under our chain's gate (defect 53, I1): a write in flight lands
+    // first, none after their removal of us, and our writer goes in the
+    // same hold. The removal applies only to a friendship that goes on
+    // (I2): one that ended meanwhile is a logged no-op.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, sender).await;
     let ack = dm::handshake::frame_now(host, sender, &DirectBody::UnfriendedAck).await;
-    if !state::write_unfriended(host, sender).await {
-        return false;
+    match state::write_unfriended(host, sender).await {
+        state::Written::Applied => {}
+        state::Written::Unchanged => {
+            tracing::debug!("Unfriended for a friendship that already ended");
+            return true;
+        }
+        state::Written::Failed => return false,
     }
+    host.forget_participant_writer(&gate);
+    drop(gate);
     match ack {
         Ok(ack) => {
             if let Err(e) = dm::handshake::commit_framed(host, sender, ack).await {
@@ -86,6 +98,7 @@ pub(crate) async fn on_unfriended(host: &dyn FriendHost, sender: &str) -> bool {
         Err(e) => tracing::warn!(to = %sender, error = %e, "UnfriendedAck not framed"),
     }
     state::take(host, sender);
+    // Their row is gone, and the ack is receipted, not on our chain.
     host.unwatch_friend(sender).await;
     if let Err(e) = presence_key::rotate(host, sender).await {
         tracing::warn!(error = %e, "presence key not rotated after peer unfriended us");
@@ -116,7 +129,10 @@ pub(super) async fn accept_crossing_request(
 ) {
     // Stored before anything is sent, so the row that gates the peer's
     // reply is on disk when the reply arrives (plan C7.25), and before the
-    // projection (D1).
+    // projection (D1). Under the conversation's gate (I1), from our
+    // request only (I2): one removed, cancelled or expired meanwhile is
+    // left as it is.
+    let gate = crate::operations::friend::ParticipantGate::lock(host, req.sender_hex).await;
     let stored = match state::owner(host) {
         Ok(owner) => {
             let pk = req.sender_hex.to_string();
@@ -125,7 +141,7 @@ pub(super) async fn accept_crossing_request(
             let mailbox = Some(req.mailbox_dht_key.to_string()).filter(|k| !k.is_empty());
             let list = super::super::list_record::list_write(host);
             state::db_call!(host, "store accepted state", move |conn| {
-                rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
+                rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
                     let keys = rekindle_db::repo::friends::RecordKeys {
                         profile: profile.as_deref(),
                         mailbox: mailbox.as_deref(),
@@ -137,16 +153,26 @@ pub(super) async fn accept_crossing_request(
                         Some(&name),
                         keys,
                     )
+                    .map(|applied| applied.then_some(()))
                 })
             })
             .await
         }
         Err(e) => Err(e),
     };
-    if let Err(e) = stored {
-        tracing::error!(peer = %req.sender_hex, error = %e,
-            "cross-request auto-accept: storing the accepted state failed; not answering");
-        return;
+    match stored {
+        Ok(Some(())) => {}
+        Ok(None) => {
+            tracing::info!(
+                "cross-request auto-accept: our request is no longer waiting; not answering"
+            );
+            return;
+        }
+        Err(e) => {
+            tracing::error!(peer = %req.sender_hex, error = %e,
+                "cross-request auto-accept: storing the accepted state failed; not answering");
+            return;
+        }
     }
     // Our crossing request settled: its reply inbox is released (plan RV2).
     host.sync_reply_inboxes().await;
@@ -168,6 +194,8 @@ pub(super) async fn accept_crossing_request(
             "cross-request auto-accept: their chain record was not stored; not answering");
         return;
     }
+    // Released before our accept is sent: its append takes it per write.
+    drop(gate);
     // Exactly one side initiates: the lower identity opens the session with
     // its accept; the higher side's session opens when that arrives. Their
     // request does not prove ours arrived, so only the side whose accept

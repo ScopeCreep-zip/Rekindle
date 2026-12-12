@@ -58,3 +58,35 @@ fn a_new_record_starts_a_new_chain() {
         .unwrap();
     assert_eq!(seq, 9);
 }
+
+/// A friend we are removing takes no new record of ours (decision 67
+/// item 2), and the stored key is not replaced.
+#[test]
+fn a_removing_friend_takes_no_new_record() {
+    let conn = fixture::conn();
+    conn.execute(
+        "INSERT INTO friends (owner_key, public_key, added_at, friendship_state) \
+             VALUES (?1, 'gone', 0, 'accepted')",
+        params![OWNER],
+    )
+    .unwrap();
+    assert!(takes_participant_record(&conn, OWNER, "gone").unwrap());
+    assert!(set_participant_record_key(&conn, OWNER, "gone", "known").unwrap());
+    crate::repo::friends::set_state(
+        &conn,
+        OWNER,
+        "gone",
+        rekindle_types::friend_store::FriendshipState::Removing,
+    )
+    .unwrap();
+    assert!(!takes_participant_record(&conn, OWNER, "gone").unwrap());
+    assert!(!takes_participant_record(&conn, OWNER, "none").unwrap());
+    assert!(!set_participant_record_key(&conn, OWNER, "gone", "fresh").unwrap());
+    assert_eq!(
+        participant_record_key(&conn, OWNER, "gone")
+            .unwrap()
+            .as_deref(),
+        Some("known"),
+        "the stored key is not replaced"
+    );
+}

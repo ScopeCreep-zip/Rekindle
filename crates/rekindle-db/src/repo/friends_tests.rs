@@ -197,11 +197,16 @@ fn only_old_outgoing_requests_expire() {
     insert_pending_out(&conn, OWNER, "new", "New", 100).unwrap();
     insert_accepted(&conn, OWNER, "friend", "Friend", 1).unwrap();
     assert_eq!(
-        delete_pending_out_before(&conn, OWNER, 50)
-            .unwrap()
-            .into_iter()
-            .map(|(key, _)| key)
-            .collect::<Vec<_>>(),
+        delete_pending_out_before(
+            &conn,
+            OWNER,
+            &["friend".to_string(), "new".to_string(), "old".to_string()],
+            50
+        )
+        .unwrap()
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect::<Vec<_>>(),
         ["old"]
     );
     let mut left: Vec<String> = load_all(&conn, OWNER)

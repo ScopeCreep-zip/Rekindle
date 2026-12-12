@@ -185,7 +185,10 @@ impl HostGovernance {
             tracing::warn!(community = %community_id, "joiner key not queued: the joiner sent no route");
             return;
         }
-        if let Err(error) = self.queue_key_for_joiner(deps, community_id, joiner).await {
+        if let Err(error) = self
+            .queue_key_for_joiner(deps, community_id, &joiner.pseudonym, &joiner.route)
+            .await
+        {
             tracing::warn!(community = %community_id, %error, "joiner key not queued");
         }
     }
@@ -194,10 +197,11 @@ impl HostGovernance {
         &self,
         deps: &D,
         community_id: &str,
-        joiner: &rekindle_governance_runtime::BootstrapJoiner,
+        pseudonym: &str,
+        route: &[u8],
     ) -> Result<(), String> {
-        if !self.member_reads_keys(community_id, &joiner.pseudonym) {
-            return Err(format!("{} is not a member", joiner.pseudonym));
+        if !self.member_reads_keys(community_id, pseudonym) {
+            return Err("the joiner is not a member".into());
         }
         let current = deps
             .cache()
@@ -206,9 +210,9 @@ impl HostGovernance {
         // Every generation the joiner's role may read, oldest first (D16,
         // `key_history.rs`), one row each: the stream sends them in order.
         let mut queued = false;
-        for mek in (self.key_bundle(deps, community_id, &joiner.pseudonym, current)).await {
+        for mek in (self.key_bundle(deps, community_id, pseudonym, current)).await {
             queued |= self
-                .queue_sealed_key(deps, community_id, &joiner.pseudonym, &joiner.route, &mek)
+                .queue_sealed_key(deps, community_id, pseudonym, route, &mek)
                 .await?;
         }
         // The durable copy (plan RV2d): the same sealed envelope on our key
@@ -216,7 +220,10 @@ impl HostGovernance {
         // first and the other is idempotent.
         self.refresh_key_drop(community_id, None).await;
         if queued {
-            tracing::info!(community = community_id, joiner = %joiner.pseudonym, "community key queued for the joiner (D16)");
+            tracing::info!(
+                community = community_id,
+                "community key queued for the joiner (D16)"
+            );
         }
         Ok(())
     }

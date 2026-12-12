@@ -47,7 +47,10 @@ pub(crate) async fn assign(
         return Ok(seq);
     }
     if host.held_participant_writer(to).await?.is_none() {
-        let ours = host.participant_writer(to).await?;
+        let ours = {
+            let gate = crate::operations::friend::ParticipantGate::lock(host, to).await;
+            host.participant_writer(&gate).await?
+        };
         if ours.created {
             send_record(host, to, &ours.record_key).await?;
         }

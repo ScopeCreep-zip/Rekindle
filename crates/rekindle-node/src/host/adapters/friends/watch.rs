@@ -98,9 +98,21 @@ impl HostFriends {
                 return;
             }
         };
+        let friend = self.friend_for_dht_key(&profile);
         for (subkey, value) in read {
-            if !value.data.is_empty() {
-                rekindle_presence::handle_value_change(self, &profile, &[subkey], &value.data);
+            if value.data.is_empty() {
+                continue;
+            }
+            rekindle_presence::handle_value_change(self, &profile, &[subkey], &value.data);
+            // Their published route, now installed, read at its seq: an
+            // advance sends our read position again (`dm::read_replay`),
+            // as a watched change does.
+            if let (rekindle_protocol::dht::profile::SUBKEY_ROUTE_BLOB, Some(friend)) =
+                (subkey, friend.as_deref())
+            {
+                rekindle_transport::operations::dm::read_replay::route_read(
+                    self, friend, value.seq,
+                );
             }
         }
     }
@@ -206,11 +218,16 @@ impl HostFriends {
         if let Some((subkey, value)) = first {
             rekindle_presence::handle_value_change(self, record, &[subkey], value);
         }
-        for (subkey, value) in read_hinted(self, lease, subkeys).await {
-            if first.is_some_and(|(s, v)| s == subkey && v == value.as_slice()) {
-                continue;
+        for (subkey, value, seq) in read_hinted(self, lease, subkeys).await {
+            if !first.is_some_and(|(s, v)| s == subkey && v == value.as_slice()) {
+                rekindle_presence::handle_value_change(self, record, &[subkey], &value);
             }
-            rekindle_presence::handle_value_change(self, record, &[subkey], &value);
+            // Their published route, now installed, read at its seq: an
+            // advance sends our read position again (`dm::read_replay`).
+            // The inline value carries no seq, so only this read counts.
+            if subkey == rekindle_protocol::dht::profile::SUBKEY_ROUTE_BLOB {
+                rekindle_transport::operations::dm::read_replay::route_read(self, &friend, seq);
+            }
         }
         true
     }
@@ -245,13 +262,13 @@ async fn diff_participant(host: &HostFriends, key: &str, record: &str) {
     }
 }
 
-/// Every hinted subkey's value, read from the network through the
+/// Every hinted subkey's value and seq, read from the network through the
 /// friend's lease ([`RecordPort::read_hinted`](rekindle_records::port::RecordPort::read_hinted)).
 async fn read_hinted(
     host: &HostFriends,
     lease: Option<LeaseId>,
     subkeys: &[u32],
-) -> Vec<(u32, Vec<u8>)> {
+) -> Vec<(u32, Vec<u8>, u32)> {
     let pool = host.node().ok().and_then(|node| node.records());
     let (false, Some(lease), Some(pool)) = (subkeys.is_empty(), lease, pool) else {
         return Vec::new();
@@ -259,8 +276,8 @@ async fn read_hinted(
     match pool.read_hinted(lease, subkeys).await {
         Ok(read) => read
             .into_iter()
-            .map(|(s, v)| (s, v.data))
-            .filter(|(_, value)| !value.is_empty())
+            .map(|(s, v)| (s, v.data, v.seq))
+            .filter(|(_, value, _)| !value.is_empty())
             .collect(),
         Err(e) => {
             tracing::debug!(error = %e, "hinted friend subkeys not read");

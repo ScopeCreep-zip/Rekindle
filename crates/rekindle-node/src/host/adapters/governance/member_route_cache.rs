@@ -9,7 +9,6 @@ use rekindle_governance_runtime::member_routes::{read_member_route_at, RoutePin}
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
 use rekindle_presence::community::RouteVersion;
 use rekindle_records::lease::LeaseId;
-use rekindle_route::dead_routes::DeadRouteVerdict;
 use rekindle_transport::route_trace::blob_tag;
 use rekindle_types::dht_layout::member_record::ROUTES;
 use rekindle_types::id::PseudonymKey;
@@ -17,7 +16,7 @@ use rekindle_utils::log_scrub::tag;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use super::{member_calls::FailedRoute, HostGovernance};
+use super::HostGovernance;
 
 /// A device record and the descriptor owner pinned by its endorsement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,16 +97,7 @@ impl HostGovernance {
 
     pub(super) fn cached_route(&self, community: &str, record: &str) -> Option<RouteVersion> {
         let map = self.ctx.communities.map().read();
-        map.get(community)?
-            .member_routes
-            .get(record)
-            .filter(|route| !self.route_declared_dead(&route.blob))
-            .cloned()
-    }
-
-    pub(super) fn held_route(&self, community: &str, record: &str) -> Option<RouteVersion> {
-        self.verified_route(community, record)
-            .filter(|route| self.route_declared_dead(&route.blob))
+        map.get(community)?.member_routes.get(record).cloned()
     }
 
     pub(super) fn verified_route(&self, community: &str, record: &str) -> Option<RouteVersion> {
@@ -126,8 +116,7 @@ impl HostGovernance {
             .is_some_and(|c| c.member_routes.may_reread(record, now))
     }
 
-    /// Install a verified version before consulting transport liveness.
-    /// Obsolete reads have no effect on either liveness or the cache.
+    /// Install a verified publication, preserving the sequence watermark.
     fn observe_route(
         &self,
         community: &str,
@@ -135,40 +124,24 @@ impl HostGovernance {
         version: &RouteVersion,
         failed_blob: Option<&[u8]>,
         control: &str,
-    ) -> Option<DeadRouteVerdict> {
-        let (seen, disposition) = {
-            let mut map = self.ctx.communities.map().write();
-            let cache = &mut map.get_mut(community)?.member_routes;
-            let prior_seq = cache
-                .highest(record)
-                .filter(|prior| prior.blob == version.blob)
-                .map(|prior| prior.seq);
-            if !cache.verify(record, version) {
-                trace_route(control, record, Some(version), "stale");
-                return None;
-            }
-            let seen = self.route_read_at(record, &version.blob, version.seq, prior_seq);
-            let held = matches!(seen, DeadRouteVerdict::Held | DeadRouteVerdict::Probe);
-            let unchanged = Some(version.blob.as_slice()) == failed_blob;
-            // Keep a verified held publication selectable as soon as the
-            // shared transport verdict clears, including a probe from DM.
-            if !unchanged || held || seen == DeadRouteVerdict::Cleared {
-                cache.set_usable(record, version, true);
-            }
-            let disposition = if held {
-                "dead"
-            } else if unchanged && seen != DeadRouteVerdict::Cleared {
-                "unchanged"
-            } else {
-                "usable"
-            };
-            (seen, disposition)
-        };
-        trace_route(control, record, Some(version), disposition);
-        if seen == DeadRouteVerdict::Cleared {
-            self.drain_pending_mesh(community);
+    ) -> Option<()> {
+        let mut map = self.ctx.communities.map().write();
+        let cache = &mut map.get_mut(community)?.member_routes;
+        if !cache.verify(record, version) {
+            trace_route(control, record, Some(version), "stale");
+            return None;
         }
-        Some(seen)
+        let unchanged = Some(version.blob.as_slice()) == failed_blob;
+        if !unchanged {
+            cache.set_usable(record, version, true);
+        }
+        trace_route(
+            control,
+            record,
+            Some(version),
+            if unchanged { "unchanged" } else { "usable" },
+        );
+        Some(())
     }
 
     /// Read the watched subkey through its hinted lease, checking the
@@ -186,9 +159,8 @@ impl HostGovernance {
         }
         let lock = self.route_read_lock(community, record)?;
         let _reading = lock.lock().await;
-        // A watch of a version already known dead leaves its network re-read
-        // to the caller resolving that route. A higher report still refreshes it.
-        if let (Some(reported), Some(held)) = (reported, self.held_route(community, record)) {
+        // A watch advances the verified publication only on a higher sequence.
+        if let (Some(reported), Some(held)) = (reported, self.verified_route(community, record)) {
             if reported <= held.seq {
                 return Some(held.seq);
             }
@@ -206,35 +178,37 @@ impl HostGovernance {
             seq,
             blob: routes.general,
         };
-        let seen = self.observe_route(community, record, &version, None, "watch");
-        if seen == Some(DeadRouteVerdict::Probe) {
-            self.spawn_member_route_probe(community, record, version);
+        // A read that found the version already verified (a replica behind
+        // the change a direct watch notified) changes nothing, nor the
+        // usability a failed call recorded on it.
+        if self.verified_route(community, record).as_ref() == Some(&version) {
+            return Some(seq);
         }
-        if seen.is_some() {
-            self.ctx.communities.unlock_barriers().poke(community);
-        }
-        seen.map(|_| seq)
+        self.observe_route(community, record, &version, None, "watch")?;
+        self.ctx.communities.unlock_barriers().poke(community);
+        Some(seq)
     }
 
-    pub(super) async fn ring_route_moved(
-        &self,
-        community: &str,
-        record: &str,
-        reported: Option<u64>,
-    ) {
+    /// Our watch saw the ring member `record`'s routes subkey change: read
+    /// it. A direct notification is read whatever an inspect answered, since
+    /// a replica may still report the previous seq while the change it
+    /// notified is the replacement route; `MemberRouteCache::verify` rejects
+    /// the read if it is older than the verified one. Only a relayed hint
+    /// keeps its own seq watermark (`head_advanced`).
+    pub(super) async fn ring_route_moved(&self, community: &str, record: &str) {
         let lease = {
             let map = self.ctx.communities.map().read();
             map.get(community)
                 .and_then(|c| c.watch_ring.get(record).copied())
         };
         if let Some(lease) = lease {
-            self.read_member_routes(community, record, lease, reported)
+            self.read_member_routes(community, record, lease, None)
                 .await;
         }
     }
 
     /// One pinned read. A read returning a retired binding or an older
-    /// version cannot schedule a probe or return that version to a caller.
+    /// version cannot replace the current route or be returned to the caller.
     pub(super) async fn read_route_pinned(
         &self,
         community: &str,
@@ -242,7 +216,6 @@ impl HostGovernance {
         binding: &RouteRecord,
         failed_blob: Option<&[u8]>,
         control: &str,
-        wait_for_probe: bool,
     ) -> Option<RouteVersion> {
         let record = &binding.record;
         let port = self.record_port().ok()?;
@@ -270,14 +243,7 @@ impl HostGovernance {
             trace_route(control, record, Some(&version), "binding_changed");
             return None;
         }
-        let seen = self.observe_route(community, record, &version, failed_blob, control)?;
-        if seen == DeadRouteVerdict::Probe {
-            if wait_for_probe {
-                self.probe_member_route(community, record, &version).await;
-            } else {
-                self.spawn_member_route_probe(community, record, version.clone());
-            }
-        }
+        self.observe_route(community, record, &version, failed_blob, control)?;
         self.cached_route(community, record)
             .filter(|held| *held == version)
     }
@@ -295,7 +261,7 @@ impl HostGovernance {
         bindings.sort_by_key(|binding| binding.record != inviter_record);
         for binding in bindings {
             if let Some(version) = self
-                .read_route_pinned(community, author, &binding, None, "bootstrap", true)
+                .read_route_pinned(community, author, &binding, None, "bootstrap")
                 .await
             {
                 return Some(version.blob);
@@ -333,17 +299,6 @@ impl HostGovernance {
             trace_route(control, &binding.record, Some(&cached), "cached");
             return Some(cached);
         }
-        if let Some(held) = self.held_route(community, &binding.record) {
-            return self
-                .reread_route(
-                    community,
-                    member,
-                    binding,
-                    FailedRoute::Version(&held),
-                    control,
-                )
-                .await;
-        }
         let lock = self.route_read_lock(community, &binding.record)?;
         let _reading = lock.lock().await;
         if let Some(cached) = self.cached_route(community, &binding.record) {
@@ -351,11 +306,10 @@ impl HostGovernance {
             return Some(cached);
         }
         if !self.may_read_route(community, &binding.record, Instant::now()) {
-            self.probe_capped_route(community, binding);
             trace_route(control, &binding.record, None, "capped");
             return None;
         }
-        self.read_route_pinned(community, member, binding, None, control, false)
+        self.read_route_pinned(community, member, binding, None, control)
             .await
     }
 
@@ -425,8 +379,7 @@ impl HostGovernance {
             .filter_map(|member| {
                 let route = member_device_records(state, community, member)
                     .into_iter()
-                    .filter_map(|binding| cache.get(binding.record))
-                    .find(|route| !self.route_declared_dead(&route.blob))?;
+                    .find_map(|binding| cache.get(binding.record))?;
                 Some((member.to_hex(), route.blob.clone()))
             })
             .collect()
@@ -452,8 +405,7 @@ impl HostGovernance {
         state.members.get(&member)?;
         member_device_records(state, community, &member)
             .into_iter()
-            .filter_map(|binding| c.member_routes.get(binding.record))
-            .find(|route| !self.route_declared_dead(&route.blob))
+            .find_map(|binding| c.member_routes.get(binding.record))
             .map(|route| route.blob.clone())
     }
 
@@ -502,14 +454,6 @@ impl HostGovernance {
         };
         self.observe_route(community, record, &version, None, "netsim_read")
             .is_some()
-    }
-
-    /// Deliver a route death on this simulator reader.
-    #[cfg(feature = "netsim-entry")]
-    pub fn netsim_declare_member_route_dead(&self, blob: Vec<u8>) {
-        if let Ok(transport) = self.transport() {
-            transport.liveness().declare_dead_by_veilid(&[blob]);
-        }
     }
 }
 

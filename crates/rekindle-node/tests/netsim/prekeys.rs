@@ -347,10 +347,11 @@ async fn drain_friendship_streams(sim: &Netsim, dee: &SimNode, bea: &SimNode) {
 }
 
 /// A lost question and a lost remote test can leave a live General route
-/// declared dead only on the caller. Its unchanged profile must lead to
-/// a probe and a receipt before the dead mark would expire.
+/// declared dead only on the caller: Veilid evicts the caller's import.
+/// The unchanged published blob is imported again by the next attempt and
+/// the reset lands, well inside the bound the earlier dead mark allowed.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_caller() {
+async fn a_session_reset_request_reimports_a_route_evicted_only_by_the_caller() {
     let (sim, mut nodes) = start(2, 132).await;
     nodes[0].unlock_new_identity("Dee").await;
     nodes[1].unlock_new_identity("Bea").await;
@@ -414,7 +415,13 @@ async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_calle
         "the lost reset call exhausted its answer wait and was deferred"
     );
     assert!(sim.app_calls(dee.index) > calls_before, "Dee called Bea");
-    assert!(!transport.liveness().route_declared_dead(&fresh));
+    let released = || {
+        sim.trace()
+            .of(dee.index)
+            .filter(|event| *event == rekindle_netsim::RELEASES_PEER_ROUTE)
+            .count()
+    };
+    let previous_releases = released();
     sim.fault(Fault::RemoteTestLost {
         importer: dee.index,
         owner: bea.index,
@@ -422,10 +429,10 @@ async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_calle
     });
     assert!(
         eventually(&sim, Duration::from_secs(40), || async {
-            transport.liveness().route_declared_dead(&fresh)
+            released() > previous_releases
         })
         .await,
-        "Dee marked Bea's fresh route dead after Veilid's remote test lost the answer"
+        "Veilid on Dee released Bea's fresh route after its remote test lost the answer"
     );
     assert!(!holds_reset(), "no reset reached Bea during the loss");
     assert_eq!(
@@ -437,7 +444,8 @@ async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_calle
         per_mille: 0,
     });
 
-    // One probe gap plus the outbox backoff step that crosses it.
+    // The outbox backoff step after the loss ends, inside the bound the old
+    // probe needed (one probe gap plus the backoff step that crossed it).
     let bound = REFETCH_GAP + Duration::from_secs(45);
     assert!(bound < FAILURE_CACHE);
     assert!(
@@ -445,7 +453,7 @@ async fn a_session_reset_request_retests_a_route_declared_dead_only_by_the_calle
             holds_reset() && reset_attempts().await.is_none()
         })
         .await,
-        "Dee re-tested the unchanged route and Bea holds AcceptSessionReset"
+        "Dee imported the unchanged route again and Bea holds AcceptSessionReset"
     );
     assert_eq!(published(), Some(fresh.clone()));
     assert_eq!(bea.routes.own_blob(RouteClass::General), Some(fresh));

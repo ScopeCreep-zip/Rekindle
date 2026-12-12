@@ -43,6 +43,14 @@ fn being_unfriended_or_cancelling_clears_it() {
     friends::insert_accepted(&conn, OWNER, BOB, "Bob", 2).unwrap();
     assert_eq!(nickname_of(&conn, BOB), None);
     set_nickname(&conn, OWNER, BOB, Some("Mac buddy")).unwrap();
+    // A cancel applies only to our request (I2).
+    friends::set_state(
+        &conn,
+        OWNER,
+        BOB,
+        rekindle_types::friend_store::FriendshipState::PendingOut,
+    )
+    .unwrap();
     friends::cancel_request(&conn, OWNER, BOB).unwrap();
     friends::insert_accepted(&conn, OWNER, BOB, "Bob", 3).unwrap();
     assert_eq!(nickname_of(&conn, BOB), None);

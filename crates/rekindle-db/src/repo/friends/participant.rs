@@ -4,8 +4,58 @@
 
 use rusqlite::{params, Connection, OptionalExtension as _};
 
+/// The conversation takes a record of ours: a request we sent or an
+/// accepted friend, never a blocked identity (a row an accept raced past a
+/// block still gets none).
+const TAKES: &str = "owner_key = ?1 AND public_key = ?2 \
+     AND friendship_state IN ('pending_out', 'accepted') \
+     AND NOT EXISTS (SELECT 1 FROM blocked_users b \
+                     WHERE b.owner_key = ?1 AND b.public_key = ?2)";
+
+/// Whether the conversation with `public_key` takes a participant record
+/// of ours: a request we sent or an accepted friend, not blocked. A friend
+/// we are removing gets none (decision 67 item 2): nothing is made for
+/// them once the friendship ended.
+///
+/// # Errors
+/// The query failed.
+pub fn takes_participant_record(
+    conn: &Connection,
+    owner_key: &str,
+    public_key: &str,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM friends WHERE {TAKES})"),
+        params![owner_key, public_key],
+        |row| row.get(0),
+    )
+}
+
+/// Whether our chain `record_key` to `public_key` may be written: the
+/// conversation takes a record ([`takes_participant_record`]) and that
+/// record is the one stored for it now (a re-add's fresh record is not the
+/// ended friendship's).
+///
+/// # Errors
+/// The query failed.
+pub fn writes_participant_record(
+    conn: &Connection,
+    owner_key: &str,
+    public_key: &str,
+    record_key: &str,
+) -> rusqlite::Result<bool> {
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM friends WHERE {TAKES} AND participant_record_key = ?3)"
+        ),
+        params![owner_key, public_key, record_key],
+        |row| row.get(0),
+    )
+}
+
 /// Store our participant record for the conversation with `public_key`.
-/// Whether a friend row took it.
+/// Whether a friend row took it: only one that
+/// [`takes_participant_record`].
 ///
 /// A new record is a new chain, numbered from 1: the `chain_entries` of
 /// the record it replaces (an ended friendship's, or the one before an
@@ -23,9 +73,10 @@ pub fn set_participant_record_key(
 ) -> rusqlite::Result<bool> {
     let tx = conn.unchecked_transaction()?;
     let changed = tx.execute(
-        "UPDATE friends SET participant_record_key = ?3, dm_chain_head = 0 \
-         WHERE owner_key = ?1 AND public_key = ?2 \
-           AND participant_record_key IS NOT ?3",
+        &format!(
+            "UPDATE friends SET participant_record_key = ?3, dm_chain_head = 0 \
+             WHERE {TAKES} AND participant_record_key IS NOT ?3"
+        ),
         params![owner_key, public_key, record_key],
     )?;
     if changed > 0 {
@@ -34,8 +85,7 @@ pub fn set_participant_record_key(
             params![owner_key, public_key],
         )?;
     }
-    let held = changed > 0
-        || participant_record_key(&tx, owner_key, public_key)?.as_deref() == Some(record_key);
+    let held = changed > 0 || writes_participant_record(&tx, owner_key, public_key, record_key)?;
     tx.commit()?;
     Ok(held)
 }

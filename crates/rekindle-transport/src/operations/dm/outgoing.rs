@@ -62,7 +62,10 @@ pub async fn send_friend_accept(
         .as_ref()
         .and_then(|s| s.presence_key.clone())
         .ok_or_else(|| FriendError::NotReady("no presence key to accept with".into()))?;
-    let chain = host.participant_writer(to).await?;
+    let chain = {
+        let gate = crate::operations::friend::ParticipantGate::lock(host, to).await;
+        host.participant_writer(&gate).await?
+    };
     let accept = DirectBody::FriendAccept(FriendAccept {
         profile_dht_key: own.profile_dht_key,
         route_blob,

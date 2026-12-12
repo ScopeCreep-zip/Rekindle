@@ -111,7 +111,7 @@ impl rekindle_lifecycle::BlockingWatch for SimDb {
 
 /// The proof `review` asks for, as the CLI gives it with `--yes`,
 /// `--confirm=<subject>` and the identity's passphrase.
-fn prove(review: &IntentReview) -> IntentProof {
+pub(crate) fn prove(review: &IntentReview) -> IntentProof {
     match review.proof {
         ProofRequired::None | ProofRequired::Commit => IntentProof::Commit,
         ProofRequired::Acknowledge => IntentProof::Acknowledged,

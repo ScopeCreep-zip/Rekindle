@@ -74,6 +74,7 @@ pub(crate) mod invites;
 mod join;
 mod join_bootstrap;
 pub(crate) mod join_inbox;
+mod joiner_key;
 pub(crate) use join::JoinLocks;
 pub(crate) use join_bootstrap::{Exchange, JoinFailure};
 pub(crate) mod key_drop;
@@ -88,7 +89,6 @@ pub mod mek_transfer;
 pub use mek_request::MekRequest;
 mod member_events;
 mod member_route_cache;
-mod route_probe;
 #[cfg(feature = "netsim-entry")]
 pub use member_calls::MemberCallError;
 mod membership;

@@ -6,13 +6,13 @@
 //! one (S6).
 
 use rekindle_codec::capnp_codec::direct::DmTypeId;
-use rekindle_route::dead_routes::DeadRouteVerdict;
 use rekindle_route::liveness::Fetched;
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
+use rekindle_utils::log_scrub::tag;
 
 use super::route;
 use crate::broadcast::node::TransportNode;
-use crate::liveness::dead::Probed;
+use crate::liveness::probe::Probed;
 use crate::operations::friend::FriendHost;
 
 /// Whether a send of `kind` is answered by the peer (a `DmAck`, a reply or
@@ -75,71 +75,95 @@ fn reachability(host: &dyn FriendHost, peer: &str, reachable: bool) {
 /// error does not take it back.
 async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
     let live = node.liveness();
-    let held = route::cached(node, to);
+    // The generation is read with the held route, before the profile read
+    // awaits: a route the watch installs during the read moves it, so a
+    // late answer of the probe below cannot replace that route.
+    let (held, generation) = route::cached_at(node, to);
     if live.begin_round(to, held.clone()) {
         reachability(host, to, false);
     }
-    let Some((record, blob, seq)) = route::read_profile_route(host, to).await else {
-        tracing::debug!(to = %to, "suspect route: no route record to re-read");
+    let Some((_, blob, seq)) = route::read_profile_route(host, to).await else {
+        tracing::debug!(peer_tag = %tag(to), "suspect route: no route record to re-read");
         return;
     };
     let fetched = live.observe(to, seq);
     let same = held.as_deref() == Some(blob.as_slice());
     if fetched == Fetched::Stale {
-        tracing::debug!(to = %to, seq, "suspect route: stale record ignored");
+        tracing::debug!(peer_tag = %tag(to), seq, "suspect route: stale record ignored");
         return;
     }
-    // Share the dead blob's probe slot with inline profile refreshes
-    // (plan RV1g B1/B3, RH1r-c S2/S3).
-    match live.route_read_on(&record, &blob, u64::from(seq)) {
-        DeadRouteVerdict::Held => return,
-        DeadRouteVerdict::Probe => {
-            probe_beside(host, to, blob);
-            return;
-        }
-        DeadRouteVerdict::NotDead | DeadRouteVerdict::Cleared => {}
-    }
     if fetched == Fetched::Newer && !same {
-        tracing::info!(to = %to, seq, "suspect route: the peer republished; using it");
+        tracing::info!(peer_tag = %tag(to), seq, "suspect route: the peer republished; using it");
         route::cache(node, to, blob);
     } else {
-        probe_beside(host, to, blob);
+        probe_beside(host, to, blob, generation);
+        if !same {
+            // The blob read is only probed, not installed: its seq is not
+            // yet a route our marker could go into.
+            return;
+        }
     }
+    // The installed route, read at `seq` (`dm::read_replay`).
+    super::read_replay::route_read(host, to, seq);
 }
 
-/// Run [`probe`] in the unlock scope, off the send's path.
-fn probe_beside(host: &dyn FriendHost, to: &str, blob: Vec<u8>) {
+/// A probe of `blob` decided at route `generation` answered: `blob` is
+/// cached again and the peer's failure state cleared, only while the
+/// peer's cached route is unchanged since; `None` when it moved (a newer
+/// blob, a withdrawal, an invalidation), else whether the peer shows
+/// reachable again.
+pub(in crate::operations::dm) fn settle_answer(
+    node: &TransportNode,
+    to: &str,
+    blob: Vec<u8>,
+    generation: u64,
+) -> Option<bool> {
+    route::cache_if_unchanged(node, to, blob, generation)
+        .then(|| node.liveness().probe_answered(to))
+}
+
+/// Run [`probe`] in the unlock scope, off the send's path; `generation`
+/// is the peer's route generation as the probe was decided.
+fn probe_beside(host: &dyn FriendHost, to: &str, blob: Vec<u8>, generation: u64) {
     let owned = host.owned();
     let to = to.to_string();
     host.scope()
         .spawn_or_drop("suspect route probe", async move {
-            probe(owned.as_ref(), &to, blob).await;
+            probe(owned.as_ref(), &to, blob, generation).await;
         });
 }
 
 /// Probe the peer's route once with an `app_call` (S2): any answer, a NAK
 /// included, shows it delivers and clears its failure cache; with no
-/// answer it stays failure-cached, and in use ([`suspect_round`]).
-async fn probe(host: &dyn FriendHost, to: &str, blob: Vec<u8>) {
+/// answer it stays failure-cached, and in use ([`suspect_round`]). An
+/// answer arriving after the peer's cached route changed (`generation`
+/// moved: a newer blob, a withdrawal, an invalidation) speaks for a route
+/// no longer in question: it neither restores `blob` nor clears the
+/// peer's failure state (review of cut 1, finding 4).
+async fn probe(host: &dyn FriendHost, to: &str, blob: Vec<u8>, generation: u64) {
     let Ok(node) = host.node() else {
         return;
     };
     // The probe is the suspect round's one re-test, at most once per round
     // (S2, S3).
     match node.probe_route(&blob).await {
-        Probed::Answered => {
-            tracing::info!(to = %to, "suspect route answered its probe");
-            route::cache(&node, to, blob);
-            if node.liveness().probe_answered(to) {
-                reachability(host, to, true);
+        Probed::Answered => match settle_answer(&node, to, blob, generation) {
+            None => {
+                tracing::debug!(peer_tag = %tag(to), "suspect route answered after the route changed: ignored");
             }
-        }
+            Some(reachable_again) => {
+                tracing::info!(peer_tag = %tag(to), "suspect route answered its probe");
+                if reachable_again {
+                    reachability(host, to, true);
+                }
+            }
+        },
         Probed::ImportFailed(error) => {
-            tracing::debug!(to = %to, %error, "suspect route probe: import failed");
+            tracing::debug!(peer_tag = %tag(to), error, "suspect route probe: import failed");
             route::invalidate_blob(&node, to, &blob);
         }
         Probed::Silent(error) => {
-            tracing::info!(to = %to, %error, "suspect route did not answer its probe");
+            tracing::info!(peer_tag = %tag(to), error, "suspect route did not answer its probe");
         }
     }
 }

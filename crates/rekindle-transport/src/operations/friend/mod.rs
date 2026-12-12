@@ -21,8 +21,11 @@ pub(crate) mod inbound;
 pub mod inbox;
 mod invites;
 pub(crate) use invites::published_identity;
+mod gated_port;
 mod list;
 mod list_record;
+mod outcome;
+mod participant_gate;
 pub(crate) mod presence_key;
 mod qr;
 mod remove;
@@ -44,6 +47,8 @@ pub use answer::{accept, cancel, expire_stale_requests, reject};
 pub use blocked::{block, is_blocked, list as blocked, unblock};
 pub use edit::{create_group, delete_group, move_to_group, rename_group, set_nickname};
 pub use error::FriendError;
+pub(crate) use gated_port::gated;
+pub use gated_port::WrittenChain;
 pub use host::{
     BackendHold, CreatorAnswer, FriendHost, FriendStores, OwnRecordsStage, OwnRecordsWatch,
 };
@@ -53,6 +58,7 @@ pub use invites::{
 };
 pub use list::{friends, pending};
 pub use list_record::write as write_friend_list;
+pub use participant_gate::{forget_ended, ParticipantGate};
 pub use remove::{forget_removed, remove};
 pub use rotate::{notify_profile_key_rotated, rotate_profile_key};
 pub use state::{label, relationship_name, short_key};

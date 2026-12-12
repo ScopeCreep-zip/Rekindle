@@ -15,8 +15,10 @@ export const user = { ...newUser(role), displayName: isAlice ? "Alice" : "Bob" }
 export const peer = isAlice ? "Bob" : "Alice";
 export const FRIEND_CODE = "alice-friend-code";
 export const COMMUNITY_INVITE = "community-invite";
+/** Bob's fresh code after Alice removed him (specs/cross/removal.e2e.ts): the one baton Bob publishes. */
+export const BOB_FRIEND_CODE = "bob-friend-code";
 
-type Baton = typeof FRIEND_CODE | typeof COMMUNITY_INVITE;
+type Baton = typeof FRIEND_CODE | typeof COMMUNITY_INVITE | typeof BOB_FRIEND_CODE;
 
 export function publishBaton(name: Baton, value: string): void {
   if (!value || /\s/.test(value)) throw new Error(`Invalid value for baton "${name}"`);

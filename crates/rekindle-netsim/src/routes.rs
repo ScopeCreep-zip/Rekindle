@@ -478,6 +478,8 @@ impl Network {
             let Some(slot) = inner.nodes.get_mut(node) else {
                 return;
             };
+            slot.route_imports += 1;
+            *slot.route_imports_by_id.entry(id.to_string()).or_default() += 1;
             let entry = slot
                 .imported
                 .entry(id.to_string())
