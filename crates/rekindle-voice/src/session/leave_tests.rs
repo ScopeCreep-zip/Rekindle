@@ -8,7 +8,7 @@
 //! enqueues.
 
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,6 +32,9 @@ const ALICE: &str = "aa";
 struct Signaling {
     joiner: Arc<Joiner>,
     scope: Arc<SessionScope>,
+    /// Our leave begins while a peer's join is being answered: after our
+    /// ack, before our roster (at the capabilities re-advertise between).
+    leave_mid_reply: AtomicBool,
 }
 
 impl Signaling {
@@ -39,6 +42,7 @@ impl Signaling {
         Arc::new(Self {
             joiner: Arc::clone(joiner),
             scope: SessionScope::new("signaling", Arc::new(|_| {})),
+            leave_mid_reply: AtomicBool::new(false),
         })
     }
 
@@ -118,7 +122,13 @@ impl VoiceSignalingDeps for Signaling {
     fn send_to_mesh(&self, _: &str, envelope: &CommunityEnvelope) {
         self.joiner.mesh.lock().push(envelope.clone());
     }
-    fn advertise_media_capabilities(&self, _: &str, _: &str) {}
+    fn advertise_media_capabilities(&self, _: &str, _: &str) {
+        if self.leave_mid_reply.load(Ordering::SeqCst) {
+            (self.joiner.session.current().try_lock())
+                .expect("the reply holds no lock here")
+                .begin_leave();
+        }
+    }
     fn send_to_channel(&self, _: &str, _: &str, envelope: &CommunityEnvelope) {
         self.joiner.mesh.lock().push(envelope.clone());
     }
@@ -159,6 +169,7 @@ fn kind(envelope: &CommunityEnvelope) -> &'static str {
         Some(ControlPayload::VoiceJoinAck { .. }) => "ack",
         Some(ControlPayload::VoiceJoinConfirmed { .. }) => "confirmed",
         Some(ControlPayload::VoiceLeave { .. }) => "leave",
+        Some(ControlPayload::VoiceRoster { .. }) => "roster",
         _ => "other",
     }
 }
@@ -178,7 +189,7 @@ fn assert_leave_is_last(joiner: &Joiner) {
     assert!(
         !sent[leave..]
             .iter()
-            .any(|k| matches!(*k, "join" | "ack" | "confirmed")),
+            .any(|k| matches!(*k, "join" | "ack" | "confirmed" | "roster")),
         "a join or ack was enqueued after our leave: {sent:?}"
     );
 }
@@ -283,4 +294,114 @@ async fn a_hung_mesh_send_is_cut_at_the_bound() {
     assert!(steps.contains(&"leave sent to the roster"), "{steps:?}");
     assert!(!steps.contains(&"leave sent to the mesh"), "{steps:?}");
     assert_eq!(sent(&joiner), ["leave"], "one attempt, no retry");
+}
+
+/// A join from `route`'s peer.
+fn join_from(route: u8) -> ControlPayload {
+    ControlPayload::VoiceJoin {
+        channel_id: CHANNEL.into(),
+        route_blob: vec![route],
+        display_name: None,
+        session_key: MediaSessionKey {
+            key: vec![0; 32],
+            signature: vec![0; 64],
+        },
+    }
+}
+
+/// The rosters we enqueued, as their participants' keys.
+fn rosters(joiner: &Joiner) -> Vec<Vec<String>> {
+    (joiner.mesh.lock().iter())
+        .filter_map(|envelope| match envelope.as_control() {
+            Some(ControlPayload::VoiceRoster { participants, .. }) => Some(
+                (participants.iter())
+                    .map(|p| p.pseudonym_key.clone())
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Uninterrupted, the answer to a join ends with a roster that names us.
+#[tokio::test]
+async fn a_join_answered_whole_gets_a_roster_naming_us() {
+    let joiner = Arc::new(Joiner::default());
+    let signaling = Signaling::new(&joiner);
+    crate::signaling::handle_voice_signaling(
+        signaling.deps(),
+        COMMUNITY,
+        &"bb".repeat(32),
+        join_from(4),
+    )
+    .await;
+    signaling.settle().await;
+
+    let rosters = rosters(&joiner);
+    assert_eq!(rosters.len(), 1, "{:?}", sent(&joiner));
+    assert!(rosters[0].contains(&"ff".to_string()), "{rosters:?}");
+}
+
+/// Our leave begins after we acked a peer's join and before our roster
+/// went out: no roster is enqueued, so none names us after the leave.
+#[tokio::test]
+async fn a_leave_during_a_join_reply_sends_no_roster_naming_us() {
+    let joiner = Arc::new(Joiner::default());
+    let signaling = Signaling::new(&joiner);
+    signaling.leave_mid_reply.store(true, Ordering::SeqCst);
+    crate::signaling::handle_voice_signaling(
+        signaling.deps(),
+        COMMUNITY,
+        &"bb".repeat(32),
+        join_from(4),
+    )
+    .await;
+    signaling.settle().await;
+
+    assert!(sent(&joiner).contains(&"ack"), "acked before the leave");
+    assert_eq!(rosters(&joiner), Vec::<Vec<String>>::new());
+}
+
+/// A leave that began while our session was starting: the join the start
+/// would announce is not enqueued after it. Uninterrupted, it is.
+#[tokio::test]
+async fn a_session_started_under_our_leave_announces_no_join() {
+    let control = Arc::new(Joiner::default());
+    super::local_controls::announce_join(
+        &control,
+        &control.session.current(),
+        COMMUNITY,
+        CHANNEL,
+        vec![1, 2, 3],
+    )
+    .await;
+    assert_eq!(sent(&control), ["join"]);
+
+    let joiner = Arc::new(Joiner::default());
+    let transport = joiner.session.current();
+    crate::session::announce_leave(&joiner).await;
+    super::local_controls::announce_join(&joiner, &transport, COMMUNITY, CHANNEL, vec![1, 2, 3])
+        .await;
+    assert_eq!(sent(&joiner), ["leave"]);
+}
+
+/// The channel session's cleanup runs beside the leave's sends: a cleanup
+/// that never finishes does not hold the leave back (the session end's own
+/// wait bounds it).
+#[tokio::test(start_paused = true)]
+async fn a_hung_cleanup_does_not_hold_the_leave_back() {
+    let joiner = Arc::new(Joiner::default());
+    joiner.cleanup_hangs.store(true, Ordering::SeqCst);
+
+    let leaving = Arc::clone(&joiner);
+    let leave = tokio::spawn(async move { crate::session::announce_leave(&leaving).await });
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+
+    let steps = joiner.steps.lock().clone();
+    assert!(steps.contains(&"session ended"), "{steps:?}");
+    assert!(steps.contains(&"leave sent to the roster"), "{steps:?}");
+    assert!(steps.contains(&"leave sent to the mesh"), "{steps:?}");
+    assert_eq!(sent(&joiner), ["leave"]);
+    assert!(!leave.is_finished(), "the cleanup is still running");
+    leave.abort();
 }

@@ -177,7 +177,13 @@ async fn voice_join_apply(
 
     maybe_switch_to_mcu(&**deps, community_id, channel_id, &transport, &my_pk).await;
 
-    let participants = roster_entries(&**deps, community_id, channel_id, &my_pk, &transport).await;
+    // Built and enqueued under the transport's lock, checked against our
+    // leave there: a roster naming us never follows our leave.
+    let session = transport.lock().await;
+    if session.is_leaving() {
+        return;
+    }
+    let participants = roster_entries(&**deps, community_id, channel_id, &my_pk, &session);
     if !participants.is_empty() {
         let envelope = CommunityEnvelope::control(ControlPayload::VoiceRoster {
             channel_id: channel_id.to_string(),
@@ -185,6 +191,7 @@ async fn voice_join_apply(
         });
         deps.send_to_mesh(community_id, &envelope);
     }
+    drop(session);
 }
 
 /// Handshake leg 3, joiner side: send VoiceJoinConfirmed exactly once

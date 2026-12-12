@@ -59,6 +59,8 @@ pub(super) struct Joiner {
     pub(super) session: Session,
     /// The awaited mesh send never returns (a hung first hop).
     pub(super) mesh_hangs: AtomicBool,
+    /// The channel session's cleanup never returns.
+    pub(super) cleanup_hangs: AtomicBool,
 }
 
 /// The engine's transport slot.
@@ -270,6 +272,9 @@ impl VoiceSessionDeps for Joiner {
     }
     async fn end_channel_session(&self, community_id: &str, channel_id: &str) {
         self.steps.lock().push("session ended");
+        if self.cleanup_hangs.load(std::sync::atomic::Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         crate::signaling::end_media_key_session(
             &self.keys,
             &NoQueuedKeys,

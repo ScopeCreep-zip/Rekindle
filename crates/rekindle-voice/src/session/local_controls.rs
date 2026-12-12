@@ -61,19 +61,41 @@ pub async fn join_voice_channel<D: VoiceSessionDeps + ?Sized>(
         ),
         None => None,
     };
-    crate::session::start_session(deps, channel_id, community_id).await?;
+    let transport =
+        crate::session::start::start_session_with_transport(deps, channel_id, community_id).await?;
 
     if let (Some(cid), Some(route_blob)) = (community_id, route_blob) {
-        deps.log_voice_membership(cid, channel_id, true);
-        let envelope = CommunityEnvelope::control(ControlPayload::VoiceJoin {
-            channel_id: channel_id.to_string(),
-            route_blob,
-            display_name: deps.my_display_name(),
-            session_key: our_session_key(&**deps, cid, channel_id),
-        });
-        deps.send_community_envelope(cid, &envelope);
+        announce_join(deps, &transport, cid, channel_id, route_blob).await;
     }
     Ok(())
+}
+
+/// Announce our join of a community voice channel whose session just
+/// started on `transport`: analytics and the `VoiceJoin`, under that
+/// transport's lock and checked against a leave that began while the
+/// session was starting, so no join of ours is enqueued after our leave
+/// (defect 100).
+pub(super) async fn announce_join<D: VoiceSessionDeps + ?Sized>(
+    deps: &Arc<D>,
+    transport: &tokio::sync::Mutex<crate::transport::VoiceTransport>,
+    community_id: &str,
+    channel_id: &str,
+    route_blob: Vec<u8>,
+) {
+    let session = transport.lock().await;
+    if session.is_leaving() {
+        tracing::debug!("voice join not announced: we are leaving the channel");
+        return;
+    }
+    deps.log_voice_membership(community_id, channel_id, true);
+    let envelope = CommunityEnvelope::control(ControlPayload::VoiceJoin {
+        channel_id: channel_id.to_string(),
+        route_blob,
+        display_name: deps.my_display_name(),
+        session_key: our_session_key(&**deps, community_id, channel_id),
+    });
+    deps.send_community_envelope(community_id, &envelope);
+    drop(session);
 }
 
 /// Re-broadcast VoiceJoin carrying the CURRENT route blob. The route
@@ -125,58 +147,100 @@ pub async fn reannounce_voice_route<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>)
     );
 }
 
-/// Tell the channel we are leaving: `VoiceLeave` to every rostered peer
-/// and to the community mesh for members not on the call, both at once and
-/// awaited until handed to Veilid, for at most
-/// [`rekindle_types::config::VOICE_LEAVE_HANDOFF`]: past it the send is cut
-/// and logged, never retried. No-op outside a community voice channel. The
-/// Leave button and the end of a session (quit, logout) share it, so a peer
-/// that quits leaves the roster at once instead of at its beat's expiry
-/// (plan C7.27, defect 100). Both copies are awaited, never spawned on the
-/// session's scope, which a quit closes next.
-///
-/// Our leave begins first (`VoiceTransport::begin_leave`): every join or
-/// ack we would announce for this session is refused from then on, the
-/// presence reconcile the session's end triggers among them, so none is
-/// enqueued after the leave. Order on the wire is by enqueue only: a join
-/// enqueued before it may still be handed off after it, and the
-/// receivers' ordering rule closes that (defect 82).
-///
-/// The channel session ends first (its keys, its queued key deliveries,
-/// plans C7.20, C7.29): no media key of the session is attempted once
-/// its leave is on the wire, so a peer never receives one after the
-/// leave that removed us. `shutdown_voice` ending it again is a no-op.
-pub async fn announce_leave<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) {
+/// Begin our leave of the community voice channel we are in, and build
+/// its `VoiceLeave`: under one hold of the transport's lock our leave
+/// begins (`VoiceTransport::begin_leave`), so every join, ack, roster or
+/// media key this session would announce is refused from then on, the
+/// presence reconcile the session's end triggers among them. Our
+/// community and channel with the envelope; `None` outside a community
+/// voice channel.
+async fn prepare_channel_leave<D: VoiceSessionDeps + ?Sized>(
+    deps: &Arc<D>,
+) -> Option<(String, String, CommunityEnvelope)> {
     let (channel_id, community_id) = deps.active_channel_info();
-    let Some(cid) = community_id else {
-        return;
+    let cid = community_id?;
+    let transport = deps.current_shared_transport();
+    let mut guard = match &transport {
+        Some(transport) => Some(transport.lock().await),
+        None => None,
     };
-    if let Some(transport) = deps.current_shared_transport() {
-        transport.lock().await.begin_leave();
+    if let Some(session) = guard.as_mut() {
+        session.begin_leave();
     }
-    deps.end_channel_session(&cid, &channel_id).await;
-    deps.log_voice_membership(&cid, &channel_id, false);
     let envelope = CommunityEnvelope::control(ControlPayload::VoiceLeave {
         channel_id: channel_id.clone(),
     });
-    let sends = async {
+    drop(guard);
+    Some((cid, channel_id, envelope))
+}
+
+/// Tell the channel we are leaving at the end of a session (quit, logout):
+/// `VoiceLeave` to every rostered peer and to the community mesh for
+/// members not on the call, both at once and awaited until handed to
+/// Veilid, so a peer that quits leaves the roster at once instead of at
+/// its beat's expiry (plan C7.27, defect 100). No-op outside a community
+/// voice channel. Both copies are awaited, never spawned on the session's
+/// scope, which a quit closes next.
+///
+/// Our leave begins first ([`prepare_channel_leave`]): no join, ack or
+/// roster of ours is enqueued after it. Order on the wire is by enqueue
+/// only: one enqueued before it may still be handed off after it, and the
+/// receivers' ordering rule closes that (defect 82).
+///
+/// The channel session's cleanup (its keys and its queued key deliveries,
+/// plans C7.20, C7.29) runs beside the sends, not before them, so a slow
+/// cleanup never holds the leave back. The sends alone are bounded by
+/// [`rekindle_types::config::VOICE_LEAVE_HANDOFF`], from when they start:
+/// taking the transport's lock comes before it. Past it the sends are cut
+/// and logged, and no retry is scheduled (a route re-resolved inside the
+/// window may still be tried there). The whole leave runs inside the
+/// session end's own wait (`LEAVE_ON_END_WAIT` in the desktop shell),
+/// which bounds the cleanup too.
+///
+/// No media key of the session reaches a peer after its leave: a key is
+/// refused at its queue and at its dispatch once the leave began
+/// (`attempt_media_key`). One limit stays, as before this change: an
+/// attempt that passed its dispatch check before the leave began and is
+/// still awaiting its call can be delivered after the leave.
+pub async fn announce_leave<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) {
+    let Some((cid, channel_id, envelope)) = prepare_channel_leave(deps).await else {
+        return;
+    };
+    deps.log_voice_membership(&cid, &channel_id, false);
+    let sends = tokio::time::timeout(rekindle_types::config::VOICE_LEAVE_HANDOFF, async {
         tokio::join!(
             deps.send_channel_envelope_now(&cid, &channel_id, &envelope),
             deps.send_community_envelope_now(&cid, &envelope),
         )
-    };
-    match tokio::time::timeout(rekindle_types::config::VOICE_LEAVE_HANDOFF, sends).await {
+    });
+    let ((), handed) = tokio::join!(deps.end_channel_session(&cid, &channel_id), sends);
+    match handed {
         Ok((0, 0)) => tracing::info!("voice leave handed off to no peer"),
         Ok((direct, mesh)) => tracing::info!(direct, mesh, "voice leave handed off"),
         Err(_) => tracing::info!("voice leave cut before its hand-off finished"),
     }
 }
 
-/// User clicked Leave. Announces the leave, tears down the voice session,
-/// emits UserLeft.
+/// User clicked Leave. Our leave begins ([`prepare_channel_leave`]); the
+/// `VoiceLeave` goes to every rostered peer, awaited without a time cut
+/// (the session is not closing), and to the mesh through the ordinary
+/// send, which waits for the next presence drain when no peer is
+/// connected yet; the channel session's cleanup runs beside it. Then the
+/// voice session is torn down and `UserLeft` emitted.
 pub async fn leave_voice<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>) -> Result<(), VoiceError> {
     let public_key = deps.owner_key().unwrap_or_default();
-    announce_leave(deps).await;
+    if let Some((cid, channel_id, envelope)) = prepare_channel_leave(deps).await {
+        deps.log_voice_membership(&cid, &channel_id, false);
+        let sends = async {
+            let direct = deps
+                .send_channel_envelope_now(&cid, &channel_id, &envelope)
+                .await;
+            deps.send_community_envelope(&cid, &envelope);
+            direct
+        };
+        let ((), direct) = tokio::join!(deps.end_channel_session(&cid, &channel_id), sends);
+        tracing::info!(direct, "voice leave sent");
+    }
 
     crate::session::shutdown_voice(deps, &VoiceShutdownOpts::FULL).await;
 
