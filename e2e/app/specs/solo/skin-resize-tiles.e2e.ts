@@ -66,12 +66,15 @@ async function builtinPacks(): Promise<{ name: string; file: string }[]> {
 /**
  * The limits the Host serves for `file`'s buddy list (`get_skin`'s Main shell,
  * logical px with the frame's outsets): the minimum below which native lays
- * it reflowed (ADR 0024) and the maximum of its authored layout, or null
- * when the pack lays no tree for it.
+ * it reflowed (ADR 0024), its floor (`SkinShell.floorWidth/floorHeight`: the
+ * minimum itself where no smaller reflow fits every page) and the maximum of
+ * its authored layout, or null when the pack lays no tree for it.
  */
-async function servedLimits(
-  file: string
-): Promise<{ min: [number, number]; max: [number | undefined, number | undefined] } | null> {
+async function servedLimits(file: string): Promise<{
+  min: [number, number];
+  floor: [number, number];
+  max: [number | undefined, number | undefined];
+} | null> {
   const shell = (await browser.execute(async (id: string) => {
     const { invoke } = (
       window as unknown as {
@@ -86,6 +89,8 @@ async function servedLimits(
                 popup?: unknown;
                 minWidth: number;
                 minHeight: number;
+                floorWidth: number;
+                floorHeight: number;
                 maxWidth?: number;
                 maxHeight?: number;
               }[];
@@ -99,10 +104,15 @@ async function servedLimits(
       (s) => s.window === "main" && s.popup === undefined
     );
     return main
-      ? { min: [main.minWidth, main.minHeight], max: [main.maxWidth, main.maxHeight] }
+      ? {
+          min: [main.minWidth, main.minHeight],
+          floor: [main.floorWidth, main.floorHeight],
+          max: [main.maxWidth, main.maxHeight],
+        }
       : null;
   }, `builtin:${file}`)) as {
     min: [number, number];
+    floor: [number, number];
     max: [number | undefined, number | undefined];
   } | null;
   return shell;
@@ -281,9 +291,24 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
           `[resize-tiles] ${pack.name}: served minimum ${served ? served.join("x") : "none (no tree)"}; squeezed ${squeezed.join("x")}; after apply ${afterApply.join("x")}`
         );
         faults.push(...(await switchFaults(pack, { wayland, mark, squeezed, afterApply, limits })));
-        if (served && !wayland) {
+        if (served && limits && !wayland) {
           await browser.setWindowSize(200, 300);
-          await skinLayoutShown(browser, "reflowed", `${pack.name} below its minimum`);
+          // The Host serves a floor below the minimum where a reflow fits
+          // every page there, and the minimum itself where none does
+          // (ADR 0024: Simple X's buddy list): squeezed, the window lays
+          // reflowed at that floor, or stays authored at its minimum and is
+          // walked there like any authored size.
+          const reflows = limits.floor[0] < served[0] || limits.floor[1] < served[1];
+          if (reflows) {
+            await skinLayoutShown(browser, "reflowed", `${pack.name} below its minimum`);
+          } else {
+            const held = await settledSize();
+            console.log(
+              `[resize-tiles] ${pack.name}: floor is its minimum ${served.join("x")}; squeezed, it holds ${held.join("x")} authored`
+            );
+            await skinLayoutShown(browser, "authored", `${pack.name} squeezed to its floor`);
+            faults.push(...(await checkSize(pack, "squeezed")));
+          }
         }
         if (wayland) {
           // The negotiated compositor allocation: authored within the pack's served
