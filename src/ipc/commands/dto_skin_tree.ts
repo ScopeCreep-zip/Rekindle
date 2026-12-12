@@ -2,19 +2,10 @@
 /// plan SK2-S2): the served component tree's ids, roles and nesting. It
 /// carries no box: every position is the Host's emitted rule.
 
-import type { SkinReflow } from "./dto_skin_reflow";
+import type { NodeGlyph, SkinReflow, ViewKey } from "./dto_skin_reflow";
 import type { SessionStatus } from "./types";
 
-export type ViewKey =
-  | "friends"
-  | "communities"
-  | "servers"
-  | "files"
-  | "chatRooms"
-  | "pictures"
-  | "videos"
-  | "notifications"
-  | "communities";
+export type { NodeGlyph, ViewKey } from "./dto_skin_reflow";
 
 export type Edge =
   | "top"
@@ -395,20 +386,6 @@ interface LabelStyle {
   /** [x, y, width, height] in px of the node's own box the words are laid in. */
   textBox: [number, number, number, number];
 }
-
-/** The built-in glyphs the shell draws (`NodeGlyph`). */
-/** `communities`: the icon tab N4 places; `rekindle`: the app mark on a renamed, icon-sized
- *  menu title (plan SK5, XGlow's 24x22 file menu) and the brand mark over a pack's logo in a box
- *  at most 2:1; `rekindleWordmark`: the brand wordmark (flame and word) over a pack's logo or
- *  Xfire decor in a wider box, its cover the whole art box (design `br`). */
-export type NodeGlyph =
-  | "communities"
-  | "rekindle"
-  | "rekindleWordmark"
-  | "rekindleMarkSmall"
-  | "windowClose"
-  | "windowMinimize"
-  | "windowMaximize";
 
 /** `MenuItem`: an actionable item of an engine menu. */
 export interface MenuItem {

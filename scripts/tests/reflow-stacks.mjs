@@ -19,7 +19,7 @@ const rule = (css, selector) =>
     .join(";");
 
 test("the flow keeps the stacks the Host serves", () => {
-  assert.match(read("src/ipc/commands/dto_skin_tree.ts"), /stacks\?: ReflowStacks;/);
+  assert.match(read("src/ipc/commands/dto_skin_reflow.ts"), /stacks\?: ReflowStacks;/);
   assert.match(read("src/components/skin-tree/reflow.ts"), /stacks: reflow\.stacks,/);
 });
 
