@@ -7,7 +7,26 @@ export function crossEnvironment() {
   }
   const directory = process.env.REKINDLE_CROSS_BATONS;
   if (!directory) throw new Error("Set REKINDLE_CROSS_BATONS to this run's local baton directory");
-  return { role, directory: path.resolve(directory), batonTimeout: crossBatonTimeout() };
+  return {
+    role,
+    directory: path.resolve(directory),
+    batonTimeout: crossBatonTimeout(),
+    voiceQuitter: crossVoiceQuitter(),
+  };
+}
+
+/**
+ * Who quits their app at the end of the community voice call
+ * (specs/cross-devices/call.e2e.ts): Alice, the Mac, unless
+ * REKINDLE_CROSS_VOICE_QUITTER=bob swaps the halves. A quit ends that app,
+ * so one run holds one half.
+ */
+function crossVoiceQuitter(): "alice" | "bob" {
+  const quitter = process.env.REKINDLE_CROSS_VOICE_QUITTER ?? "alice";
+  if (quitter !== "alice" && quitter !== "bob") {
+    throw new Error("REKINDLE_CROSS_VOICE_QUITTER must be alice or bob");
+  }
+  return quitter;
 }
 
 /**

@@ -7,12 +7,14 @@ import { DEADLINE_MS, judgeLocal, PEER_PACE_MS, seeStamped, stamped } from "./cr
 import { friendRow, newUser, openChat } from "./journeys.ts";
 import { shot } from "./shots.ts";
 
-const { role, directory, batonTimeout } = crossEnvironment();
+const { role, directory, batonTimeout, voiceQuitter } = crossEnvironment();
 
 export { batonTimeout };
 export const isAlice = role === "mac";
 export const user = { ...newUser(role), displayName: isAlice ? "Alice" : "Bob" };
 export const peer = isAlice ? "Bob" : "Alice";
+/** This machine quits at the end of the community voice call (cross-env.ts). */
+export const quitsVoice = voiceQuitter === (isAlice ? "alice" : "bob");
 export const FRIEND_CODE = "alice-friend-code";
 export const COMMUNITY_INVITE = "community-invite";
 /** Bob's fresh code after Alice removed him (specs/cross/removal.e2e.ts): the one baton Bob publishes. */

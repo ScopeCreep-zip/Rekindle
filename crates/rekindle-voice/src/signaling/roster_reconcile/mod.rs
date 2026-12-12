@@ -270,8 +270,8 @@ pub async fn reconcile_from_presence(
     // there, each handed off only while still wanted
     // (`VoiceTransport::begin_leave`, `still_joined`): no join or ack of
     // ours is enqueued or handed off after it, but one already inside
-    // Veilid when the leave begins can still arrive (receiver ordering is
-    // defect 82, open and separate).
+    // Veilid when the leave begins, or a peer's relay of our join, can
+    // still arrive (receiver ordering is defect 82, open and separate).
     let session = transport.lock().await;
     if session.is_leaving() {
         return;

@@ -233,10 +233,10 @@ pub(crate) async fn fan_out<D: GossipDeps>(
 }
 
 /// Whether a hand-off may go now: `still` is read immediately before it.
-fn wanted(still: Option<&StillWanted>, community_id: &str, leg: &'static str) -> bool {
+fn wanted(still: Option<&StillWanted>, leg: &'static str) -> bool {
     let wanted = still.is_none_or(|still| still());
     if !wanted {
-        tracing::debug!(community = %community_id, leg, "gossip send no longer wanted: not handed off");
+        tracing::debug!(leg, "gossip send no longer wanted: not handed off");
     }
     wanted
 }
@@ -252,7 +252,7 @@ pub(crate) async fn send_to_one_peer<D: GossipDeps>(
     data: Vec<u8>,
     still: Option<&StillWanted>,
 ) -> bool {
-    if !wanted(still, &community_id, "first send") {
+    if !wanted(still, "first send") {
         return false;
     }
     let first = if peer.route_blob.is_empty() {
@@ -319,7 +319,7 @@ pub(crate) async fn send_to_one_peer<D: GossipDeps>(
         return false;
     };
 
-    if !wanted(still, &community_id, "retry") {
+    if !wanted(still, "retry") {
         return false;
     }
     match deps.send_app_message(&fresh_blob, data).await {

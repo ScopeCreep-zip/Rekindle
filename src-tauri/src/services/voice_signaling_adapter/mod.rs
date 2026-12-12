@@ -324,7 +324,7 @@ impl VoiceSignalingDeps for VoiceSignalingAdapter {
             .map(|host| host.send_to_mesh_while(community_id, envelope, still))
             .map_err(|e| e.to_string())
         {
-            tracing::debug!(community = %community_id, error = %e, "voice send_to_mesh failed");
+            tracing::debug!(error = %e, "voice join-like send_to_mesh failed");
         }
     }
 

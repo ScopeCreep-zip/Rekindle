@@ -185,9 +185,11 @@ async fn prepare_channel_leave<D: VoiceSessionDeps + ?Sized>(
 /// Our leave begins first ([`prepare_channel_leave`]): no join, ack or
 /// roster of ours is enqueued after it, and one enqueued before is not
 /// handed off after it (its fan-out reads `VoiceTransport::still_joined`
-/// at each hand-off). The one limit: a hand-off whose check passed and is
-/// inside Veilid when the leave begins can still arrive after the leave.
-/// How a receiver orders that is defect 82, open and separate.
+/// at each hand-off). Two limits remain: a hand-off whose check passed and
+/// is inside Veilid when the leave begins can still arrive after the leave,
+/// and peers relay our mesh `VoiceJoin` (TTL > 0), so a relayed copy can
+/// reach a peer after it; neither is a hand-off of ours. How a receiver
+/// orders such a late join is defect 82, open and separate.
 ///
 /// The channel session's cleanup (its keys and its queued key deliveries,
 /// plans C7.20, C7.29) runs beside the sends, not before them, so a slow

@@ -434,8 +434,8 @@ async fn the_leave_buttons_mesh_copy_is_the_ordinary_queued_send() {
 /// each hand-off; it holds until our leave begins, and not after, so a
 /// join enqueued before the leave whose fan-out is still re-resolving a
 /// route is not handed off after it (the gossip side's own tests drive the
-/// fan-out). The join at start, the reconcile's join, the ack, the
-/// confirmation and the roster.
+/// fan-out). The join at start, the route refresh's join, the reconcile's
+/// join, the ack, the confirmation and the roster.
 #[tokio::test]
 async fn every_join_like_send_stops_being_wanted_when_our_leave_begins() {
     let joiner = Arc::new(Joiner::default());
@@ -448,6 +448,12 @@ async fn every_join_like_send_stops_being_wanted_when_our_leave_begins() {
         vec![1, 2, 3],
     )
     .await;
+    crate::session::reannounce_voice_route(&joiner).await;
+    assert_eq!(
+        sent(&joiner),
+        ["join", "join"],
+        "the start's and the refresh's"
+    );
     reconcile_from_presence(&signaling.deps(), COMMUNITY, alice_in_our_channel()).await;
     crate::signaling::handle_voice_signaling(
         signaling.deps(),
@@ -459,7 +465,7 @@ async fn every_join_like_send_stops_being_wanted_when_our_leave_begins() {
     signaling.settle().await;
 
     let sent = sent(&joiner);
-    for kind in ["join", "ack", "roster"] {
+    for kind in ["join", "ack", "confirmed", "roster"] {
         assert!(sent.contains(&kind), "no {kind} sent: {sent:?}");
     }
     let still: Vec<StillWanted> = joiner.still.lock().clone();

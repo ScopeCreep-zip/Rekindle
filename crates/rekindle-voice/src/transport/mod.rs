@@ -145,10 +145,12 @@ impl VoiceTransport {
     /// enqueued earlier is not handed off after it either: its fan-out
     /// reads [`Self::still_joined`] immediately before each hand-off (a
     /// first send, a retry over a re-resolved route, a drain of the hold
-    /// for want of peers). The one limit: a hand-off whose check passed and
-    /// is inside Veilid when the leave begins can still arrive after it.
-    /// How a receiver orders such a late join is defect 82, open and
-    /// separate. A rejoin is a new session with a new transport.
+    /// for want of peers). Two limits remain: a hand-off whose check passed
+    /// and is inside Veilid when the leave begins can still arrive after
+    /// it, and peers relay our mesh `VoiceJoin` (TTL > 0), so a relayed copy
+    /// can reach a peer after it; neither is a hand-off of ours. How a
+    /// receiver orders such a late join is defect 82, open and separate. A
+    /// rejoin is a new session with a new transport.
     pub fn begin_leave(&mut self) {
         self.leaving
             .store(true, std::sync::atomic::Ordering::SeqCst);

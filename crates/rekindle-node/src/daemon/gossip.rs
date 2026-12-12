@@ -197,13 +197,16 @@ pub async fn run_worker(ctx: Arc<DaemonContext>, mut rx: GossipReceiver) {
                 }
                 GossipRequest::Held(signed, still @ Some(_)) => {
                     let community_id = signed.community_id.clone();
-                    if let Err(error) = rekindle_gossip::send_to_mesh_raw_while(
+                    // No id and no error text: an error may name the community.
+                    if rekindle_gossip::send_to_mesh_raw_while(
                         Arc::clone(&adapter),
                         &community_id,
                         signed,
                         still,
-                    ) {
-                        tracing::warn!(community = %community_id, %error, "queued gossip datagram refused");
+                    )
+                    .is_err()
+                    {
+                        tracing::warn!("held gossip broadcast refused");
                     }
                 }
             }
