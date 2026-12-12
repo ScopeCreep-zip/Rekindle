@@ -3,13 +3,17 @@
 // side drives Rae, a fleet rekindled on its own HOME (fleet.ts), and
 // restarts her three times in a row on that HOME: clean, SIGKILL, clean.
 // Rae's node starts through the same start_detached → own_route_registry
-// recover path as the app. After each restart Alice sends a DM and times
-// Delivered and Read, and Rae answers; Alice times the reply's arrival.
+// recover path as the app. After each restart Alice sends a DM and Rae
+// answers. What #119 is about, asserted per exchange: Rae received Alice's
+// message, and Alice saw Rae's reply, each timed. Delivered is its own
+// check (delivered-N), reported per exchange; a miss fails the run at the
+// verdict step without stopping the later restarts. Read is recorded only.
 //
 // Batons are short ASCII tokens relayed by the two agents:
 //   alice-friend-code  Mac → Linux  (Alice's friend code)
 //   rae-ready          Linux → Mac  (Rae has sent her request)
-//   alice-ok-N         Mac → Linux  (Alice saw Rae's reply N; N = 0..3)
+//   rae-got-N          Linux → Mac  (ms until Rae had Alice's DM N, or "never")
+//   alice-ok-N         Mac → Linux  (Alice is done with exchange N; N = 0..3)
 //   rae-down-N         Linux → Mac  (Rae is going down for restart N)
 //   rae-up-N           Linux → Mac  (Rae is attached again after restart N)
 // Run: wdio run e2e/app/wdio.cross-restart-probe.conf.ts, with
@@ -89,20 +93,42 @@ async function ownRowReaches(text: string, want: RegExp): Promise<number> {
   return Date.now() - t0;
 }
 
+/** Exchange N's Delivered on Alice's row: ms from her send, or why not. */
+const delivered = new Map<number, number | string>();
+
 async function aliceExchange(n: number): Promise<string> {
   const sent = Date.now();
   await typeAndSend(browser, ".message-input-field", toRae(n));
   await resolveIntent(browser, { passphrase: user.passphrase, appearMs: 1500 });
-  await ownRowReaches(toRae(n), /message-status-(delivered|read)\b/);
-  const delivered = Date.now() - sent;
-  const read = await ownRowReaches(toRae(n), /message-status-read\b/).then(
-    () => `${Date.now() - sent}ms`,
-    (e: unknown) => `never (${e instanceof Error ? e.message : String(e)})`
-  );
-  await seesMessage(browser, user, toAlice(n));
-  const reply = Date.now() - sent;
+  const since = () => Date.now() - sent;
+  const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  // Each is watched from the send, side by side, so one never delays another.
+  const [dlv, read, reply] = await Promise.allSettled([
+    ownRowReaches(toRae(n), /message-status-(delivered|read)\b/).then(since),
+    ownRowReaches(toRae(n), /message-status-read\b/).then(since),
+    seesMessage(browser, user, toAlice(n)).then(since),
+  ]);
+  delivered.set(n, dlv.status === "fulfilled" ? dlv.value : `never (${why(dlv.reason)})`);
+  const got = await waitFor(`rae-got-${n}`);
+  // Rae waits for this before her next restart, whatever happened here.
   publish(`alice-ok-${n}`, String(n));
-  return `exchange ${n}, from Alice's send: Delivered ${delivered}ms, Read ${read}, Rae's reply seen ${reply}ms`;
+  const line =
+    `exchange ${n}, from Alice's send: Rae had it ${got === "never" ? "never" : `${got}ms into her wait`}, ` +
+    `Rae's reply seen ${reply.status === "fulfilled" ? `${reply.value}ms` : `never (${why(reply.reason)})`}, ` +
+    `Delivered ${typeof delivered.get(n) === "number" ? `${delivered.get(n)}ms` : delivered.get(n)}, ` +
+    `Read ${read.status === "fulfilled" ? `${read.value}ms` : "never"}`;
+  console.log(`[restart-probe] ${line}`);
+  if (got === "never") throw new Error(`Rae never received "${toRae(n)}": ${line}`);
+  if (reply.status !== "fulfilled") throw new Error(`Alice never saw "${toAlice(n)}": ${line}`);
+  return line;
+}
+
+/** Exchange N's Delivered check, apart from the flow it follows. */
+function deliveredCheck(n: number): string {
+  const result = delivered.get(n);
+  if (result === undefined) throw new Error(`exchange ${n} never ran`);
+  if (typeof result !== "number") throw new Error(`"${toRae(n)}" Delivered ${result}`);
+  return `"${toRae(n)}" Delivered ${result}ms after Alice's send`;
 }
 
 // ---- Rae (Linux): a fleet daemon, restarted on her own HOME ----
@@ -142,7 +168,11 @@ async function raeHas(text: string): Promise<number> {
 }
 
 async function raeExchange(n: number, since: number): Promise<string> {
-  const got = await raeHas(toRae(n));
+  const got = await raeHas(toRae(n)).catch((e: unknown) => {
+    publish(`rae-got-${n}`, "never");
+    throw e;
+  });
+  publish(`rae-got-${n}`, String(got));
   await rae().cli(["dm", "read", "--friend", "Alice"]);
   await peerSendDm(rae(), "Alice", toAlice(n));
   await waitFor(`alice-ok-${n}`);
@@ -214,6 +244,7 @@ describe("#119 restart probe (test-only)", () => {
   });
 
   step("exchange-0", async () => (isAlice ? aliceExchange(0) : raeExchange(0, Date.now())));
+  step("delivered-0", async () => (isAlice ? deliveredCheck(0) : "Alice's check"));
 
   for (const [n, kill] of [
     [1, false],
@@ -228,5 +259,6 @@ describe("#119 restart probe (test-only)", () => {
       const waited = Date.now() - t0;
       return `rae-up-${n} after ${waited}ms; ${await aliceExchange(n)}`;
     });
+    step(`delivered-${n}`, async () => (isAlice ? deliveredCheck(n) : "Alice's check"));
   }
 });
