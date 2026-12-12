@@ -439,6 +439,18 @@ impl OutboxDeps for HostOutbox {
             .map_err(|e| storage(&e))
     }
 
+    async fn amend_unattempted(
+        &self,
+        client_id: &str,
+        payload: Vec<u8>,
+    ) -> Result<bool, OutboxError> {
+        let (db, owner) = self.db()?;
+        let id = client_id.to_owned();
+        db.call(move |c| repo::amend_unattempted(c, &owner, &id, &payload))
+            .await
+            .map_err(|e| storage(&e))
+    }
+
     async fn land(
         &self,
         client_id: &str,

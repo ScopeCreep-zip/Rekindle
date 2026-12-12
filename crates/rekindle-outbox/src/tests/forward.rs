@@ -76,3 +76,75 @@ async fn a_backing_off_handshake_row_is_due_at_once_when_brought_forward() {
         "the brought-forward row was attempted"
     );
 }
+
+/// A receipt row queued for its first eligibility time is not brought
+/// forward by a route wake, and the pass before it skips it; at the time
+/// it goes.
+#[tokio::test]
+async fn a_row_waiting_for_its_first_eligibility_time_keeps_it() {
+    let o = outbox();
+    let kind = StreamKind::FriendHandshake;
+    o.enqueue_eligible_at(
+        entry(kind, "bob", "receipt"),
+        Vec::new(),
+        Vec::new(),
+        (),
+        7_000,
+    )
+    .await
+    .unwrap();
+    assert_eq!(o.bring_forward(kind, "bob").await.unwrap(), 0);
+    let row = o.deps().row("receipt").await.unwrap().unwrap();
+    assert_eq!((row.next_at, row.attempts), (7_000, 0));
+    o.pump().await.unwrap();
+    assert_eq!(o.deps().store.lock().attempted, Vec::<String>::new());
+}
+
+/// Before any attempt, the row's payload can be replaced; once a run
+/// claimed its stream, or after its attempt, it cannot.
+#[tokio::test]
+async fn an_unattempted_row_takes_a_new_payload_and_an_attempted_one_does_not() {
+    let o = outbox();
+    let kind = StreamKind::FriendHandshake;
+    o.enqueue_eligible_at(
+        entry(kind, "bob", "receipt"),
+        Vec::new(),
+        Vec::new(),
+        (),
+        1_000,
+    )
+    .await
+    .unwrap();
+    assert!(o
+        .amend_unattempted(kind, "bob", "receipt", b"merged".to_vec())
+        .await
+        .unwrap());
+    assert_eq!(
+        o.deps().row("receipt").await.unwrap().unwrap().payload,
+        b"merged"
+    );
+
+    script(&o, [AttemptOutcome::Deferred, AttemptOutcome::Deferred]);
+    let hold = Arc::new(tokio::sync::Notify::new());
+    o.deps().store.lock().attempt_hold = Some(Arc::clone(&hold));
+    let mut pass = Box::pin(o.pump());
+    assert!(futures::poll!(&mut pass).is_pending());
+    assert!(
+        !o.amend_unattempted(kind, "bob", "receipt", b"late".to_vec())
+            .await
+            .unwrap(),
+        "a claimed row is never amended"
+    );
+    hold.notify_waiters();
+    pass.await.unwrap();
+    assert!(
+        !o.amend_unattempted(kind, "bob", "receipt", b"late".to_vec())
+            .await
+            .unwrap(),
+        "an attempted row is never amended"
+    );
+    assert_eq!(
+        o.deps().row("receipt").await.unwrap().unwrap().payload,
+        b"merged"
+    );
+}

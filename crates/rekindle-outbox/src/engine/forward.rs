@@ -12,7 +12,10 @@ use super::Outbox;
 impl<D: OutboxDeps> Outbox<D> {
     /// Make every `queued` row of stream `kind:scope` due now, keeping its
     /// attempts (the backoff resumes where it was if this one fails too),
-    /// and wake the engine; how many rows moved. A row that already landed
+    /// and wake the engine; how many rows moved. A row never attempted
+    /// keeps its first eligibility time: only a row queued to wait for one
+    /// has it in the future (a coalesced DM receipt, its 2–10 s jitter,
+    /// [`Self::enqueue_eligible_at`]), and a route wake never shortens it. A row that already landed
     /// (`sent`, awaiting its ack) keeps its re-ask: the peer holds it.
     /// A queued attempt already in flight sees this wake if it defers.
     ///
@@ -25,7 +28,7 @@ impl<D: OutboxDeps> Outbox<D> {
         let now = self.now();
         let mut moved = 0;
         for row in self.deps.stream_rows(&stream).await? {
-            if row.state != SendState::Queued || row.next_at <= now {
+            if row.state != SendState::Queued || row.next_at <= now || row.attempts == 0 {
                 continue;
             }
             // Written only while still `queued` (D22: never lowered).

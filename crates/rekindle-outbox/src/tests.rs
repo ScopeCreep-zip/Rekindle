@@ -270,6 +270,12 @@ impl OutboxDeps for Fake {
         }
         Ok(())
     }
+    async fn amend_unattempted(&self, id: &str, payload: Vec<u8>) -> Result<bool, OutboxError> {
+        let mut s = self.store.lock();
+        let row = (s.rows.iter_mut())
+            .find(|r| r.client_id == id && r.state == SendState::Queued && r.attempts == 0);
+        Ok(row.map(|r| r.payload = payload).is_some())
+    }
     async fn note_ack(&self, client_id: &str, ack: PeerAck) -> Result<Option<Moved>, OutboxError> {
         let mut s = self.store.lock();
         let Some(before) = s.stored(client_id).filter(|b| b.state == SendState::Queued) else {

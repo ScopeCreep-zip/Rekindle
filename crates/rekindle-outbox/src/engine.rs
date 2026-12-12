@@ -18,6 +18,7 @@ use crate::stream::StreamKind;
 mod attempts;
 mod depends;
 mod discard;
+mod eligible;
 mod forward;
 mod landed;
 

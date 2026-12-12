@@ -290,3 +290,25 @@ pub fn reschedule_queued(
     )?;
     Ok(n > 0)
 }
+
+/// Replace the payload of `client_id` while it waits for its first
+/// attempt (`queued`, never attempted): a coalesced DM receipt row taking
+/// in another seq or a higher read marker before it goes (plan E2.5, the
+/// receipt-delivery decision). `false` when the row was attempted, settled
+/// or is gone: the caller queues a new row instead.
+///
+/// # Errors
+/// The update failed.
+pub fn amend_unattempted(
+    conn: &Connection,
+    owner_key: &str,
+    client_id: &str,
+    payload: &[u8],
+) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "UPDATE outbox SET payload = ?3 \
+         WHERE owner_key = ?1 AND client_id = ?2 AND state = 'queued' AND attempts = 0",
+        params![owner_key, client_id, payload],
+    )?;
+    Ok(n > 0)
+}

@@ -261,6 +261,13 @@ pub trait OutboxDeps: Send + Sync {
         attempts: u32,
         next_at: i64,
     ) -> Result<(), OutboxError>;
+    /// Replace `client_id`'s payload while it is `queued` and was never
+    /// attempted; whether it was (`false`: attempted, settled or gone).
+    async fn amend_unattempted(
+        &self,
+        client_id: &str,
+        payload: Vec<u8>,
+    ) -> Result<bool, OutboxError>;
     /// The landing input of `client_id` (D22's two-input settle; research
     /// `prod_research_batch9.md` Q2), the only write that lands a row: a
     /// `queued` row becomes `sent`, due at `next_at` after `attempts`, and
