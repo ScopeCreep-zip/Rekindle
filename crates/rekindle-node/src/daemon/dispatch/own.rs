@@ -347,14 +347,16 @@ async fn handle_set_bio(ctx: &DaemonContext, state: DaemonState, bio: &str) -> I
 
 /// `SetReadReceiptsEnabled`, once its review was committed: the
 /// identity's preferences as they now are. The receipt policy (the outbox)
-/// reads the setting from the database.
+/// reads the setting from the database. Taken while the identity is unlocked, attached or not: it is
+/// stored here and sends nothing, so a detached network never refuses it. Turning receipts off
+/// is never refused.
 async fn handle_read_receipts(
     ctx: &DaemonContext,
     state: DaemonState,
     enabled: bool,
 ) -> IpcResponse {
-    if !state.can_write() {
-        return state_error(state, "write");
+    if !state.can_query() {
+        return state_error(state, "query");
     }
     let (db, owner) = match (ctx.require_db(), ctx.require_owner()) {
         (Ok(db), Ok(owner)) => (db, owner),
