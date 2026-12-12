@@ -514,8 +514,11 @@
     font-weight: 700;
   }
 
+  /* A row of its own, indented under the skin's name: its basis leaves
+   * room for the indent, so it never runs past the row (the layout
+   * check's scroll containers, 16 px past Appearance's list). */
   .skin-credits {
-    flex: 1 0 100%;
+    flex: 1 0 calc(100% - 24px);
     min-width: 0;
     margin: 0 0 6px 24px;
     padding: 6px 8px;

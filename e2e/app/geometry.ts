@@ -18,6 +18,7 @@ import {
   ellipsisIllegible,
   fieldsSqueezed,
   panesScrollingSideways,
+  scrollersWiderThanTheirBox,
   placeholderText,
   textClipped,
   textOverflows,
@@ -137,6 +138,7 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   if (!opts.onScreen) record("text that neither fits nor ellipsizes", await inPage(b, rootSelector, textOverflows, skip), []);
   if (!opts.onScreen) record("text clipped sideways without an ellipsis", await inPage(b, rootSelector, textClipped, skip), []);
   record("content panes scrolling sideways", await inPage(b, rootSelector, panesScrollingSideways, opts.panes), []);
+  record("scroll containers wider than their client box", await inPage(b, rootSelector, scrollersWiderThanTheirBox, null), []);
   record("badges outside their row", await inPage(b, rootSelector, badgesOutOfRow, null), []);
   record("missing values shown as text", await inPage(b, rootSelector, placeholderText, null), []);
   record("timestamps off their line", await inPage(b, rootSelector, timestampsOffLine, null), []);

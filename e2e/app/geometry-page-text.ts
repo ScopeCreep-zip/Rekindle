@@ -108,6 +108,34 @@ export function panesScrollingSideways(rootEl: Element, panes: string[]): string
 }
 
 /**
+ * Every scroll container lays its content inside its client box: none is
+ * wider than the box a vertical scrollbar leaves. A classic (non-overlay)
+ * scrollbar takes its width out of the client box; content laid to the
+ * border box instead spills under the bar or scrolls sideways (the Mac's
+ * 8 px Infoview and buddy-list findings, 2026-12-12). Each finding names the
+ * container and its first item whose right edge passes the client box.
+ */
+export function scrollersWiderThanTheirBox(rootEl: Element): string[] {
+  const g = (window as any).__geo;
+  const out: string[] = [];
+  for (const el of [rootEl, ...Array.from(rootEl.querySelectorAll("*"))]) {
+    const h = el as HTMLElement;
+    const s = getComputedStyle(h);
+    if (!/^(auto|scroll)$/.test(s.overflowY) && !/^(auto|scroll)$/.test(s.overflowX)) continue;
+    if (!g.shown(el) || h.scrollWidth <= h.clientWidth + 1) continue;
+    const right = h.getBoundingClientRect().left + h.clientLeft + h.clientWidth;
+    const item = Array.from(h.querySelectorAll("*")).find((d) => {
+      const r = d.getBoundingClientRect();
+      return r.width > 0 && r.right > right + 1;
+    });
+    out.push(
+      `${g.describe(el)} content ${h.scrollWidth}px in a ${h.clientWidth}px client box (${h.offsetWidth - h.clientWidth}px of bar and border)${item ? `, first past it: ${g.describe(item)}` : ""}`
+    );
+  }
+  return out;
+}
+
+/**
  * Badges and counts sit wholly inside their row: never squeezed below
  * their content, not cut sideways by a clipping ancestor or the window,
  * nor spilling out of their row.
