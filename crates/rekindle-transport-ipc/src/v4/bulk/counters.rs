@@ -61,9 +61,15 @@ pub struct BulkCounters {
     /// Key rotations an end of a session installed: one for each end of
     /// each rotation, whichever end began it.
     pub key_rotations: CachePadded<AtomicU64>,
+    // Every lane
+    /// Inbound frames a lane refused and answered with a NACK, the session
+    /// going on: a frame its session state does not take, one its handler
+    /// could not apply. A session-fatal frame is not counted here; it ends
+    /// the session, whose outcome names it.
+    pub frames_refused: CachePadded<AtomicU64>,
     /// Raised at every session event counted ([`Self::event`]): the
-    /// heartbeat's, the audit chains' and the rotations' counters. The
-    /// per-packet counters do not raise it.
+    /// heartbeat's, the audit chains', the rotations' and the refusals'
+    /// counters. The per-packet counters do not raise it.
     events: tokio::sync::Notify,
 }
 
@@ -89,6 +95,7 @@ impl BulkCounters {
             audit_checkpoints_sent: CachePadded::new(AtomicU64::new(0)),
             audit_checkpoints_verified: CachePadded::new(AtomicU64::new(0)),
             key_rotations: CachePadded::new(AtomicU64::new(0)),
+            frames_refused: CachePadded::new(AtomicU64::new(0)),
             events: tokio::sync::Notify::new(),
         })
     }
@@ -155,6 +162,7 @@ impl BulkCounters {
             audit_checkpoints_sent: self.audit_checkpoints_sent.load(Ordering::Acquire),
             audit_checkpoints_verified: self.audit_checkpoints_verified.load(Ordering::Acquire),
             key_rotations: self.key_rotations.load(Ordering::Acquire),
+            frames_refused: self.frames_refused.load(Ordering::Acquire),
         }
     }
 }
@@ -185,4 +193,5 @@ pub struct CounterSnapshot {
     pub audit_checkpoints_sent: u64,
     pub audit_checkpoints_verified: u64,
     pub key_rotations: u64,
+    pub frames_refused: u64,
 }

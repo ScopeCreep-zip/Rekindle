@@ -545,7 +545,7 @@ pub fn spawn_lanes(
     } = inbound_lane_receivers;
 
     let make_frame_loop = || {
-        FrameLoop::new(Arc::clone(&shared), audit_merge_tx.clone(), lane_channels.clone(), Arc::clone(&encoder))
+        FrameLoop::new(Arc::clone(&shared), audit_merge_tx.clone(), lane_channels.clone(), Arc::clone(&encoder), Arc::clone(&counters))
     };
 
     let mut lanes = JoinSet::new();

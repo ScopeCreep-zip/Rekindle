@@ -109,11 +109,13 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 use crate::v4::audit::chain::LinkInput;
+use crate::v4::bulk::counters::BulkCounters;
 use crate::v4::codec::channel::error::Cause;
 use crate::v4::handlers::HandlerError;
 use crate::v4::io::encode::FrameEncoder;
 use crate::v4::io::control_loop::Unidentified;
 use crate::v4::io::lane_channels::{LaneChannels, Sealed};
+use crate::v4::session::state::SessionState;
 use crate::v4::wire::frame_kind::FrameType;
 use crate::v4::wire::lane::Lane;
 use crate::v4::wire::outbound::{OutboundFrame, Queued};
@@ -169,6 +171,8 @@ pub(crate) struct FrameLoop {
     audit_tx: mpsc::Sender<ChainInput>,
     lane_channels: LaneChannels,
     encoder: Arc<FrameEncoder>,
+    /// Where a refused frame is counted (`frames_refused`).
+    counters: Arc<BulkCounters>,
     outbound: Vec<OutboundFrame>,
 }
 
@@ -178,12 +182,14 @@ impl FrameLoop {
         audit_tx: mpsc::Sender<ChainInput>,
         lane_channels: LaneChannels,
         encoder: Arc<FrameEncoder>,
+        counters: Arc<BulkCounters>,
     ) -> Self {
         Self {
             shared,
             audit_tx,
             lane_channels,
             encoder,
+            counters,
             outbound: Vec::with_capacity(8),
         }
     }
@@ -218,7 +224,11 @@ impl FrameLoop {
     /// error's failure code: a STREAM_NACK naming the transfer and the
     /// chunk for a stream frame, otherwise a CHANNEL_NACK naming the frame and, when it is a
     /// delivery, its number (`delivery`, which only the Control lane has
-    /// to give); the session continues. A session-fatal error
+    /// to give); the session continues, and the refusal is counted
+    /// (`BulkCounters::frames_refused`). A frame a session does not take
+    /// while it is closing or closed is not applied and not answered
+    /// (`Handled::Unanswered`): a closing end sends its close and nothing
+    /// else. A session-fatal error
     /// answers with a CHANNEL_ERROR naming the frame, which ends the
     /// peer's session, and ends the lane (`LaneExit::Fatal`). Either way
     /// the frame's inbound audit link is emitted: the peer chained it.
@@ -237,15 +247,31 @@ impl FrameLoop {
         // Stale output of a cancelled drain is discarded here.
         self.outbound.clear();
         let inbound_link = frame.audit_link;
-        let refused = self.dispatch(&frame, dispatch).err();
+        let cause = Cause { session_seq: frame.envelope.session_seq, frame: frame.frame_type.ok() };
+        // The session closed while the frame waited in this lane's inbox:
+        // the Control lane completed the close, and this lane has not yet
+        // been told to end. Nobody is left to apply the frame.
+        let refused = if self.shared.read().session_state.is_terminal() {
+            Some(HandlerError::FrameDisallowedInState)
+        } else {
+            self.dispatch(&frame, dispatch).err()
+        };
+        let mut unanswered = false;
         if let Some(error) = &refused {
             self.outbound.clear();
-            let cause = Cause { session_seq: frame.envelope.session_seq, frame: frame.frame_type.ok() };
             if error.is_session_fatal() {
-                tracing::error!(%error, session_seq = cause.session_seq, "session-fatal frame");
+                tracing::error!(%error, frame = ?cause.frame, session_seq = cause.session_seq, "session-fatal frame");
                 self.outbound.push(error.channel_error(cause));
+            } else if self.shared.read().session_state != SessionState::Established {
+                // A closing end sends what its close needs and nothing
+                // else: a frame that crossed the close on the wire is not
+                // applied and not answered. It is no fault of its sender,
+                // which sent it to a session still open.
+                tracing::debug!(%error, frame = ?cause.frame, session_seq = cause.session_seq, "frame met the session closing: not applied, not answered");
+                unanswered = true;
             } else {
-                tracing::warn!(%error, session_seq = cause.session_seq, "frame refused");
+                tracing::warn!(%error, frame = ?cause.frame, session_seq = cause.session_seq, "frame refused");
+                self.counters.event(&self.counters.frames_refused);
                 self.outbound.push(match &frame.header {
                     // A stream frame's payload is its whole plaintext.
                     Some(h) => {
@@ -259,6 +285,7 @@ impl FrameLoop {
         self.drain_and_emit_audit(inbound_link).await.map_err(LaneExit::Shutdown)?;
         match refused {
             Some(error) if error.is_session_fatal() => Err(LaneExit::Fatal(error)),
+            Some(_) if unanswered => Ok(Handled::Unanswered),
             Some(_) => Ok(Handled::Refused),
             None => Ok(Handled::Applied),
         }
@@ -360,6 +387,9 @@ pub enum Handled {
     Applied,
     /// It was refused, and its sender told.
     Refused,
+    /// It met the session closing or closed and was not taken: not
+    /// applied, and its sender not told.
+    Unanswered,
 }
 
 /// Why a lane ended its loop.

@@ -5,12 +5,15 @@
 //! observed by what `publish` says became of each event.
 
 use rekindle_transport_ipc::v4::client::{Event, SubscribeError, Subscription};
+use rekindle_transport_ipc::v4::router::ConnectionPhase;
 use rekindle_transport_ipc::v4::topics::{Fanout, Published, Topic};
 use rekindle_transport_ipc::v4::wire::failure::FailureCode;
 
 use rekindle_transport_ipc::v4::wire::clearance::Clearance;
 
-use super::harness::{connected_pair, connected_pair_with_config, eventually, IpcFixture, IpcFixtureConfig, LEVEL, TEST_TIMEOUT};
+use super::harness::{
+    connected_pair, connected_pair_with_config, eventually, phases, reached, IpcFixture, IpcFixtureConfig, LEVEL, TEST_TIMEOUT,
+};
 
 /// The client's subscription to `topics`, with no conditions.
 async fn subscribed(f: &IpcFixture, topics: &[Topic]) -> Subscription {
@@ -108,6 +111,25 @@ async fn a_subscription_dropped_is_published_to_no_longer() {
     // subscription's UNSUBSCRIBE, which was sent before it.
     let _windows = subscribed(&f, std::slice::from_ref(&window)).await;
     assert_eq!(f.topics.publish(&door, LEVEL,b"open").expect("published"), Fanout::default());
+}
+
+/// A subscription let go as its session closes: the listener's answer to
+/// its UNSUBSCRIBE reaches a dialler that has already said GOODBYE. The
+/// dialler takes the answer to what it sent before its GOODBYE, so neither
+/// end refuses a frame of the other's, and the session closes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_subscription_dropped_as_its_session_closes_has_no_frame_refused() {
+    let mut f = connected_pair().await;
+    let door = Topic::named("door");
+    let doors = subscribed(&f, std::slice::from_ref(&door)).await;
+    let client = f.take_client();
+
+    drop(doors);
+    client.shutdown().await;
+
+    assert!(reached(&f.router, ConnectionPhase::Closed).await, "{:?}", phases(&f.router));
+    assert_eq!(f.counters.snapshot().frames_refused, 0, "both ends count into the one set");
+    assert_eq!(f.topics.publish(&door, LEVEL, b"open").expect("published"), Fanout::default());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -104,6 +104,44 @@ async fn the_end_that_says_goodbye_first_closes_by_the_exchange_and_sends_nothin
     assert_eq!(after, [FrameType::Channel(ChannelKind::GoodbyeAck)]);
 }
 
+/// A frame that crossed the close: the peer sent an UNSUBSCRIBE to a
+/// session still open, and it arrives after the listener's GOODBYE. The
+/// listener, closing, begins nothing with it and answers nothing: no
+/// refusal leaves a closing end, and none is counted. The close completes
+/// by its exchange as it does without the frame.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_frame_that_crosses_the_close_is_not_applied_and_not_answered() {
+    use rekindle_transport_ipc::v4::io::read_task::SessionOutcome;
+    use rekindle_transport_ipc::v4::wire::failure::FailureCode;
+    use rekindle_transport_ipc::v4::wire::frame_kind::{ChannelKind, FrameType};
+    use rekindle_transport_ipc::v4::wire::outbound::OutboundFrame;
+
+    let drain = Duration::from_secs(60);
+    let (_dir, server, mut peer) = closing_listener(drain).await;
+    let listener = server.connections.lock()[0].clone();
+    let goodbye = FrameType::Channel(ChannelKind::Goodbye);
+
+    listener.outbound_tx.send(OutboundFrame::goodbye(FailureCode::NoError, drain)).expect("the session is open");
+    while tokio::time::timeout(TEST_TIMEOUT, peer.next()).await.expect("the listener's GOODBYE arrives") != Some(goodbye) {}
+
+    peer.send(OutboundFrame::unsubscribe(uuid::Uuid::now_v7(), &[]).expect("an UNSUBSCRIBE encodes")).await;
+    peer.send(OutboundFrame::goodbye_ack()).await;
+    peer.send(OutboundFrame::goodbye(FailureCode::NoError, drain)).await;
+
+    eventually("the listener's session ends", || !server.router.session_ends.lock().is_empty()).await;
+    {
+        let ends = server.router.session_ends.lock();
+        assert!(matches!(&ends[0].1, SessionOutcome::Closed { peer_initiated: true }), "{:?}", ends[0].1);
+    }
+
+    let mut after = Vec::new();
+    while let Some(frame) = tokio::time::timeout(TEST_TIMEOUT, peer.next()).await.expect("the listener hangs up once closed") {
+        after.push(frame);
+    }
+    assert_eq!(after, [FrameType::Channel(ChannelKind::GoodbyeAck)]);
+    assert_eq!(server.counters.snapshot().frames_refused, 0);
+}
+
 #[tokio::test]
 async fn connection_lost_on_client_drop() {
     let mut f = connected_pair().await;

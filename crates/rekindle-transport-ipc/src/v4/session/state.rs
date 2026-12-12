@@ -1,6 +1,6 @@
 //! Session state machine — every valid transition is explicit.
 
-use crate::v4::wire::frame_kind::{AuditKind, ChannelKind, FrameType, StreamKind};
+use crate::v4::wire::frame_kind::{AuditKind, ChannelKind, DatagramKind, FrameType, HandoffKind, StreamKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionState {
@@ -134,6 +134,14 @@ enum Standing {
     Closing,
     /// Acknowledges frames already sent: CHANNEL_ACK.
     Acknowledgement,
+    /// Answers one frame this end sent and asks nothing more of it: a
+    /// refusal (CHANNEL_NACK, DATAGRAM_REJECT, SUBSCRIBE_DENY), a reply
+    /// (DATAGRAM_REPLY), the end of a registration asked for
+    /// (SUBSCRIBE_ACK, UNSUBSCRIBE_ACK), an arena taken (ARENA_ACK). The
+    /// frame it answers left before this end's GOODBYE, or crossed the
+    /// peer's, and whoever sent it is owed the answer: an end that refused
+    /// one would be answered with a refusal of its own refusal.
+    Answer,
     /// Commits the audit chain: AUDIT_CHECKPOINT.
     Checkpoint,
     /// Opens a stream: STREAM_OPEN.
@@ -157,16 +165,8 @@ fn standing(frame: FrameType) -> Standing {
             C::Goodbye | C::GoodbyeAck => Standing::Closing,
             C::Ack => Standing::Acknowledgement,
             C::Credit => Standing::Credit,
-            C::Nack
-            | C::RotateInit
-            | C::RotateCommit
-            | C::Revoke
-            | C::ChannelError
-            | C::Subscribe
-            | C::SubscribeAck
-            | C::SubscribeDeny
-            | C::Unsubscribe
-            | C::UnsubscribeAck => Standing::Traffic,
+            C::Nack | C::SubscribeAck | C::SubscribeDeny | C::UnsubscribeAck => Standing::Answer,
+            C::RotateInit | C::RotateCommit | C::Revoke | C::ChannelError | C::Subscribe | C::Unsubscribe => Standing::Traffic,
         },
         FrameType::Stream(kind) => match kind {
             StreamKind::Open => Standing::StreamOpen,
@@ -185,7 +185,14 @@ fn standing(frame: FrameType) -> Standing {
             AuditKind::Checkpoint => Standing::Checkpoint,
             AuditKind::Query | AuditKind::Gap | AuditKind::Replay => Standing::Traffic,
         },
-        FrameType::Datagram(_) | FrameType::Handoff(_) => Standing::Traffic,
+        FrameType::Datagram(kind) => match kind {
+            DatagramKind::Reply | DatagramKind::Reject => Standing::Answer,
+            DatagramKind::Request | DatagramKind::Notify | DatagramKind::Publish => Standing::Traffic,
+        },
+        FrameType::Handoff(kind) => match kind {
+            HandoffKind::ArenaAck => Standing::Answer,
+            HandoffKind::ArenaWrite | HandoffKind::SlotRelease | HandoffKind::ArenaSetup | HandoffKind::DmaBufRef => Standing::Traffic,
+        },
     }
 }
 
@@ -200,7 +207,7 @@ impl SessionState {
             Self::Handshaking => standing == F::Handshake,
             Self::Established => standing != F::Handshake,
             Self::Draining => match standing {
-                F::Liveness | F::Acknowledgement | F::Closing | F::Checkpoint | F::Credit => true,
+                F::Liveness | F::Acknowledgement | F::Answer | F::Closing | F::Checkpoint | F::Credit => true,
                 F::Handshake | F::StreamOpen | F::Traffic => false,
             },
         }
@@ -239,8 +246,11 @@ mod tests {
         }
     }
 
+    /// A draining session takes what ends, measures or answers what was
+    /// already sent, and nothing that begins anything: no request, no
+    /// subscription, no rotation, no transfer.
     #[test]
-    fn a_draining_session_takes_heartbeats_acknowledgements_credit_goodbyes_and_checkpoints() {
+    fn a_draining_session_takes_heartbeats_acknowledgements_answers_credit_goodbyes_and_checkpoints() {
         assert_eq!(
             taken(SessionState::Draining),
             [
@@ -249,9 +259,16 @@ mod tests {
                 FrameType::Channel(ChannelKind::Ping),
                 FrameType::Channel(ChannelKind::Pong),
                 FrameType::Channel(ChannelKind::Ack),
+                FrameType::Channel(ChannelKind::Nack),
                 FrameType::Channel(ChannelKind::Credit),
+                FrameType::Channel(ChannelKind::SubscribeAck),
+                FrameType::Channel(ChannelKind::SubscribeDeny),
+                FrameType::Channel(ChannelKind::UnsubscribeAck),
                 FrameType::Stream(StreamKind::Credit),
+                FrameType::Datagram(DatagramKind::Reply),
+                FrameType::Datagram(DatagramKind::Reject),
                 FrameType::Audit(AuditKind::Checkpoint),
+                FrameType::Handoff(HandoffKind::ArenaAck),
             ]
         );
     }
