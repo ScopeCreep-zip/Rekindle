@@ -40,6 +40,8 @@ mod macos_convert;
 #[cfg(target_os = "macos")]
 mod macos_delegate;
 #[cfg(target_os = "macos")]
+mod macos_focus;
+#[cfg(target_os = "macos")]
 mod macos_keys;
 
 #[cfg(target_os = "linux")]

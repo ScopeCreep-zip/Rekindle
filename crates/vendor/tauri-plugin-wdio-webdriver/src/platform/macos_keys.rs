@@ -56,11 +56,11 @@ fn dispatch(
     let window = webview
         .window()
         .ok_or("The selected WKWebView has no native window")?;
-    // A WebDriver context switch does not change the key window. Tab
-    // navigation needs it, including when the front app has several
-    // webviews open. The harness makes the app active before the audit.
-    if down && key == NativeKey::Tab && !window.isKeyWindow() {
-        window.makeKeyAndOrderFront(None);
+    // `macos_focus::hold_keyboard_focus` made this window key and its page
+    // focused before the key was sent; a window that lost it since is
+    // refused, never re-focused here in the same turn as the key.
+    if !window.isKeyWindow() {
+        return Err("The selected AppKit window is not the key window");
     }
     let responder = window
         .firstResponder()
