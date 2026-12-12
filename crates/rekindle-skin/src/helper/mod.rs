@@ -16,6 +16,9 @@
 pub mod frame;
 #[cfg(target_os = "macos")]
 mod watchdog;
+#[cfg(all(test, target_os = "macos"))]
+#[path = "watchdog_tests.rs"]
+mod watchdog_tests;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -38,7 +41,7 @@ pub const CPU_SECONDS: u64 = 20;
 /// its canonical copy, a 64 MiB decode allocation and the binary's own
 /// mappings, with room to spare.
 pub const ADDRESS_SPACE_BYTES: u64 = 1024 * 1024 * 1024;
-/// The physical footprint (`ri_phys_footprint`) the macOS watchdog lets the
+/// The peak physical footprint (`ri_lifetime_max_phys_footprint`) the macOS watchdog lets the
 /// helper reach: the Linux [`ADDRESS_SPACE_BYTES`] budget, so neither
 /// platform refuses a skin the other admits (a footprint never exceeds the
 /// address space it lives in). d4 §2.2 names the mechanism, not a size.
@@ -212,20 +215,26 @@ fn kill(child: &mut Child) {
 fn wait(child: &mut Child, opts: &HelperOpts) -> Result<ExitStatus, HelperError> {
     let deadline = Instant::now() + opts.timeout;
     loop {
-        match child.try_wait() {
+        // On macOS the helper is reaped only once the watchdog has read its
+        // final peak (watchdog.rs); elsewhere whenever it has exited.
+        #[cfg(target_os = "macos")]
+        let settled = match watchdog::check(child, opts.footprint_cap) {
+            Ok(exited) => exited,
+            Err(e) => {
+                kill(child);
+                return Err(e);
+            }
+        };
+        #[cfg(not(target_os = "macos"))]
+        let settled = true;
+        let state = if settled { child.try_wait() } else { Ok(None) };
+        match state {
             Ok(Some(status)) => return Ok(status),
             Ok(None) if Instant::now() >= deadline => {
                 kill(child);
                 return Err(HelperError::TimedOut(opts.timeout));
             }
-            Ok(None) => {
-                #[cfg(target_os = "macos")]
-                if let Err(e) = watchdog::check(child, opts.footprint_cap) {
-                    kill(child);
-                    return Err(e);
-                }
-                std::thread::sleep(EXIT_POLL);
-            }
+            Ok(None) => std::thread::sleep(EXIT_POLL),
             Err(e) => {
                 kill(child);
                 return Err(HelperError::Pipe(format!("waiting for the helper: {e}")));
