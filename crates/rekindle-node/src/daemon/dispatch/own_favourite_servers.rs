@@ -18,11 +18,9 @@ pub(crate) async fn route(
     state: DaemonState,
     request: ServersRequest,
 ) -> IpcResponse {
-    let write = !matches!(request, ServersRequest::FavouritesGet);
-    if write && !state.can_write() {
-        return state_error(state, "write");
-    }
-    if !write && !state.can_query() {
+    // Every favourite request is local (stored here, never sent), so each
+    // is taken while the identity is unlocked, attached or not.
+    if !state.can_query() {
         return state_error(state, "query");
     }
     let (db, owner) = match (ctx.require_db(), ctx.require_owner()) {

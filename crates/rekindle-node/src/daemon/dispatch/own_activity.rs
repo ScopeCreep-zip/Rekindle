@@ -26,10 +26,11 @@ pub(super) async fn route(
 }
 
 /// `SetKeepActivityLog`: saved, and off clears the feed in the same
-/// transaction. The preferences as they now are.
+/// transaction. The preferences as they now are. Taken while the identity is unlocked, attached or not: it is
+/// stored here and sends nothing, so a detached network never refuses it.
 async fn handle_keep(ctx: &DaemonContext, state: DaemonState, enabled: bool) -> IpcResponse {
-    if !state.can_write() {
-        return state_error(state, "write");
+    if !state.can_query() {
+        return state_error(state, "query");
     }
     let (db, owner) = match (ctx.require_db(), ctx.require_owner()) {
         (Ok(db), Ok(owner)) => (db, owner),
