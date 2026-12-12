@@ -23,12 +23,16 @@ pub(super) async fn to_channel_now(
     channel_id: &str,
     envelope: &CommunityEnvelope,
 ) -> usize {
-    crate::services::community::send_to_channel_peers_now(state, community_id, channel_id, envelope)
-        .await
-        .unwrap_or_else(|e| {
-            tracing::debug!(error = %e, "voice adapter: direct channel send failed");
-            0
-        })
+    handed_off(
+        crate::services::community::send_to_channel_peers_now(
+            state,
+            community_id,
+            channel_id,
+            envelope,
+        )
+        .await,
+        "voice adapter: direct channel send failed",
+    )
 }
 
 /// Awaited until handed to Veilid: the leave's copy to the community mesh.
@@ -44,10 +48,22 @@ pub(super) async fn to_mesh_now(
             return 0;
         }
     };
-    host.send_to_mesh_awaited(community_id, envelope)
-        .await
-        .unwrap_or_else(|e| {
-            tracing::debug!(error = %e, "voice adapter: awaited mesh send failed");
-            0
-        })
+    handed_off(
+        host.send_to_mesh_awaited(community_id, envelope).await,
+        "voice adapter: awaited mesh send failed",
+    )
 }
+
+/// How many peers an awaited send was handed off to; `0` when it failed,
+/// logged as `failure` alone: the error's text can name the community or
+/// the channel, which never reach a log.
+fn handed_off(sent: Result<usize, String>, failure: &'static str) -> usize {
+    sent.unwrap_or_else(|_| {
+        tracing::debug!("{failure}");
+        0
+    })
+}
+
+#[cfg(test)]
+#[path = "envelope_sends_tests.rs"]
+mod tests;
