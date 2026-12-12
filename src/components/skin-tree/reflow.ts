@@ -1,11 +1,10 @@
 import type {
-  Edge,
   ReflowNode,
   ReflowSection,
   ReflowStacks,
-  ShellNode,
   SkinReflow,
-} from "../../ipc/commands/dto_skin_tree";
+} from "../../ipc/commands/dto_skin_reflow";
+import type { Edge, ShellNode } from "../../ipc/commands/dto_skin_tree";
 import { pressAction } from "./nodeQueries";
 
 /**

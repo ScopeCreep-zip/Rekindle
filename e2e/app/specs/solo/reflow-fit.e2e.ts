@@ -5,7 +5,7 @@ import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { floorBelowMin, wearFirstBuiltin } from "../../pack-roles.ts";
-import { budgetDrift, budgetFaults, floorClipFaults } from "../../reflow_budget.ts";
+import { budgetDrift, budgetFaults, floorClipFaults, showBudgetPage } from "../../reflow_budget.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { shot } from "../../shots.ts";
 import { openSkinWindows, type SkinWindow } from "../../skin_windows.ts";
@@ -125,6 +125,7 @@ describe("compact skin layout", function () {
     size: { width: number; height: number },
     name = window.label
   ) {
+    await showBudgetPage(browser);
     const faults = await compactFindings(browser);
     await shot(`${name}-compact`);
     // The Host decides the floor from its budget of the flow's rows

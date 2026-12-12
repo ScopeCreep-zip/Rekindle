@@ -1,6 +1,7 @@
 //! The reflowed flow's rows (ADR 0024), checked over every built-in.
 
 use rekindle_types::dto::skin::SkinWindow;
+use rekindle_types::dto::skin_tree_role::ViewKey;
 
 use crate::{builtin, serve, shape, validate};
 
@@ -132,37 +133,37 @@ fn every_builtin_floor_is_pinned() {
 
 /// Each built-in window's floor of its authored minimum, in pack order.
 const PINNED: [&str; 33] = [
-    "symbiosis Main 265x541 of 368x555",
+    "symbiosis Main 288x541 of 368x555",
     "symbiosis Chat 384x350 of 407x357",
     "symbiosis Community 754x617 of 777x701",
-    "xfire-classic Main 284x412 of 371x430",
+    "xfire-classic Main 294x412 of 371x430",
     "xfire-classic Chat 412x323 of 435x341",
     "xfire-classic Community 782x667 of 805x771",
-    "combat Main 249x465 of 340x490",
+    "combat Main 261x465 of 340x490",
     "combat Chat 384x320 of 605x328",
     "combat Community 782x673 of 975x758",
-    "onyx Main 316x314 of 388x320",
+    "onyx Main 339x314 of 388x320",
     "onyx Chat 388x292 of 396x298",
     "onyx Community 754x608 of 766x642",
-    "spacecowboy Main 248x530 of 345x555",
+    "spacecowboy Main 265x530 of 345x555",
     "spacecowboy Chat 412x329 of 438x370",
     "spacecowboy Community 782x673 of 808x714",
     "stealthx Main 240x314 of 400x400",
     "stealthx Chat 384x290 of 543x300",
     "stealthx Community 754x606 of 913x608",
-    "total-chaos Main 289x372 of 470x380",
+    "total-chaos Main 339x372 of 470x380",
     "total-chaos Chat 412x340 of 480x380",
     "total-chaos Community 782x684 of 850x860",
-    "xslimfire Main 260x470 of 342x492",
+    "xslimfire Main 265x470 of 342x492",
     "xslimfire Chat 412x318 of 416x330",
     "xslimfire Community 754x608 of 786x659",
-    "alloy Main 276x416 of 376x430",
+    "alloy Main 286x416 of 376x430",
     "alloy Chat 402x292 of 418x314",
     "alloy Community 754x608 of 788x658",
-    "simple-x Main 365x254 of 374x270",
+    "simple-x Main 374x270 of 374x270",
     "simple-x Chat 410x292 of 419x304",
     "simple-x Community 754x615 of 789x648",
-    "xglow Main 240x372 of 287x379",
+    "xglow Main 284x374 of 287x379",
     "xglow Chat 384x290 of 407x348",
     "xglow Community 754x606 of 777x675",
 ];
@@ -288,7 +289,9 @@ fn every_served_budget_is_the_body_its_floor_was_decided_from() {
     assert_eq!(drift, Vec::<String>::new());
 }
 
-/// Every window can enter reflow at its floor, with the rows and controls
+/// Every window's floor holds every page it can show: a floor below the
+/// authored minimum fits each page, and a window kept at its authored
+/// minimum has no smaller size that does, with the rows and controls
 /// that are applicable there. A tab that scrolls into view and a control
 /// on an inactive page are both part of the flow.
 #[test]
@@ -300,10 +303,20 @@ fn every_builtin_window_reflows_at_a_floor_that_keeps_its_controls() {
         let (w, h) = (shell.floor_width, shell.floor_height);
         let flow = flow_at(&shell);
         let name = format!("{pack} {:?}", shell.window);
-        if w >= shell.min_width && h >= shell.min_height {
-            faults.push(format!("{name}: {w}x{h} cannot enter reflow"));
-        }
-        if super::usable_height(&flow, shell.window, w).is_none_or(|need| need > h) {
+        // Either the floor is below the authored minimum and every page
+        // fits there, or no size below it fits every page (the Host's own
+        // search, `pack_floor`) and the window keeps its authored minimum.
+        let (mw, mh) = (shell.min_width, shell.min_height);
+        if (w, h) == (mw, mh) {
+            let widest = mw.saturating_sub(u16::from(!flow.tight));
+            let smaller = (0..=widest).find(|&x| {
+                super::usable_height(&flow, shell.window, x)
+                    .is_some_and(|need| need <= mh && (x < mw || need < mh))
+            });
+            if let Some(x) = smaller {
+                faults.push(format!("{name}: fits every page at {x} px, kept {w}x{h}"));
+            }
+        } else if super::usable_height(&flow, shell.window, w).is_none_or(|need| need > h) {
             faults.push(format!("{name}: rows overflow {w}x{h}"));
         }
 
@@ -351,7 +364,7 @@ fn every_builtin_reflow_floor_fits_its_full_tab_strip() {
         let flow = flow_at(&shell);
         let width = i32::from(shell.floor_width);
         let avail = width - 2 * (flow.inset() + super::size::BODY_PAD + super::size::SECTION_PAD);
-        let tabs = flow.items(ReflowSection::Tabs, avail);
+        let tabs = flow.items(ReflowSection::Tabs, avail, ViewKey::Friends);
         let laid =
             (!tabs.is_empty()).then(|| super::rows(&tabs, avail).0 + 2 * super::size::SECTION_PAD);
         let budget = shell.reflow.as_ref().unwrap().budget.as_ref().unwrap();

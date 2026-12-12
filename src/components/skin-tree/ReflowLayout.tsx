@@ -1,5 +1,6 @@
 import { type Component, For, type JSX, Show } from "solid-js";
-import type { ReflowSection, ShellNode, SkinShell } from "../../ipc/commands/dto_skin_tree";
+import type { ReflowSection } from "../../ipc/commands/dto_skin_reflow";
+import type { ShellNode, SkinShell } from "../../ipc/commands/dto_skin_tree";
 import SkinFrame from "../common/SkinFrame";
 import type { Flow } from "./reflow";
 

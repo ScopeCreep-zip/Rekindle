@@ -1,8 +1,8 @@
 import { createContext, type JSX, useContext } from "solid-js";
+import type { ReflowNode } from "../../ipc/commands/dto_skin_reflow";
 import type {
   EngineMenu,
   MenuEntry,
-  ReflowNode,
   ShellNode,
   SkinAction,
 } from "../../ipc/commands/dto_skin_tree";

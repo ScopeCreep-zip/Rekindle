@@ -10,10 +10,9 @@ use std::collections::BTreeMap;
 
 use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_action::{SkinAction, SkinEvent};
-use rekindle_types::dto::skin_reflow::{
-    ReflowBudget, ReflowNode, ReflowRow, ReflowSection, ReflowShow, SkinReflow,
-};
+use rekindle_types::dto::skin_reflow::{ReflowNode, ReflowSection, ReflowShow, SkinReflow};
 use rekindle_types::dto::skin_tree::ShellNode;
+use rekindle_types::dto::skin_tree_role::ViewKey;
 
 /// The sections in the order the flow lays them; `Frame` holds no control.
 pub const FLOW_SECTIONS: [ReflowSection; 6] = [
@@ -102,6 +101,9 @@ pub struct Flow<'a> {
     paged: std::collections::BTreeSet<&'a str>,
     /// The kept frame stacks the head sections and actions lie within.
     pub stacks: Option<rekindle_types::dto::skin_reflow::ReflowStacks>,
+    /// Each view the window can show (the friends list first): the
+    /// budget covers every page, since the floor must hold each of them.
+    views: Vec<ViewKey>,
 }
 
 /// The flow `flowOf` lays for `reflow` over `root`.
@@ -167,6 +169,11 @@ pub fn flow_of<'a>(window: SkinWindow, reflow: &'a SkinReflow, root: &'a [ShellN
             })
             .collect(),
         stacks: reflow.stacks,
+        views: std::iter::once(ViewKey::Friends)
+            .chain(by_id.values().filter_map(|(n, _)| n.shows_with))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -193,13 +200,11 @@ pub(crate) fn size_nodes(reflow: &mut SkinReflow, root: &[ShellNode]) {
     }
 }
 
-/// Whether the node is hidden at rest: shown with another view than the
-/// friends list (the buddy list opens on it), or a talking state, whose
-/// parts are off their page while no one talks.
-fn hidden(n: &ShellNode) -> bool {
-    n.shows_with
-        .is_some_and(|v| v != rekindle_types::dto::skin_tree_role::ViewKey::Friends)
-        || kind(n) == "talkingState"
+/// Whether the node is off the page while `view` shows: shown with another
+/// view, or a talking state, whose parts are off their page while no one
+/// talks.
+fn hidden(n: &ShellNode, view: ViewKey) -> bool {
+    n.shows_with.is_some_and(|v| v != view) || kind(n) == "talkingState"
 }
 
 fn line_width(items: &[Item]) -> i32 {
@@ -229,9 +234,9 @@ fn rows(items: &[Item], avail: i32) -> (i32, usize) {
 }
 
 impl Flow<'_> {
-    fn item(&self, n: &ShellNode, avail: i32) -> Option<Item> {
+    fn item(&self, n: &ShellNode, avail: i32, view: ViewKey) -> Option<Item> {
         let r = self.served.get(n.id.as_str())?;
-        if hidden(n) {
+        if hidden(n, view) {
             return None;
         }
         let one = |w, h| {
@@ -253,7 +258,7 @@ impl Flow<'_> {
                     .children
                     .iter()
                     .filter(|c| !self.stands(c))
-                    .filter_map(|c| self.item(c, avail))
+                    .filter_map(|c| self.item(c, avail, view))
                     .collect();
                 if kids.is_empty() {
                     return None;
@@ -292,11 +297,15 @@ impl Flow<'_> {
             .any(|(_, ns)| ns.iter().any(|m| m.id == n.id))
     }
 
-    fn items(&self, section: ReflowSection, avail: i32) -> Vec<Item> {
+    fn items(&self, section: ReflowSection, avail: i32, view: ViewKey) -> Vec<Item> {
         self.sections
             .iter()
             .find(|(s, _)| *s == section)
-            .map_or_default(|(_, ns)| ns.iter().filter_map(|n| self.item(n, avail)).collect())
+            .map_or_default(|(_, ns)| {
+                ns.iter()
+                    .filter_map(|n| self.item(n, avail, view))
+                    .collect()
+            })
     }
 
     /// The window's inset on each side: its grip zone, else its border.
@@ -309,11 +318,20 @@ impl Flow<'_> {
         }
     }
 
-    /// The flow's rows at window width `width`: each drawn section's block
-    /// size, in order, and the body's whole block size (its padding and
-    /// every section), and the sections whose items wrap past one row.
+    /// The flow's rows at window width `width` on its tallest page (Linux
+    /// #83: Symbiosis's buddy list at its 265 px floor laid the
+    /// communities page's four action rows against the friends page's
+    /// three): each drawn section's block size, in order, the body's whole
+    /// block size, and the sections that wrap or are cut on any page.
     #[must_use]
     pub fn budget(&self, width: i32) -> Budget {
+        let first = self.page(width, ViewKey::Friends);
+        let rest = self.views.iter().skip(1).map(|&v| self.page(width, v));
+        rest.fold(first, Budget::or_taller)
+    }
+
+    /// [`Self::budget`] for the page `view` shows.
+    fn page(&self, width: i32, view: ViewKey) -> Budget {
         let body_w = width - 2 * self.inset() - 2 * size::BODY_PAD;
         let mut sections = Vec::new();
         let mut wrapped = Vec::new();
@@ -324,7 +342,7 @@ impl Flow<'_> {
         } else {
             size::SECTION_PAD
         };
-        let controls = self.items(ReflowSection::Controls, body_w);
+        let controls = self.items(ReflowSection::Controls, body_w, view);
         let controls_w = if controls.is_empty() {
             0
         } else {
@@ -332,7 +350,7 @@ impl Flow<'_> {
         };
         let title_w = body_w - controls_w;
         let title_avail = title_w - 2 * size::SECTION_PAD;
-        let title = self.items(ReflowSection::Title, title_avail);
+        let title = self.items(ReflowSection::Title, title_avail, view);
         if title.iter().any(|i| i.min_w > title_avail) {
             cut.push(ReflowSection::Title);
         }
@@ -350,9 +368,9 @@ impl Flow<'_> {
                 continue;
             }
             let avail = body_w - 2 * size::SECTION_PAD;
-            let mut items = self.items(section, avail);
+            let mut items = self.items(section, avail, view);
             if shared_footer && section == ReflowSection::Composer {
-                items.extend(self.items(ReflowSection::Actions, avail));
+                items.extend(self.items(ReflowSection::Actions, avail, view));
             }
             if items.is_empty() {
                 continue;
@@ -381,6 +399,7 @@ impl Flow<'_> {
             sections,
             wrapped,
             cut,
+            view,
         }
     }
 }
@@ -476,99 +495,38 @@ pub struct Budget {
     pub wrapped: Vec<ReflowSection>,
     /// Sections holding an item wider than the row (cut at its edge).
     pub cut: Vec<ReflowSection>,
+    /// The page measured: the tallest, once [`Flow::budget`] has merged.
+    pub view: ViewKey,
 }
 
-/// The budget the Host serves at `width` ([`ReflowBudget`]), for the
-/// shell's drift check against the laid body. Its content row is raised
-/// to the Host's content minimum ([`content_short`]), as the floor is
-/// decided from ([`usable_height`]): the served budget describes the body
-/// the floor holds, so a window at its floor lays its budget exactly
-/// (Linux #83: Classic's community budgeted 122 px of content while its
-/// floor, 667 px tall, laid 508).
-#[must_use]
-pub fn served(
-    flow: &Flow<'_>,
-    window: rekindle_types::dto::skin::SkinWindow,
-    width: u16,
-) -> ReflowBudget {
-    let b = flow.budget(i32::from(width));
-    let short = content_short(&b, window);
-    let px = |v: i32| u16::try_from(v.max(0)).unwrap_or(u16::MAX);
-    ReflowBudget {
-        width,
-        height: px(b.height + short),
-        sections: b
-            .sections
-            .iter()
-            .map(|&(section, h)| ReflowRow {
-                section,
-                height: px(if section == ReflowSection::Content {
-                    h + short
-                } else {
-                    h
-                }),
-            })
-            .collect(),
+impl Budget {
+    /// The taller of two pages, with the rows either page wraps or cuts.
+    fn or_taller(self, b: Self) -> Self {
+        let (mut keep, other) = if b.height > self.height {
+            (b, self)
+        } else {
+            (self, b)
+        };
+        let missing = |have: &[ReflowSection], s: &ReflowSection| !have.contains(s);
+        let cut: Vec<_> = other
+            .cut
+            .into_iter()
+            .filter(|s| missing(&keep.cut, s))
+            .collect();
+        let wrapped: Vec<_> = other
+            .wrapped
+            .into_iter()
+            .filter(|s| missing(&keep.wrapped, s))
+            .collect();
+        keep.cut.extend(cut);
+        keep.wrapped.extend(wrapped);
+        keep
     }
 }
 
-/// How far the budget's content section falls below the Host's
-/// [`content_minimum`](crate::shape::content_minimum) height for `window`
-/// (with its section padding), 0 where it holds it.
-fn content_short(b: &Budget, window: rekindle_types::dto::skin::SkinWindow) -> i32 {
-    let (_, content_h) = crate::shape::content_minimum(window);
-    let content = b
-        .sections
-        .iter()
-        .find(|s| s.0 == ReflowSection::Content)
-        .map_or(0, |s| s.1);
-    (i32::from(content_h) + 2 * size::SECTION_PAD - content).max(0)
-}
-
-/// The height a usable flow needs at this width, including content and
-/// grip insets. A usable flow keeps the aperture and every row in bounds.
-#[must_use]
-pub fn usable_height(
-    flow: &Flow<'_>,
-    window: rekindle_types::dto::skin::SkinWindow,
-    width: u16,
-) -> Option<u16> {
-    let content_w = i32::from(crate::shape::content_minimum(window).0);
-    let room = 2 * (flow.inset() + size::BODY_PAD + size::SECTION_PAD);
-    // Tight chat chrome wraps into a 352 px pane, including between the
-    // community's fixed rails. The whole window still keeps its kind's
-    // content minimum across.
-    let aperture = if flow.tight && window != SkinWindow::Main {
-        content_w - size::TIGHT_CONVERSATION_REDUCTION
-    } else {
-        content_w
-    };
-    if i32::from(width) < content_w.max(aperture + room) {
-        return None;
-    }
-    let b = flow.budget(i32::from(width));
-    if !b.cut.is_empty() {
-        return None;
-    }
-    u16::try_from(b.height + content_short(&b, window) + 2 * flow.inset()).ok()
-}
-
-/// The narrowest usable reflow within the authored minimum and smaller on
-/// at least one axis (ADR 0024). If no such size fits, use the authored minimum.
-#[must_use]
-pub fn pack_floor(
-    window: rekindle_types::dto::skin::SkinWindow,
-    authored: (u16, u16),
-    flow: &Flow<'_>,
-) -> (u16, u16) {
-    let max_width = authored.0.saturating_sub(u16::from(!flow.tight));
-    (0..=max_width)
-        .find_map(|w| {
-            let h = usable_height(flow, window, w)?;
-            (h <= authored.1 && (w < authored.0 || h < authored.1)).then_some((w, h))
-        })
-        .unwrap_or(authored)
-}
+#[path = "reflow_rows_floor.rs"]
+mod floor;
+pub use floor::{pack_floor, served, usable_height};
 
 #[cfg(test)]
 #[path = "reflow_rows_tests.rs"]

@@ -3,11 +3,11 @@
 // stable attributes, and the tree's parents and views. Pure reads of the
 // served tree, shared by the window's nodes (SkinTreeWindow).
 
+import type { ReflowNode } from "../../ipc/commands/dto_skin_reflow";
 import type {
   EngineMenu,
   NodeLabel,
   NodeTrigger,
-  ReflowNode,
   ShellNode,
   SkinAction,
   SkinEvent,

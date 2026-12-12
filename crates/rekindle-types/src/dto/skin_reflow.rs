@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use super::skin::RegionState;
 use super::skin_tree::{NodeGlyph, NodePiece};
+use super::skin_tree_role::ViewKey;
 
 /// The visual and keyboard order of the window's flow sections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -112,6 +113,10 @@ pub struct ReflowBudget {
     pub width: u16,
     pub height: u16,
     pub sections: Vec<ReflowRow>,
+    /// For a window with pages (the buddy list's views), the page these
+    /// sizes are for: its tallest, which the floor holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<ViewKey>,
 }
 
 /// One drawn section's block size.

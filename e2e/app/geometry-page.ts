@@ -395,7 +395,7 @@ export function treeFit(root: Element): TreeFit | null {
   };
 }
 
-export interface FocusFinding {
+interface FocusFinding {
   el: string;
   why: string;
   to?: string;
