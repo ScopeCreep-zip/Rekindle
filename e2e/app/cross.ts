@@ -19,8 +19,17 @@ export const FRIEND_CODE = "alice-friend-code";
 export const COMMUNITY_INVITE = "community-invite";
 /** Bob's fresh code after Alice removed him (specs/cross/removal.e2e.ts): the one baton Bob publishes. */
 export const BOB_FRIEND_CODE = "bob-friend-code";
+/** The member who stays is watching its voice panel; the quitter may quit (call-quit). */
+export const VOICE_WATCHING = "voice-watching";
+/** The quitter's clock at its Quit click, epoch ms, printed by the spec process, which outlives the app. */
+export const VOICE_QUIT_AT = "voice-quit-at";
 
-type Baton = typeof FRIEND_CODE | typeof COMMUNITY_INVITE | typeof BOB_FRIEND_CODE;
+type Baton =
+  | typeof FRIEND_CODE
+  | typeof COMMUNITY_INVITE
+  | typeof BOB_FRIEND_CODE
+  | typeof VOICE_WATCHING
+  | typeof VOICE_QUIT_AT;
 
 export function publishBaton(name: Baton, value: string): void {
   if (!value || /\s/.test(value)) throw new Error(`Invalid value for baton "${name}"`);

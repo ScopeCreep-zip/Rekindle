@@ -6,6 +6,7 @@ import {
   press,
   resolveIntent,
   shown,
+  sleep,
   typeInto,
   waitUntil,
 } from "../../../walk/helpers.ts";
@@ -20,9 +21,11 @@ import {
   quitsVoice,
   step,
   user,
+  VOICE_QUIT_AT,
+  VOICE_WATCHING,
   waitForBaton,
 } from "../../cross.ts";
-import { DEADLINE_MS, mark, seeStamped, stamped } from "../../cross-latency.ts";
+import { mark, SKEW_MS, stamped } from "../../cross-latency.ts";
 import {
   createCommunity,
   createIdentity,
@@ -47,8 +50,9 @@ const QUIT_DROP_MS = 10_000;
  *  so a run without the quit's leave (trunk's ~45 s beat expiry) still
  *  records its drop time. */
 const QUIT_WATCH_MS = 60_000;
-/** The machines' clocks compare within this (cross-latency.ts). */
-const SKEW_MS = 100;
+/** After the drop, the member who stays keeps watching this long for the
+ *  quitter to come back: a join of theirs landing after their leave (#125). */
+const REAPPEAR_WATCH_MS = 15_000;
 
 async function listsPeer(listed: boolean, within = NET_WAIT_MS): Promise<void> {
   await waitUntil(
@@ -154,8 +158,11 @@ describe("cross-device voice and Bob's camera", () => {
   step("call-quit", async () => {
     // Both back in the channel, then one quits its app (cross-env.ts picks
     // who): the other's voice panel drops them by the quit's leave, within
-    // QUIT_DROP_MS of the quit. The quitter stamps the moment in #general
-    // just before it quits; both clocks keep NTP time.
+    // QUIT_DROP_MS of the quit, and they do not come back. The member who
+    // stays is watching before the quitter is told to quit, so a fast drop
+    // is never missed; the quitter's clock at the click comes by baton,
+    // printed by the spec process, which outlives the app. Both clocks keep
+    // NTP time (SKEW_MS, cross-latency.ts).
     await (await byText(browser, ".channel-item", VOICE, NET_WAIT_MS)).click();
     await joinFromStage(browser);
     // The peer finishes its own leave first (call-leave): its pace, not the network's.
@@ -163,43 +170,50 @@ describe("cross-device voice and Bob's camera", () => {
     await selectChannel(browser, TEXT);
     if (quitsVoice) {
       await shot(`${user.displayName}-before-quit`);
-      const body = stamped(QUITTING);
-      await postMessage(browser, user, body);
+      // A marker for whoever reads the channel; nothing waits on it (a post
+      // this close to a quit can be lost, defect 131).
+      await postMessage(browser, user, stamped(QUITTING));
+      await waitForBaton(VOICE_WATCHING);
       mark("voice-quit");
-      // The member who stays times the drop from the stamp, which is this
-      // much before the click: its measure is high by this.
-      const lead = Date.now() - Number(/ t=(\d{13})/.exec(body)?.[1]);
+      // At or before the click: the measure is high by the menu's open.
+      const quitAt = Date.now();
+      publishBaton(VOICE_QUIT_AT, String(quitAt));
       await quitApp(browser);
-      console.log(`[cross] voice-quit clicked Quit ${lead} ms after the stamp`);
-      return `quit the app from its Rekindle menu while in the voice channel, ${lead} ms after the stamp`;
+      console.log(`[cross] voice-quit clicked Quit ${Date.now() - quitAt} ms after voice-quit-at`);
+      return `quit the app from its Rekindle menu while in the voice channel (voice-quit-at ${quitAt})`;
     }
-    // The quitter's rejoin and post are its own UI steps: wait for them as
-    // for any peer step, not the network deadline.
-    const landed = await seeStamped(
-      "voice-quit-post",
-      ".community-main .chat-message",
-      QUITTING,
-      DEADLINE_MS.post,
-      batonTimeout
-    );
-    const text = await (
-      await byText(browser, ".community-main .chat-message", QUITTING, NET_WAIT_MS)
-    ).getText();
-    const quitAt = Number(/ t=(\d{13})/.exec(text)?.[1]);
-    if (!Number.isFinite(quitAt)) throw new Error("the quit post arrived without its send time");
+    // Watch the panel from now: the first poll without the peer is the drop,
+    // and any later poll with them is a return.
     let dropped: number | undefined;
+    let returned: number | undefined;
+    let watching = true;
+    const watch = (async () => {
+      while (watching) {
+        const listed = (await voiceNames(browser)).split(" | ").includes(peer);
+        const now = Date.now();
+        if (!listed && dropped === undefined) dropped = now;
+        if (listed && dropped !== undefined && returned === undefined) returned = now;
+        await sleep(100);
+      }
+    })();
+    publishBaton(VOICE_WATCHING, "1");
+    const quitAt = Number(await waitForBaton(VOICE_QUIT_AT));
+    if (!Number.isFinite(quitAt)) throw new Error("voice-quit-at is not an epoch ms");
+    // Until the drop plus the return watch, or the ceiling with no drop.
     await waitUntil(
-      async () => {
-        if (!(await voiceNames(browser)).split(" | ").includes(peer)) dropped = Date.now();
-        return dropped !== undefined;
-      },
-      Math.max(quitAt + QUIT_WATCH_MS - Date.now(), 1),
-      ""
-    ).catch(() => undefined);
+      async () =>
+        dropped === undefined
+          ? Date.now() >= quitAt + QUIT_WATCH_MS
+          : Date.now() >= dropped + REAPPEAR_WATCH_MS,
+      QUIT_WATCH_MS + REAPPEAR_WATCH_MS + batonTimeout,
+      "the quit watch never ended"
+    );
+    watching = false;
+    await watch;
     mark("voice-quit-dropped");
     const took = dropped === undefined ? undefined : dropped - quitAt;
     console.log(
-      `[latency] voice-quit-drop ${took === undefined ? `not within ${QUIT_WATCH_MS}` : took}ms deadline=${QUIT_DROP_MS}ms (quit post ${landed})`
+      `[latency] voice-quit-drop ${took === undefined ? `not within ${QUIT_WATCH_MS}` : took}ms deadline=${QUIT_DROP_MS}ms returned=${returned === undefined ? "no" : `${returned - quitAt}ms`}`
     );
     if (took === undefined) {
       throw new Error(`${peer} stayed in the voice panel ${QUIT_WATCH_MS / 1000} s after quitting`);
@@ -209,6 +223,11 @@ describe("cross-device voice and Bob's camera", () => {
         `${peer}'s quit dropped them from the voice panel after ${took} ms, over ${QUIT_DROP_MS} ms`
       );
     }
-    return `${peer}'s quit dropped them from the voice panel in ${took} ms`;
+    if (returned !== undefined) {
+      throw new Error(
+        `${peer} came back to the voice panel ${returned - quitAt - took} ms after their quit dropped them`
+      );
+    }
+    return `${peer}'s quit dropped them from the voice panel in ${took} ms, and they stayed gone ${REAPPEAR_WATCH_MS / 1000} s`;
   });
 });
