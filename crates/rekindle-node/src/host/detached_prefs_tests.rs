@@ -15,7 +15,10 @@ use crate::daemon::DaemonState;
 /// Ann unlocked, then the network detached.
 async fn detached(dir: &tempfile::TempDir) -> std::sync::Arc<Host> {
     let (host, _owner) = ann(dir).await;
-    host.ctx.lifecycle.transition(DaemonState::Detached).unwrap();
+    host.ctx
+        .lifecycle
+        .transition(DaemonState::Detached)
+        .unwrap();
     assert_eq!(host.ctx.lifecycle.state(), DaemonState::Detached);
     host
 }
@@ -29,7 +32,10 @@ fn data(answer: IpcResponse) -> serde_json::Value {
 
 /// The stored preferences, read back from the database.
 async fn stored(host: &Host) -> rekindle_types::preferences::Preferences {
-    let (db, owner) = (host.ctx.require_db().unwrap(), host.ctx.require_owner().unwrap());
+    let (db, owner) = (
+        host.ctx.require_db().unwrap(),
+        host.ctx.require_owner().unwrap(),
+    );
     db.call(move |conn| rekindle_db::repo::preferences::load(conn, &owner))
         .await
         .unwrap()
@@ -78,7 +84,11 @@ async fn a_favourite_server_is_added_and_removed_while_the_network_is_detached()
     });
     let added = data(run(&host, add).await.0);
     assert_eq!(added.as_array().map(Vec::len), Some(1), "{added}");
-    let read = data(run(&host, IpcRequest::Servers(ServersRequest::FavouritesGet)).await.0);
+    let read = data(
+        run(&host, IpcRequest::Servers(ServersRequest::FavouritesGet))
+            .await
+            .0,
+    );
     assert_eq!(read[0]["address"], "198.51.100.2:27015", "read back");
 
     let remove = IpcRequest::Servers(ServersRequest::FavouriteRemove {

@@ -21,11 +21,11 @@ pub mod community;
 #[cfg(test)]
 mod creator_round_tests;
 #[cfg(test)]
+mod detached_prefs_tests;
+#[cfg(test)]
 mod direct_call_tests;
 #[cfg(test)]
 mod direct_deadline_tests;
-#[cfg(test)]
-mod detached_prefs_tests;
 #[cfg(test)]
 mod direct_tests;
 #[cfg(test)]
