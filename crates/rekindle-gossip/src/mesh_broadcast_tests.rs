@@ -365,3 +365,93 @@ fn fanout_constants_match_pre_port() {
     assert_eq!(fanout_degree(61), 8);
     assert_eq!(MAX_PENDING_MESH, 100);
 }
+
+/// The leave's channel copy, as `n` peers.
+fn channel_peers(n: u8) -> Vec<PeerInfo> {
+    (0..n)
+        .map(|i| PeerInfo {
+            pseudonym_key: format!("peer{i}"),
+            route_blob: vec![i + 1; 3],
+        })
+        .collect()
+}
+
+fn leave() -> CommunityEnvelope {
+    CommunityEnvelope::control(envelope::ControlPayload::VoiceLeave {
+        channel_id: "ch".into(),
+    })
+}
+
+/// With nobody to send to, both awaited sends answer 0 and queue nothing:
+/// no session follows to drain a queue.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_awaited_sends_to_nobody_hand_off_to_none() {
+    let deps = Arc::new(MockDeps::new());
+    deps.state.lock().peers = Some(Vec::new());
+
+    let direct = crate::channel_send::send_to_channel_peers_now(
+        Arc::clone(&deps),
+        "c1",
+        &leave(),
+        Vec::new(),
+    )
+    .await
+    .expect("signed");
+    let mesh = send_to_mesh_awaited(Arc::clone(&deps), "c1", &leave())
+        .await
+        .expect("signed");
+
+    assert_eq!((direct, mesh), (0, 0));
+    let st = deps.state.lock();
+    assert_eq!(st.pending_queue.len(), 0);
+    assert_eq!(st.sent_payloads.len(), 0);
+}
+
+/// Three channel peers, one whose send fails with no fresh route: the
+/// count is the two that took it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_awaited_channel_send_counts_only_the_peers_that_took_it() {
+    let deps = Arc::new(MockDeps::new());
+    {
+        let mut st = deps.state.lock();
+        st.send_results.push_back(Ok(()));
+        st.send_results.push_back(Err("dead".into()));
+        st.send_results.push_back(Ok(()));
+    }
+
+    let direct = crate::channel_send::send_to_channel_peers_now(
+        Arc::clone(&deps),
+        "c1",
+        &leave(),
+        channel_peers(3),
+    )
+    .await
+    .expect("signed");
+
+    assert_eq!(direct, 2);
+    assert_eq!(deps.state.lock().sent_payloads.len(), 3, "one attempt each");
+}
+
+/// A mesh peer reached on its re-resolved route counts once, though two
+/// sends were made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_awaited_mesh_send_counts_a_retried_peer_once() {
+    let deps = Arc::new(MockDeps::new());
+    {
+        let mut st = deps.state.lock();
+        st.peers = Some(vec![PeerInfo {
+            pseudonym_key: "bob".into(),
+            route_blob: vec![9, 9, 9],
+        }]);
+        st.send_results.push_back(Err("stale".into()));
+        st.send_results.push_back(Ok(()));
+        st.fresh_routes.insert("bob".into(), vec![7, 7, 7]);
+    }
+
+    let mesh = send_to_mesh_awaited(Arc::clone(&deps), "c1", &leave())
+        .await
+        .expect("signed");
+
+    assert_eq!(mesh, 1);
+    assert_eq!(deps.state.lock().sent_payloads.len(), 2);
+}
