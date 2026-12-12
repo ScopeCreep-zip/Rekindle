@@ -238,7 +238,10 @@ test("a pack switch while a non-default view shows starts the new pack from its 
 // over Friends after a skin switch, Mac and Linux reflow-fit). A pack whose
 // tabs draw their selected art on Show(view), and whose trigger on a signal
 // already true at mount pages to Communities.
-const show = (view, state) => ({ on: { kind: "show", arg: view }, run: { kind: "setState", arg: state } });
+const show = (view, state) => ({
+  on: { kind: "show", arg: view },
+  run: { kind: "setState", arg: state },
+});
 const tabbed = [
   {
     id: "FriendsTab",
@@ -328,4 +331,61 @@ test("a pack whose Show triggers cycle stops at the pass limit and says so", () 
   assert.equal(ran.settled, false);
   const settled = replay(initialTreeState(), null);
   assert.equal(settled.settled, true);
+});
+
+// A signal held on (notificationsVisited: no new notification) whose trigger
+// shows Friends fires on its edge only: a pass a view press starts never
+// fires it again, fresh or resumed (reflow-fit's tab press, 2026-12-12).
+const held = [
+  {
+    id: "FriendsTab",
+    role: { kind: "button" },
+    triggers: [
+      {
+        on: { kind: "app", arg: { kind: "notificationsVisited" } },
+        run: { kind: "showView", arg: "friends" },
+      },
+      show("friends", "down"),
+      show("communities", "normal"),
+    ],
+  },
+  ...tabbed.slice(1).filter((n) => n.id !== "Pager"),
+];
+const pressHolds = (state, before) => {
+  applyTreeOp(state, "CommunitiesTab", { kind: "showView", arg: "communities" }, held);
+  return runTriggers(
+    held,
+    before,
+    signals,
+    () => state.view,
+    (f) => applyTreeOp(state, f.node, f.run, held, f.cause)
+  );
+};
+
+test("a view press never re-fires a signal trigger held on", () => {
+  const state = initialTreeState();
+  const before = runTriggers(
+    held,
+    null,
+    signals,
+    () => state.view,
+    (f) => applyTreeOp(state, f.node, f.run, held, f.cause)
+  );
+  assert.equal(state.view, "friends");
+  pressHolds(state, before);
+  assert.equal(state.view, "communities");
+});
+
+test("a resumed root's view press never re-fires a signal trigger held on", () => {
+  const state = restoredTreeState({ nodes: {}, view: "friends", pages: {} }, held);
+  const before = runTriggers(
+    held,
+    null,
+    signals,
+    () => state.view,
+    (f) => applyTreeOp(state, f.node, f.run, held, f.cause),
+    (f) => initialFire(f, true)
+  );
+  pressHolds(state, before);
+  assert.equal(state.view, "communities");
 });
