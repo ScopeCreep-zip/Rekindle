@@ -191,6 +191,7 @@ mod udp_blocked;
 mod unproven_unordered_hops;
 mod voice_beats;
 mod voice_leave_handoff;
+mod voice_leave_member;
 mod wake_trigger;
 mod walk_cost;
 mod watch_fallback;
