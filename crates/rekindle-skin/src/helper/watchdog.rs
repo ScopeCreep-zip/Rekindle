@@ -42,14 +42,34 @@ pub(super) fn check(child: &Child, cap: u64) -> Result<bool, HelperError> {
     // An exited helper is a zombie until reaped; its usage is still read.
     let usage = pidrusage::<RUsageInfoV4>(raw)
         .map_err(|e| HelperError::Pipe(format!("cannot read the helper's footprint: {e}")))?;
-    let peak = usage
-        .ri_lifetime_max_phys_footprint
-        .max(usage.ri_phys_footprint);
+    judge(
+        usage
+            .ri_lifetime_max_phys_footprint
+            .max(usage.ri_phys_footprint),
+        cap,
+    )?;
+    Ok(exited)
+}
+
+/// Whether a helper whose peak footprint read `peak` stayed within `cap`.
+/// A process that ran never has a zero footprint, so a zero reading (a
+/// macOS that keeps no usage for the exited helper) refuses it as an
+/// unreadable footprint does, never passing it unwatched.
+///
+/// # Errors
+/// [`HelperError::MemoryExceeded`] over the cap; [`HelperError::Pipe`] for a
+/// zero reading.
+pub(super) fn judge(peak: u64, cap: u64) -> Result<(), HelperError> {
+    if peak == 0 {
+        return Err(HelperError::Pipe(
+            "the helper's footprint read as zero".to_owned(),
+        ));
+    }
     if peak > cap {
         return Err(HelperError::MemoryExceeded {
             footprint: peak,
             cap,
         });
     }
-    Ok(exited)
+    Ok(())
 }
