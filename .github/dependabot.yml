@@ -50,11 +50,6 @@ updates:
       - dependency-name: "aho-corasick"
       - dependency-name: "android_log-sys"
       - dependency-name: "android_logger"
-      - dependency-name: "anstream"
-      - dependency-name: "anstyle"
-      - dependency-name: "anstyle-parse"
-      - dependency-name: "anstyle-query"
-      - dependency-name: "anstyle-wincon"
       - dependency-name: "arc-swap"
       - dependency-name: "argon2"
         versions: [">0.6.0-rc.8, <0.7.0"]
@@ -85,7 +80,6 @@ updates:
       - dependency-name: "byteorder"
       - dependency-name: "bytes"
         versions: [">1.12.1, <2.0.0"]
-      - dependency-name: "bytesize"
       - dependency-name: "capnp"
         versions: [">0.26.2, <0.27.0"]
       - dependency-name: "capnpc"
@@ -103,13 +97,7 @@ updates:
       - dependency-name: "ciborium-io"
       - dependency-name: "ciborium-ll"
       - dependency-name: "cipher"
-      - dependency-name: "clap"
-        versions: [">4.6.6, <5.0.0"]
-      - dependency-name: "clap_builder"
-      - dependency-name: "clap_derive"
-      - dependency-name: "clap_lex"
       - dependency-name: "cmov"
-      - dependency-name: "colorchoice"
       - dependency-name: "combine"
       - dependency-name: "const-oid"
       - dependency-name: "constant_time_eq"
@@ -185,7 +173,6 @@ updates:
       - dependency-name: "half"
       - dependency-name: "hashbrown"
       - dependency-name: "hashlink"
-      - dependency-name: "heck"
       - dependency-name: "hex"
         versions: [">0.4.3, <0.5.0"]
       - dependency-name: "hkdf"
@@ -201,7 +188,6 @@ updates:
       - dependency-name: "indent"
       - dependency-name: "indenter"
       - dependency-name: "inout"
-      - dependency-name: "is_terminal_polyfill"
       - dependency-name: "itertools"
       - dependency-name: "itoa"
       - dependency-name: "jni"
@@ -250,7 +236,6 @@ updates:
         versions: [">0.3.2, <0.4.0"]
       - dependency-name: "objc2-ui-kit"
       - dependency-name: "once_cell"
-      - dependency-name: "once_cell_polyfill"
       - dependency-name: "openssl"
       - dependency-name: "openssl-macros"
       - dependency-name: "openssl-src"
@@ -333,7 +318,6 @@ updates:
       - dependency-name: "spin"
       - dependency-name: "spki"
       - dependency-name: "sqlite-wasm-rs"
-      - dependency-name: "strsim"
       - dependency-name: "subtle"
         versions: [">2.6.1, <3.0.0"]
       - dependency-name: "syn"
@@ -365,7 +349,6 @@ updates:
       - dependency-name: "unicode_categories"
       - dependency-name: "universal-hash"
       - dependency-name: "untrusted"
-      - dependency-name: "utf8parse"
       - dependency-name: "valuable"
       - dependency-name: "vcpkg"
       - dependency-name: "veilid-core"

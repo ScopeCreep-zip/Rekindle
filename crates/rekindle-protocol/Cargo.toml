@@ -45,7 +45,6 @@ zeroize = "1.9.0"
 
 [dev-dependencies]
 proptest = "1"
-tempfile = "3"
 # `tests/log_scrub_veilid.rs` checks the log scrubber against the real
 # Display/Debug output of veilid-core key types (this crate is one of the
 # two allowed to depend on veilid-core).

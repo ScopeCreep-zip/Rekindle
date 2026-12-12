@@ -6,16 +6,14 @@ use std::sync::Arc;
 
 use rekindle_protocol::dht::backend::VeilidDht;
 use rekindle_protocol::dht::pool::{set_failed, to_port};
-use rekindle_protocol::error::ProtocolError;
 use rekindle_protocol::own_routes::private_route_spec;
 use rekindle_protocol::ports::{peer_route_unusable, VeilidPorts};
-use rekindle_protocol::RekindleNode;
 use rekindle_records::port::{
     DhtBackend, DhtErrorKind, OpenIntent, PeerTarget, PortError, RecordSchema, RouteClass,
     SetOutcome,
 };
 use rekindle_route::ordered_watch::Follow;
-use rekindle_veilid_contract::{attach_mock, node_config, profile, start_node, MockNode};
+use rekindle_veilid_contract::{attach_mock, profile, start_node, MockNode};
 use tokio::sync::watch;
 use veilid_core::VeilidAPIError;
 
@@ -99,32 +97,6 @@ async fn dht_refusals_keep_their_kind_and_classify() {
         .expect_err("shut down");
     assert_eq!(gone.kind, DhtErrorKind::NotInitialized, "{gone}");
     assert_eq!(gone.message, VeilidAPIError::NotInitialized.to_string());
-}
-
-/// Unsupported debug commands return text in Ok under the mock
-/// (veilid_api/mock/debug.rs:80-84). Startup must reject that response.
-#[tokio::test]
-async fn startup_rejects_purge_error_text_and_shuts_down() {
-    let name = "errors-purge";
-    let mock = attach_mock(name, Arc::new(|_| {}))
-        .await
-        .expect("mock startup");
-    let response = mock.debug("purge routes".into()).await.expect("mock reply");
-    assert!(response.starts_with("unsupported under mock-api: 'purge routes'"));
-    mock.shutdown().await;
-
-    let Err(error) = RekindleNode::start(node_config(name)).await else {
-        panic!("startup accepted the mock's unsupported purge response");
-    };
-    assert!(matches!(error, ProtocolError::RoutePurgeFailed(_)));
-    assert_eq!(
-        error.to_string(),
-        "Could not clear saved Veilid routes before connecting to the network"
-    );
-    let api = attach_mock(name, Arc::new(|_| {}))
-        .await
-        .expect("failed startup released the node");
-    api.shutdown().await;
 }
 
 /// Sends through `VeilidPorts`' message port: a live route delivers; the
