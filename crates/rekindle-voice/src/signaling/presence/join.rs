@@ -123,6 +123,13 @@ async fn voice_join_apply(
     // x.grp.mem.intro pattern: the introduction carries the member).
     // Without a media route there is nothing to introduce us by; the ack
     // goes out when the route is back and re-announced.
+    // Enqueued under the transport's lock, checked against our leave there
+    // (`VoiceTransport::begin_leave`, defect 100): once we are leaving, a
+    // peer's join gets no ack of ours.
+    let session = transport.lock().await;
+    if session.is_leaving() {
+        return;
+    }
     if let Some(route_blob) = deps.our_media_route_blob() {
         let ack = CommunityEnvelope::control(ControlPayload::VoiceJoinAck {
             channel_id: channel_id.to_string(),
@@ -135,10 +142,11 @@ async fn voice_join_apply(
                 channel_id,
             ),
         });
-        deps.send_to_channel(community_id, channel_id, &ack);
+        deps.send_to_channel(community_id, channel_id, &ack, session.still_joined());
     } else {
         tracing::warn!(community = %community_id, channel = %channel_id, "voice join ack not sent: no media route");
     }
+    drop(session);
 
     // Mutual-join race: if WE are still unseen (joined moments ago and
     // nobody acked yet), this peer's VoiceJoin is itself evidence the
@@ -169,14 +177,21 @@ async fn voice_join_apply(
 
     maybe_switch_to_mcu(&**deps, community_id, channel_id, &transport, &my_pk).await;
 
-    let participants = roster_entries(&**deps, community_id, channel_id, &my_pk, &transport).await;
+    // Built and enqueued under the transport's lock, checked against our
+    // leave there: a roster naming us never follows our leave.
+    let session = transport.lock().await;
+    if session.is_leaving() {
+        return;
+    }
+    let participants = roster_entries(&**deps, community_id, channel_id, &my_pk, &session);
     if !participants.is_empty() {
         let envelope = CommunityEnvelope::control(ControlPayload::VoiceRoster {
             channel_id: channel_id.to_string(),
             participants,
         });
-        deps.send_to_mesh(community_id, &envelope);
+        deps.send_to_mesh_while(community_id, &envelope, session.still_joined());
     }
+    drop(session);
 }
 
 /// Handshake leg 3, joiner side: send VoiceJoinConfirmed exactly once
@@ -208,6 +223,7 @@ pub(in crate::signaling) async fn send_confirmed_if_first(
 }
 
 /// Apply and publish one handshake leg on the same lock as LocalJoined.
+/// Our confirmation is not sent once our leave began.
 pub(super) async fn advance_handshake(
     deps: &dyn VoiceSignalingDeps,
     community_id: &str,
@@ -216,13 +232,19 @@ pub(super) async fn advance_handshake(
     stage: JoinHandshake,
     peer: Option<(String, String)>,
 ) -> bool {
-    let session = transport.lock().await.session_state();
+    // Held across the leg, so a confirmation is never enqueued after our
+    // leave began (`VoiceTransport::begin_leave`, defect 100).
+    let held = transport.lock().await;
+    if stage == JoinHandshake::Connected && held.is_leaving() {
+        return false;
+    }
+    let session = held.session_state();
     session.advance_handshake(stage, |media_ready| {
         if stage == JoinHandshake::Connected {
             let confirmed = CommunityEnvelope::control(ControlPayload::VoiceJoinConfirmed {
                 channel_id: channel_id.to_string(),
             });
-            deps.send_to_channel(community_id, channel_id, &confirmed);
+            deps.send_to_channel(community_id, channel_id, &confirmed, held.still_joined());
         }
         let (peer, display_name) = peer.unzip();
         deps.emit_event(CommunityVoiceEvent::VoiceJoinHandshake {

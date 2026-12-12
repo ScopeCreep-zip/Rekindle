@@ -80,6 +80,22 @@ pub const NETWORK_ANSWER_DEADLINE: std::time::Duration =
 /// is one RPC, `NETWORK_ANSWER_DEADLINE` the whole command budget).
 pub const GOVERNANCE_ANSWER_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How long a quit's or logout's voice leave waits for its one hand-off to
+/// Veilid (the direct copy to the channel's peers and the mesh copy, at
+/// once) before it is cut and logged. It bounds the sends alone, from when
+/// they start: taking the transport's lock comes before it, and the channel
+/// session's cleanup runs beside it, bounded only by the session end's own
+/// wait. A cut schedules no retry; a route re-resolved inside the window
+/// may still be tried there. The Leave button's leave is not cut (the
+/// session is not closing). It comes from the session end's budget, not
+/// from Veilid: the shell waits 3 s for calls and voice to be left (plan
+/// C7.27), and stopping voice and the presence row follow the leave inside
+/// that wait. A first hop slower than this is cut although our own bound on
+/// one `app_message` is 5 s ([`crate::message::CALL_TIMEOUT_MS`], Veilid's
+/// `network.rpc.timeout_ms`): a quitting app does not wait on it, and the
+/// quit's Offline beat follows.
+pub const VOICE_LEAVE_HANDOFF: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Top-level transport configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

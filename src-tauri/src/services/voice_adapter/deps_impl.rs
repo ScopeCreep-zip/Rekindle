@@ -18,9 +18,10 @@ use rekindle_voice::{
     VoiceSessionEvent, VoiceSessionStartup, VoiceShutdownOpts,
 };
 
-use super::{event_mapping, io_helpers, session_setup, VoiceAdapter};
+use super::{envelope_sends, event_mapping, io_helpers, session_setup, VoiceAdapter};
 use crate::db_helpers::db_call;
 use crate::state_helpers;
+use rekindle_codec::community::envelope::CommunityEnvelope;
 
 #[async_trait]
 impl VoiceSessionDeps for VoiceAdapter {
@@ -371,37 +372,34 @@ impl VoiceSessionDeps for VoiceAdapter {
             .map_or_default(|h| (h.channel_id.clone(), h.community_id.clone()))
     }
 
-    fn send_community_envelope(
+    fn send_community_envelope(&self, community_id: &str, envelope: &CommunityEnvelope) {
+        envelope_sends::to_mesh(&self.state, community_id, envelope, None);
+    }
+
+    fn send_community_envelope_while(
         &self,
         community_id: &str,
-        envelope: &rekindle_codec::community::envelope::CommunityEnvelope,
+        envelope: &CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
     ) {
-        if let Err(e) = crate::state_helpers::host_governance(&self.state)
-            .map(|host| host.send_to_mesh_impl(community_id, envelope))
-            .map_err(|e| e.to_string())
-        {
-            tracing::debug!(community = %community_id, error = %e,
-                "voice adapter: send_community_envelope failed");
-        }
+        envelope_sends::to_mesh(&self.state, community_id, envelope, Some(still));
     }
 
     async fn send_channel_envelope_now(
         &self,
         community_id: &str,
         channel_id: &str,
-        envelope: &rekindle_codec::community::envelope::CommunityEnvelope,
-    ) {
-        if let Err(e) = crate::services::community::send_to_channel_peers_now(
-            &self.state,
-            community_id,
-            channel_id,
-            envelope,
-        )
-        .await
-        {
-            tracing::debug!(community = %community_id, error = %e,
-                "voice adapter: send_channel_envelope_now failed");
-        }
+        envelope: &CommunityEnvelope,
+    ) -> usize {
+        envelope_sends::to_channel_now(&self.state, community_id, channel_id, envelope).await
+    }
+
+    async fn send_community_envelope_now(
+        &self,
+        community_id: &str,
+        envelope: &CommunityEnvelope,
+    ) -> usize {
+        envelope_sends::to_mesh_now(&self.state, community_id, envelope).await
     }
 
     fn log_voice_membership(&self, community_id: &str, channel_id: &str, joined: bool) {
@@ -481,7 +479,9 @@ impl VoiceSessionDeps for VoiceAdapter {
     }
 
     async fn end_channel_session(&self, community_id: &str, channel_id: &str) {
-        // Our beat says we left at once (plan E3.4 S8-pre).
+        // Our beat says we left at once (plan E3.4 S8-pre): a leave began
+        // before this (`prepare_channel_leave`), or the shutdown already
+        // cleared the engine, so `active_voice_channel` names no channel.
         crate::services::presence_adapter::voice_presence_changed(&self.state, community_id);
         // The media-ready gate flips not-ready for the session that ended.
         crate::services::community::media_ready_runtime::clear_media_ready(

@@ -51,8 +51,13 @@ impl GossipDeps for DaemonGossipAdapter {
 
     // ---------- Overlay mutations ----------
 
-    fn enqueue_pending_mesh(&self, community_id: &str, signed: SignedEnvelope) {
-        self.enqueue_pending_mesh_impl(community_id, signed);
+    fn enqueue_pending_mesh(
+        &self,
+        community_id: &str,
+        signed: SignedEnvelope,
+        still: Option<rekindle_gossip::StillWanted>,
+    ) {
+        self.enqueue_pending_mesh_impl(community_id, signed, still);
     }
 
     fn update_peer_route(

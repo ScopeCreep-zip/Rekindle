@@ -11,6 +11,9 @@ use std::sync::Arc;
 use crate::error::VoiceError;
 use crate::session_deps::VoiceSessionDeps;
 
+/// A voice session's shared transport.
+type VoiceTransportHandle = Arc<tokio::sync::Mutex<crate::transport::VoiceTransport>>;
+
 /// Bring up a voice session.
 ///
 /// Order of operations (architecture §10.4 voice pipeline + W14.1
@@ -41,6 +44,19 @@ pub async fn start_session<D: VoiceSessionDeps + ?Sized>(
     channel_id: &str,
     community_id: Option<&str>,
 ) -> Result<(), VoiceError> {
+    start_session_with_transport(deps, channel_id, community_id)
+        .await
+        .map(drop)
+}
+
+/// [`start_session`], answering the session's transport, so a community
+/// join announces itself under that transport's lock, checked against a
+/// leave that began while the session was starting.
+pub(super) async fn start_session_with_transport<D: VoiceSessionDeps + ?Sized>(
+    deps: &Arc<D>,
+    channel_id: &str,
+    community_id: Option<&str>,
+) -> Result<VoiceTransportHandle, VoiceError> {
     deps.check_not_in_call(channel_id)?;
 
     let identity = deps.current_identity()?;
@@ -89,6 +105,7 @@ pub async fn start_session<D: VoiceSessionDeps + ?Sized>(
     // cpal devices. If loop spawn fails now, tear that down — leaving
     // it would block the next join with "already in a different voice
     // channel".
+    let transport = Arc::clone(&startup.transport);
     if let Err(e) = deps.spawn_voice_loops(
         &self_voice_id,
         startup.transport,
@@ -111,5 +128,5 @@ pub async fn start_session<D: VoiceSessionDeps + ?Sized>(
         deps.broadcast_media_capabilities(community_id, channel_id);
     }
 
-    Ok(())
+    Ok(transport)
 }

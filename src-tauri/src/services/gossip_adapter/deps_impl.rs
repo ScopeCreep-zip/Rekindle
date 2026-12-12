@@ -51,8 +51,13 @@ impl GossipDeps for GossipAdapter {
         state_reads::online_member_status(&self.state, community_id, peer_key)
     }
 
-    fn enqueue_pending_mesh(&self, community_id: &str, signed: SignedEnvelope) {
-        state_mutations::enqueue_pending_mesh(&self.state, community_id, signed);
+    fn enqueue_pending_mesh(
+        &self,
+        community_id: &str,
+        signed: SignedEnvelope,
+        still: Option<rekindle_gossip::StillWanted>,
+    ) {
+        state_mutations::enqueue_pending_mesh(&self.state, community_id, signed, still);
     }
 
     fn update_peer_route(

@@ -166,5 +166,8 @@ rekindle-db = { path = "../rekindle-db", features = [ "test-support" ] }
 rekindle-governance = { path = "../rekindle-governance", features = [ "fixture" ] }
 # The network simulator the netsim scenarios run real Hosts on (plan C9.3).
 rekindle-netsim = { path = "../rekindle-netsim" }
+# The voice leave's production entry points the netsim drives over a Host's
+# gossip (`netsim/voice_leave_member.rs`, defect 100).
+rekindle-voice = { path = "../rekindle-voice" }
 tempfile = "3"
 tokio = { workspace = true, features = [ "test-util", "macros" ] }

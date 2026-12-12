@@ -7381,6 +7381,7 @@ dependencies = [
  "rekindle-types",
  "rekindle-utils",
  "rekindle-vault",
+ "rekindle-voice",
  "rustix 1.1.6",
  "sd-notify",
  "serde",
