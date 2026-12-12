@@ -165,6 +165,8 @@ webkit2gtk = { version = "3.1.0", features = [ "v2_4" ] }
 # widget input shape from a cairo region, through gtk's re-exported cairo. Match Tauri's GTK binding so
 # `WebviewWindow::gtk_window()` returns the same widget type.
 gtk = "0.19.0"
+# Typed GTK3 Wayland window for the framed-window CSD announcement.
+gdkwayland = "=0.19.0"
 
 [target.'cfg(windows)'.dependencies]
 # Shaped windows (plan SK0 S3, `windows/shape/win32_region.rs`): SetWindowRgn,

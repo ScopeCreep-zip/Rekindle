@@ -21,7 +21,7 @@
       border-image: var(--skin-region-button-secondary--down--still, var(--skin-region-button-secondary--down, var(--skin-region-button-secondary--still, var(--skin-region-button-secondary))));
     }
     .form-btn-secondary:disabled, .form-btn-secondary[aria-disabled="true"] {
-      border-image: var(--skin-region-button-secondary--disabled--still, var(--skin-region-button-secondary--disabled, var(--skin-region-button-secondary--still, var(--skin-region-button-secondary))));
+      border-image: var(--skin-region-button-secondary--disabled--still, var(--skin-region-button-secondary--disabled, none));
     }
     .form-btn-primary {
       border-image: var(--skin-region-button-primary--still, var(--skin-region-button-primary));
@@ -39,8 +39,37 @@
       border-image: var(--skin-region-button-primary--down--still, var(--skin-region-button-primary--down, var(--skin-region-button-primary--still, var(--skin-region-button-primary))));
     }
     .form-btn-primary:disabled, .form-btn-primary[aria-disabled="true"] {
-      border-image: var(--skin-region-button-primary--disabled--still, var(--skin-region-button-primary--disabled, var(--skin-region-button-primary--still, var(--skin-region-button-primary))));
+      border-image: var(--skin-region-button-primary--disabled--still, var(--skin-region-button-primary--disabled, none));
     }
+  }
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-button-secondary: none;
+    --skin-region-button-secondary--still: none;
+    --skin-region-button-secondary--hover: none;
+    --skin-region-button-secondary--hover--still: none;
+    --skin-region-button-secondary--down: none;
+    --skin-region-button-secondary--down--still: none;
+    --skin-region-button-secondary--disabled: none;
+    --skin-region-button-secondary--disabled--still: none;
+    --skin-region-button-secondary--focused: none;
+    --skin-region-button-secondary--focused--still: none;
+    --skin-region-button-secondary--windowinactive: none;
+    --skin-region-button-secondary--windowinactive--still: none;
+    --skin-region-button-secondary-backing: transparent;
+    --skin-region-button-primary: none;
+    --skin-region-button-primary--still: none;
+    --skin-region-button-primary--hover: none;
+    --skin-region-button-primary--hover--still: none;
+    --skin-region-button-primary--down: none;
+    --skin-region-button-primary--down--still: none;
+    --skin-region-button-primary--disabled: none;
+    --skin-region-button-primary--disabled--still: none;
+    --skin-region-button-primary--focused: none;
+    --skin-region-button-primary--focused--still: none;
+    --skin-region-button-primary--windowinactive: none;
+    --skin-region-button-primary--windowinactive--still: none;
+    --skin-region-button-primary-backing: transparent;
   }
 
   @media (forced-colors: active) {

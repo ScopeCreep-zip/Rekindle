@@ -92,6 +92,10 @@
     background: color-mix(in srgb, var(--color-xfire-accent) 30%, transparent);
   }
 
+  .community-name {
+    min-width: 0;
+  }
+
   /* The community rows' listbox: its rows stay the list's own flex children. */
   .community-listbox {
     display: contents;
@@ -178,16 +182,6 @@
     color: var(--color-xfire-online);
     font-size: 8px;
     line-height: 1;
-  }
-
-  /* Member list sidebar */
-  .member-sidebar {
-    width: 200px;
-    background: var(--color-xfire-bg-dark);
-    border-left: 1px solid color-mix(in srgb, var(--color-xfire-offline) 20%, transparent);
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
   }
 
 

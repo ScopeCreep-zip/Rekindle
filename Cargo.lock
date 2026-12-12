@@ -2284,6 +2284,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dlib"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
+dependencies = [
+ "libloading 0.8.9",
+]
+
+[[package]]
 name = "dlopen2"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2981,6 +2990,20 @@ dependencies = [
  "pango-sys",
  "pkg-config",
  "system-deps 9.0.1",
+]
+
+[[package]]
+name = "gdkwayland"
+version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71143ba68b2c5208060c18af1b31703a66cdd32405f5e42d35a04748e8f3b47b"
+dependencies = [
+ "gdk",
+ "gdkwayland-sys",
+ "glib",
+ "libc",
+ "wayland-backend",
+ "wayland-client",
 ]
 
 [[package]]
@@ -6957,6 +6980,7 @@ dependencies = [
  "chrono-tz",
  "ed25519-dalek",
  "futures",
+ "gdkwayland",
  "gtk",
  "hex",
  "image",
@@ -7557,6 +7581,7 @@ dependencies = [
  "hound",
  "libproc",
  "miniz_oxide",
+ "parking_lot",
  "quick-xml 0.42.0",
  "rekindle-image",
  "rekindle-types",
@@ -8213,6 +8238,12 @@ dependencies = [
  "serde_derive_internals",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "scoped-tls"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
 
 [[package]]
 name = "scopeguard"
@@ -9410,6 +9441,7 @@ dependencies = [
  "base64 0.23.1",
  "block2",
  "cairo-rs",
+ "gdkx11",
  "glib",
  "gtk",
  "javascriptcore-rs",
@@ -9430,6 +9462,7 @@ dependencies = [
  "tracing",
  "uuid",
  "webkit2gtk",
+ "x11rb",
 ]
 
 [[package]]
@@ -10607,6 +10640,7 @@ dependencies = [
  "cc",
  "downcast-rs",
  "rustix 1.1.6",
+ "scoped-tls",
  "smallvec",
  "wayland-sys",
 ]
@@ -10665,6 +10699,8 @@ version = "0.31.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be"
 dependencies = [
+ "dlib",
+ "log",
  "pkg-config",
 ]
 

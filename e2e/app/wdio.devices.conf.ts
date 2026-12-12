@@ -13,5 +13,5 @@ export const config: WebdriverIO.Config = {
   specs: ["./specs/devices/**/*.e2e.ts"],
   // Several users: wdio.devices-peers.conf.ts runs it.
   exclude: ["./specs/devices/call-end.e2e.ts"],
-  capabilities: [{ [APP_CAPABILITY]: { window: "login", display: "x11" } satisfies AppCapability } as WebdriverIO.Capabilities],
+  capabilities: [{ [APP_CAPABILITY]: { window: "login", display: "x11", foreground: true } satisfies AppCapability } as WebdriverIO.Capabilities],
 };

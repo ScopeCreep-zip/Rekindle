@@ -36,7 +36,7 @@ const BASE_AND_TITLE: [TokenEntry; table::BASE.len() + 2] =
 
 /// Every row: the base table, then the dialog roles.
 pub const ENTRIES: &[TokenEntry] = &BASE_THEN_DIALOG;
-const BASE_THEN_DIALOG: [TokenEntry; table::BASE.len() + DIALOG.len()] =
+static BASE_THEN_DIALOG: [TokenEntry; table::BASE.len() + DIALOG.len()] =
     concat(table::BASE, DIALOG);
 
 const fn concat<const N: usize>(a: &[TokenEntry], b: &[TokenEntry]) -> [TokenEntry; N] {

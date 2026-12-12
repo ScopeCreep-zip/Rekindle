@@ -17,7 +17,7 @@ fn peer(local_uid: u32, remote_uid: u32) -> HandshakePeer<'static> {
 fn prologue_v2_is_canonical_and_pid_free() {
     let a = build_prologue(1000, 1001, Path::new(BUS));
     assert_eq!(a, build_prologue(1001, 1000, Path::new(BUS)));
-    let mut expected = b"REKINDLE-IPC-v3".to_vec();
+    let mut expected = b"REKINDLE-IPC-v4".to_vec();
     expected.extend_from_slice(&1000u32.to_be_bytes());
     expected.extend_from_slice(&1001u32.to_be_bytes());
     expected.extend_from_slice(BUS.as_bytes());

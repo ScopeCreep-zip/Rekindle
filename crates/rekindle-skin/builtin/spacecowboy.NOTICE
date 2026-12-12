@@ -63,10 +63,13 @@ Colours (49 defined)
   ButtonHoverCG RGBA(32,32,32,0) -> dropped: not an Xfire colour name
   ButtonDownCG RGBA(42,42,42,0) -> dropped: not an Xfire colour name
   ButtonCG RGBA(0,0,0,0) -> dropped: not an Xfire colour name
-Colour roles by reference (13)
+Colour roles by reference (16)
   [BuddyView] text.color_selectedtext=SelectedText -> accent.fill kept: D1-D3: this hue as a fill would read as danger
   [BuddyView] text.color_selectedtext=SelectedText -> token accent.text
   [BuddyView] colorgroup=ListviewCG -> token bg.primary
+  [BuddyView] text.color_nonfocus=NonFocus -> token list.selection.bg-inactive
+  [BuddyView] text.color_selected=Selected -> token list.selection.bg
+  [BuddyView] text.color_selectedtext=SelectedText -> token list.selection.text
   [StatusEdit] text.background=StatusBG -> token bg.status
   [StatusEdit] text.color=StatusText -> token text.status
   [InfoView] color=InfoviewCG -> token bg.secondary
@@ -81,6 +84,8 @@ Colour roles by reference (13)
 Regions
   window.frame: the nine-piece frame of the chat window layout chatwindow.xml: the tiles named TopLeft … BottomRight, one piece each, 304x235 px, nine-slice 2/2/2/2
   buddylist.tab: the component TabNormalButton, 73x20 px, NineSlice(Insets { top: 0, right: 11, bottom: 0, left: 11 }); states normal, down, selected
+  buddylist.group-collapsed: the component BuddyView, 13x18 px, Stretch; states normal
+  buddylist.group-expanded: the component BuddyView, 13x18 px, Stretch; states normal
   buddylist.group-header: the component BuddyView, 13x18 px, NineSlice(Insets { top: 0, right: 5, bottom: 0, left: 4 }); states normal
   community.category-header: the component BuddyView, 13x18 px, NineSlice(Insets { top: 0, right: 5, bottom: 0, left: 4 }); states normal
   community.member-group-header: the component BuddyView, 13x18 px, NineSlice(Insets { top: 0, right: 5, bottom: 0, left: 4 }); states normal
@@ -215,5 +220,5 @@ Contrast changes (minimal Oklab-lightness walk) (8 made)
   link: #eb0000 -> #f2150e (1.4.3 link on bg.tertiary: 4.19:1 -> 4.52:1, required 4.50:1)
   accent.text: #e13c2f -> #e33f31 (1.4.3 .action-bar-btn hovered accent.text on accent.fill 15% over bg.dark: 4.39:1 -> passes, required 4.50:1)
   accent.text: #e33f31 -> #ed4939 (1.4.3 .announcement-icon accent.text on accent.fill 25% over bg.dark: 4.03:1 -> passes, required 4.50:1)
-  menubar.text: #767676 -> #7a7a7a (1.4.3 .form-tab hovered menubar.text on accent.fill 12% over menubar.bg: 4.26:1 -> 4.51:1, required 4.50:1)
+  list.selection.text: #b90000 -> #e54133 (1.4.3 list.selection.text on list.selection.bg: 2.68:1 -> 4.50:1, required 4.50:1)
   titlebar.start: #0b3e60 -> #003456 (1.4.11 .skin-menu:focus-visible boundary focus-outline on titlebar.start: 2.61:1 -> 3.00:1, required 3.00:1)

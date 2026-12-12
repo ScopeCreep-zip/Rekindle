@@ -15,9 +15,8 @@
 //!
 //! - Each candidate meeting neither 24 x 24 nor the spacing exception, in
 //!   order, short of 24 px on an axis, grows on that
-//!   axis into free room: in the window, meeting no neighbour's target box
-//!   and none of its kept boxes (the views and every served text box it
-//!   is not kin to). It takes the side with more room first.
+//!   axis into free room inside the frame, clear of its neighbours and
+//!   kept boxes. It takes the side with more room first.
 //! - Still short, it takes the rest from one neighbour alone on a side
 //!   when the strip it needs meets that neighbour's target box and nothing
 //!   else, never the neighbour's art, and the neighbour, grown on its far
@@ -29,6 +28,9 @@
 //! - Two target boxes still never overlap: every grown strip is free of
 //!   every other box.
 
+use rekindle_types::dto::skin_tree::SkinNode;
+
+use super::target::meet;
 use super::validate::{overlap, HIT};
 
 /// The strip `d` px deep beside `g` on `axis`, after it or before it.
@@ -52,10 +54,6 @@ fn grow(mut g: [i32; 4], axis: usize, after: bool, d: i32) -> [i32; 4] {
     g
 }
 
-fn inside(s: [i32; 4], (w, h): (i32, i32)) -> bool {
-    s[0] >= 0 && s[1] >= 0 && s[0] + s[2] <= w && s[1] + s[3] <= h
-}
-
 /// Whether candidate `j` meets the spacing exception on the box `own` with
 /// the boxes `area`: `spaced(j, own, area)`.
 pub(super) type SpacingTest<'s> = dyn Fn(usize, [i32; 4], &[[i32; 4]]) -> bool + 's;
@@ -68,14 +66,14 @@ struct GrowLimits<'a> {
     near: &'a dyn Fn(usize, usize) -> bool,
     /// Each candidate's kept boxes.
     walls: &'a [Vec<[i32; 4]>],
-    window: (i32, i32),
+    frame: [i32; 4],
 }
 
 impl GrowLimits<'_> {
     /// Whether the strip `s` beside candidate `i` is free, `except` one
     /// neighbour's box.
     fn free(&self, area: &[[i32; 4]], i: usize, s: [i32; 4], except: Option<usize>) -> bool {
-        inside(s, self.window)
+        meet(s, self.frame) == Some(s)
             && !self.walls[i].iter().any(|w| overlap(s, *w))
             && (0..area.len())
                 .filter(|&j| Some(j) != except && (self.near)(i, j))
@@ -155,8 +153,7 @@ impl GrowLimits<'_> {
 /// spacing exception (a candidate already meeting SC 2.5.8 keeps its box),
 /// in candidate order (see the module doc). The candidates' art boxes are
 /// `arts`; `near` names the neighbours each keeps clear of; candidate `i`
-/// keeps clear of each box of `kept` (id, box, views) whose id `keeps(i,
-/// id)` accepts; `spaced(j, own, area)` is the spacing exception for
+/// keeps clear of each box of `kept` (node, box, views) whose node `keeps` accepts; `spaced(j, own, area)` is the spacing exception for
 /// candidate `j` on the box `own` ([`SpacingTest`]). The growth stands only when the
 /// candidate ends 24 x 24 and every candidate that met SC 2.5.8 still does;
 /// else every box stays as it was.
@@ -164,15 +161,15 @@ pub(super) fn settle(
     area: &mut [[i32; 4]],
     arts: &[[i32; 4]],
     near: &dyn Fn(usize, usize) -> bool,
-    kept: &[(&str, [i32; 4], bool)],
-    keeps: &dyn Fn(usize, &str) -> bool,
-    window: (i32, i32),
+    kept: &[(&SkinNode, [i32; 4], bool)],
+    keeps: &dyn Fn(usize, &SkinNode) -> bool,
+    frame: [i32; 4],
     spaced: &SpacingTest<'_>,
 ) {
     let walls: Vec<Vec<[i32; 4]>> = (0..arts.len())
         .map(|i| {
             kept.iter()
-                .filter(|(id, ..)| keeps(i, id))
+                .filter(|(node, ..)| keeps(i, node))
                 .map(|(_, o, _)| *o)
                 .collect()
         })
@@ -181,12 +178,14 @@ pub(super) fn settle(
         arts,
         near,
         walls: &walls,
-        window,
+        frame,
     };
     // Whether candidate `j` meets SC 2.5.8 with the boxes `a`: 24 x 24, or
     // the spacing exception on its box or on its art.
     let meets = |j: usize, a: &[[i32; 4]]| {
-        (a[j][2] >= HIT && a[j][3] >= HIT) || spaced(j, a[j], a) || spaced(j, arts[j], a)
+        (a[j][2] >= HIT && a[j][3] >= HIT)
+            || spaced(j, a[j], a)
+            || meet(arts[j], frame).is_some_and(|art| spaced(j, art, a))
     };
     for i in 0..area.len() {
         if meets(i, area) {

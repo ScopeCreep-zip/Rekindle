@@ -1,4 +1,6 @@
-use super::*;
+use rekindle_client::ClientError;
+
+use super::{exit_code, remediation, to_json, CliError};
 
 #[test]
 fn this_binary_is_the_cli_the_frontends_name() {
@@ -30,4 +32,18 @@ fn local_hints_name_this_binary() {
         Some(concat!("run: ", cmd!("status")))
     );
     assert_eq!(exit_code(&err), 2);
+}
+
+#[test]
+fn a_disconnect_names_the_request_and_exits_nonzero() {
+    let err = anyhow::anyhow!(ClientError::ConnectionLost {
+        request: "CommunitySetDisplayName",
+    });
+    let json = to_json(&err);
+    assert_eq!(exit_code(&err), 4);
+    assert_eq!(
+        json["error"]["message"],
+        "daemon connection lost while waiting for CommunitySetDisplayName"
+    );
+    assert_eq!(json["error"]["exit_code"], 4);
 }

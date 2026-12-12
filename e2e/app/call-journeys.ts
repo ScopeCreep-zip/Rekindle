@@ -9,6 +9,7 @@ import {
   waitUntil,
 } from "../walk/helpers.ts";
 import { BUDDY } from "../walk/nav.ts";
+import { startVoiceControl } from "./chat_call_controls.ts";
 
 /** What `b`'s current window says when a call does not start: its alerts, statuses and toasts. */
 async function windowSays(b: Browser): Promise<string> {
@@ -20,13 +21,19 @@ async function windowSays(b: Browser): Promise<string> {
   )) as string;
 }
 
-/** In the DM window `b` is on, start a voice call with `peer`. */
+/**
+ * In the DM window `b` is on, start a voice call with `peer`: the window's
+ * one Call control, the pack's where the pack authors it, once the Host
+ * allows it (`startVoiceControl`).
+ */
 export async function call(b: Browser, peer: string): Promise<void> {
-  await press(b, await shown(b, voiceCallButton(peer), NET_WAIT_MS));
+  const control = await startVoiceControl(b).catch((e: unknown) => {
+    throw new Error(
+      `no call to ${peer} could start: ${e instanceof Error ? e.message : String(e)}`
+    );
+  });
+  await press(b, control);
 }
-
-export const voiceCallButton = (peer: string): string =>
-  `[aria-label="Start voice call with ${peer}"]`;
 
 /** `b`'s buddy list shows the incoming-call modal from `from`. */
 export async function rings(b: Browser, from: string, timeout = NET_WAIT_MS): Promise<void> {

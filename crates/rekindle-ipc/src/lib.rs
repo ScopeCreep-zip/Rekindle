@@ -81,3 +81,6 @@ pub use protocol::{BusPayload, CommunityRequest, IpcRequest, IpcResponse, Subscr
 pub use registry::ClearanceRegistry;
 pub use server::BusServer;
 pub use transport::{runtime_dir, socket_path, PeerCredentials};
+
+#[cfg(test)]
+mod wire_tests;

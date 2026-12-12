@@ -65,7 +65,7 @@ TabsButtonsContainer ButtonBar
     FriendAddButton Button
   ChatRoomsButtonBar ButtonRow(ChatRooms)
     RoomEditBG Decor
-      ChatRoomEdit RoomName
+      ChatRoomEdit RoomName label "Room name"
     ChatRoomEnter Button
     ChatRoomsButtonBar.Separator1 Decor
     ChatRoomDelete Button

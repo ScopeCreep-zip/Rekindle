@@ -8,8 +8,9 @@ import type {
 import type { InfoviewView } from "../commands/dto_infoview";
 import type { ServersView } from "../commands/dto_servers";
 import type { ShellOp, SkinSignalSet } from "../commands/dto_skin_run";
+import type { SkinLayoutSnapshot } from "../commands/dto_skin_tree";
 import type { TransferEvent } from "../commands/dto_transfer";
-import type { SettingsTab } from "../commands/types";
+import type { SettingsTabRequest } from "../commands/types";
 import { Channel, invoke } from "../invoke";
 import type { ChatEvent, GroupDmEvent } from "./chat_events";
 import type { AnyCommunityEvent } from "./community_subscription_events";
@@ -256,6 +257,18 @@ export function subscribeSkinEvents(onSkin: (skin: SkinApplied) => void): Promis
 }
 
 /**
+ * Subscribe to this window's layout snapshots (ADR 0024): native serves the
+ * window's actual allocation and whether the skin lays it authored or
+ * reflowed, on `skin-layout-event`, scoped to the receiving window. The
+ * snapshot is the payload itself.
+ */
+export function subscribeSkinLayout(
+  onLayout: (snapshot: SkinLayoutSnapshot) => void
+): Promise<UnlistenFn> {
+  return on<SkinLayoutSnapshot>("skin-layout-event", onLayout);
+}
+
+/**
  * Subscribe to the shell operations the Host addresses to this window from
  * a press in another (`SystemEvent::SkinShell`, plan SK2-N4: a view switch
  * pressed in a popup this window launched), on `skin-shell-event`.
@@ -322,14 +335,18 @@ export interface SkinApplyFailed {
   window: string;
   skin: string;
   cause: SkinApplyFailure;
+  /** What the window tells the user about it, in the Host's words. */
+  notice: string;
   /** The Host reverted `skin`, which was on trial. */
   reverted: boolean;
+  /** The Host chose this report for Settings → Appearance. */
+  notifySettings: boolean;
 }
 
 /**
  * Subscribe to a window's failure to apply a skin (`SystemEvent::
- * SkinApplyFailed`, plan SK2-T1): that window and Settings receive it on
- * `skin-apply-event`, after the Host logged it and reverted a skin on trial.
+ * SkinApplyFailed`, plan SK2-T1). The named window receives it on
+ * `skin-apply-event`. Settings also receives the first report of a failure.
  */
 export function subscribeSkinApplyFailed(
   onFailed: (failed: SkinApplyFailed) => void
@@ -523,6 +540,8 @@ export function subscribeCommunityFocusChannel(
 }
 
 /// The open settings window was asked to show a tab.
-export function subscribeSettingsTab(onTab: (tab: SettingsTab) => void): Promise<UnlistenFn> {
-  return on<SettingsTab>("settings-switch-tab", onTab);
+export function subscribeSettingsTab(
+  onTab: (request: SettingsTabRequest) => void
+): Promise<UnlistenFn> {
+  return on("settings-switch-tab", onTab);
 }

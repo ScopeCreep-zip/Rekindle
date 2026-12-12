@@ -242,6 +242,7 @@ describe("converted controls (FE-LINT slice C)", function () {
     const symbiosis = await applySkin(b, ada, "Symbiosis");
     await shotsIn("Symbiosis", symbiosis);
     await openSettings(b, "Appearance");
+    await shot("settings-reopened-appearance");
     const alloy = await applySkin(b, ada, "Alloy");
     expect(alloy).not.toBe(symbiosis);
     await shotsIn("Alloy", alloy);

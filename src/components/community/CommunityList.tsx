@@ -1,9 +1,11 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { type Component, For, Show } from "solid-js";
 import { type Community, communityState } from "../../stores/community.store";
+import { rovingList } from "../../utils/roving_list";
 import SkinGlyph from "../common/SkinGlyph";
 
 interface CommunityListProps {
+  loading: boolean;
   selectedId?: string;
   onSelect: (id: string) => void;
   onSettings?: (id: string) => void;
@@ -17,12 +19,16 @@ const CommunityList: Component<CommunityListProps> = (props) => {
   }
 
   return (
-    <div class="community-list">
+    // One row in the tab order, arrows between rows, Enter opens a row
+    // (plan E7.3; the channel list's pattern).
+    <div class="community-list" ref={rovingList(".community-item")}>
       <For
         each={list()}
         fallback={
           <div class="empty-placeholder">
-            <div class="empty-placeholder-subtitle">No communities</div>
+            <div class="empty-placeholder-subtitle" role="status">
+              {props.loading ? "Loading communities…" : "No communities"}
+            </div>
           </div>
         }
       >
@@ -30,8 +36,12 @@ const CommunityList: Component<CommunityListProps> = (props) => {
           <ContextMenu>
             <ContextMenu.Trigger
               as="div"
+              title={community.name}
               class={`community-item ${props.selectedId === community.id ? "community-item-selected" : ""}`}
               onClick={() => props.onSelect(community.id)}
+              onKeyDown={(e: KeyboardEvent) => {
+                if (e.key === "Enter" && e.target === e.currentTarget) props.onSelect(community.id);
+              }}
             >
               <div class="community-icon">{community.name.charAt(0).toUpperCase()}</div>
               <span class="community-name">{community.name}</span>

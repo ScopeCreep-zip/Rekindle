@@ -1,10 +1,11 @@
+use rekindle_node::host::settings_view::{SettingsTab, SettingsTabRequest};
 use serde::Serialize;
 use tauri::{Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::state::SharedState;
 use crate::window_labels;
-use crate::windows::{self, ChatTarget, SettingsTab};
+use crate::windows::{self, ChatTarget, OpenMode};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,8 +47,11 @@ pub struct NetworkStatus {
 /// Creates a fresh buddy-list window so its `onMount → hydrateState()` runs
 /// AFTER the backend identity is set, then destroys the login window.
 #[tauri::command]
-pub async fn show_buddy_list(app: tauri::AppHandle) -> Result<(), String> {
-    windows::open_buddy_list(&app)?;
+pub async fn show_buddy_list(
+    app: tauri::AppHandle,
+    state: State<'_, SharedState>,
+) -> Result<(), String> {
+    windows::open_buddy_list(&app, state.inner()).await?;
     // Destroy login window (if still alive). Using destroy() for immediate
     // label cleanup — close() is async and would cause label collisions
     // if the user somehow triggers this path again quickly.
@@ -69,11 +73,18 @@ pub async fn quit_app(app: tauri::AppHandle) {
 #[tauri::command]
 pub async fn open_chat_window(
     target: ChatTarget,
+    call_reason: Option<String>,
     app: tauri::AppHandle,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
     let pool = state.db.current()?;
-    windows::open_chat_window(&app, state.inner(), &pool, &target).await
+    // Call setup can open a chat on either side of the call. Only the
+    // caller's own start, or a direct open command, takes focus.
+    let mode = match call_reason.as_deref() {
+        None | Some("call-started") => OpenMode::Foreground,
+        Some(_) => OpenMode::Background,
+    };
+    windows::open_chat_window(&app, state.inner(), &pool, &target, mode).await
 }
 
 /// Open the settings window, optionally to a specific tab.
@@ -83,6 +94,22 @@ pub async fn open_settings_window(
     app: tauri::AppHandle,
 ) -> Result<(), String> {
     windows::open_settings(&app, tab)
+}
+
+/// Read the current Settings selection after subscribing for changes.
+#[tauri::command]
+pub async fn get_settings_tab(state: State<'_, SharedState>) -> Result<SettingsTabRequest, String> {
+    Ok(state.host.get().await.settings_tab())
+}
+
+/// Commit a rail selection in the Host's order of accepted requests.
+#[tauri::command]
+pub async fn select_settings_tab(
+    tab: SettingsTab,
+    state: State<'_, SharedState>,
+) -> Result<SettingsTabRequest, String> {
+    let host = state.host.get().await;
+    Ok(windows::request_settings_tab(&state, &host, tab))
 }
 
 /// Open the skin editor from Settings → Appearance (plan E7.7.5).
@@ -146,13 +173,20 @@ pub async fn open_profile_window(
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
     let pool = state.db.current()?;
-    windows::open_profile_window(&app, state.inner(), &pool, &public_key).await
+    windows::open_profile_window(
+        &app,
+        state.inner(),
+        &pool,
+        &public_key,
+        OpenMode::Foreground,
+    )
+    .await
 }
 
 /// Wave 12 W12.7 — pop the active call into its own webview window.
 #[tauri::command]
 pub async fn open_call_window(call_id: String, app: tauri::AppHandle) -> Result<(), String> {
-    windows::open_call_window(&app, &call_id)
+    windows::open_call_window(&app, &call_id, OpenMode::Foreground)
 }
 
 /// Open an https link in the system browser (`IpcRequest::LinkOpen`): the

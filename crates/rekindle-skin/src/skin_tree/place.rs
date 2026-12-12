@@ -37,7 +37,7 @@ use rekindle_types::dto::skin_tree_role::ViewKey;
 const C: ViewKey = ViewKey::Communities;
 const WORDS: &str = C.title();
 
-fn find_mut<'a>(
+pub(super) fn find_mut<'a>(
     nodes: &'a mut [SkinNode],
     f: &dyn Fn(&SkinNode) -> bool,
 ) -> Option<&'a mut SkinNode> {
@@ -63,6 +63,7 @@ fn fill_view(views: &SkinNode, v: ViewKey) -> SkinNode {
         art: None,
         text: None,
         label: None,
+        title_art: None,
         inset: None,
         target: None,
         fit: None,
@@ -159,12 +160,21 @@ fn retarget(n: &mut SkinNode, views_group: Option<u16>) {
 /// A `Tab(Communities)` cloned from the last tab of `strip`; its id.
 fn clone_tab(strip: &mut Vec<SkinNode>, at: Target) -> Option<String> {
     let tabs: Vec<usize> = (0..strip.len())
-        .filter(|&i| matches!(strip[i].role, NodeRole::Tab(_)))
+        .filter(|&i| super::view_title::tab_key(&strip[i]).is_some())
         .collect();
     let &last = tabs.last()?;
     let prev = tabs.len().checked_sub(2).map(|i| &strip[tabs[i]]);
     let mut tab = strip[last].clone();
     suffix_ids(&mut tab);
+    if let NodeRole::ViewTitle(view) = tab.role {
+        // The clone owns its press. Its copied button supplies only art and state.
+        for child in &mut tab.children {
+            if child.role == NodeRole::Tab(view) {
+                child.role = NodeRole::Part;
+                child.triggers.retain(|trigger| !trigger.presses());
+            }
+        }
+    }
     tab.role = NodeRole::Tab(C);
     tab.shows_with = None;
     // A rail stacks its tabs (StealthX's `TabHeader`: one x, 21 px apart).
@@ -254,7 +264,9 @@ fn spread(strip: &[SkinNode]) -> bool {
         NodeSpan::Fixed { at, .. } | NodeSpan::Share { at, .. } => Some(at.clone()),
         NodeSpan::Stretch { .. } => None,
     };
-    let mut tabs = strip.iter().filter(|n| matches!(n.role, NodeRole::Tab(_)));
+    let mut tabs = strip
+        .iter()
+        .filter(|n| super::view_title::tab_key(n).is_some());
     match (tabs.next_back(), tabs.next_back()) {
         (Some(last), Some(prev)) => {
             matches!(anchor(last), Some(Anchor::End(_)))
@@ -271,7 +283,7 @@ fn pack_row(strip: &mut SkinNode) {
     for tab in strip
         .children
         .iter_mut()
-        .filter(|n| matches!(n.role, NodeRole::Tab(_)))
+        .filter(|n| super::view_title::tab_key(n).is_some())
     {
         if let NodeSpan::Fixed { size, .. } = tab.x {
             let start = i16::try_from(at).unwrap_or(i16::MAX);
@@ -292,7 +304,7 @@ fn pack_row(strip: &mut SkinNode) {
 
 /// `span` grown to `[start, start + size)` in a parent `len` long, its
 /// anchor kept (a centred strip stays centred as the window grows).
-fn regrow(span: NodeSpan, len: i32, start: i32, size: i32) -> NodeSpan {
+pub(super) fn regrow(span: NodeSpan, len: i32, start: i32, size: i32) -> NodeSpan {
     let NodeSpan::Fixed { at, .. } = span else {
         return span;
     };
@@ -330,9 +342,26 @@ fn regrow(span: NodeSpan, len: i32, start: i32, size: i32) -> NodeSpan {
 /// run past it across is returned for the window's minimum width.
 fn fit(tree: &mut SkinTree, w: i32, h: i32, id: &str) -> i32 {
     let boxes = tree.boxes(w, h);
-    let Some(tab) = boxes.iter().find(|(n, _)| n.id == id).map(|b| b.1) else {
+    let Some((node, mut tab)) = boxes.iter().find(|(n, _)| n.id == id).map(|b| (b.0, b.1)) else {
         return 0;
     };
+    // Its parts' art counts: the copied tab's parts outdent past its box
+    // (Onyx's and Space Cowboy's `TabDownloadButton` 4 px a side, Simple
+    // X's 2 px), which drew past the row and the frame (Linux crit49).
+    let mut ids = Vec::new();
+    let mut stack: Vec<&SkinNode> = node.children.iter().collect();
+    while let Some(c) = stack.pop() {
+        ids.push(c.id.as_str());
+        stack.extend(c.children.iter());
+    }
+    if let Some(right) = boxes
+        .iter()
+        .filter(|(c, _)| ids.contains(&c.id.as_str()))
+        .map(|(_, b)| b[0] + b[2])
+        .max()
+    {
+        tab[2] = tab[2].max(right - tab[0]);
+    }
     let Some((strip, sb)) = boxes
         .iter()
         .find(|(n, _)| n.children.iter().any(|c| c.id == id))
@@ -450,6 +479,7 @@ fn host_tab(views: &SkinNode, at: Target) -> SkinNode {
             glyph: None,
             style: None,
         }),
+        title_art: None,
         shows_with: None,
         inset: None,
         target: None,
@@ -474,7 +504,7 @@ pub fn communities(layout: &mut WindowLayout) {
     let Some((at, views)) = place_view(&mut tree.root) else {
         return;
     };
-    let is_tab = |r: NodeRole| r == NodeRole::Tab(ViewKey::Friends);
+    let is_tab = |n: &SkinNode| super::view_title::tab_key(n) == Some(ViewKey::Friends);
     let is_knob = |r: NodeRole| matches!(r, NodeRole::Knob(_));
     let keys: Vec<String> = layout.popups.keys().cloned().collect();
     let roots =
@@ -483,9 +513,11 @@ pub fn communities(layout: &mut WindowLayout) {
     let mut placed = None;
     for (i, root) in roots.iter_mut().enumerate() {
         // XGlow lays its tabs at the window's root (`Xglow.ini` `[Friends]`).
-        let (id, packed) = if root.iter().any(|n| is_tab(n.role)) {
+        let (id, packed) = if root.iter().any(is_tab) {
             (clone_tab(root, at), None)
-        } else if let Some(strip) = find_mut(root.as_mut_slice(), &|n| holds(n, &is_tab)) {
+        } else if let Some(strip) =
+            find_mut(root.as_mut_slice(), &|n| n.children.iter().any(is_tab))
+        {
             let packed = spread(&strip.children).then(|| strip.id.clone());
             let id = clone_tab(&mut strip.children, at);
             if packed.is_some() {
@@ -528,7 +560,7 @@ pub fn communities(layout: &mut WindowLayout) {
 /// main tree (`popup` `None`), whose minimum width grows by a run past a
 /// stretching strip, or in a popup, which keeps its own size (StealthX's
 /// rail grows its fixed `TabHeader` down).
-fn fit_placed(
+pub(super) fn fit_placed(
     layout: &mut WindowLayout,
     popup: Option<&str>,
     id: Option<&str>,

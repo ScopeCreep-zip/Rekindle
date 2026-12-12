@@ -109,7 +109,7 @@ fn content_box(layout: &WindowLayout, tree: &SkinTree, id: &str) -> [i32; 4] {
 }
 
 /// Each title of Onyx and Combat is served as wide as its words ("Rekindle"
-/// over Xfire's 25 px Combat `File`), and the next title starts its gap
+/// over Combat's `XfireMenu` resource), and the next title starts its gap
 /// past that width.
 #[test]
 fn titles_hold_their_words_and_the_next_title_follows() {
@@ -168,4 +168,42 @@ fn a_near_edge_chain_on_a_following_tile_follows_the_same_sibling() {
     assert_eq!(spans[1].1.after(), Some(("UserName", 2)), "{:?}", spans[1]);
     assert_eq!(spans[2].1.after(), Some(("UserName", 3)), "{:?}", spans[2]);
     assert_eq!(spans[2].0, fixed(Anchor::Start(39)), "x is not chained");
+}
+
+#[test]
+fn a_content_fit_menu_title_keeps_its_words_over_its_press_plate() {
+    use rekindle_types::dto::skin_action::{EngineMenu, SkinAction, SkinEvent};
+    use rekindle_types::dto::skin_tree::{ContentFit, NodeArt, NodeRole};
+
+    use super::tests::{acts, fixed, layout, n};
+
+    let mut title = n(
+        "ToolsMenuText",
+        NodeRole::MenuTitle,
+        fixed(30, 46),
+        fixed(30, 20),
+    );
+    title.fit = Some(ContentFit { min: 46, max: None });
+    let mut plate = acts(
+        n("ToolsMenu", NodeRole::Part, fixed(0, 46), fixed(0, 20)),
+        SkinEvent::LeftDown,
+        SkinAction::Menu(EngineMenu::Tool),
+    );
+    plate.art = Some(NodeArt::middle(
+        "assets/frame/main/node-toolsmenu-topleft.png".to_owned(),
+        47,
+        20,
+    ));
+    title.children.push(plate);
+    let mut layout = layout(Some(SkinTree {
+        restored_status_controls: Vec::new(),
+        outsets: layout(None).outsets,
+        root: vec![title],
+    }));
+    let (_, builtin) = builtin::find(builtin::DEFAULT).unwrap();
+    let package = package::read(builtin.bytes).unwrap();
+    super::titles::menus(&mut layout, &package).unwrap();
+    let label = layout.tree.unwrap().root.remove(0).label.unwrap();
+    assert_eq!(label.text, "Tools");
+    assert_eq!(label.cover, None);
 }

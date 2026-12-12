@@ -92,6 +92,7 @@ describe("Settings follows the theme's dialog roles (ST1)", function () {
       await tab("Appearance");
       await applySkin(browser, me, pack.name);
       await tab("Appearance");
+      await shown(browser, ".skin-row-shown .skin-name");
       const found: string[] = [];
       const rail = await colours([
         { what: "rail ground", selector: ".form-tabs", property: "background-color", token: "menubar-bg" },

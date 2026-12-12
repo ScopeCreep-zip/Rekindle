@@ -53,6 +53,13 @@ use rekindle_types::dto::skin_tree::{NodeInset, NodeRole, SkinNode, SkinTree, Vi
 use super::target::listens;
 use super::titles::{each_laid, laid_window, place};
 
+/// A node whose words the shell lays in its box: a text field, or a chat
+/// window's title (Linux skc46t: Classic's community title, a box with art
+/// the text-box pass keeps, ran 5 px under `MinimizeChatBox`'s target).
+const fn holds_text(role: NodeRole) -> bool {
+    is_text(role) || matches!(role, NodeRole::ChatTitle)
+}
+
 /// An editable text role (the name, status and room fields).
 pub(super) const fn is_text(role: NodeRole) -> bool {
     matches!(
@@ -155,7 +162,55 @@ fn inset_of(
         left: px(left),
         right: px(right),
         max_width: None,
+        top: 0,
     })
+}
+
+/// An InfoView's inset: how far the press areas meeting it from above its
+/// centre reach down into it, so its content starts below them (Onyx's
+/// `CloseInfoView` tab, its 24 px press area ending at y 45 over the top of
+/// its InfoPopup's Infoview at y 7, serves `top: 38`). Kin, other views' nodes and frame
+/// nodes are left out as for a field ([`press_reach`]).
+///
+/// Only a press area that enters through the top covers it: one whose
+/// reach down into the view is no more than its reach across. A side
+/// strip enters through a side (Symbiosis's chat `ChatInfoViewButton`, a
+/// 24 px target 115 tall beside `ChatInfoContent`, reaches 6 px across and
+/// 172 px down): it covers the view's edge, not its top, and read as a top
+/// it pushed the Infoview to y 185 of 247 and cut its links (Linux #83).
+fn view_top(
+    n: &SkinNode,
+    b: [i32; 4],
+    (up, shows): (&[String], Option<ViewKey>),
+    all: &[Press],
+) -> Option<NodeInset> {
+    let top = all
+        .iter()
+        .filter(|p| {
+            let apart = p.shows.is_some() && shows.is_some() && p.shows != shows;
+            let kin = p.id == n.id || p.up.contains(&n.id) || up.contains(&p.id);
+            !(apart || kin)
+                && reach(b, p.area).is_some()
+                && 2 * p.area[1] + p.area[3] < 2 * b[1] + b[3]
+                && through_top(b, p.area)
+        })
+        .map(|p| (p.area[1] + p.area[3] - b[1]).clamp(0, b[3]))
+        .max()?;
+    Some(NodeInset {
+        left: 0,
+        right: 0,
+        max_width: None,
+        top: u16::try_from(top).unwrap_or(u16::MAX),
+    })
+}
+
+/// Whether `by` (meeting `view`, both `[x, y, w, h]`) enters `view`
+/// through its top: its reach down from the top is no more than its reach
+/// across (the overlap's width).
+fn through_top(view: [i32; 4], by: [i32; 4]) -> bool {
+    let down = by[1] + by[3] - view[1];
+    let across = (view[0] + view[2]).min(by[0] + by[2]) - view[0].max(by[0]);
+    down <= across
 }
 
 /// Each text field's box and inset in a laid tree, by id.
@@ -172,7 +227,10 @@ fn walk(
     let insets: Vec<Option<NodeInset>> = (0..nodes.len())
         .map(|i| {
             let shows = nodes[i].shows_with.or(view);
-            is_text(nodes[i].role)
+            if nodes[i].role == NodeRole::InfoView {
+                return view_top(&nodes[i], boxes[i], (up, shows), all);
+            }
+            holds_text(nodes[i].role)
                 .then(|| {
                     let from = press_reach(&nodes[i], boxes[i], (up, shows), all);
                     inset_of(i, nodes, &boxes, from)
@@ -182,7 +240,7 @@ fn walk(
         .collect();
     for ((n, inset), b) in nodes.iter_mut().zip(insets).zip(boxes) {
         n.inset = inset;
-        if is_text(n.role) {
+        if holds_text(n.role) {
             fields.insert(n.id.clone(), (b, inset));
         }
         let shows = n.shows_with.or(view);

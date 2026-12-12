@@ -14,10 +14,10 @@ MenuBar MenuBar
   HelpMenuText MenuTitle label "Help"
     HelpMenu Part target [0, -4, 24, 24] art [0, 4, 24, 15] Size
 TopButtonBar Group
-  MinimizeBox WindowButton(Minimize) target [-6, -3, 24, 24] art [6, 3, 18, 18] Size
-  MaximizeBox WindowButton(Maximize) target [0, -3, 18, 24] art [0, 3, 18, 18] Short
-  CloseBox WindowButton(Close) target [0, -3, 24, 24] art [0, 3, 18, 18] Size
-InfoViewButton Slot(InfoviewButton)
+  MinimizeBox WindowButton(Minimize) target [-14, -3, 24, 24] art [14, 3, 18, 18] Size
+  MaximizeBox WindowButton(Maximize) target [-8, -3, 24, 24] art [8, 3, 18, 18] Size
+  CloseBox WindowButton(Close) target [-2, -3, 24, 24] art [2, 3, 18, 18] Size
+InfoViewButton Button target [0, -1, 41, 24] art [0, 1, 41, 21] Size
 BaseBoard Group target [0, 0, 300, 100] art [0, 0, 300, 100] Frame
 ChatEdit Slot(ChatEdit)
 SendButton Slot(ChatSend)

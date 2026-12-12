@@ -395,9 +395,14 @@
     cursor: pointer;
   }
 
-  .message-list-mod-btn:hover {
+  .message-list-mod-btn:hover:not(:disabled) {
     color: var(--color-xfire-text);
     border-color: var(--color-xfire-accent);
+  }
+
+  .message-list-mod-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   .message-list-selection-toolbar {

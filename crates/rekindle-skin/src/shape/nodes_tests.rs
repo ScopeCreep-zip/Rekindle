@@ -43,6 +43,7 @@ fn node(id: &str, role: NodeRole, (x, y, w, h): (i16, i16, u16, u16)) -> SkinNod
         art: Some(NodeArt::middle(format!("assets/tree/{id}.png"), w, h)),
         text: None,
         label: None,
+        title_art: None,
         inset: None,
         target: None,
         fit: None,
@@ -79,6 +80,7 @@ fn shown_node_art_joins_the_outline_where_it_is_opaque() {
     bar.children = vec![first, second];
     let clipped = node("clipped", NodeRole::Decor, (0, 16, 2, 2));
     layout.tree = Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Insets {
             top: 0,
             right: 0,

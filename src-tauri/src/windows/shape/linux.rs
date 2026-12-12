@@ -1,118 +1,273 @@
-//! Linux shaper (Wayland and X11): the silhouette becomes the GtkWindow's
-//! input shape. Safe gtk-rs only. Research with citations:
-//! `.claude/plans/standards-remediation/research-linux-transparency-2026-11-26.md`.
+//! GTK supplies the WebView allocation. GDK owns the surface and its input
+//! commit on Wayland and X11.
 //!
-//! **The shape is set through the widget, never on the `GdkWindow`.**
-//! tao turns client-side decorations on for an undecorated Wayland window
-//! (tao 0.37.1 `linux/window.rs:192-196`, `set_titlebar`), and GTK 3.24
-//! rewrites a client-decorated window's GdkWindow input shape on every size
-//! allocation from its own decoration rectangle (`gtkwindow.c:7270-7284`,
-//! `gtk_widget_set_csd_input_shape`). That rewrite keeps only the region
-//! given to `gtk_widget_input_shape_combine_region`, intersected with the
-//! decoration rectangle (`gtkwidget.c:13063-13100`,
-//! `gtk_widget_update_input_shape`). A region set directly with
-//! `gdk_window_input_shape_combine_region` was overwritten by the next
-//! allocation: measured on COSMIC with `WAYLAND_DEBUG=client`, every
-//! `wl_surface.set_input_region` was the whole window plus GTK's resize
-//! border. Through the widget:
-//! - GTK keeps the region on the widget (`quark_input_shape_info`,
-//!   `gtkwidget.c:13127-13141`) and re-sends it after every allocation, on
-//!   Wayland as `wl_surface.set_input_region` on commit
-//!   (`gdkwindow-wayland.c:1541-1562, 3956-3975`) and on X11 as the SHAPE
-//!   extension's input shape. One path serves both backends; outside the
-//!   region clicks reach the window below.
-//! - A window not realized yet takes the region too: GTK applies the kept
-//!   input shape in `gtk_widget_realize`
-//!   (`gtkwidget.c:5534-5540`), so the first shape is never lost and no
-//!   `realize` or `size-allocate` handler is needed.
-//! - The region is in widget coordinates, which are the GdkWindow's:
-//!   `decorations(false)` and `shadow(false)` leave no CSD margin inside
-//!   the window (the `-10` rectangle measured above is GTK's resize border
-//!   outside the window, which the intersection drops).
-//!
-//! **No bounding shape is set, on any backend.** The page paints alpha 0
-//! outside the frame art and tao/wry give the window an RGBA visual, a
-//! clear draw and a transparent webview background (tao 0.37.1
-//! `linux/window.rs:141-153`, `event_loop.rs:927-951`; wry 0.57.0
-//! `webkitgtk/mod.rs:292-294`), so the silhouette is already drawn; only
-//! input needs shaping. Measured on the Linux machine (Pop!_OS, cosmic-comp
-//! 1.0.0, git `8cb1802`, 2026-11-26): a control RGBA GTK3 window cleared to
-//! alpha 0 composites transparently under both XWayland and native Wayland,
-//! our window's Smithay frame under `GDK_BACKEND=x11` is already depth 32
-//! (client 32, root 24), and giving the control window an X11 bounding
-//! shape as this module used to (`gdk_window.shape_combine_region`) turned
-//! the cut-away area solid black (0,0,0) while its alpha-0 pixels inside
-//! the shape still showed the desktop: Xwayland never forwards the bounding
-//! shape (`xwayland-screen.c:342-366`) and Smithay's frame shows unpainted
-//! there. GTK's Wayland backend ignores the bounding shape altogether
-//! (`gdkwindow-wayland.c:3949-3954`). An X server with no compositing
-//! manager does not blend the RGBA visual, so clear areas there draw as
-//! the page paints them; that session has no transparency for any client.
-//!
-//! **XWayland limits (compositor side, not fixable here):** Xwayland
-//! forwards an X input shape to `wl_surface.set_input_region` only for the
-//! window owning the `wl_surface` (`xwayland-window.c:1515, 2105-2136`), and
-//! under a reparenting window manager that is the frame, onto which Smithay
-//! copies no client shape; so click-through in clear areas cannot work
-//! under XWayland on COSMIC. Per-pixel alpha under XWayland depends on the
-//! frame window's depth: Smithay `5de53056b5` (cosmic-comp epoch-1.0.14 and
-//! later) gives the frame the client's 32-bit visual; a 24-bit frame draws
-//! clear areas black.
-//!
-//! tao's `set_ignore_cursor_events` is never called here: on Linux it
-//! replaces the widget input shape with `None` when switched off (tao
-//! 0.37.1 `linux/event_loop.rs:452-461`), which would undo the silhouette.
+//! GTK signal handlers and their helpers must use only native objects and
+//! local state. The Tauri runtime may hold its windows map during emission.
+//! Post Tauri or Host work to GLib idle and recheck the controller there.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use gtk::cairo::{RectangleInt, Region};
-use gtk::prelude::WidgetExt;
-use tauri::WebviewWindow;
+use gtk::glib::{self, Propagation, WeakRef};
+use gtk::prelude::{Cast, GtkWindowExt, ObjectExt, WidgetExt};
+use tauri::{PhysicalSize, WebviewWindow};
 
-use super::geometry::{self, Silhouette};
+use super::{
+    is_current, logical::LogicalShape, sample_now, Presentation, Shaped, Silhouette,
+    WebviewAllocation,
+};
 
-/// The cairo region handed to the widget: the silhouette in GDK's logical
-/// coordinates, one rectangle per silhouette rectangle.
-pub(super) fn region(silhouette: &Silhouette, scale: i32) -> Region {
-    let rects: Vec<RectangleInt> = geometry::to_logical(silhouette, scale)
-        .into_iter()
-        .map(|(x, y, w, h)| RectangleInt::new(x, y, w, h))
-        .collect();
-    Region::create_rectangles(&rects)
+struct Controller {
+    target: WebviewWindow,
+    shaped: Arc<Shaped>,
+    widget: WeakRef<gtk::ApplicationWindow>,
+    webview: WeakRef<gtk::Widget>,
+    queued: Cell<bool>,
+    suspended: Cell<bool>,
 }
 
-/// Run `shape` on `window`'s GtkWindow on the GTK main thread (gtk-rs
-/// types are main-thread only; tauri `webview_window.rs` `gtk_window` doc).
-/// The GtkWindow exists from creation, realized or not.
-fn on_gtk_window<F>(window: &WebviewWindow, shape: F) -> Result<(), String>
-where
-    F: FnOnce(&gtk::ApplicationWindow) + Send + 'static,
-{
-    let target = window.clone();
-    window
-        .run_on_main_thread(move || match target.gtk_window() {
-            Ok(gtk_window) => shape(&gtk_window),
-            Err(e) => {
-                tracing::warn!(error = %e, label = target.label(), "window shape not set");
+thread_local! {
+    static CONTROLLERS: RefCell<HashMap<String, Rc<Controller>>> = RefCell::default();
+}
+
+impl Controller {
+    fn connect(self: &Rc<Self>, widget: &gtk::ApplicationWindow, webview: &gtk::Widget) {
+        let wayland = widget.display().is::<gdkwayland::WaylandDisplay>();
+        if wayland && !widget.is_realized() {
+            // Tao installs a placeholder titlebar. Set the policy once, before realization.
+            widget.set_titlebar(None::<&gtk::Widget>);
+            widget.connect_realize(|widget| {
+                if let Some(root) = WidgetExt::window(widget)
+                    .and_then(|w| w.downcast::<gdkwayland::WaylandWindow>().ok())
+                {
+                    root.announce_csd();
+                }
+            });
+        }
+        let state = Rc::downgrade(self);
+        let pending = state.clone();
+        webview.connect_size_allocate(move |_, _| queue(&pending));
+        let pending = state.clone();
+        webview.connect_scale_factor_notify(move |_| queue(&pending));
+        let pending = state.clone();
+        widget.connect_configure_event(move |_, _| {
+            queue(&pending);
+            false
+        });
+        let pending = state.clone();
+        widget.connect_window_state_event(move |_, _| {
+            queue(&pending);
+            Propagation::Proceed
+        });
+        let pending = state.clone();
+        widget.connect_map(move |_| queue(&pending));
+        let pending = state.clone();
+        widget.connect_unmap(move |_| suspend(&pending));
+        widget.connect_unrealize(move |_| suspend(&state));
+        let label = self.target.label().to_owned();
+        let state = Rc::downgrade(self);
+        widget.connect_destroy(move |_| detach(&label, &state));
+    }
+}
+
+fn queue(pending: &Weak<Controller>) {
+    let Some(state) = pending.upgrade() else {
+        return;
+    };
+    if state.queued.replace(true) {
+        return;
+    }
+    let pending = pending.clone();
+    glib::idle_add_local_once(move || {
+        if let Some(state) = pending.upgrade() {
+            state.queued.set(false);
+            if controller(state.target.label(), &state.shaped).is_some() {
+                sample_now(&state.target, &state.shaped);
             }
-        })
-        .map_err(|e| e.to_string())
+        }
+    });
 }
 
-/// Cut `window` to `silhouette`.
-pub(super) fn apply(window: &WebviewWindow, silhouette: Silhouette) -> Result<(), String> {
-    on_gtk_window(window, move |gtk_window| {
-        let region = region(&silhouette, gtk_window.scale_factor());
-        gtk_window.input_shape_combine_region(Some(&region));
+fn suspend(pending: &Weak<Controller>) {
+    if let Some(state) = pending.upgrade() {
+        state.suspended.set(true);
+    }
+}
+
+fn detach(label: &str, pending: &Weak<Controller>) {
+    CONTROLLERS.with(|controllers| {
+        let mut controllers = controllers.borrow_mut();
+        if controllers
+            .get(label)
+            .is_some_and(|live| std::ptr::eq(Weak::as_ptr(pending), Rc::as_ptr(live)))
+        {
+            controllers.remove(label);
+        }
+    });
+}
+
+pub(super) fn attach(window: &WebviewWindow, shaped: &Arc<Shaped>) {
+    let target = window.clone();
+    let shaped = Arc::clone(shaped);
+    if let Err(error) = window.with_webview(move |platform| {
+        if !is_current(&target, &shaped) {
+            return;
+        }
+        let Ok(widget) = target.gtk_window() else {
+            return;
+        };
+        let webview = platform.inner().upcast::<gtk::Widget>();
+        let state = Rc::new(Controller {
+            target,
+            shaped,
+            widget: widget.downgrade(),
+            webview: webview.downgrade(),
+            queued: Cell::default(),
+            suspended: Cell::default(),
+        });
+        CONTROLLERS.with(|controllers| {
+            controllers
+                .borrow_mut()
+                .insert(state.target.label().to_owned(), Rc::clone(&state));
+        });
+        state.connect(&widget, &webview);
+        sample_now(&state.target, &state.shaped);
+    }) {
+        tracing::warn!(%error, label = window.label(), "GTK WebView unavailable");
+    }
+}
+
+fn controller(label: &str, shaped: &Shaped) -> Option<Rc<Controller>> {
+    CONTROLLERS.with(|controllers| {
+        let controllers = controllers.borrow();
+        let state = controllers.get(label)?;
+        std::ptr::eq(state.shaped.as_ref(), shaped).then(|| Rc::clone(state))
     })
 }
 
-/// Give `window` back its whole rectangle: no app input region, so GTK
-/// uses its decoration rectangle, or the whole window.
-pub(super) fn clear(window: &WebviewWindow) -> Result<(), String> {
-    on_gtk_window(window, |gtk_window| {
-        gtk_window.input_shape_combine_region(None);
+/// The window's state, as GDK reports it (`known` false with no live
+/// controller or GDK window). The tiled bits are in the detail only: they
+/// say which edges touch something, not who chooses the size.
+pub(super) fn observed(label: &str, shaped: &Shaped) -> super::sizing::WindowSizeState {
+    use gtk::gdk::WindowState as S;
+
+    let unknown = |detail: &str| super::sizing::WindowSizeState {
+        known: false,
+        maximized: false,
+        fullscreen: false,
+        tiled_wayland: false,
+        detail: detail.to_owned(),
+    };
+    let Some(state) = controller(label, shaped) else {
+        return unknown("no GTK controller");
+    };
+    let Some(root) = state.widget.upgrade().and_then(|widget| widget.window()) else {
+        return unknown("no GDK window");
+    };
+    let bits = root.state();
+    let wayland = root.display().is::<gdkwayland::WaylandDisplay>();
+    super::sizing::WindowSizeState {
+        known: true,
+        maximized: bits.contains(S::MAXIMIZED),
+        fullscreen: bits.contains(S::FULLSCREEN),
+        tiled_wayland: wayland && bits.contains(S::TILED),
+        detail: format!("{bits:?} on {}", if wayland { "Wayland" } else { "X11" }),
+    }
+}
+
+/// Reads `window`'s size on the GTK main loop every 100 ms until it holds
+/// still for 300 ms (and has changed, or a second has passed), at most 3 s,
+/// then reports what the skin switch's request did. It stops with the
+/// window: a size that can no longer be read ends it unreported.
+pub(super) fn read_back(
+    window: &WebviewWindow,
+    before: (f64, f64),
+    asked: (f64, f64),
+    tiled_wayland: bool,
+) {
+    let window = window.clone();
+    let mut last = before;
+    let mut still = 0;
+    let mut tick = 0;
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        tick += 1;
+        let Some(now) = super::sizing::logical(&window) else {
+            return glib::ControlFlow::Break;
+        };
+        still = if now == last { still + 1 } else { 0 };
+        last = now;
+        if (still >= 3 && (now != before || tick >= 10)) || tick >= 30 {
+            super::sizing::report(window.label(), before, now, asked, tiled_wayland);
+            return glib::ControlFlow::Break;
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
+pub(super) fn sample(
+    label: &str,
+    shaped: &Shaped,
+    presentation: &mut Presentation,
+) -> Option<WebviewAllocation> {
+    let state = controller(label, shaped)?;
+    let widget = state.widget.upgrade()?;
+    let webview = state.webview.upgrade()?;
+    if !widget.is_mapped() || !webview.is_mapped() {
+        return None;
+    }
+    // A remap can arrive before the queued sample runs, with identical geometry.
+    // Invalidate the previous surface and its acknowledgements before sampling.
+    if state.suspended.replace(false) {
+        presentation.allocation(None);
+    }
+    let root = widget.window()?;
+    let origin = webview.translate_coordinates(&widget, 0, 0)?;
+    let allocation = webview.allocation();
+    let positive = |n| u32::try_from(n).ok().filter(|&n| n > 0);
+    let css = (
+        positive(allocation.width())?,
+        positive(allocation.height())?,
+    );
+    let scale = positive(root.scale_factor())?;
+    Some(WebviewAllocation {
+        css,
+        origin,
+        root: (positive(root.width())?, positive(root.height())?),
+        physical: PhysicalSize::new(css.0.checked_mul(scale)?, css.1.checked_mul(scale)?),
+        scale: f64::from(scale),
+        state: root.state().bits(),
     })
 }
 
-#[cfg(test)]
-#[path = "linux_tests.rs"]
-mod tests;
+pub(super) fn apply(
+    label: &str,
+    shaped: &Shaped,
+    input: Option<(&Silhouette, WebviewAllocation)>,
+) -> Result<(), String> {
+    let Some(state) = controller(label, shaped) else {
+        return Ok(());
+    };
+    let Some(widget) = state.widget.upgrade() else {
+        return Ok(());
+    };
+    if state.suspended.get() || !widget.is_mapped() {
+        return Ok(());
+    }
+    let region = if let Some((shape, allocation)) = input {
+        let shape = LogicalShape::project_allocation(shape, allocation)
+            .ok_or_else(|| "The authored input no longer projects into the GTK root".to_owned())?;
+        let rects: Vec<_> = shape
+            .rects
+            .iter()
+            .map(|&(x, y, w, h)| RectangleInt::new(x, y, w, h))
+            .collect();
+        Some(Region::create_rectangles(&rects))
+    } else {
+        None
+    };
+    widget.input_shape_combine_region(region.as_ref());
+    Ok(())
+}

@@ -12,8 +12,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use rekindle_types::subscription_events::StreamFrame;
-use tokio::sync::{mpsc, oneshot, Mutex};
+use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use rekindle_types::video::MediaFrame;
@@ -66,6 +67,23 @@ impl EventQueue {
     }
 }
 
+// None means the I/O loop has closed the connection. Registering a waiter
+// and closing the connection use the same lock.
+type PendingRequests = Mutex<Option<HashMap<Uuid, oneshot::Sender<Result<IpcResponse>>>>>;
+
+struct PendingRequest<'a> {
+    id: Uuid,
+    pending: &'a PendingRequests,
+}
+
+impl Drop for PendingRequest<'_> {
+    fn drop(&mut self) {
+        if let Some(waiters) = self.pending.lock().as_mut() {
+            waiters.remove(&self.id);
+        }
+    }
+}
+
 /// The IPC bus client used by frontends and agents.
 pub struct BusClient {
     sender_id: Uuid,
@@ -83,7 +101,7 @@ pub struct BusClient {
     /// queue drops the oldest frame, never blocking the I/O loop.
     media_rx: Option<MediaReceiver<MediaFrame>>,
     /// Pending request-response waiters, keyed by msg_id.
-    pending: Arc<Mutex<HashMap<Uuid, oneshot::Sender<IpcResponse>>>>,
+    pending: Arc<PendingRequests>,
     /// Monotonic epoch for timestamp generation.
     epoch: Instant,
     /// Handle to the multiplexed I/O task.
@@ -129,8 +147,7 @@ impl BusClient {
             lagging: false,
         };
         let (media_tx, media_rx) = media_channel::<MediaFrame>(MEDIA_RECEIVER_CAPACITY);
-        let pending: Arc<Mutex<HashMap<Uuid, oneshot::Sender<IpcResponse>>>> =
-            Arc::new(Mutex::new(HashMap::new()));
+        let pending = Arc::new(Mutex::new(Some(HashMap::new())));
 
         let pending_clone = Arc::clone(&pending);
         let io_handle = tokio::spawn(async move {
@@ -146,13 +163,16 @@ impl BusClient {
                         };
                         match transport.read_message(&ciphertext) {
                             Ok(Some(payload)) => {
-                                route_inbound(
+                                if let Err(e) = route_inbound(
                                     payload,
                                     &pending_clone,
                                     &inbound_tx,
                                     &mut events,
                                     &media_tx,
-                                ).await;
+                                ) {
+                                    tracing::warn!(error = %e, "malformed inbound frame, closing");
+                                    break;
+                                }
                             }
                             Ok(None) => {}
                             Err(e) => {
@@ -176,6 +196,7 @@ impl BusClient {
                     }
                 }
             }
+            pending_clone.lock().take();
             reader_task.abort();
         });
 
@@ -263,23 +284,24 @@ impl BusClient {
         let msg_id = msg.msg_id;
 
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().await.insert(msg_id, tx);
+        self.pending
+            .lock()
+            .as_mut()
+            .ok_or(IpcError::ConnectionClosed)?
+            .insert(msg_id, tx);
+        let _pending = PendingRequest {
+            id: msg_id,
+            pending: &self.pending,
+        };
 
         self.send(&msg).await?;
 
-        // [RC-1] Timeout produces typed error, not panic.
         match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(response)) => Ok(response),
-            Ok(Err(_)) => {
-                self.pending.lock().await.remove(&msg_id);
-                Err(IpcError::ConnectionClosed)
-            }
-            Err(_) => {
-                self.pending.lock().await.remove(&msg_id);
-                Err(IpcError::RequestTimeout {
-                    timeout_ms: timeout.as_secs() * 1000,
-                })
-            }
+            Ok(Ok(response)) => response,
+            Ok(Err(_)) => Err(IpcError::ConnectionClosed),
+            Err(_) => Err(IpcError::RequestTimeout {
+                timeout_ms: timeout.as_secs() * 1000,
+            }),
         }
     }
 
@@ -390,35 +412,29 @@ impl BusClient {
 /// - `BusPayload::Event(StreamFrame)` → bounded event queue (TUI consumes)
 /// - `BusPayload::Media(MediaFrame)` → bounded drop-oldest media channel (video consumer)
 /// - `BusPayload::Request` → inbound channel (daemon subscriber consumes)
-async fn route_inbound(
+fn route_inbound(
     payload: Vec<u8>,
-    pending: &Mutex<HashMap<Uuid, oneshot::Sender<IpcResponse>>>,
+    pending: &PendingRequests,
     inbound_tx: &mpsc::Sender<Vec<u8>>,
     events: &mut EventQueue,
     media_tx: &MediaSender<MediaFrame>,
-) {
-    let msg: Message<BusPayload> = match decode_frame(&payload) {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::warn!(error = %e, "failed to decode inbound frame");
-            return;
-        }
-    };
+) -> Result<()> {
+    let msg: Message<BusPayload> = decode_frame(&payload)?;
 
     match msg.payload {
         BusPayload::Response(json_bytes) => {
             let Some(corr_id) = msg.correlation_id else {
                 tracing::warn!("response without correlation_id, dropping");
-                return;
+                return Ok(());
             };
-            let response: IpcResponse = match serde_json::from_slice(&json_bytes) {
-                Ok(r) => r,
-                Err(e) => {
-                    tracing::error!(error = %e, "failed to deserialize IPC response from JSON");
-                    return;
-                }
-            };
-            let waiter = pending.lock().await.remove(&corr_id);
+            let response =
+                serde_json::from_slice(&json_bytes).map_err(|e| IpcError::DeserializationFailed {
+                    reason: e.to_string(),
+                });
+            let waiter = pending
+                .lock()
+                .as_mut()
+                .and_then(|waiters| waiters.remove(&corr_id));
             if let Some(tx) = waiter {
                 let _ = tx.send(response);
             } else {
@@ -444,4 +460,5 @@ async fn route_inbound(
             }
         }
     }
+    Ok(())
 }

@@ -27,6 +27,7 @@ import {
   type Role,
   type RoleTagColours,
 } from "../../stores/community.store";
+import { focusAs, keyboardLast } from "../../utils/focus_visible";
 import { rovingList } from "../../utils/roving_list";
 import SkinGlyph from "../common/SkinGlyph";
 import StatusDot from "../status/StatusDot";
@@ -73,9 +74,10 @@ const MemberList: Component<MemberListProps> = (props) => {
   // (WCAG 2.4.3), not to the vanished popout button.
   function editOwnProfile(pseudonymKey: string): void {
     setOpenProfileFor(null);
-    document
-      .querySelector<HTMLElement>(`.member-item[data-pseudonym="${CSS.escape(pseudonymKey)}"]`)
-      ?.focus();
+    const row = document.querySelector<HTMLElement>(
+      `.member-item[data-pseudonym="${CSS.escape(pseudonymKey)}"]`
+    );
+    if (row) focusAs(row, keyboardLast());
     setEditingProfile(true);
   }
   const [blocked, setBlocked] = createSignal<Set<string>>(new Set());

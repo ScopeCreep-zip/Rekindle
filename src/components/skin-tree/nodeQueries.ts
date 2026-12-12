@@ -3,13 +3,39 @@
 // stable attributes, and the tree's parents and views. Pure reads of the
 // served tree, shared by the window's nodes (SkinTreeWindow).
 
+import type { ReflowNode } from "../../ipc/commands/dto_skin_reflow";
 import type {
   EngineMenu,
+  NodeLabel,
   NodeTrigger,
   ShellNode,
   SkinAction,
   SkinEvent,
 } from "../../ipc/commands/dto_skin_tree";
+
+/**
+ * Whether a node of `role` takes pointer input of its own: the shell's
+ * fields, views and menu bar (Rust's `NodeRole::takes_input`, which a
+ * rekindle-skin test checks against this list). Any other node takes a
+ * press only through its triggers; one with none passes it through
+ * (skin-tree.css). A slot's box passes it too, and the part the shell
+ * mounts in it takes its own, so a slot never covers the pack's controls
+ * (Space Cowboy's typing notice over its logo) and its part's controls are
+ * reached (Linux dom48b: Symbiosis's group chat Call and Leave fell to
+ * WindowDraggerTop).
+ */
+export function takesInput(role: ShellNode["role"]): boolean {
+  return [
+    "nameField",
+    "statusText",
+    "statusList",
+    "menuBar",
+    "views",
+    "view",
+    "adArea",
+    "infoView",
+  ].includes(role.kind);
+}
 
 export function hasFriendsView(nodes: ShellNode[]): boolean {
   return nodes.some(
@@ -49,7 +75,10 @@ export function isPointer(on: SkinEvent): on is { kind: PointerEvent } {
  *  menu titles included: a control inside `n`. */
 export function holdsControls(n: ShellNode): boolean {
   return (n.children ?? []).some(
-    (c) => (c.triggers ?? []).some((t) => isPointer(t.on)) || holdsControls(c)
+    (c) =>
+      c.disabledReason !== undefined ||
+      (c.triggers ?? []).some((t) => isPointer(t.on)) ||
+      holdsControls(c)
   );
 }
 
@@ -57,7 +86,10 @@ export function holdsControls(n: ShellNode): boolean {
  *  ARIA menubar may not own (Onyx lays its tab strip inside its MenuBar). */
 export function holdsNonMenuControls(n: ShellNode): boolean {
   return (n.children ?? []).some(
-    (c) => (c.role.kind !== "menuTitle" && pressAction(c) !== undefined) || holdsNonMenuControls(c)
+    (c) =>
+      (c.role.kind !== "menuTitle" &&
+        (c.disabledReason !== undefined || pressAction(c) !== undefined)) ||
+      holdsNonMenuControls(c)
   );
 }
 
@@ -72,6 +104,14 @@ export function pressAction(n: ShellNode): SkinAction | undefined {
   )?.run;
 }
 
+/** All popup targets, including presses that also perform another action. */
+export function popupTargets(n: ShellNode): string | undefined {
+  const names = (n.triggers ?? []).flatMap(({ on, run }) =>
+    isPointer(on) && run.kind === "launchPopup" ? [run.arg.popup] : []
+  );
+  return names.length ? names.join(" ") : undefined;
+}
+
 export function rightMenu(n: ShellNode): EngineMenu | undefined {
   const t = (n.triggers ?? []).find(
     (t) =>
@@ -82,6 +122,25 @@ export function rightMenu(n: ShellNode): EngineMenu | undefined {
 }
 
 /** `kind[:key]`: the served role, stable across every pack and window. */
+/**
+ * The Host's inset of `n` as the custom properties its rules read: a text
+ * field's left and right (plan SK5), an InfoView's top, and the stop its
+ * text ends at (plan SK15 `maxWidth`: served, never read, so Alloy's name
+ * ran into its status edit at 400 x 900, Linux skc46t).
+ */
+export function insetStyle(n: ShellNode): Record<string, string> | undefined {
+  const i = n.inset;
+  const px = (v = 0) => `${v}px`;
+  return (
+    i && {
+      "--field-inset-left": px(i.left),
+      "--field-inset-right": px(i.right),
+      "--field-inset-top": px(i.top),
+      ...(i.maxWidth === undefined ? {} : { "--field-max-width": px(i.maxWidth) }),
+    }
+  );
+}
+
 export function roleAttr(n: ShellNode): string {
   const r = n.role;
   return "key" in r ? `${r.kind}:${r.key}` : r.kind;
@@ -91,4 +150,48 @@ export function roleAttr(n: ShellNode): string {
 export function actionAttr(a: SkinAction | undefined): string | undefined {
   if (!a) return undefined;
   return "arg" in a && typeof a.arg === "string" ? `${a.kind}:${a.arg}` : a.kind;
+}
+
+/**
+ * What the `on` event runs on `n`, in served order, less a menu the shell
+ * opens itself in that event (a served menu: Kobalte, `opensItself`).
+ */
+export function runsOf(
+  n: ShellNode,
+  on: PointerEvent,
+  opensItself: (a: SkinAction) => boolean
+): SkinAction[] {
+  return pointerTriggers(n, on)
+    .map((t) => t.run)
+    .filter((a) => !opensItself(a));
+}
+
+/**
+ * What a keyboard press (Enter, Space) on `n` runs: what a user's click
+ * runs, in the same order. A click fires the press down, then the click
+ * (`leftDown`'s actions, then `click`'s); a node that listens for neither
+ * is pressed by its double-click. The window's drag and resize grips are
+ * pointer gestures, never a key's (Combat's Info switch: `groupPage`, then
+ * `launchPopup`; a key ran only the first).
+ */
+export function keyPressRuns(n: ShellNode, opensItself: (a: SkinAction) => boolean): SkinAction[] {
+  const click = [...runsOf(n, "leftDown", opensItself), ...runsOf(n, "click", opensItself)];
+  const runs = click.length > 0 ? click : runsOf(n, "doubleClick", opensItself);
+  return runs.filter((a) => a.kind !== "dragWindow" && a.kind !== "resize");
+}
+
+/**
+ * The label a node draws when the Host serves it as `show` (ADR 0024):
+ * laid authored (`undefined`) or as an Icon, its own label with its glyph;
+ * as Text, its words alone (Linux crit49: Simple X's reflowed
+ * `XfireMenuText` drew its authored Rekindle mark beside the Logo's and left
+ * the first menu unlabelled); in any other show, none.
+ */
+export function drawnLabel(
+  label: NodeLabel | undefined,
+  served: ReflowNode | undefined
+): NodeLabel | undefined {
+  if (!label || (served && served.show !== "text" && served.show !== "icon")) return undefined;
+  if (served?.show === "text") return { text: served.label ?? label.text };
+  return label;
 }

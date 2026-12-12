@@ -20,6 +20,7 @@ import GovernancePublicationStatus from "../../components/community/GovernancePu
 import StagePanel from "../../components/community/StagePanel";
 import WelcomeScreen from "../../components/community/WelcomeScreen";
 import { communityState } from "../../stores/community.store";
+import { focusAs, keyboardLast } from "../../utils/focus_visible";
 import CallStage from "./CallStage";
 import ChannelChat from "./ChannelChat";
 import type { CommunityVm } from "./useCommunityWindow";
@@ -44,7 +45,7 @@ const CommunityMainPane: Component<{ vm: CommunityVm }> = (props) => {
     if (save)
       handleSetChannelTopic(vm.selectedCommunityId(), vm.selectedChannelId(), vm.topicDraft());
     vm.setEditingTopic(false);
-    if (refocus) queueMicrotask(() => topicButton?.focus());
+    if (refocus) queueMicrotask(() => topicButton && focusAs(topicButton, keyboardLast()));
   };
   return (
     <div class="community-main" id="main-content" tabindex="-1">

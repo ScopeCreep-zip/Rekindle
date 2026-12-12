@@ -20,12 +20,19 @@
 
 import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, press, switchTo, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, SETTINGS, closeSettings, openSettings } from "../../../walk/nav.ts";
-import { createCommunity, createIdentity, newUser, openCommunity, type User } from "../../journeys.ts";
-import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { BUDDY, closeSettings, openSettings, SETTINGS } from "../../../walk/nav.ts";
 import { artContribution, disabledLookWithBoxes, ownArt } from "../../disabled-look.ts";
+import {
+  createCommunity,
+  createIdentity,
+  newUser,
+  openCommunity,
+  type User,
+} from "../../journeys.ts";
+import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { shot } from "../../shots.ts";
 import { builtinPacks } from "../../skin-pack.ts";
+import { layAuthored } from "../../windows.ts";
 
 const PACKS = ["symbiosis", "onyx", "combat", "alloy", "xslimfire", "simple-x", "spacecowboy"];
 
@@ -39,11 +46,19 @@ interface Disabled {
 }
 
 /** The current window's drawn nodes in their Disabled art for `windowInactive`: `aria-disabled` must be absent. */
-async function inactiveNodes(): Promise<{ node: string; ariaDisabled: string | null; by: string | null }[]> {
+async function inactiveNodes(): Promise<
+  { node: string; ariaDisabled: string | null; by: string | null }[]
+> {
   return (await browser.execute(() =>
-    Array.from(document.querySelectorAll<HTMLElement>('[data-skin-node][data-state-cause="windowInactive"]'))
+    Array.from(
+      document.querySelectorAll<HTMLElement>('[data-skin-node][data-state-cause="windowInactive"]')
+    )
       .filter((n) => !n.closest("[hidden]") && n.getBoundingClientRect().width > 0)
-      .map((n) => ({ node: n.dataset.skinNode ?? "", ariaDisabled: n.getAttribute("aria-disabled"), by: n.getAttribute("data-disabled-by") })),
+      .map((n) => ({
+        node: n.dataset.skinNode ?? "",
+        ariaDisabled: n.getAttribute("aria-disabled"),
+        by: n.getAttribute("data-disabled-by"),
+      }))
   )) as { node: string; ariaDisabled: string | null; by: string | null }[];
 }
 
@@ -64,6 +79,8 @@ describe("a disabled node says why (CR1)", function () {
       const href = await applySkin(browser, me, pack.name);
       await switchTo(browser, BUDDY);
       await skinShown(browser, href);
+      // Each node's authored state art (ADR 0024).
+      if (!(await layAuthored(browser, `${file} disabled nodes`))) return;
       await browser.pause(2000);
       // Disabled states are pack triggers fired from the Host's signal set
       // (signalEffects), so they exist only once the window's signals are
@@ -74,10 +91,19 @@ describe("a disabled node says why (CR1)", function () {
           return JSON.stringify({
             signals: t?.dataset.skinSignals ?? "none",
             cannot: t?.dataset.skinCannot ?? "",
-            ariaDisabled: document.querySelectorAll('[data-skin-node][aria-disabled="true"]').length,
+            ariaDisabled: document.querySelectorAll('[data-skin-node][aria-disabled="true"]')
+              .length,
           });
         })) as string;
-      await waitUntil(async () => (await browser.$('.skin-tree[data-skin-signals="live"]').isExisting().catch(() => false)), NET_WAIT_MS, "").catch(async () => {
+      await waitUntil(
+        async () =>
+          await browser
+            .$('.skin-tree[data-skin-signals="live"]')
+            .isExisting()
+            .catch(() => false),
+        NET_WAIT_MS,
+        ""
+      ).catch(async () => {
         throw new Error(`${file}: the window's skin signals never went live (${await state()})`);
       });
       console.log(`[cr1] ${file} signals: ${await state()}`);
@@ -91,16 +117,22 @@ describe("a disabled node says why (CR1)", function () {
             by: n.dataset.disabledBy ?? "",
             opacity: getComputedStyle(n).opacity,
             cause: n.dataset.stateCause ?? "",
-          })),
+          }))
       )) as Disabled[];
-      for (const d of nodes) console.log(`[cr1] ${file} ${d.node}: cause=${d.cause || "?"} by=${d.by || "?"} opacity=${d.opacity} reason="${d.reason}"`);
+      for (const d of nodes)
+        console.log(
+          `[cr1] ${file} ${d.node}: cause=${d.cause || "?"} by=${d.by || "?"} opacity=${d.opacity} reason="${d.reason}"`
+        );
       const measured = await disabledLookWithBoxes(nodes.map((d) => d.node));
       const look = Object.fromEntries(Object.entries(measured).map(([id, v]) => [id, v.changed]));
       console.log(`[cr1] ${file} measured boxes: ${JSON.stringify(measured)}`);
       // A refused node that changes nothing: what is on top at its centre.
       for (const [id, v] of Object.entries(measured).filter(([, m]) => m.changed < 20)) {
         const top = (await browser.execute((box: number[]) => {
-          const t = document.elementFromPoint(box[0] + box[2] / 2, box[1] + box[3] / 2) as HTMLElement | null;
+          const t = document.elementFromPoint(
+            box[0] + box[2] / 2,
+            box[1] + box[3] / 2
+          ) as HTMLElement | null;
           const node = t?.closest<HTMLElement>("[data-skin-node]");
           return `top=${t?.tagName.toLowerCase()}.${t?.className ?? ""} in node ${node?.dataset.skinNode ?? "none"} (${node?.dataset.skinRole ?? "-"}) art=${node ? getComputedStyle(node).backgroundImage.slice(0, 90) : "-"}`;
         }, v.box)) as string;
@@ -111,9 +143,13 @@ describe("a disabled node says why (CR1)", function () {
         const art = `${await ownArt(id)} | contribution: ${await artContribution(id)}`;
         console.log(`[cr1] ${file} ${id} own art: ${art}`);
       }
-      console.log(`[cr1] ${file} disabled vs enabled self, pixels changed: ${JSON.stringify(look)} (visibly disabled at 20)`);
+      console.log(
+        `[cr1] ${file} disabled vs enabled self, pixels changed: ${JSON.stringify(look)} (visibly disabled at 20)`
+      );
       const inactive = await inactiveNodes();
-      console.log(`[cr1] ${file} windowInactive (pressable, not aria-disabled): ${JSON.stringify(inactive)}`);
+      console.log(
+        `[cr1] ${file} windowInactive (pressable, not aria-disabled): ${JSON.stringify(inactive)}`
+      );
       // DIS3: a window that only lost focus keeps the pack's look. A node
       // whose pack has Disabled art (Symbiosis's title buttons: OnDeactivate
       // → State(Disabled), button_close_disabled) shows that art, so it
@@ -121,26 +157,48 @@ describe("a disabled node says why (CR1)", function () {
       // refusal copy and the Shell dim are refusal-only). Which it is comes
       // from the art the node draws in each state (`data-disabled-by` is a
       // refusal's, absent here).
-      const inactiveMeasured = await disabledLookWithBoxes(inactive.map((i) => i.node), true);
-      for (const [id, v] of Object.entries(inactiveMeasured)) console.log(`[dis3] ${file} ${id} windowInactive vs Normal (pack Disabled art: ${v.packArt}): ${v.why}`);
+      const inactiveMeasured = await disabledLookWithBoxes(
+        inactive.map((i) => i.node),
+        true
+      );
+      for (const [id, v] of Object.entries(inactiveMeasured))
+        console.log(
+          `[dis3] ${file} ${id} windowInactive vs Normal (pack Disabled art: ${v.packArt}): ${v.why}`
+        );
       const inactiveWrong = Object.entries(inactiveMeasured)
         .filter(([, v]) => (v.packArt ? v.changed < 20 : v.changed >= 20))
         .map(([id, v]) => `${id} (pack art ${v.packArt}, ${v.changed} px)`);
-      console.log(`[dis3] ${file} windowInactive looks not as their pack art says: ${JSON.stringify(inactiveWrong)}`);
+      console.log(
+        `[dis3] ${file} windowInactive looks not as their pack art says: ${JSON.stringify(inactiveWrong)}`
+      );
       await shot(`${file}-disabled`);
       expect(nodes.length).toBeGreaterThan(0);
       expect(nodes.filter((d) => d.reason.trim() === "").map((d) => d.node)).toEqual([]);
       expect(nodes.filter((d) => d.title !== d.reason).map((d) => d.node)).toEqual([]);
-      expect(nodes.filter((d) => d.by === "shell" && d.opacity !== "0.5").map((d) => d.node)).toEqual([]);
-      expect(nodes.filter((d) => d.by === "pack" && d.opacity !== "1").map((d) => d.node)).toEqual([]);
+      expect(
+        nodes.filter((d) => d.by === "shell" && d.opacity !== "0.5").map((d) => d.node)
+      ).toEqual([]);
+      expect(nodes.filter((d) => d.by === "pack" && d.opacity !== "1").map((d) => d.node)).toEqual(
+        []
+      );
       // DIS3: a served copy is the pack's art dimmed by the Host, never dimmed again.
-      expect(nodes.filter((d) => d.by === "served" && d.opacity !== "1").map((d) => d.node)).toEqual([]);
+      expect(
+        nodes.filter((d) => d.by === "served" && d.opacity !== "1").map((d) => d.node)
+      ).toEqual([]);
       expect(inactiveWrong).toEqual([]);
       // By cause: every refused node names a refusal cause and who draws it.
-      expect(nodes.filter((d) => d.cause === "" || d.cause === "windowInactive" || d.by === "").map((d) => d.node)).toEqual([]);
+      expect(
+        nodes
+          .filter((d) => d.cause === "" || d.cause === "windowInactive" || d.by === "")
+          .map((d) => d.node)
+      ).toEqual([]);
       expect(inactive.filter((i) => i.ariaDisabled !== null).map((i) => i.node)).toEqual([]);
       // Visibly disabled: each refused node differs from its enabled self.
-      expect(Object.entries(look).filter(([, n]) => n < 20).map(([id]) => id)).toEqual([]);
+      expect(
+        Object.entries(look)
+          .filter(([, n]) => n < 20)
+          .map(([id]) => id)
+      ).toEqual([]);
     });
   }
 
@@ -156,6 +214,8 @@ describe("a disabled node says why (CR1)", function () {
     await openCommunity(browser, name);
     const handle = await browser.getWindowHandle();
     await skinShown(browser, href);
+    // The pack's own close button in its Disabled art, as authored (ADR 0024).
+    if (!(await layAuthored(browser, "symbiosis inactive close button"))) return;
     // Lead (Linux run): on an unlocked desktop the fresh window is focused.
     // It is unfocused through the app's own path: Settings opened from the
     // buddy list's menu comes up focused (a locked screen leaves every
@@ -165,25 +225,39 @@ describe("a disabled node says why (CR1)", function () {
     await browser.switchToWindow(handle);
     // The window follows its signals (SKW1); unfocused, the pack's
     // deactivate trigger draws its close button in the Disabled art.
-    let close: { node: string; cause: string; ariaDisabled: string | null; role: string } | null = null;
+    let close: { node: string; cause: string; ariaDisabled: string | null; role: string } | null =
+      null;
     await waitUntil(
       async () => {
         close = (await browser.execute(() => {
-          const n = document.querySelector<HTMLElement>('.skin-tree [data-skin-role="windowButton:close"]');
-          return n ? { node: n.dataset.skinNode ?? "", cause: n.dataset.stateCause ?? "", ariaDisabled: n.getAttribute("aria-disabled"), role: n.getAttribute("role") ?? "" } : null;
+          const n = document.querySelector<HTMLElement>(
+            '.skin-tree [data-skin-role="windowButton:close"]'
+          );
+          return n
+            ? {
+                node: n.dataset.skinNode ?? "",
+                cause: n.dataset.stateCause ?? "",
+                ariaDisabled: n.getAttribute("aria-disabled"),
+                role: n.getAttribute("role") ?? "",
+              }
+            : null;
         })) as typeof close;
         return close !== null && close.cause === "windowInactive";
       },
       NET_WAIT_MS,
-      "",
+      ""
     ).catch(() => {
-      throw new Error(`the community window never deactivated (its close button is not in its windowInactive art), so no inactive press is made: ${JSON.stringify(close)}`);
+      throw new Error(
+        `the community window never deactivated (its close button is not in its windowInactive art), so no inactive press is made: ${JSON.stringify(close)}`
+      );
     });
     console.log(`[cr1] symbiosis community close: ${JSON.stringify(close)}`);
     // What takes a press at the button's centre: the nearest node listening
     // for pointer events there (a drag strip over the button would take it).
     const atClose = (await browser.execute(() => {
-      const n = document.querySelector<HTMLElement>('.skin-tree [data-skin-role="windowButton:close"]');
+      const n = document.querySelector<HTMLElement>(
+        '.skin-tree [data-skin-role="windowButton:close"]'
+      );
       if (!n) return "no close button";
       const r = n.getBoundingClientRect();
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -209,14 +283,27 @@ describe("a disabled node says why (CR1)", function () {
     });
     await (await browser.$('.skin-tree [data-skin-role="windowButton:close"]')).click();
     await browser.pause(3000);
-    const traced = (await browser.execute(() => {
-      const w = window as unknown as { __closeToasts?: string[] };
-      const n = document.querySelector<HTMLElement>('.skin-tree [data-skin-role="windowButton:close"]');
-      return { toasts: w.__closeToasts ?? [], action: n?.dataset.skinAction ?? "", state: n?.dataset.state ?? "", cause: n?.dataset.stateCause ?? "" };
-    }).catch((e: unknown) => ({ closed: String(e).slice(0, 80) }))) as Record<string, unknown>;
+    const traced = (await browser
+      .execute(() => {
+        const w = window as unknown as { __closeToasts?: string[] };
+        const n = document.querySelector<HTMLElement>(
+          '.skin-tree [data-skin-role="windowButton:close"]'
+        );
+        return {
+          toasts: w.__closeToasts ?? [],
+          action: n?.dataset.skinAction ?? "",
+          state: n?.dataset.state ?? "",
+          cause: n?.dataset.stateCause ?? "",
+        };
+      })
+      .catch((e: unknown) => ({ closed: String(e).slice(0, 80) }))) as Record<string, unknown>;
     console.log(`[cr1] symbiosis inactive close, after the press: ${JSON.stringify(traced)}`);
     await browser.switchToWindow(BUDDY).catch(() => undefined);
-    await waitUntil(async () => !(await browser.getWindowHandles()).includes(handle), NET_WAIT_MS, "the inactive community window's close button did not close it");
+    await waitUntil(
+      async () => !(await browser.getWindowHandles()).includes(handle),
+      NET_WAIT_MS,
+      "the inactive community window's close button did not close it"
+    );
     console.log("[cr1] symbiosis community window closed by its inactive close button");
     // Settings, opened to take the focus, closes too, so the next test's
     // Settings opens fresh and frontmost.
@@ -241,15 +328,30 @@ describe("a disabled node says why (CR1)", function () {
       await openCommunity(browser, name);
       const handle = await browser.getWindowHandle();
       await skinShown(browser, href);
+      // The pack's own close button, as authored (ADR 0024).
+      if (!(await layAuthored(browser, `${file} close button`))) return;
       const state = (await browser.execute(() => {
-        const n = document.querySelector<HTMLElement>('.skin-tree [data-skin-role="windowButton:close"]');
-        return n ? { state: n.dataset.state ?? "", cause: n.dataset.stateCause ?? "", ariaDisabled: n.getAttribute("aria-disabled"), focused: document.hasFocus() } : null;
+        const n = document.querySelector<HTMLElement>(
+          '.skin-tree [data-skin-role="windowButton:close"]'
+        );
+        return n
+          ? {
+              state: n.dataset.state ?? "",
+              cause: n.dataset.stateCause ?? "",
+              ariaDisabled: n.getAttribute("aria-disabled"),
+              focused: document.hasFocus(),
+            }
+          : null;
       })) as Record<string, unknown> | null;
       console.log(`[close] ${file} community: close button ${JSON.stringify(state)}`);
       await shot(`${file}-community-before-close`);
       await press(browser, await browser.$('.skin-tree [data-skin-role="windowButton:close"]'));
       await browser.switchToWindow(BUDDY).catch(() => undefined);
-      await waitUntil(async () => !(await browser.getWindowHandles()).includes(handle), NET_WAIT_MS, `${file}: the community window's close button did not close it`);
+      await waitUntil(
+        async () => !(await browser.getWindowHandles()).includes(handle),
+        NET_WAIT_MS,
+        `${file}: the community window's close button did not close it`
+      );
       console.log(`[close] ${file} community: closed`);
     });
   }

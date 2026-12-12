@@ -34,10 +34,13 @@ objc2-web-kit = { version = "0.3", features = [ "WKWebView", "WKWebViewConfigura
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cairo-rs = { version = "0.22", features = [ "png" ] }
+gdkx11 = "0.19.0"
 glib = "0.22"
 gtk = "0.19.0"
 javascriptcore-rs = "2.1.0"
 tempfile = "3"
+# Core X SetInputFocus for the focus helper on X11 (linux_focus.rs); pure Rust, already in the graph (tao, arboard).
+x11rb = "0.13"
 # v2_40: `call_async_javascript_function` (exec_script); 2.40 is the WebKitGTK floor (plan E7.10).
 webkit2gtk = { version = "3.1.0", features = [ "v2_40" ] }
 

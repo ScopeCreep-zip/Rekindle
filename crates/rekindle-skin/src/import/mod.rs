@@ -21,6 +21,7 @@
 //! The crate does no file I/O: the caller (`cargo xtask import-skin`, the
 //! helper) hands the tree over as a map of relative paths to bytes.
 
+pub(crate) mod control_layers;
 pub mod credit;
 pub mod credits;
 pub mod dialog_roles;
@@ -31,6 +32,9 @@ mod notice;
 pub mod pidgin;
 pub mod qt;
 mod raster;
+pub(crate) mod status_controls;
+#[cfg(test)]
+mod status_controls_tests;
 pub(crate) mod tree;
 pub mod views;
 pub mod walk;

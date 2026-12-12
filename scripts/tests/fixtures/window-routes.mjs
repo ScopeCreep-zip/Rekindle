@@ -113,7 +113,8 @@ export async function mountLobbyRoute(t) {
   const { document } = window;
   const dispose = window.mountLobby(
     document.getElementById("root"),
-    { groupId, memberNames: { [peerKey]: "Dev Probe Friend" } },
+    // No compact row: the card draws in place, as it does on a skin without one.
+    { groupId, memberNames: { [peerKey]: "Dev Probe Friend" }, compactRow: () => undefined },
     hostKey
   );
   t.after(dispose);

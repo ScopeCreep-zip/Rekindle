@@ -246,25 +246,32 @@ fn art_box(pack: &str, node: &str) -> [i32; 4] {
 
 /// A grown text node's button art keeps the pack's box: Classic's
 /// `TabNormalButton` (`Stretch` -4/-18 around its 40 px `TabNormalText`)
-/// stays at x 18-79, Combat's `HelpMenu` part at x 148-183 (its chained place past the
-/// served words, plan SK15b), while their
-/// text boxes grow.
+/// stays at x 18-79 while its text box grows. A content-sized menu title
+/// does not grow (Linux dp50): Combat's `HelpMenuText` stays as wide as
+/// "Help", and its `HelpMenu` part keeps x 148-183 (its chained place past
+/// the served words, plan SK15b).
 #[test]
 fn a_grown_text_keeps_its_buttons_art_box() {
-    for (pack, text, art, want) in [
-        (
-            "xfire-classic",
-            "TabNormalText",
-            "TabNormalButton",
-            [18, 146, 62, 16],
-        ),
-        // Plan SK15b: past the served "Rekindle" and "Tools" on the
-        // pack's chains, 4 px wider for "Help".
-        ("combat", "HelpMenuText", "HelpMenu", [148, 171, 36, 22]),
-    ] {
-        assert!(node(pack, text).b[2] > 40, "{pack} {text} did not grow");
-        assert_eq!(art_box(pack, art), want, "{pack} {art}");
-    }
+    assert!(
+        node("xfire-classic", "TabNormalText").b[2] > 40,
+        "xfire-classic TabNormalText did not grow"
+    );
+    assert_eq!(
+        art_box("xfire-classic", "TabNormalButton"),
+        [18, 146, 62, 16]
+    );
+    let help = node("combat", "HelpMenuText").b[2];
+    assert_eq!(
+        help,
+        i32::from(super::content::width(
+            rekindle_types::dto::skin_tree::ContentFit { min: 0, max: None },
+            "Help"
+        )),
+        "combat HelpMenuText grew past its words"
+    );
+    // Plan SK15b: past the served "Rekindle" and "Tools" on the pack's
+    // chains, 4 px wider for "Help".
+    assert_eq!(art_box("combat", "HelpMenu"), [148, 171, 36, 22]);
 }
 
 /// Plan SK9: a name field beside an 18 px button grows only to the
@@ -285,6 +292,7 @@ fn a_name_field_stops_at_its_buttons_target_box() {
         SkinAction::Minimize,
     );
     let mut l = layout(Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: Z,
         root: vec![field, button],
     }));
@@ -324,6 +332,7 @@ fn a_text_box_is_laid_at_the_minimum_with_the_outsets() {
         SkinAction::Minimize,
     );
     let mut l = layout(Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: super::test_support::Z,
         root: vec![field, button],
     }));
@@ -346,4 +355,44 @@ fn a_text_box_is_laid_at_the_minimum_with_the_outsets() {
         w - 31,
         "name field box {field:?} in {w}"
     );
+}
+
+/// Linux chat-tree (x11, Space Cowboy DM): the conversation title's glyphs
+/// (17 px) ran out of its 12 px `Title` box. The title is one line of the
+/// shell's words at the 14 px label line ([`super::content`]); a caption
+/// control's target padding beside it stops the words along the line and
+/// never shortens it. Every pack's Chat and Community title keeps at least
+/// that line at the served, authored and large sizes.
+#[test]
+fn every_conversation_title_keeps_its_text_line() {
+    use rekindle_types::dto::skin::SkinWindow;
+
+    let mut checked = 0;
+    let mut short = Vec::new();
+    for pack in &crate::builtin::PACKS {
+        let p = crate::package::read(pack.bytes).unwrap();
+        let m = crate::manifest::served(&p).unwrap();
+        for window in [SkinWindow::Chat, SkinWindow::Community] {
+            let Some(layout) = m.windows.get(&window) else {
+                continue;
+            };
+            let tree = layout.tree.as_ref().unwrap();
+            let min = super::target::window(layout);
+            let authored = crate::shape::authored_minimum(window, layout)
+                .map_or(min, |(w, h)| (i32::from(w), i32::from(h)));
+            for (w, h) in [min, authored, (1350, 975)] {
+                for (n, b) in tree.boxes(w, h) {
+                    if n.role != NodeRole::ChatTitle {
+                        continue;
+                    }
+                    checked += 1;
+                    if b[3] < 14 {
+                        short.push(format!("{} {window:?} {w}x{h}: {} {b:?}", pack.id, n.id));
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked >= 30, "only {checked} titles checked");
+    assert!(short.is_empty(), "{}", short.join("\n"));
 }

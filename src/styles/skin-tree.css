@@ -20,6 +20,14 @@
     color: var(--color-xfire-text);
   }
 
+  /* The authored community frame and tree are viewport boxes. Contain
+   * visual overflow at the tree so it cannot enlarge the frame's scroll
+   * extent. Focus and scrollIntoView move the panes inside the tree. */
+  .app-frame[data-skin-window="community"],
+  .app-frame[data-skin-window="community"] > .skin-tree {
+    overflow: clip;
+  }
+
   /* A node with no pointer trigger takes no press: one laid over a control
    * (Xfire Classic's tab text, TabNormalText, over its TabNormalButton,
    * which carries the press) let the click die on the text. Presses fall
@@ -31,6 +39,16 @@
   }
   .skin-tree [data-skin-on] {
     pointer-events: auto;
+  }
+  /* A slot's box passes a press through; the part the shell mounts in it
+   * takes its own (Linux dom48b: Symbiosis's group chat Call and Leave). */
+  .skin-tree [data-skin-role^="slot:"] > :not([data-skin-node]) {
+    pointer-events: auto;
+  }
+
+  /* A typing notice is display-only, including its full-size portal mount. */
+  .skin-tree [data-skin-role="slot:typingNotice"] > .skin-slot-mount {
+    pointer-events: none;
   }
 
   .skin-tree-button,
@@ -56,11 +74,22 @@
     outline-offset: -2px;
   }
 
-  /* N2: a menu title's label over the pack's menu art. */
-  .skin-menu {
+  /* Text-sized menu captions contribute their intrinsic width. Their
+   * press parts and bitmap covers retain their authored positions. */
+  .skin-menu,
+  .skin-tree [data-skin-role="menuTitle"]:has(> .skin-node-label:not([data-cover], .skin-node-glyph)) {
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .skin-tree [data-skin-role="menuTitle"] > .skin-node-label:not([data-cover], .skin-node-glyph) {
+    position: relative;
+    inset: auto;
+    width: auto;
+    height: auto;
+    min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   /* N1: the name, in the field's box. */
@@ -72,14 +101,23 @@
    * pack lays a control over the field (plan SK5; Symbiosis's notifications
    * tab over the name's end). */
   .skin-name,
-  .skin-status {
+  .skin-status,
+  [data-skin-role="chatTitle"] {
     padding-inline: var(--field-inset-left, 0) var(--field-inset-right, 0);
+  }
+
+  /* A chat title's words stop where the Host's inset says, before the
+   * window's controls (plan SK13/SK15). */
+  [data-skin-role="chatTitle"] > .skin-chat-title {
+    max-inline-size: var(--field-max-width, none);
+    margin-inline: var(--chat-title-left, 0) var(--chat-title-right, 0);
   }
   /* A flex item shrinks below its text only with min-width: 0, so a long
    * name ellipsizes inside the pack's name box instead of running off. */
   .skin-name-text {
     position: relative;
     min-width: 0;
+    max-inline-size: var(--field-max-width, none);
     font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
@@ -145,13 +183,23 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: var(--color-xfire-accent);
-    color: var(--color-xfire-text-on-fill);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    background-color: var(--color-xfire-menubar-bg);
+    color: var(--color-xfire-menubar-text);
     overflow: hidden;
+  }
+
+  .skin-ad-banner > .skin-node-glyph-brand {
+    width: 84%;
+    height: 72%;
+    padding: 0;
+  }
+
+  .skin-ad-banner .skin-node-glyph-brand path {
+    fill: currentcolor;
+  }
+
+  .skin-ad-banner .skin-node-glyph-brand g > path:nth-child(2) {
+    fill: var(--color-xfire-menubar-bg);
   }
 
   /* The views node holds the buddy list as a flex column filling the
@@ -163,6 +211,26 @@
     flex-direction: column;
     min-height: 0;
     overflow: hidden;
+  }
+
+  /* The authored list draws its selected rows with the pack's selection pair. */
+  :is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected) {
+    background: var(--color-xfire-list-selection-bg);
+  }
+
+  :is(.skin-tree, .skin-reflow) :is(.buddy-group-header-selected, .buddy-item-selected)
+    :is(.buddy-group-name, .buddy-group-count, .buddy-name, .buddy-nickname, .buddy-game-info, .buddy-status-message, .buddy-last-seen, .buddy-request-state, .buddy-handshake-retrying) {
+    color: var(--color-xfire-list-selection-text);
+  }
+
+  :root[data-window-inactive] :is(.skin-tree, .skin-reflow)
+    :is(.buddy-group-header-selected, .buddy-item-selected) {
+    background: var(--color-xfire-list-selection-bg-inactive);
+  }
+
+  .buddy-group-disclosure {
+    flex: none;
+    align-self: center;
   }
 
   /* Words the Host draws on a node it placed (plan SK2-N4d, SkinTreeWindow
@@ -209,8 +277,33 @@
   :is([data-skin-role="logo"], [data-skin-role="decor"]) > .skin-node-glyph[data-cover]:has(> .skin-node-glyph-brand) {
     background-color: transparent;
   }
+  /* Words in the source tab's measured style (plan SK15), laid in the
+   * Host's text box; its cover, a sibling, hides the copied word. */
+  .skin-node-label[data-styled] {
+    z-index: 2;
+    inset: auto;
+    left: var(--label-x);
+    top: var(--label-y);
+    width: var(--label-w);
+    height: var(--label-h);
+    font-size: var(--label-size);
+    font-weight: var(--label-weight);
+    color: var(--label-color);
+  }
+  .skin-node-label[data-styled][data-align="start"] {
+    justify-content: flex-start;
+  }
+  .skin-tree :is([data-skin-role="menuTitle"], [data-skin-role^="viewTitle:"], [data-skin-role^="tab:"])
+    > .skin-node-label:not(.skin-node-glyph) > .skin-node-label-text {
+    color: var(--color-xfire-menubar-text);
+  }
+
   .skin-node-label[data-tight] {
-    font-size: min(10px, calc(var(--label-h, 12px) - 2px));
+    font-size: min(var(--label-fit, 10px), calc(var(--label-h, 12px) - 2px));
+  }
+
+  .skin-node-label[data-styled][data-tight] {
+    font-size: var(--label-fit);
   }
 
   /* A built-in glyph on an icon tab the Host placed (plan SK3): it takes the
@@ -241,22 +334,44 @@
   }
 
   .skin-node-label-text {
+    min-inline-size: 0;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .skin-tree [data-skin-role^="tab:"] > .skin-node-label:not(.skin-node-glyph) {
+    overflow: hidden;
+  }
+
+  .skin-tree [data-skin-role^="tab:"] > .skin-node-label > .skin-node-label-text {
+    display: block;
+  }
+
   /* Words cut short read in full while their control has keyboard focus (plan
    * SK14; the title tooltip does hover): a node's label, the control being
    * the node or inside it (a text-drawn pack's menu title presses on its
-   * Part child), and our name in its field, over the neighbours they cross
+   * Part child), over the neighbours they cross
    * in a served label's own pair (accent.text on bg.secondary, the cover's). */
   .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label {
     z-index: 2;
   }
-  .skin-tree [data-skin-node]:is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text,
-  .skin-name:is(:focus-visible, :has(:focus-visible)) .skin-name-text {
+
+  /* A menu title's ring, drawn above that raised label: the label is filled
+   * while its control has keyboard focus, and it covered the title's own
+   * inset ring on three sides (Linux #83, Symbiosis's XfireMenu: a thin bar
+   * under "Rekindle" was all that showed; open-size "no indicator"). */
+  .skin-tree .skin-menu:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    outline: 2px solid var(--color-xfire-focus-outline);
+    outline-offset: -2px;
+    pointer-events: none;
+  }
+  .skin-tree [data-skin-node]:not([data-skin-role^="tab:"]):is(:focus-visible, :has(:focus-visible)) > .skin-node-label .skin-node-label-text {
     max-width: none;
     overflow: visible;
     text-overflow: clip;
@@ -269,6 +384,8 @@
   [data-skin-role="infoView"] > .skin-tree-view-content {
     background-color: var(--color-xfire-bg-secondary);
     padding: 6px;
+    /* Below the controls the pack lays over its top (the Host's inset). */
+    padding-block-start: calc(6px + var(--field-inset-top, 0px));
   }
 
   /* In the pack's chatSend slot the pack's Send art is the control: our
@@ -289,23 +406,52 @@
   [data-skin-node][data-skin-role="slot:chatSend"] > .skin-slot-mount > .message-input-send-btn::before {
     content: none;
   }
-  [data-skin-role="slot:chatSend"] .message-input-send-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .skin-tree [data-skin-role="slot:chatSend"] .message-input-send-label {
+    display: none;
   }
+  .skin-reflow .message-input-send-btn {
+    white-space: nowrap;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    padding: 0 4px;
+  }
+
+  /* A Send slot can carry complete artwork served by the Host. Its native
+   * button takes the whole hit target while the image supplies the label. */
+  .skin-reflow [data-skin-role^="slot:"] .message-input-send-btn {
+    border: 1px solid var(--color-xfire-border);
+    background: var(--color-xfire-bg-secondary);
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-btn {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:not(:has(.message-input-send-btn)) {
+    display: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art] .message-input-send-label {
+    display: none;
+  }
+
+  .skin-reflow [data-skin-role="slot:chatSend"][data-reflow-art]:has(.message-input-send-btn:disabled) {
+    background-image: var(--reflow-art-disabled, var(--reflow-art));
+  }
+
   /* A slot without a mounted composer has no Send control. */
   [data-skin-role="slot:chatSend"]:not(:has(> .skin-slot-mount > .message-input-send-btn)) {
     visibility: hidden;
   }
 
-  /* The app's own control row in the chat area (the 1:1 status, calls and
-   * safety number; the group's members, rename, invite, leave) keeps one line
-   * and scrolls sideways where the pack's box is narrow: no control is
-   * hidden, none wraps over the messages (Linux SK17-2 at min size). */
   /* A slot's shell part (components/skin-tree/slots.tsx): the portal's
    * container takes the slot's whole box as a flex column, so the part
    * fills it (a community layout, a message list) and never spills out
@@ -337,11 +483,38 @@
     height: auto;
     min-height: 0;
   }
-  [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status) {
-    flex-wrap: nowrap;
-    overflow-x: auto;
+  /* The Host reserves room for the strip and the transcript. Extra panels
+   * such as a running lobby can scroll with the conversation below it. */
+  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount {
+    position: absolute;
+    inset: var(--chat-area-insets, 0);
+    width: auto;
+    height: auto;
   }
 
+  .skin-tree [data-skin-role="slot:chatArea"] > .skin-slot-mount:has(.game-lobby-title, .game-lobby-error) {
+    overflow-y: auto;
+  }
+  .skin-tree [data-skin-role="slot:directChatToolbar"] .chat-peer-status {
+    block-size: 100%;
+    min-block-size: 0;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+  .skin-tree [data-skin-role="slot:directChatToolbar"] .chat-disappearing-value {
+    max-inline-size: 5ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Keep the reserved transcript beneath the conversation controls. */
+  .skin-tree [data-skin-role="slot:chatArea"] :is(.group-chat-header, .chat-peer-status, .game-lobby) {
+    flex: none;
+  }
+  .skin-tree [data-skin-role="slot:chatArea"] .chat-message-area {
+    min-block-size: 4rem;
+  }
   /* A disabled node the pack draws no disabled art for (plan CR1,
    * `disabledBy: shell`) is dimmed so it reads unusable; one with its own
    * disabled art (`pack`), or the dimmed copy the Host serves as its
@@ -352,5 +525,14 @@
   [data-skin-role="slot:chatSend"][data-disabled-by="shell"]:has(> .skin-slot-mount > .message-input-send-btn:disabled),
   [data-skin-role="slot:chatSend"]:has(> .skin-slot-mount > .message-input-send-btn[data-disabled-by="shell"]:disabled) {
     opacity: 0.5;
+  }
+
+  /* Visibly disabled (owner ruling), in the skin's own disabled look: the
+   * pack's disabled art (`pack`), the Host's dimmed copy (`served`) or the
+   * dimmed node above (`shell`), never a dashed outline over the art (Linux
+   * #83). The not-allowed cursor marks it under the pointer; a focused one
+   * keeps its focus ring. */
+  :is(.skin-tree, .skin-reflow) [data-skin-node][aria-disabled="true"] {
+    cursor: not-allowed;
   }
 }

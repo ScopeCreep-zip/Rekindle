@@ -137,16 +137,25 @@ pub fn served_made(package: &Package<'_>) -> Result<(SkinManifest, Made), SkinEr
 /// and who dims each one (plan CR1, [`crate::skin_tree::disabled`]),
 /// then the Community window composed from the pack's own windows (plan
 /// SK17-6, [`crate::skin_tree::compose`]). Returns the images it made: the
-/// Disabled copies the serve draws ([`crate::skin_tree::dim`]), served
-/// beside the package's own and never written into it.
+/// restored status art and Disabled copies ([`crate::skin_tree::dim`]),
+/// served beside the package's own images.
 ///
 /// # Errors
 /// A glyph label's or menu title's picture, or a disabled node's Normal or
 /// Disabled piece, missing from `package` or not decoding.
 pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made, SkinError> {
+    let mut imported = crate::import::xfire_xml::total_chaos::place(manifest, package)?;
+    let with_images = (!imported.is_empty()).then(|| package.with_images(&imported));
+    let package = with_images.as_ref().unwrap_or(package);
     // Plan SK15b: content texts sized to the served words and every chain
     // resolved first, so each pass after lays numeric spans.
     for layout in manifest.windows.values_mut() {
+        crate::skin_tree::cover::each_root(layout, |root| {
+            crate::skin_tree::state_art::assign(root, None);
+            crate::skin_tree::view_title::bind(root);
+            crate::skin_tree::disabled::bind_room_name(root);
+            Ok(())
+        })?;
         crate::skin_tree::content::serve(layout);
         crate::skin_tree::row_pages::rows(layout);
         crate::skin_tree::ad::serve(layout);
@@ -161,9 +170,14 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
         crate::skin_tree::label_style::worded(main, package)?;
     }
     let mut measured = crate::skin_tree::disabled::Measured::default();
+    // The pack's Xfire-mark images, from every window before any is branded.
+    let marks = crate::skin_tree::brand::Marks::of(manifest.windows.values(), package);
     for layout in manifest.windows.values_mut() {
         crate::skin_tree::titles::menus(layout, package)?;
-        crate::skin_tree::brand::nodes(layout);
+        // The mark baked into the art under a branded box, filled before
+        // the brand pass drops the logo's own art over it.
+        crate::skin_tree::brand_baked::erase(layout, &marks, package, &mut measured)?;
+        crate::skin_tree::brand::nodes(layout, &marks);
         // Plan SK17: the chat title on its text point and the native
         // controls above the art, before the text boxes are laid.
         crate::skin_tree::chat_slots::serve(layout);
@@ -171,14 +185,36 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
         // that would cover its text.
         crate::skin_tree::text_top::serve(layout);
         crate::skin_tree::text_box::lay(layout);
+        crate::skin_tree::place_hold::serve(layout);
         crate::skin_tree::inset::fields(layout);
         crate::skin_tree::target::nodes(layout);
         crate::skin_tree::disabled::nodes(layout, package, &mut measured)?;
     }
+    if let Some(chat) = manifest
+        .windows
+        .get_mut(&rekindle_types::dto::skin::SkinWindow::Chat)
+    {
+        crate::skin_tree::direct_chat_toolbar::place(chat);
+    }
     // Plan SK17-6: the Community window wears the pack's own frame, the
     // served layout of its room window, else its chat, else its buddy list.
     crate::skin_tree::compose::community(manifest);
-    Ok(measured.made())
+    for (&window, layout) in &manifest.windows {
+        let window = crate::shape::css::window_attr(window);
+        if let Some(tree) = &layout.tree {
+            let field = format!("windows.{window}.tree");
+            crate::skin_tree::validate::check_controls(&field, &tree.root)?;
+            crate::skin_tree::validate::check_status_controls(&field, tree)?;
+        }
+        for (name, popup) in &layout.popups {
+            crate::skin_tree::validate::check_controls(
+                &format!("windows.{window}.popups.{name}.tree"),
+                &popup.tree.root,
+            )?;
+        }
+    }
+    imported.extend(measured.made());
+    Ok(imported)
 }
 
 /// Every `icons` key an icon slot and every `sounds` key a sound cue of

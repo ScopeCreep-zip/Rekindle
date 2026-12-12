@@ -50,8 +50,8 @@ use super::super::xfire_ini::lookup;
 use super::super::{ImportError, Tree};
 use super::decor::num;
 use super::{
-    bitmap, bitmaps, descendants, nine_piece, piece, tiles, v3, window_layout, xml, ColourRow,
-    Layout, FRAME_SOURCE,
+    bitmap, bitmaps, decor, descendants, nine_piece, piece, stack, tiles, v3, window_layout, xml,
+    ColourRow, Layout, FRAME_SOURCE,
 };
 use crate::shape::{self, u16_of};
 
@@ -454,6 +454,32 @@ pub(super) fn window(pieces: &[RgbaImage; 9], fitted: &Fitted) -> Result<Built, 
     layout.min_width = layout.min_width.max(need_w);
     layout.min_height = layout.min_height.max(need_h);
     Ok(built)
+}
+
+/// Import the chat layout over its nine-piece frame or its own stack of
+/// full-width rows. A stack's tree already draws the rows in their boxes.
+pub(super) fn import_tree(
+    layout: Option<&Node>,
+    components: &[Node],
+    frame: Option<([RgbaImage; 9], Fitted)>,
+    decode: impl Fn(&str, Option<&str>) -> Result<RgbaImage, ImportError> + Copy,
+) -> Result<Option<Built>, ImportError> {
+    let window_kind = SkinWindow::Chat;
+    let (mut built, rows) = match (frame, layout) {
+        (Some((pieces, fitted)), _) => (window(&pieces, &fitted)?, Vec::new()),
+        (None, Some(layout)) => {
+            let Some(stacked) = stack::layout(window_kind, layout, components, decode)? else {
+                return Ok(None);
+            };
+            stacked
+        }
+        (None, None) => return Ok(None),
+    };
+    if let Some(layout) = layout {
+        crate::skin_tree::import::add(window_kind, layout, components, decode, &rows, &mut built)?;
+    }
+    decor::drop_tiles(&stack::row_paths(window_kind, rows.len()), &mut built);
+    Ok(Some(built))
 }
 
 /// The chat window an INI pack's chat file lays (plan SK17-3): its

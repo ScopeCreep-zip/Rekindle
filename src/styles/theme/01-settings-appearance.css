@@ -4,6 +4,9 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    max-block-size: 14rem;
+    overflow-y: auto;
+    padding: 4px;
     margin-bottom: 12px;
   }
 
@@ -12,23 +15,24 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;
-    padding-right: 12px;
+    padding: 0 4px;
     border-radius: 4px;
   }
 
   /* The skin shown is Xfire's selected list row, solid: its text, the
-   * target-size line, badge and credits included, is the selected text. */
+   * name (a .buddy-name, grounded on the dark list), the target-size line,
+   * badge and credits included, is the selected text. */
   .skin-row-shown {
     background: var(--color-xfire-accent);
     color: var(--color-xfire-selection-text);
   }
 
-  .skin-row-shown :is(.skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence) {
+  .skin-row-shown :is(.skin-name, .skin-access, .skin-badge, .skin-credits, .skin-credits-stated, .skin-credits-term, .skin-credits-value, .skin-credits-url, .skin-credits-licence) {
     color: var(--color-xfire-selection-text);
   }
 
   .skin-choice {
-    flex: 1 1 160px;
+    flex: 1 1 7rem;
     min-width: 0;
   }
 
@@ -39,9 +43,15 @@
   /* A skin's target sizes (plan SK14), on its own line under the name. */
   .skin-access {
     flex-basis: 100%;
-    padding-left: 24px;
     font-size: 11px;
     color: var(--color-xfire-text-dim);
+  }
+
+  /* Every line under the name starts at the name's text, past the radio
+   * (Linux skc46t: "Login skin", wrapped after the full-width target-size
+   * line, sat flush at the row's edge). */
+  .skin-row > :is(.skin-access, .skin-badge) {
+    padding-left: 24px;
   }
 
   .skin-badge {
@@ -52,8 +62,13 @@
 
   .skin-actions {
     display: flex;
-    gap: 8px;
+    gap: 4px;
     margin-left: auto;
+  }
+
+  .skin-actions :is(.skin-info, .skin-login-action) {
+    min-inline-size: 24px;
+    min-block-size: 24px;
   }
 
   .skin-action {

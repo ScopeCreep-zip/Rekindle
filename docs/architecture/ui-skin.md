@@ -30,7 +30,7 @@ WebviewWindowBuilder::new(app, label, url)
     .decorations(false)
     .transparent(true)
     .resizable(true)
-    .shadow(true)
+    .shadow(false)
     .build()
 ```
 
@@ -71,10 +71,26 @@ drag region). The Host's served stylesheet appends `@layer shape`
   ground, beneath every in-flow child, so decorations never cover the
   UI or a security surface.
 
-The drawn outline equals `shape::silhouette` at every size (the same
-placement arithmetic; a unit test checks every built-in), the region the
-platform shaper cuts (S3). A window or skin without a layout matches no
-rule and keeps the plain box.
+At authored sizes the drawn outline equals `shape::silhouette` using the
+same placement arithmetic. Native input also includes the authored hit
+targets. [ADR 0024](../decisions/0024-size-dynamic-skin-presentation.md)
+defines the size boundary and acknowledgement for authored input. Below
+that boundary, or above the authored geometry budget, the selected pack
+uses an opaque rectangular frame in the pack’s palette. The Host paints
+the pack’s edge bands and their decorative art behind the reflowed content
+at the allocated size, and serves how far its kept rows reach
+(`SkinReflow.stacks`): the rows wholly above the pack’s authored content
+form the head stack, those wholly below it the foot stack. The shell lays
+the title row and tabs within the head stack, the actions within the foot
+stack and the content and composer between them, so no text or control
+lies on a kept row’s art; the Host budgets the window floor the same way
+(`reflow_rows::Flow::stacked`). It decides each control’s order and presentation. The shell mounts native application
+controls, paints complete compact icons and draws the Host’s words. On a
+skin switch a floating window requests the new pack’s preferred size. A
+pack without a frame for the window kind uses the rectangular shell.
+Settings keeps the application's chrome and takes only the pack's theme
+tokens, including when Appearance switches packs in the open window.
+Profile can borrow the community frame when the form fits inside it.
 
 ## Window catalogue
 

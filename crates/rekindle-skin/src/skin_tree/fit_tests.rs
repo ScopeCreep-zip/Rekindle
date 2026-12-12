@@ -12,7 +12,7 @@ use rekindle_types::dto::skin_tree::{
 };
 
 use super::roles::{role, Facts, Role};
-use super::test_support::{frame, piece, Z};
+use super::test_support::{fixture_tree, frame, piece, Z};
 use super::{import, validate};
 use crate::import::tree::parse;
 
@@ -247,6 +247,7 @@ fn button(id: &str, key: SkinAction) -> SkinNode {
         art: None,
         text: None,
         label: None,
+        title_art: None,
         inset: None,
         target: None,
         fit: None,
@@ -285,14 +286,13 @@ fn rule_4_rows_of_different_views_may_share_a_place() {
         children: Vec::new(),
         ..row(id, v, button(&format!("{id}x"), SkinAction::ChatFriend))
     };
-    let tree = |a: SkinNode, b: SkinNode| SkinTree {
-        outsets: Z,
-        root: vec![
+    let tree = |a, b| {
+        fixture_tree(vec![
             a,
             b,
             view("Fv", ViewKey::Friends),
             view("Sv", ViewKey::Servers),
-        ],
+        ])
     };
     let apart = tree(
         row("F", ViewKey::Friends, button("G1", SkinAction::JoinFriend)),

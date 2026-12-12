@@ -7,6 +7,7 @@ use rekindle_types::key_format;
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent, SystemEvent};
 use tauri::{AppHandle, Manager};
 
+use super::OpenMode;
 use crate::state::SharedState;
 use crate::window_labels as labels;
 
@@ -43,12 +44,16 @@ fn peer_key_changed(app: &AppHandle, state: &SharedState, old: &str, new: &str) 
         let peer = new.as_str().to_owned();
         if chat {
             let target = super::ChatTarget::Peer(peer.clone());
-            if let Err(e) = super::open_chat_window(&app, &state, &db, &target).await {
+            if let Err(e) =
+                super::open_chat_window(&app, &state, &db, &target, OpenMode::Background).await
+            {
                 tracing::warn!(error = %e, "reopening the chat for a rotated key failed");
             }
         }
         if profile {
-            if let Err(e) = super::open_profile_window(&app, &state, &db, &peer).await {
+            if let Err(e) =
+                super::open_profile_window(&app, &state, &db, &peer, OpenMode::Background).await
+            {
                 tracing::warn!(error = %e, "reopening the profile for a rotated key failed");
             }
         }
@@ -59,7 +64,7 @@ fn peer_key_changed(app: &AppHandle, state: &SharedState, old: &str, new: &str) 
 /// windows: a review the backend began is answered on the buddy list, so
 /// it is brought forward (never recreated, which would drop the review);
 /// a friend's rotated identity rebinds their windows (plan audit R-5); a
-/// skin change recomputes every window's silhouette (plan SK0 S3) and
+/// skin change delivers validated content to framed windows (ADR 0024) and
 /// re-places or closes the open pack popups (plan SK2-A5).
 pub fn follow_event(app: &AppHandle, state: &SharedState, event: &SubscriptionEvent) {
     match event {
@@ -68,7 +73,7 @@ pub fn follow_event(app: &AppHandle, state: &SharedState, event: &SubscriptionEv
             peer_key_changed(app, state, peer_key, new_key);
         }
         SubscriptionEvent::System(SystemEvent::SkinChanged { skin }) => {
-            super::shape::refresh(app);
+            super::shape::refresh(app, Some(skin.clone()));
             super::popup::skin_changed(app, state, &skin.shells);
         }
         _ => {}

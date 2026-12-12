@@ -46,15 +46,35 @@
   .header-add-btn:focus-visible,
   .buddy-item:focus-visible,
   .channel-item:focus-visible,
+  .community-item:focus-visible,
   .xfire-titlebar-btn:focus-visible,
   .member-item:focus-visible,
   .group-dm-row:focus-visible,
   .sidebar-section-more:focus-visible,
+  /* These controls can sit flush with a clipping toolbar, composer slot,
+   * or community pane edge. Keep the full indicator within their boxes. */
+  :is(.chat-peer-status, .group-chat-header, .game-lobby, .message-input-shell,
+      .community-header-actions) :is(button, input, textarea, select, [role="button"]):focus-visible,
+  .member-list :is(input, button):focus-visible,
   /* "+ Category" sits at the foot of the channel list, which clips it. */
   .channel-create-category-btn:focus-visible,
   /* A message log is the scroller its pane clips (plan E7.3: focusable for
    * SC 2.1.1), so its ring is drawn inside too. */
-  [role="log"][tabindex]:focus-visible {
+  [role="log"][tabindex]:focus-visible,
+  /* Settings' tab panel is a focusable scroller filling the window's
+   * content box edge to edge: an outset ring was cut to 500x462 of 506x465. */
+  .settings-content:focus-visible {
     outline-offset: -3px;
+  }
+}
+
+/* Focus the app put back for a pointer user (focus_visible.ts, a menu or
+ * dialog closed by a press): no ring, whichever rule draws one, until the
+ * user's next key clears the mark. WebKit's script-focus heuristic paints it
+ * otherwise where `focus({ focusVisible: false })` is not honoured (Linux #83:
+ * rings at rest on Help and the status arrow). */
+@layer a11y {
+  [data-focus-quiet]:focus-visible {
+    outline: none !important;
   }
 }

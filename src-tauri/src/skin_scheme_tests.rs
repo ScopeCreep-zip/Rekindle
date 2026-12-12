@@ -1,13 +1,10 @@
 use super::*;
 
-fn served(cache: &str) -> Done<SkinServed> {
-    Done {
-        value: SkinServed {
-            content_type: "text/css; charset=utf-8".into(),
-            cache_control: cache.into(),
-            bytes: b"@layer skin {}".to_vec(),
-        },
-        undo: None,
+fn served(cache: &str) -> SkinServed {
+    SkinServed {
+        content_type: "text/css; charset=utf-8".into(),
+        cache_control: cache.into(),
+        bytes: b"@layer skin {}".to_vec(),
     }
 }
 

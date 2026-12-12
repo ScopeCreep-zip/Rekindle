@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
-use rekindle_types::dto::skin_action::{NodeTrigger, SkinAction, SkinEvent};
+use rekindle_types::dto::skin_action::{EngineView, NodeTrigger, SkinAction, SkinEvent};
 use rekindle_types::dto::skin_tree::{Anchor, NodeRole, NodeSpan, SkinNode, SkinTree, ViewKey};
 
 use super::roles::{role, Facts, Role};
@@ -40,7 +40,7 @@ fn piece(path: &str) -> RgbaImage {
     RgbaImage::from_pixel(w.parse().unwrap(), h.parse().unwrap(), ON)
 }
 
-fn imported(xml: &[u8]) -> Result<(WindowLayout, SkinTree), crate::import::ImportError> {
+pub(super) fn imported(xml: &[u8]) -> Result<(WindowLayout, SkinTree), crate::import::ImportError> {
     imported_with(xml, PARTS)
 }
 
@@ -104,6 +104,22 @@ fn rule_1_an_unknown_component_without_art_is_refused() {
     assert!(e.to_string().contains("has no role"), "{e}");
 }
 
+/// SKC3: siblings are laid per axis in dependency order: a tile anchored
+/// on y to a later tile that is anchored on x through it is laid (GlazeX's
+/// chat `UserNameField` / `MinimizeBox` / `CloseBox`); a cycle on one axis
+/// stays refused.
+#[test]
+fn anchors_resolve_per_axis_in_dependency_order() {
+    let xml = br#"<Tile Name="W" Component="MainWindow"><Tile Name="UserNameField" X="10" Y="CloseBox.TOP" Component="UserNameField"/><Tile Name="MinimizeBox" X="UserNameField.RIGHT+2" Y="UserNameField.TOP" Component="MinimizeBox"/><Tile Name="CloseBox" X="MinimizeBox.RIGHT+2" Y="6" Component="CloseBox"/></Tile>"#;
+    let kids = root_of(xml);
+    assert_eq!(kids[0].y, fixed(6, 0));
+    assert_eq!(kids[1].y, fixed(6, 0));
+    assert_eq!(kids[2].y, fixed(6, 16));
+    let cycle = br#"<Tile Name="W" Component="MainWindow"><Tile Name="MinimizeBox" X="CloseBox.RIGHT" Component="MinimizeBox"/><Tile Name="CloseBox" X="MinimizeBox.RIGHT" Component="CloseBox"/></Tile>"#;
+    let e = imported(cycle).unwrap_err();
+    assert!(e.to_string().contains("placed before it"), "{e}");
+}
+
 #[test]
 fn rule_2_an_anchor_that_does_not_resolve_is_refused() {
     let xml = br#"<Tile Name="W" Component="MainWindow"><Tile Name="CloseBox" X="Nowhere.RIGHT+1" Component="CloseBox"/></Tile>"#;
@@ -121,6 +137,7 @@ fn rule_2_an_anchor_that_does_not_resolve_is_refused() {
 #[test]
 fn css_lays_one_rule_per_node_with_its_target_box() {
     let mut l = layout(Some(SkinTree {
+        restored_status_controls: Vec::new(),
         outsets: rekindle_types::dto::skin::Insets {
             top: 0,
             right: 0,
@@ -420,4 +437,64 @@ fn draw_on_topmost_lifts_a_tile_out_of_its_siblings_order() {
     let root = imported_with(xml, parts).unwrap().1.root;
     let z: Vec<i16> = root.iter().map(|n| n.z).collect();
     assert_eq!(z, vec![1002, 100, -1000]);
+}
+
+/// Plan SKW3 (lead ruling b): xfire-classic's chat `ChatEdit`
+/// (`xfirechatwindow.xml:211-238`: `Y=Divider.BOTTOM ResizeY=100
+/// IndentBottom=19`, after `ChatArea` `ResizeY=80` and a 14 px divider)
+/// stretches past the moving divider and keeps its 19 px end inset, where
+/// the importer once refused it.
+#[test]
+fn a_stretch_chained_past_a_moving_edge_keeps_its_end_inset() {
+    let span = super::anchor_share::chained(
+        ("Divider".to_owned(), 0),
+        0,
+        Some(100),
+        (0, 19, None),
+        (false, false),
+        &super::anchor::Y,
+    )
+    .unwrap();
+    assert_eq!(
+        span,
+        NodeSpan::Share {
+            at: Anchor::After {
+                sibling: "Divider".into(),
+                gap: 0,
+            },
+            permille: 1000,
+            end: 19,
+        }
+    );
+}
+
+#[test]
+fn imported_view_titles_follow_their_text_binding_and_own_events() {
+    let tiles = br#"<Tile Name="MainWindow">
+<Tile Name="FriendsCaption" Component="FriendsCaption"/>
+<Tile Name="ServerCaption" Component="ServerCaption" X="60"/>
+</Tile>"#;
+    let components = br#"<Components>
+<Component Name="FriendsCaption" Class="Text" Events="Transparent" MinWidth="40" MinHeight="15">
+    <Text>FriendsTitle</Text>
+</Component>
+<Component Name="ServerCaption" Class="Text" MinWidth="40" MinHeight="15">
+    <Text>ServerTitle</Text>
+    <Triggers><Trigger Type="OnClick">ShowServers</Trigger></Triggers>
+</Component>
+</Components>"#;
+    let (_, tree) = imported_with(tiles, components).unwrap();
+    assert_eq!(tree.root[0].role, NodeRole::ViewTitle(ViewKey::Friends));
+    assert_eq!(
+        tree.root[0].triggers,
+        Vec::<rekindle_types::dto::skin_action::NodeTrigger>::new()
+    );
+    assert_eq!(tree.root[1].role, NodeRole::Tab(ViewKey::Servers));
+    assert_eq!(
+        tree.root[1].triggers,
+        [NodeTrigger {
+            on: SkinEvent::Click,
+            run: SkinAction::ShowView(EngineView::Servers)
+        }]
+    );
 }

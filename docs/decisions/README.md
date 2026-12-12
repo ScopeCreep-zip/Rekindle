@@ -35,6 +35,7 @@ filename is `NNNN-short-title.md`.
 | [0021](0021-record-pool-crate.md) | The record pool is its own Veilid-free crate; `rekindle-protocol` keeps its Veilid backend | Accepted (amends 0014) |
 | [0022](0022-device-op-keys.md) | Governance ops are signed by per-community device keys the community pseudonym endorses | Accepted 2026-11-21 (amends 0011 and D15: restored devices mint a new device key; a fork retires the device key, not the person; one `M(p,d)` per device) |
 | [0023](0023-mobile-in-process-host.md) | Mobile keeps the Host in-process permanently | Accepted (amends 0010 for mobile; Q9, decided from research 2026-10-24) |
+| [0024](0024-size-dynamic-skin-presentation.md) | Present skins at the actual window size | Accepted 2026-11-28 (supersedes SK4 live size gating) |
 | [0025](0025-public-veilid.md) | Use stock veilid-core 0.5.8 at exact lock parity | Proposed |
 
 ## How to write a new ADR

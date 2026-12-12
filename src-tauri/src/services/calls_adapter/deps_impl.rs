@@ -360,7 +360,11 @@ impl CallSignalingDeps for CallsAdapter {
     }
 
     fn present_active_call(&self, call_id: &str) {
-        if let Err(e) = crate::windows::open_call_window(&self.app_handle, call_id) {
+        if let Err(e) = crate::windows::open_call_window(
+            &self.app_handle,
+            call_id,
+            crate::windows::OpenMode::Background,
+        ) {
             tracing::warn!(error = %e, "could not open the call window");
         }
     }

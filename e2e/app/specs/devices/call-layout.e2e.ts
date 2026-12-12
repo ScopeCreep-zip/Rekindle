@@ -12,7 +12,8 @@ import { acceptRequest, createIdentity, friendCode, importAndKeepSkin, newUser, 
 import { openOutgoingCallWindow } from "../../journeys_calls.ts";
 import { shot } from "../../shots.ts";
 import { SHOW_VOICE_PACK, showVoicePack } from "../../skin-pack.ts";
-import { CALL, checkWindow } from "../../windows.ts";
+import { CALL } from "../../window_cases.ts";
+import { checkWindow } from "../../windows.ts";
 
 describe("call window", () => {
   const me = newUser("caller");
@@ -70,6 +71,10 @@ describe("call window", () => {
     await shot("call-output-choice-kept");
 
     await press(browser, await shown(browser, '[aria-label="Hang up"]'));
-    await waitUntil(async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")), NET_WAIT_MS, "the call window stayed open after Hang up");
+    await waitUntil(
+      async () => !(await browser.getWindowHandles()).some((h) => h.startsWith("call-")),
+      NET_WAIT_MS,
+      "the call window stayed open after Hang up"
+    );
   }).timeout(900_000);
 });

@@ -90,16 +90,39 @@ fn resolved(ctx: &DaemonContext, window: &str, asked: &InfoviewSubject) -> Infov
         Some(SkinSelection::Community { community, .. }) => {
             InfoviewSubject::Community { community }
         }
-        // The subject set has no page for a server, a transfer, a media
-        // file or a room (design §2.2): with none of its subjects selected
-        // the page is our own, as with nothing selected.
+        // A group conversation has its own roster page.
+        Some(SkinSelection::Group { group_id }) => InfoviewSubject::GroupDm { group_id },
+        // The subject set has no page for a server, a transfer or a media
+        // file (design §2.2): with none of its subjects selected the page is
+        // our own, as with nothing selected.
         None
         | Some(
             SkinSelection::Server { .. }
             | SkinSelection::Transfer { .. }
-            | SkinSelection::Media { .. }
-            | SkinSelection::Group { .. },
+            | SkinSelection::Media { .. },
         ) => InfoviewSubject::Own,
+    }
+}
+
+/// Where `window` shows `subject`: in the chat with the friend it is about
+/// when `window` is that chat window or a popup it launched (a 1:1 chat's
+/// label is `chat-<…>` and its selection its own peer, lead decision 48).
+fn shown(ctx: &DaemonContext, window: &str, subject: &InfoviewSubject) -> compose::Shown {
+    let at = launcher(ctx, window);
+    let in_chat = matches!(
+        (subject, ctx.skin.selection.get(&at)),
+        (
+            InfoviewSubject::Friend { public_key },
+            Some(SkinSelection::Friend { public_key: peer }),
+        ) if *public_key == peer
+            && at.strip_prefix("chat-").is_some_and(|prefix| {
+                prefix.len() == 16 && peer.starts_with(prefix)
+            })
+    );
+    if in_chat {
+        compose::Shown::InTheirChat
+    } else {
+        compose::Shown::Apart
     }
 }
 
@@ -113,7 +136,8 @@ pub(crate) async fn get(
     subject: InfoviewSubject,
     window: String,
 ) -> IpcResponse {
-    match compose::view(ctx, &resolved(ctx, &window, &subject)).await {
+    let at = resolved(ctx, &window, &subject);
+    match compose::view(ctx, &at, shown(ctx, &window, &at)).await {
         Ok(view) => {
             ctx.infoview.show(window, subject);
             IpcResponse::ok(&view)

@@ -170,6 +170,32 @@ opt-level = 3
 [profile.dev.package.veilid-core-optimized]
 opt-level = 3
 
+# `cargo xtask check` imports every built-in skin pack again
+# (`check-builtin-sources`): unoptimized, PNG filtering and inflating, BLAKE3
+# and the skin crate's mask passes took a minute a pack (a sample of the
+# Onyx import: png::filter, fdeflate, blake3, rekindle_skin::shape). The
+# same code decodes skins in the app's dev builds.
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.rekindle-image]
+opt-level = 3
+
+[profile.dev.package.rekindle-skin]
+opt-level = 3
+
+[profile.dev.package.xtask]
+opt-level = 3
+
 [workspace.lints.rust]
 warnings = "deny"
 unused_imports = "deny"

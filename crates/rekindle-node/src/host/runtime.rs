@@ -169,6 +169,7 @@ pub(super) struct Bus {
 pub struct Host {
     pub(crate) ctx: Arc<DaemonContext>,
     mode: HostMode,
+    pub(super) settings_view: super::settings_view::SettingsView,
     workers: tokio_util::task::TaskTracker,
     bus: Option<Bus>,
     /// Held for the life of the host.
@@ -417,6 +418,7 @@ impl Host {
         Ok(Arc::new(Self {
             ctx,
             mode,
+            settings_view: super::settings_view::SettingsView::default(),
             workers,
             bus,
             claimed,
