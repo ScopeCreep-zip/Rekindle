@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { browser } from "@wdio/globals";
@@ -34,6 +35,11 @@ type Baton =
 export function publishBaton(name: Baton, value: string): void {
   if (!value || /\s/.test(value)) throw new Error(`Invalid value for baton "${name}"`);
   console.log(`[cross-baton] ${name}=${value}`);
+  // The worker's stdout reaches the run log in bursts, seconds late; the
+  // relay reads this file instead, written before the step goes on.
+  const published = path.join(directory, "published");
+  mkdirSync(published, { recursive: true });
+  writeFileSync(path.join(published, name), `${value}\n`);
 }
 
 export async function waitForBaton(name: Baton): Promise<string> {
