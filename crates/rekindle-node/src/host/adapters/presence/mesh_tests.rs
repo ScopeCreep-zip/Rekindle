@@ -117,8 +117,8 @@ async fn a_drain_takes_the_held_queue() {
         c1.member_routes.verify("VLD0:peer", &route);
         c1.member_routes.set_usable("VLD0:peer", &route, true);
         let gossip = c1.gossip.get_or_insert_with(Default::default);
-        gossip.pending_mesh_broadcasts.push_back(held());
-        gossip.pending_mesh_broadcasts.push_back(held());
+        gossip.pending_mesh_broadcasts.push_back(held().into());
+        gossip.pending_mesh_broadcasts.push_back(held().into());
     }
     assert_eq!(governance.mesh_peers("c1").len(), 1, "one mesh peer");
 
@@ -149,8 +149,8 @@ async fn a_cleared_dead_route_drains_the_held_broadcasts() {
         let mut map = host.ctx.communities.map().write();
         let c1 = map.get_mut("c1").expect("seeded");
         let gossip = c1.gossip.get_or_insert_with(Default::default);
-        gossip.pending_mesh_broadcasts.push_back(held());
-        gossip.pending_mesh_broadcasts.push_back(held());
+        gossip.pending_mesh_broadcasts.push_back(held().into());
+        gossip.pending_mesh_broadcasts.push_back(held().into());
     }
     assert_eq!(
         governance.mesh_peers("c1").len(),
@@ -189,4 +189,32 @@ async fn a_cleared_dead_route_drains_the_held_broadcasts() {
         "the clear drained the held broadcasts"
     );
     host.shutdown().await.unwrap();
+}
+
+/// A broadcast held with a predicate that no longer holds (a voice join
+/// held for want of peers, our leave of its channel begun since) is not
+/// sent when the mesh gains a peer; the others go, in order.
+#[test]
+fn a_held_broadcast_no_longer_wanted_is_not_drained() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use crate::host::community::HeldBroadcast;
+
+    let leaving = std::sync::Arc::new(AtomicBool::new(false));
+    let read = std::sync::Arc::clone(&leaving);
+    let join = HeldBroadcast {
+        signed: held(),
+        still: Some(std::sync::Arc::new(move || !read.load(Ordering::SeqCst))),
+    };
+    let other = HeldBroadcast::from(held());
+
+    assert_eq!(
+        super::still_wanted(vec![join.clone(), other.clone()]).len(),
+        2,
+        "both go while the join is wanted"
+    );
+    leaving.store(true, Ordering::SeqCst);
+    let sent = super::still_wanted(vec![join, other]);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].still.is_none(), "only the unconditional one goes");
 }

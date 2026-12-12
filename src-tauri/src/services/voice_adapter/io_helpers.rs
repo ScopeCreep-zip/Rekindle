@@ -57,7 +57,13 @@ pub(super) fn broadcast_media_capabilities_impl(
     // community mesh. At session start the roster may still be empty
     // (VoiceRoster hasn't arrived yet) — the directed re-advertise
     // hooks on join/roster cover those peers.
-    crate::services::community::send_to_channel_peers(state, community_id, channel_id, &envelope)
+    crate::services::community::send_to_channel_peers(
+        state,
+        community_id,
+        channel_id,
+        &envelope,
+        None,
+    )
 }
 
 /// The local caps to advertise: the WebView's reported probe matrix if

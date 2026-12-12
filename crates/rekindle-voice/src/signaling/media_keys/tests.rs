@@ -23,6 +23,7 @@ use super::*;
 use crate::signaling::deps::{CommunityVoiceEvent, StageChannelInfo, VoiceSignalingDeps};
 use crate::signaling::media_key_outbox::{attempt_media_key, MediaKeyAttempt, MediaKeyOutbox};
 use crate::transport::VoiceTransport;
+use rekindle_types::still_wanted::StillWanted;
 
 const COMMUNITY: &str = "c";
 const CHANNEL: &str = "ch";
@@ -280,8 +281,13 @@ impl VoiceSignalingDeps for Peer {
     fn send_to_mesh(&self, _: &str, envelope: &CommunityEnvelope) {
         self.mesh.lock().push(envelope.clone());
     }
+    fn send_to_mesh_while(&self, _: &str, envelope: &CommunityEnvelope, still: StillWanted) {
+        if still() {
+            self.mesh.lock().push(envelope.clone());
+        }
+    }
     fn advertise_media_capabilities(&self, _: &str, _: &str) {}
-    fn send_to_channel(&self, _: &str, _: &str, _: &CommunityEnvelope) {}
+    fn send_to_channel(&self, _: &str, _: &str, _: &CommunityEnvelope, _: StillWanted) {}
     fn my_display_name(&self) -> Option<String> {
         None
     }

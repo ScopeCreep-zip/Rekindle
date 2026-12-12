@@ -267,9 +267,11 @@ pub async fn reconcile_from_presence(
         return;
     };
     // Enqueued under the transport's lock and checked against our leave
-    // there (`VoiceTransport::begin_leave`): no join or ack of ours is
-    // enqueued after it, though one enqueued before may still arrive later
-    // (order on the wire is by enqueue only; defect 82 orders receivers).
+    // there, each handed off only while still wanted
+    // (`VoiceTransport::begin_leave`, `still_joined`): no join or ack of
+    // ours is enqueued or handed off after it, but one already inside
+    // Veilid when the leave begins can still arrive (receiver ordering is
+    // defect 82, open and separate).
     let session = transport.lock().await;
     if session.is_leaving() {
         return;
@@ -293,7 +295,7 @@ pub async fn reconcile_from_presence(
                 &channel_id,
             ),
         });
-        deps.send_to_mesh(community_id, &join);
+        deps.send_to_mesh_while(community_id, &join, session.still_joined());
         tracing::info!(
             community = %community_id,
             channel = %channel_id,
@@ -322,7 +324,7 @@ pub async fn reconcile_from_presence(
                 &channel_id,
             ),
         });
-        deps.send_to_channel(community_id, &channel_id, &ack);
+        deps.send_to_channel(community_id, &channel_id, &ack, session.still_joined());
         tracing::info!(
             community = %community_id,
             channel = %channel_id,

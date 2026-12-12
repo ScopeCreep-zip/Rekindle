@@ -19,6 +19,10 @@ struct MockState {
     reliability: Vec<(String, String, bool)>,
     route_updates: Vec<(String, String, String, Vec<u8>)>,
     pending_queue: Vec<SignedEnvelope>,
+    /// The predicate each held broadcast was queued with.
+    pending_still: Vec<Option<StillWanted>>,
+    /// Route re-resolution waits for this before answering.
+    resolve_hold: Option<Arc<tokio::sync::Notify>>,
     dedup_inserts: HashSet<(String, String, String)>,
 }
 
@@ -71,8 +75,10 @@ impl GossipDeps for MockDeps {
     fn online_member_status(&self, _c: &str, peer_key: &str) -> Option<String> {
         self.state.lock().statuses.get(peer_key).cloned()
     }
-    fn enqueue_pending_mesh(&self, _c: &str, signed: SignedEnvelope) {
-        self.state.lock().pending_queue.push(signed);
+    fn enqueue_pending_mesh(&self, _c: &str, signed: SignedEnvelope, still: Option<StillWanted>) {
+        let mut state = self.state.lock();
+        state.pending_queue.push(signed);
+        state.pending_still.push(still);
     }
     fn update_peer_route(&self, c: &str, peer: &str, status: &str, blob: Vec<u8>) {
         self.state.lock().route_updates.push((
@@ -94,6 +100,10 @@ impl GossipDeps for MockDeps {
         peer: &str,
         _failed_blob: &[u8],
     ) -> Option<Vec<u8>> {
+        let hold = self.state.lock().resolve_hold.clone();
+        if let Some(hold) = hold {
+            hold.notified().await;
+        }
         self.state.lock().fresh_routes.get(peer).cloned()
     }
     fn resolve_gate(&self) -> &crate::resolve_gate::ResolveGate {
@@ -455,3 +465,6 @@ async fn the_awaited_mesh_send_counts_a_retried_peer_once() {
     assert_eq!(mesh, 1);
     assert_eq!(deps.state.lock().sent_payloads.len(), 2);
 }
+
+#[path = "mesh_broadcast_tests/still_wanted.rs"]
+mod still_wanted;

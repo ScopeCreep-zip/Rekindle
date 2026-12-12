@@ -373,7 +373,16 @@ impl VoiceSessionDeps for VoiceAdapter {
     }
 
     fn send_community_envelope(&self, community_id: &str, envelope: &CommunityEnvelope) {
-        envelope_sends::to_mesh(&self.state, community_id, envelope);
+        envelope_sends::to_mesh(&self.state, community_id, envelope, None);
+    }
+
+    fn send_community_envelope_while(
+        &self,
+        community_id: &str,
+        envelope: &CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
+    ) {
+        envelope_sends::to_mesh(&self.state, community_id, envelope, Some(still));
     }
 
     async fn send_channel_envelope_now(

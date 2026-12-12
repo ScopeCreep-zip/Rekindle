@@ -403,6 +403,14 @@ pub trait VoiceSessionDeps: MediaKeySource + Send + Sync + 'static {
         envelope: &rekindle_codec::community::envelope::CommunityEnvelope,
     );
 
+    /// [`Self::send_community_envelope`], handed off only while `still` holds.
+    fn send_community_envelope_while(
+        &self,
+        community_id: &str,
+        envelope: &rekindle_codec::community::envelope::CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
+    );
+
     /// Send a community envelope to every peer on the voice channel's
     /// roster and return once the sends are handed to Veilid. Unlike
     /// [`Self::send_community_envelope`] it does not spawn onto the

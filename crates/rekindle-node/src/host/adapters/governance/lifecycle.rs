@@ -29,6 +29,19 @@ impl HostGovernance {
         crate::daemon::gossip::send(&self.ctx.gossip_tx, community_id, envelope);
     }
 
+    /// [`Self::send_to_mesh_impl`], each hand-off made only while `still`
+    /// holds, the hold for want of peers included
+    /// (`rekindle_gossip::StillWanted`): a voice channel's join-like
+    /// announcements, never handed off once our leave of it began (#125).
+    pub fn send_to_mesh_while(
+        &self,
+        community_id: &str,
+        envelope: &CommunityEnvelope,
+        still: rekindle_gossip::StillWanted,
+    ) {
+        crate::daemon::gossip::send_while(&self.ctx.gossip_tx, community_id, envelope, Some(still));
+    }
+
     /// Sign `envelope` and send it to the mesh now, awaiting every peer's
     /// send: the sends at a session's end (the quit's beat hint, a leave's
     /// notice), when the unlock scope a spawned fan-out runs in has closed

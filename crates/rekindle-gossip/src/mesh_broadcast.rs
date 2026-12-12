@@ -16,7 +16,7 @@ use rekindle_codec::community::envelope::{self, CommunityEnvelope, SignedEnvelop
 use rekindle_codec::dedup::message_dedup_key;
 use rekindle_codec::ingress::gossip_datagram;
 
-use crate::deps::{GossipDeps, GossipError, PeerInfo};
+use crate::deps::{GossipDeps, GossipError, PeerInfo, StillWanted};
 use crate::mesh::fanout_degree;
 use crate::peer_select::sort_peers_by_reliability;
 
@@ -88,8 +88,22 @@ pub fn send_to_mesh<D: GossipDeps>(
     community_id: &str,
     envelope: &CommunityEnvelope,
 ) -> Result<(), GossipError> {
+    send_to_mesh_while(deps, community_id, envelope, None)
+}
+
+/// [`send_to_mesh`], each hand-off made only while `still` holds
+/// ([`StillWanted`]), the hold for want of peers included.
+///
+/// # Errors
+/// The envelope could not be signed or encoded.
+pub fn send_to_mesh_while<D: GossipDeps>(
+    deps: Arc<D>,
+    community_id: &str,
+    envelope: &CommunityEnvelope,
+    still: Option<StillWanted>,
+) -> Result<(), GossipError> {
     let signed = sign_and_record(&deps, community_id, envelope)?;
-    send_to_mesh_raw(deps, community_id, signed)
+    send_to_mesh_raw_while(deps, community_id, signed, still)
 }
 
 /// Fan-out a pre-signed envelope. Idempotent + crash-safe by design:
@@ -104,6 +118,21 @@ pub fn send_to_mesh_raw<D: GossipDeps>(
     community_id: &str,
     signed: SignedEnvelope,
 ) -> Result<(), GossipError> {
+    send_to_mesh_raw_while(deps, community_id, signed, None)
+}
+
+/// [`send_to_mesh_raw`], each hand-off made only while `still` holds
+/// ([`StillWanted`]); held for want of peers, it keeps `still` for the
+/// drain.
+///
+/// # Errors
+/// The envelope could not be encoded.
+pub fn send_to_mesh_raw_while<D: GossipDeps>(
+    deps: Arc<D>,
+    community_id: &str,
+    signed: SignedEnvelope,
+    still: Option<StillWanted>,
+) -> Result<(), GossipError> {
     // The `'G'` gossip datagram (§6 ingress ledger), as every gossip send.
     let signed_bytes = gossip_datagram(&signed)?;
 
@@ -112,7 +141,7 @@ pub fn send_to_mesh_raw<D: GossipDeps>(
     // lands peers drains it (architecture A1/P4.1).
     let peers = deps.current_peers(community_id).unwrap_or_default();
     if peers.is_empty() {
-        deps.enqueue_pending_mesh(community_id, signed);
+        deps.enqueue_pending_mesh(community_id, signed, still);
         tracing::info!(
             community = %community_id,
             "send_to_mesh_raw: peers empty, queued for later drain",
@@ -128,7 +157,7 @@ pub fn send_to_mesh_raw<D: GossipDeps>(
     );
     let cid_owner = community_id.to_string();
     deps.scope().spawn_or_drop("mesh fan-out", async move {
-        fan_out(deps, cid_owner, selected, signed_bytes).await;
+        fan_out(deps, cid_owner, selected, signed_bytes, still).await;
     });
     Ok(())
 }
@@ -156,6 +185,7 @@ pub async fn send_to_mesh_awaited<D: GossipDeps>(
         community_id.to_owned(),
         selected,
         gossip_datagram(&signed)?,
+        None,
     )
     .await)
 }
@@ -173,19 +203,25 @@ fn select_fanout<D: GossipDeps>(
 }
 
 /// Send `data` to each of `selected`, one owned task per peer (M9.6), and
-/// wait for them all. How many peers it was handed off to.
-async fn fan_out<D: GossipDeps>(
+/// wait for them all, each hand-off only while `still` holds. How many
+/// peers it was handed off to.
+pub(crate) async fn fan_out<D: GossipDeps>(
     deps: Arc<D>,
     community_id: String,
     selected: Vec<PeerInfo>,
     data: Vec<u8>,
+    still: Option<StillWanted>,
 ) -> usize {
     let mut set = tokio::task::JoinSet::new();
     for peer in selected {
         let deps = Arc::clone(&deps);
         let cid = community_id.clone();
         let data = data.clone();
-        set.spawn(async move { send_to_one_peer(deps, cid, peer, data).await }.in_current_span());
+        let still = still.clone();
+        set.spawn(
+            async move { send_to_one_peer(deps, cid, peer, data, still.as_ref()).await }
+                .in_current_span(),
+        );
     }
     let mut handed_off = 0;
     while let Some(sent) = set.join_next().await {
@@ -196,15 +232,29 @@ async fn fan_out<D: GossipDeps>(
     handed_off
 }
 
-/// One peer send + route re-resolve + retry. Records the peer's
-/// reliability on the first attempt's outcome. Whether the data was
-/// handed off to Veilid (by the first send or the retry).
+/// Whether a hand-off may go now: `still` is read immediately before it.
+fn wanted(still: Option<&StillWanted>, community_id: &str, leg: &'static str) -> bool {
+    let wanted = still.is_none_or(|still| still());
+    if !wanted {
+        tracing::debug!(community = %community_id, leg, "gossip send no longer wanted: not handed off");
+    }
+    wanted
+}
+
+/// One peer send + route re-resolve + retry, each hand-off only while
+/// `still` holds. Records the peer's reliability on the first attempt's
+/// outcome. Whether the data was handed off to Veilid (by the first send
+/// or the retry).
 pub(crate) async fn send_to_one_peer<D: GossipDeps>(
     deps: Arc<D>,
     community_id: String,
     peer: PeerInfo,
     data: Vec<u8>,
+    still: Option<&StillWanted>,
 ) -> bool {
+    if !wanted(still, &community_id, "first send") {
+        return false;
+    }
     let first = if peer.route_blob.is_empty() {
         // Peer published presence before its route allocation finished
         // (the registry warns "our_route_blob is None" on that path).
@@ -269,6 +319,9 @@ pub(crate) async fn send_to_one_peer<D: GossipDeps>(
         return false;
     };
 
+    if !wanted(still, &community_id, "retry") {
+        return false;
+    }
     match deps.send_app_message(&fresh_blob, data).await {
         Ok(()) => true,
         Err(error) => {

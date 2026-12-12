@@ -314,6 +314,20 @@ impl VoiceSignalingDeps for VoiceSignalingAdapter {
         }
     }
 
+    fn send_to_mesh_while(
+        &self,
+        community_id: &str,
+        envelope: &CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
+    ) {
+        if let Err(e) = crate::state_helpers::host_governance(&self.state)
+            .map(|host| host.send_to_mesh_while(community_id, envelope, still))
+            .map_err(|e| e.to_string())
+        {
+            tracing::debug!(community = %community_id, error = %e, "voice send_to_mesh failed");
+        }
+    }
+
     fn advertise_media_capabilities(&self, community_id: &str, channel_id: &str) {
         if let Err(e) = crate::services::voice_adapter::advertise_media_capabilities(
             &self.state,
@@ -407,12 +421,14 @@ impl VoiceSignalingDeps for VoiceSignalingAdapter {
         community_id: &str,
         channel_id: &str,
         envelope: &rekindle_codec::community::envelope::CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
     ) {
         if let Err(e) = crate::services::community::send_to_channel_peers(
             &self.state,
             community_id,
             channel_id,
             envelope,
+            Some(still),
         ) {
             tracing::debug!(
                 community = %community_id,

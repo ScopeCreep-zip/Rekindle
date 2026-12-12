@@ -142,7 +142,7 @@ async fn voice_join_apply(
                 channel_id,
             ),
         });
-        deps.send_to_channel(community_id, channel_id, &ack);
+        deps.send_to_channel(community_id, channel_id, &ack, session.still_joined());
     } else {
         tracing::warn!(community = %community_id, channel = %channel_id, "voice join ack not sent: no media route");
     }
@@ -189,7 +189,7 @@ async fn voice_join_apply(
             channel_id: channel_id.to_string(),
             participants,
         });
-        deps.send_to_mesh(community_id, &envelope);
+        deps.send_to_mesh_while(community_id, &envelope, session.still_joined());
     }
     drop(session);
 }
@@ -244,7 +244,7 @@ pub(super) async fn advance_handshake(
             let confirmed = CommunityEnvelope::control(ControlPayload::VoiceJoinConfirmed {
                 channel_id: channel_id.to_string(),
             });
-            deps.send_to_channel(community_id, channel_id, &confirmed);
+            deps.send_to_channel(community_id, channel_id, &confirmed, held.still_joined());
         }
         let (peer, display_name) = peer.unzip();
         deps.emit_event(CommunityVoiceEvent::VoiceJoinHandshake {

@@ -23,6 +23,7 @@ use crate::signaling::deps::{CommunityVoiceEvent, StageChannelInfo, VoiceSignali
 use crate::signaling::roster_reconcile::{reconcile_from_presence, PresencePeerView};
 use crate::signaling::MediaKeyOutbox;
 use crate::transport::VoiceTransport;
+use rekindle_types::still_wanted::StillWanted;
 
 /// A peer not on our roster whose presence row claims our channel.
 const ALICE: &str = "aa";
@@ -122,6 +123,10 @@ impl VoiceSignalingDeps for Signaling {
     fn send_to_mesh(&self, _: &str, envelope: &CommunityEnvelope) {
         self.joiner.mesh.lock().push(envelope.clone());
     }
+    fn send_to_mesh_while(&self, _: &str, envelope: &CommunityEnvelope, still: StillWanted) {
+        self.joiner.mesh.lock().push(envelope.clone());
+        self.joiner.still.lock().push(still);
+    }
     fn advertise_media_capabilities(&self, _: &str, _: &str) {
         if self.leave_mid_reply.load(Ordering::SeqCst) {
             (self.joiner.session.current().try_lock())
@@ -129,8 +134,9 @@ impl VoiceSignalingDeps for Signaling {
                 .begin_leave();
         }
     }
-    fn send_to_channel(&self, _: &str, _: &str, envelope: &CommunityEnvelope) {
+    fn send_to_channel(&self, _: &str, _: &str, envelope: &CommunityEnvelope, still: StillWanted) {
         self.joiner.mesh.lock().push(envelope.clone());
+        self.joiner.still.lock().push(still);
     }
     fn my_display_name(&self) -> Option<String> {
         None
@@ -422,4 +428,50 @@ async fn the_leave_buttons_mesh_copy_is_the_ordinary_queued_send() {
         "the button's mesh copy went by the awaited send: {steps:?}"
     );
     assert_eq!(sent(&joiner), ["leave"], "queued by the ordinary send");
+}
+
+/// Every join-like send of ours carries a predicate its fan-out reads at
+/// each hand-off; it holds until our leave begins, and not after, so a
+/// join enqueued before the leave whose fan-out is still re-resolving a
+/// route is not handed off after it (the gossip side's own tests drive the
+/// fan-out). The join at start, the reconcile's join, the ack, the
+/// confirmation and the roster.
+#[tokio::test]
+async fn every_join_like_send_stops_being_wanted_when_our_leave_begins() {
+    let joiner = Arc::new(Joiner::default());
+    let signaling = Signaling::new(&joiner);
+    super::local_controls::announce_join(
+        &joiner,
+        &joiner.session.current(),
+        COMMUNITY,
+        CHANNEL,
+        vec![1, 2, 3],
+    )
+    .await;
+    reconcile_from_presence(&signaling.deps(), COMMUNITY, alice_in_our_channel()).await;
+    crate::signaling::handle_voice_signaling(
+        signaling.deps(),
+        COMMUNITY,
+        &"bb".repeat(32),
+        join_from(4),
+    )
+    .await;
+    signaling.settle().await;
+
+    let sent = sent(&joiner);
+    for kind in ["join", "ack", "roster"] {
+        assert!(sent.contains(&kind), "no {kind} sent: {sent:?}");
+    }
+    let still: Vec<StillWanted> = joiner.still.lock().clone();
+    assert_eq!(still.len(), sent.len(), "every one of {sent:?} carries one");
+    assert!(
+        still.iter().all(|wanted| wanted()),
+        "wanted before the leave"
+    );
+
+    crate::session::announce_leave(&joiner).await;
+    assert!(
+        still.iter().all(|wanted| !wanted()),
+        "none is wanted once our leave began"
+    );
 }

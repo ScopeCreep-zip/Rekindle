@@ -66,6 +66,14 @@ impl VoiceSessionDeps for LeavingMember {
     fn send_community_envelope(&self, community_id: &str, envelope: &CommunityEnvelope) {
         self.gov.send_to_mesh_impl(community_id, envelope);
     }
+    fn send_community_envelope_while(
+        &self,
+        community_id: &str,
+        envelope: &CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
+    ) {
+        self.gov.send_to_mesh_while(community_id, envelope, still);
+    }
     async fn send_channel_envelope_now(&self, _: &str, _: &str, _: &CommunityEnvelope) -> usize {
         // The roster is empty: nobody else is on the call.
         0

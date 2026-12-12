@@ -5,13 +5,12 @@
 
 use std::sync::Arc;
 
-use tracing::Instrument as _;
-
 use rekindle_codec::community::envelope::CommunityEnvelope;
 use rekindle_codec::ingress::gossip_datagram;
 
+use crate::deps::StillWanted;
 use crate::deps::{GossipDeps, GossipError, PeerInfo};
-use crate::mesh_broadcast::{send_to_one_peer, sign_and_record};
+use crate::mesh_broadcast::{fan_out, sign_and_record};
 
 /// Directed, channel-scoped variant of [`crate::send_to_mesh`]. Signs the
 /// envelope exactly like the mesh path but forces `ttl = 0` and fans
@@ -28,6 +27,21 @@ pub async fn send_to_channel_peers<D: GossipDeps>(
     envelope: &CommunityEnvelope,
     peers: Vec<PeerInfo>,
 ) -> Result<(), GossipError> {
+    send_to_channel_peers_while(deps, community_id, envelope, peers, None).await
+}
+
+/// [`send_to_channel_peers`], each hand-off made only while `still` holds
+/// ([`crate::StillWanted`]).
+///
+/// # Errors
+/// The envelope could not be signed or encoded.
+pub async fn send_to_channel_peers_while<D: GossipDeps>(
+    deps: Arc<D>,
+    community_id: &str,
+    envelope: &CommunityEnvelope,
+    peers: Vec<PeerInfo>,
+    still: Option<StillWanted>,
+) -> Result<(), GossipError> {
     let Some(signed_bytes) = sign_for_channel(&deps, community_id, envelope, &peers)? else {
         return Ok(());
     };
@@ -36,7 +50,7 @@ pub async fn send_to_channel_peers<D: GossipDeps>(
     // aborts every per-peer send.
     let scope = deps.scope();
     scope.spawn_or_drop("channel peer fan-out", async move {
-        fan_out(deps, cid_owner, peers, signed_bytes).await;
+        fan_out(deps, cid_owner, peers, signed_bytes, still).await;
     });
     Ok(())
 }
@@ -60,7 +74,7 @@ pub async fn send_to_channel_peers_now<D: GossipDeps>(
     let Some(signed_bytes) = sign_for_channel(&deps, community_id, envelope, &peers)? else {
         return Ok(0);
     };
-    Ok(fan_out(deps, community_id.to_string(), peers, signed_bytes).await)
+    Ok(fan_out(deps, community_id.to_string(), peers, signed_bytes, None).await)
 }
 
 /// Sign a channel-scoped envelope (`ttl = 0`: honest receivers never
@@ -82,28 +96,4 @@ fn sign_for_channel<D: GossipDeps>(
     let mut signed = sign_and_record(deps, community_id, envelope)?;
     signed.ttl = 0;
     Ok(Some(gossip_datagram(&signed)?))
-}
-
-/// Send `data` to every peer concurrently and wait for all of them. How
-/// many peers it was handed off to.
-async fn fan_out<D: GossipDeps>(
-    deps: Arc<D>,
-    community_id: String,
-    peers: Vec<PeerInfo>,
-    data: Vec<u8>,
-) -> usize {
-    let mut set = tokio::task::JoinSet::new();
-    for peer in peers {
-        let deps = Arc::clone(&deps);
-        let cid = community_id.clone();
-        let data = data.clone();
-        set.spawn(async move { send_to_one_peer(deps, cid, peer, data).await }.in_current_span());
-    }
-    let mut handed_off = 0;
-    while let Some(sent) = set.join_next().await {
-        if sent.unwrap_or(false) {
-            handed_off += 1;
-        }
-    }
-    handed_off
 }

@@ -94,7 +94,7 @@ pub(super) async fn announce_join<D: VoiceSessionDeps + ?Sized>(
         display_name: deps.my_display_name(),
         session_key: our_session_key(&**deps, community_id, channel_id),
     });
-    deps.send_community_envelope(community_id, &envelope);
+    deps.send_community_envelope_while(community_id, &envelope, session.still_joined());
     drop(session);
 }
 
@@ -138,7 +138,7 @@ pub async fn reannounce_voice_route<D: VoiceSessionDeps + ?Sized>(deps: &Arc<D>)
         tracing::debug!("voice route re-announce skipped: we are leaving the channel");
         return;
     }
-    deps.send_community_envelope(&cid, &envelope);
+    deps.send_community_envelope_while(&cid, &envelope, session.still_joined());
     drop(session);
     tracing::info!(
         community = %cid,
@@ -183,9 +183,11 @@ async fn prepare_channel_leave<D: VoiceSessionDeps + ?Sized>(
 /// scope, which a quit closes next.
 ///
 /// Our leave begins first ([`prepare_channel_leave`]): no join, ack or
-/// roster of ours is enqueued after it. Order on the wire is by enqueue
-/// only: one enqueued before it may still be handed off after it, and the
-/// receivers' ordering rule closes that (defect 82).
+/// roster of ours is enqueued after it, and one enqueued before is not
+/// handed off after it (its fan-out reads `VoiceTransport::still_joined`
+/// at each hand-off). The one limit: a hand-off whose check passed and is
+/// inside Veilid when the leave begins can still arrive after the leave.
+/// How a receiver orders that is defect 82, open and separate.
 ///
 /// The channel session's cleanup (its keys and its queued key deliveries,
 /// plans C7.20, C7.29) runs beside the sends, not before them, so a slow

@@ -50,6 +50,9 @@ impl MediaKeyOutbox for NoQueuedKeys {
 pub(super) struct Joiner {
     pub(super) keys: ChannelSenderKeyStore,
     pub(super) mesh: Mutex<Vec<CommunityEnvelope>>,
+    /// Each join-like send's predicate, in send order
+    /// (`VoiceTransport::still_joined`), as its fan-out would read it.
+    pub(super) still: Mutex<Vec<rekindle_types::still_wanted::StillWanted>>,
     /// The leave path's steps, in order.
     pub(super) steps: Mutex<Vec<&'static str>>,
     /// The current session's egress scope, as the engine handle holds it.
@@ -215,6 +218,15 @@ impl VoiceSessionDeps for Joiner {
     }
     fn send_community_envelope(&self, _: &str, envelope: &CommunityEnvelope) {
         self.mesh.lock().push(envelope.clone());
+    }
+    fn send_community_envelope_while(
+        &self,
+        _: &str,
+        envelope: &CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
+    ) {
+        self.mesh.lock().push(envelope.clone());
+        self.still.lock().push(still);
     }
     async fn send_channel_envelope_now(
         &self,

@@ -7,10 +7,20 @@ use rekindle_codec::community::envelope::CommunityEnvelope;
 
 use crate::state::AppState;
 
-/// Spawned on the session's scope: the joins' mesh fan-out.
-pub(super) fn to_mesh(state: &AppState, community_id: &str, envelope: &CommunityEnvelope) {
+/// Spawned on the session's scope: the joins' mesh fan-out, each hand-off
+/// made only while `still` holds when given (a join of ours, never handed
+/// off once our leave of its channel began).
+pub(super) fn to_mesh(
+    state: &AppState,
+    community_id: &str,
+    envelope: &CommunityEnvelope,
+    still: Option<rekindle_gossip::StillWanted>,
+) {
     match crate::state_helpers::host_governance(state) {
-        Ok(host) => host.send_to_mesh_impl(community_id, envelope),
+        Ok(host) => match still {
+            Some(still) => host.send_to_mesh_while(community_id, envelope, still),
+            None => host.send_to_mesh_impl(community_id, envelope),
+        },
         Err(e) => tracing::debug!(error = %e, "voice adapter: no host for the mesh send"),
     }
 }

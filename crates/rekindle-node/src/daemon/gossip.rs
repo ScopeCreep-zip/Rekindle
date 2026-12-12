@@ -36,12 +36,12 @@
 use std::sync::Arc;
 
 use rekindle_codec::community::envelope::{CommunityEnvelope, SignedEnvelope};
+use rekindle_gossip::StillWanted;
 
 use super::dispatch::DaemonContext;
 use super::gossip_adapter::DaemonGossipAdapter;
 
 /// One broadcast for the worker.
-#[derive(Debug)]
 pub enum GossipRequest {
     /// Something we are originating — sign it and fan it out.
     ///
@@ -52,6 +52,8 @@ pub enum GossipRequest {
     Originate {
         community_id: String,
         envelope: Box<CommunityEnvelope>,
+        /// Handed off only while this holds (`rekindle_gossip::StillWanted`).
+        still: Option<StillWanted>,
     },
     /// Something a peer signed that we are relaying one hop further.
     ///
@@ -60,6 +62,31 @@ pub enum GossipRequest {
     /// replacing it would make every relayed message look like ours and
     /// destroy attribution. Only the TTL differs from what we received.
     Forward(SignedEnvelope),
+    /// A broadcast of ours held for want of peers, sent now that the mesh
+    /// has one, with the predicate it was first sent under.
+    Held(SignedEnvelope, Option<StillWanted>),
+}
+
+impl std::fmt::Debug for GossipRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Originate {
+                community_id,
+                still,
+                ..
+            } => f
+                .debug_struct("Originate")
+                .field("community_id", community_id)
+                .field("conditional", &still.is_some())
+                .finish_non_exhaustive(),
+            Self::Forward(signed) => f.debug_tuple("Forward").field(signed).finish(),
+            Self::Held(signed, still) => f
+                .debug_tuple("Held")
+                .field(signed)
+                .field(&still.is_some())
+                .finish(),
+        }
+    }
 }
 
 /// Handle used by adapters to broadcast.
@@ -82,10 +109,22 @@ pub fn channel() -> (GossipSender, GossipReceiver) {
 /// up. Callers therefore get `()` rather than a `Result` they would only
 /// log.
 pub fn send(tx: &GossipSender, community_id: &str, envelope: &CommunityEnvelope) {
+    send_while(tx, community_id, envelope, None);
+}
+
+/// [`send`], each hand-off made only while `still` holds
+/// (`rekindle_gossip::StillWanted`).
+pub fn send_while(
+    tx: &GossipSender,
+    community_id: &str,
+    envelope: &CommunityEnvelope,
+    still: Option<StillWanted>,
+) {
     if tx
         .send(GossipRequest::Originate {
             community_id: community_id.to_string(),
             envelope: Box::new(envelope.clone()),
+            still,
         })
         .is_err()
     {
@@ -100,6 +139,12 @@ pub fn send(tx: &GossipSender, community_id: &str, envelope: &CommunityEnvelope)
 /// the transport already decremented.
 pub fn forward(tx: &GossipSender, envelope: SignedEnvelope) {
     let _ = tx.send(GossipRequest::Forward(envelope));
+}
+
+/// Send a broadcast of ours held for want of peers, each hand-off only
+/// while `still` holds.
+pub fn send_held(tx: &GossipSender, envelope: SignedEnvelope, still: Option<StillWanted>) {
+    let _ = tx.send(GossipRequest::Held(envelope, still));
 }
 
 /// Drain broadcast requests until the host's exit is done: the worker
@@ -125,11 +170,13 @@ pub async fn run_worker(ctx: Arc<DaemonContext>, mut rx: GossipReceiver) {
                 GossipRequest::Originate {
                     community_id,
                     envelope,
+                    still,
                 } => {
-                    if let Err(error) = rekindle_gossip::send_to_mesh(
+                    if let Err(error) = rekindle_gossip::send_to_mesh_while(
                         Arc::clone(&adapter),
                         &community_id,
                         &envelope,
+                        still,
                     ) {
                         tracing::warn!(
                             community = %community_id,
@@ -138,12 +185,23 @@ pub async fn run_worker(ctx: Arc<DaemonContext>, mut rx: GossipReceiver) {
                         );
                     }
                 }
-                GossipRequest::Forward(signed) => {
+                GossipRequest::Forward(signed) | GossipRequest::Held(signed, None) => {
                     let community_id = signed.community_id.clone();
                     if let Err(error) = rekindle_gossip::send_to_mesh_raw(
                         Arc::clone(&adapter),
                         &community_id,
                         signed,
+                    ) {
+                        tracing::warn!(community = %community_id, %error, "queued gossip datagram refused");
+                    }
+                }
+                GossipRequest::Held(signed, still @ Some(_)) => {
+                    let community_id = signed.community_id.clone();
+                    if let Err(error) = rekindle_gossip::send_to_mesh_raw_while(
+                        Arc::clone(&adapter),
+                        &community_id,
+                        signed,
+                        still,
                     ) {
                         tracing::warn!(community = %community_id, %error, "queued gossip datagram refused");
                     }
@@ -165,7 +223,7 @@ pub async fn run_worker(ctx: Arc<DaemonContext>, mut rx: GossipReceiver) {
 fn removed_from<'r>(ctx: &DaemonContext, request: &'r GossipRequest) -> Option<&'r str> {
     let community = match request {
         GossipRequest::Originate { community_id, .. } => community_id,
-        GossipRequest::Forward(signed) => &signed.community_id,
+        GossipRequest::Forward(signed) | GossipRequest::Held(signed, _) => &signed.community_id,
     };
     ctx.communities
         .own_removal(community)

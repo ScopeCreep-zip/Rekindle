@@ -28,11 +28,16 @@ use crate::state_helpers;
 /// Errors when the local user is not actively joined to
 /// `(community_id, channel_id)` — sending channel media while not in
 /// the channel is a caller bug, not a transport condition.
+///
+/// With `still`, each hand-off is made only while it holds
+/// (`rekindle_gossip::StillWanted`): a join leg of ours, never handed off
+/// once our leave of the channel began.
 pub fn send_to_channel_peers(
     state: &SharedState,
     community_id: &str,
     channel_id: &str,
     envelope: &CommunityEnvelope,
+    still: Option<rekindle_gossip::StillWanted>,
 ) -> Result<(), String> {
     let transport = {
         let ve = state.voice_engine.lock();
@@ -90,7 +95,8 @@ pub fn send_to_channel_peers(
             }
             return;
         }
-        if let Err(error) = rekindle_gossip::send_to_channel_peers(adapter, &cid, &env, peers).await
+        if let Err(error) =
+            rekindle_gossip::send_to_channel_peers_while(adapter, &cid, &env, peers, still).await
         {
             tracing::warn!(community = %cid, channel = %ch, %error, "send_to_channel_peers: pipeline error");
         }

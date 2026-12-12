@@ -18,6 +18,7 @@ pub(super) fn enqueue_pending_mesh(
     state: &Arc<AppState>,
     community_id: &str,
     signed: SignedEnvelope,
+    still: Option<rekindle_gossip::StillWanted>,
 ) {
     let mut communities = state.communities.write();
     let Some(community) = communities.get_mut(community_id) else {
@@ -29,7 +30,9 @@ pub(super) fn enqueue_pending_mesh(
     if gossip.pending_mesh_broadcasts.len() >= rekindle_gossip::MAX_PENDING_MESH {
         gossip.pending_mesh_broadcasts.pop_front();
     }
-    gossip.pending_mesh_broadcasts.push_back(signed);
+    gossip
+        .pending_mesh_broadcasts
+        .push_back(rekindle_node::host::community::HeldBroadcast { signed, still });
 }
 
 /// Record a freshly re-resolved route for a peer in the gossip overlay.

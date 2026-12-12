@@ -8,6 +8,7 @@ use crate::error::VoiceError;
 use crate::session_state::VoiceSessionState;
 
 use rekindle_codec::capnp_codec::SignedWire;
+use rekindle_types::still_wanted::StillWanted;
 pub use rekindle_types::subscription_events::JoinHandshake;
 
 pub mod allocation;
@@ -87,8 +88,10 @@ pub struct VoiceTransport {
     /// Scope the per-peer egress drivers run in; set by `init`.
     scope: Option<Arc<rekindle_lifecycle::SessionScope>>,
     /// Our leave of this session has begun ([`Self::begin_leave`]): from
-    /// then on nothing of ours announces a join (defect 100).
-    leaving: bool,
+    /// then on nothing of ours announces a join (defect 100). Shared with
+    /// the gossip fan-outs of our join-like sends ([`Self::still_joined`]),
+    /// which read it without this transport's lock.
+    leaving: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Whether a per-peer send error is a Veilid `NoConnection`.
@@ -130,27 +133,40 @@ impl VoiceTransport {
             session_state: Arc::default(),
             media: Arc::default(),
             scope: None,
-            leaving: false,
+            leaving: Arc::default(),
         }
     }
 
-    /// Our leave of this session begins: every join or ack we would send
-    /// for it is refused from now on ([`Self::is_leaving`]). It is set
-    /// under this transport's lock before the leave is enqueued, and each
-    /// announcer checks it under the same lock while it enqueues, so no
-    /// join of ours is enqueued after our leave. Order on the wire is by
-    /// enqueue only: a join enqueued earlier may still be handed off after
-    /// the leave (its mesh copy is a spawned fan-out, the leave's is
-    /// awaited), and the receiver's ordering rule closes that (defect 82).
-    /// A rejoin is a new session with a new transport.
+    /// Our leave of this session begins: every join, ack, confirmation or
+    /// roster we would send for it is refused from now on
+    /// ([`Self::is_leaving`]). It is set under this transport's lock before
+    /// the leave is enqueued, and each announcer checks it under the same
+    /// lock while it enqueues, so none is enqueued after our leave. One
+    /// enqueued earlier is not handed off after it either: its fan-out
+    /// reads [`Self::still_joined`] immediately before each hand-off (a
+    /// first send, a retry over a re-resolved route, a drain of the hold
+    /// for want of peers). The one limit: a hand-off whose check passed and
+    /// is inside Veilid when the leave begins can still arrive after it.
+    /// How a receiver orders such a late join is defect 82, open and
+    /// separate. A rejoin is a new session with a new transport.
     pub fn begin_leave(&mut self) {
-        self.leaving = true;
+        self.leaving
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Whether our leave of this session has begun ([`Self::begin_leave`]).
     #[must_use]
     pub fn is_leaving(&self) -> bool {
-        self.leaving
+        self.leaving.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Whether this session's join-like sends are still wanted: until our
+    /// leave of it begins. Handed to their fan-outs, which read it at each
+    /// hand-off ([`Self::begin_leave`]).
+    #[must_use]
+    pub fn still_joined(&self) -> StillWanted {
+        let leaving = Arc::clone(&self.leaving);
+        Arc::new(move || !leaving.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     /// Handshake and media readiness, independent of the async transport lock.
