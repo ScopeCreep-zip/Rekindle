@@ -9,7 +9,7 @@ license = "MIT"
 workspace = true
 
 [dependencies]
-snow = { git = "https://github.com/mcginty/snow", rev = "295dc7b" }
+snow = "0.10.3"
 blake3 = "1"
 zeroize = { version = "1", features = ["derive"] }
 rustix = { version = "1", features = ["process"] }
