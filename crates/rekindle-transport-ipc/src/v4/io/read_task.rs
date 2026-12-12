@@ -525,8 +525,13 @@ impl InboundPath {
                 self.hold(lane, frame);
                 Ok(())
             }
+            // The lane has ended, so the session is ending, for the reason
+            // the lane that ended it gave and logged (`lane::LaneEnd`, the
+            // Control lane's `gone`). A frame read after that is no fault
+            // of this task's and none of the peer's: as `drain_overflow`
+            // drops a held one, this one is not delivered.
             Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                tracing::error!(?lane, "read task: lane task exited — channel closed");
+                tracing::debug!(?lane, "read task: frame for a lane that has ended, not delivered");
                 Err(ReadEnd::LaneClosed)
             }
         }
