@@ -75,8 +75,10 @@ impl VoiceSessionDeps for LeavingMember {
         community_id: &str,
         envelope: &CommunityEnvelope,
     ) -> usize {
-        let sent = self.gov.send_to_mesh_awaited(community_id, envelope).await;
-        sent.unwrap_or_else(|_| 0)
+        // An error is a leave that could not be signed or encoded: the test
+        // fails on it. A hung route is not an error; the leave's bound cuts it.
+        (self.gov.send_to_mesh_awaited(community_id, envelope).await)
+            .expect("the leave's mesh copy is signed and encoded")
     }
     async fn end_channel_session(&self, _: &str, _: &str) {
         self.steps.lock().push("session ended");
