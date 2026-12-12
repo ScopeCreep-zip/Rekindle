@@ -14,10 +14,12 @@ use crate::daemon::DaemonState;
 const MAX_MINUTES: u32 = 1440;
 
 /// `SetAutoAway`: saved, then applied to our presence at once. The
-/// preferences as they now are.
+/// preferences as they now are. Taken while the identity is unlocked, attached or not: it is
+/// stored here and sends nothing, so a detached network never refuses it. Our presence publishes the
+/// status it restores when the network turns ready, as `PresenceSet` does.
 pub(super) async fn handle(ctx: &DaemonContext, state: DaemonState, minutes: u32) -> IpcResponse {
-    if !state.can_write() {
-        return state_error(state, "write");
+    if !state.can_query() {
+        return state_error(state, "query");
     }
     if minutes > MAX_MINUTES {
         return IpcResponse::error(
