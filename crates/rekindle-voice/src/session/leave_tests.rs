@@ -405,3 +405,21 @@ async fn a_hung_cleanup_does_not_hold_the_leave_back() {
     assert!(!leave.is_finished(), "the cleanup is still running");
     leave.abort();
 }
+
+/// The Leave button's mesh copy is the ordinary send, which holds it for
+/// the next presence drain when no peer is connected, never the awaited
+/// one a quit uses (which drops it with no peer): the session is not
+/// closing, so the copy may wait for a peer.
+#[tokio::test]
+async fn the_leave_buttons_mesh_copy_is_the_ordinary_queued_send() {
+    let joiner = Arc::new(Joiner::default());
+    crate::session::leave_voice(&joiner).await.expect("leaves");
+
+    let steps = joiner.steps.lock().clone();
+    assert!(steps.contains(&"leave sent to the roster"), "{steps:?}");
+    assert!(
+        !steps.contains(&"leave sent to the mesh"),
+        "the button's mesh copy went by the awaited send: {steps:?}"
+    );
+    assert_eq!(sent(&joiner), ["leave"], "queued by the ordinary send");
+}
