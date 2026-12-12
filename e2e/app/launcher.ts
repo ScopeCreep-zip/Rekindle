@@ -26,7 +26,7 @@ import type { Capabilities, Services } from "@wdio/types";
 import { SevereServiceError } from "webdriverio";
 import { build, cargoTargetDir, launch, type App } from "../walk/launch.ts";
 import { bringToFront } from "../walk/mac-front.ts";
-import { keepDir, pruneKept } from "./keep.ts";
+import { keepDir, pinForPair, pruneKept } from "./keep.ts";
 
 /**
  * Stop `app` and keep its log in the run's folder (keep.ts), passing or
@@ -148,7 +148,8 @@ export class RekindleAppLauncher implements Services.ServiceInstance {
   onPrepare(): void {
     // Cap the earlier runs' evidence, then name this run's folder before any worker forks (keep.ts).
     pruneKept();
-    keepDir();
+    mkdirSync(keepDir(), { recursive: true });
+    pinForPair();
     if (process.env.REKINDLE_APP_NO_BUILD === "1") return;
     try {
       build();

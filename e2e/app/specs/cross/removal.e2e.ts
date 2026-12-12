@@ -11,7 +11,9 @@ import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, doubleClick, resolveIntent, shown, waitForHandle } from "../../../walk/helpers.ts";
 import { contextMenu } from "../../../walk/rows-community.ts";
 import {
+  ALICE_READD_DELIVERED,
   BOB_FRIEND_CODE,
+  BOB_READD_DELIVERED,
   batonTimeout,
   isAlice,
   peer,
@@ -106,6 +108,14 @@ describe("cross-device friend removal", () => {
       const delivered = await receipt(BOB_FIRST, "Delivered", { allowRead: true, sent });
       detail = `first message ${delivered}; saw ${peer}'s reply (${await seeChat("readd-dm-reply", ALICE_REPLY)})`;
     }
+    // Neither side stops until the peer's own message is Delivered too: our
+    // acknowledgement of it is coalesced for 2–10 s, and a stop before it
+    // went would lose it (defect 121). Each side publishes once its own
+    // message is Delivered and waits for the peer's word.
+    const [mine, theirs] = isAlice ? [ALICE_READD_DELIVERED, BOB_READD_DELIVERED] : [BOB_READD_DELIVERED, ALICE_READD_DELIVERED];
+    publishBaton(mine, "delivered");
+    await waitForBaton(theirs);
+    detail += `; ${peer} confirmed their message Delivered`;
     // One conversation with the peer, whatever history the Host keeps
     // across a removal (no policy is decided; the text records it).
     const chats = (await browser.getWindowHandles()).filter(isPeerChat);
