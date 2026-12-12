@@ -205,12 +205,12 @@ pub fn place(manifest: &mut SkinManifest, package: &Package<'_>) -> Result<Made,
             let field = format!("windows.{window}.tree");
             crate::skin_tree::validate::check_controls(&field, &tree.root)?;
             crate::skin_tree::validate::check_status_controls(&field, tree)?;
+            crate::skin_tree::view_settle::check(&field, &tree.root)?;
         }
         for (name, popup) in &layout.popups {
-            crate::skin_tree::validate::check_controls(
-                &format!("windows.{window}.popups.{name}.tree"),
-                &popup.tree.root,
-            )?;
+            let field = format!("windows.{window}.popups.{name}.tree");
+            crate::skin_tree::validate::check_controls(&field, &popup.tree.root)?;
+            crate::skin_tree::view_settle::check(&field, &popup.tree.root)?;
         }
     }
     imported.extend(measured.made());

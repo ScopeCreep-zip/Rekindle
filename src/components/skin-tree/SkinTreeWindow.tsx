@@ -10,7 +10,6 @@ import {
   onCleanup,
   Show,
   Switch,
-  untrack,
   useContext,
 } from "solid-js";
 import { createStore, produce } from "solid-js/store";
@@ -19,7 +18,6 @@ import { handleOpenDocs, openSettingsTab } from "../../actions/app_menu.actions"
 import { dispatchSkinAction, registerShellRunner } from "../../actions/skin.actions";
 import { skinLayoutMode, skinLayoutWidth } from "../../hooks/skin_layout";
 import { shownSkin } from "../../hooks/useSkin";
-import type { SkinSignalSet } from "../../ipc/commands/dto_skin_run";
 import type {
   EngineMenu,
   MenuEntry,
@@ -59,15 +57,15 @@ import ReflowLayout from "./ReflowLayout";
 import { flowOf, reflowVars } from "./reflow";
 import {
   applyTreeOp,
-  fired,
   pageView,
   type StateCause,
   signalFlags,
   type TreeState,
 } from "./signalEffects";
 import { useSlotRegister } from "./slots";
+import { useStateTriggers } from "./state_triggers";
 import { buttonName, hostMenuName, LabelsAbove, TreeCtx, useTree } from "./tree_context";
-import { initialFire, keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
+import { keepPlace, placeKey, recordUi, restorePlace, restoreUi } from "./tree_memory";
 import type { TreePieces } from "./tree_pieces";
 
 /** One node, as the served role draws it and its triggers drive it
@@ -481,18 +479,13 @@ const SkinTreeWindow: Component<{
     if (!actionRefusal(action) && !treeOp(node, action)) void dispatchSkinAction(node, action);
   };
 
-  // The pack's state triggers, run on their events (a signal turning on,
-  // a view being shown), in document order.
-  let before: { set: SkinSignalSet | null; view: ViewKey } | null = null;
-  createEffect(() => {
-    const now = { set: skinSignals(), view: state.view };
-    if (!now.set) return;
-    untrack(() => {
-      // A resumed root's first fire keeps its place (tree_memory initialFire).
-      const run = initialFire(fired(root(), before, now), start.resumed && !before);
-      for (const f of run) treeOp(f.node, f.run, f.cause);
-      before = { set: now.set, view: state.view };
-    });
+  // The pack's state triggers, run on their events (state_triggers.ts).
+  useStateTriggers({
+    root,
+    view: () => state.view,
+    resumed: start.resumed,
+    apply: (f) => treeOp(f.node, f.run, f.cause),
+    window: props.shell.window,
   });
 
   // The operations the Host hands back that act on this tree.

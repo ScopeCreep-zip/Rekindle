@@ -56,6 +56,7 @@ pub mod text_top;
 pub mod titles;
 pub(crate) mod triggers;
 pub mod validate;
+pub(crate) mod view_settle;
 pub(crate) mod view_title;
 pub mod wired;
 

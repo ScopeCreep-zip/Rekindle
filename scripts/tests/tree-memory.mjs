@@ -21,7 +21,9 @@ registerHooks({
 const { initialFire, keepPlace, keptPlace, placeKey, restoredTreeState } = await import(
   module.href
 );
-const { applyTreeOp, initialTreeState } = await import(new URL("./signalEffects.ts", module).href);
+const { applyTreeOp, initialTreeState, runTriggers } = await import(
+  new URL("./signalEffects.ts", module).href
+);
 
 const view = (id, key) => ({ id, role: { kind: "view", key }, triggers: [] });
 // Alloy's TabbedControl (control group 1): Friends, Servers, Files, Communities.
@@ -228,4 +230,102 @@ test("a pack switch while a non-default view shows starts the new pack from its 
     { view: remounted.view, pages: remounted.pages },
     { view: "servers", pages: { 1: 1 } }
   );
+});
+
+// Defect 130: a trigger batch that moved the view recorded the new view as
+// already seen, so the pack's own Show triggers for it never ran, and the
+// old tab's selected art stood over the new page (Communities selected
+// over Friends after a skin switch, Mac and Linux reflow-fit). A pack whose
+// tabs draw their selected art on Show(view), and whose trigger on a signal
+// already true at mount pages to Communities.
+const show = (view, state) => ({ on: { kind: "show", arg: view }, run: { kind: "setState", arg: state } });
+const tabbed = [
+  {
+    id: "FriendsTab",
+    role: { kind: "button" },
+    triggers: [show("friends", "down"), show("communities", "normal")],
+  },
+  {
+    id: "CommunitiesTab",
+    role: { kind: "button" },
+    triggers: [show("communities", "down"), show("friends", "normal")],
+  },
+  {
+    id: "Pager",
+    role: { kind: "decor" },
+    triggers: [{ on: { kind: "activate" }, run: { kind: "showView", arg: "communities" } }],
+  },
+  ...alloy,
+];
+const signals = {
+  focused: true,
+  can: [],
+  cannot: [],
+  userTyping: false,
+  voiceRinging: false,
+  talking: false,
+  disconnected: false,
+  newNotification: false,
+  disabledReasons: {},
+};
+const selected = (state) =>
+  ["FriendsTab", "CommunitiesTab"].filter((id) => state.nodes[id]?.state === "down");
+const replay = (state, before, first) =>
+  runTriggers(
+    tabbed,
+    before,
+    signals,
+    () => state.view,
+    (f) => applyTreeOp(state, f.node, f.run, tabbed, f.cause),
+    first
+  );
+
+test("a trigger batch that shows another view runs that view's own Show triggers", () => {
+  const state = initialTreeState();
+  const before = replay(state, null);
+  assert.equal(state.view, "communities");
+  assert.deepEqual(selected(state), ["CommunitiesTab"]);
+  assert.equal(before.view, "communities");
+  // A press back to Friends: the art follows the page again.
+  applyTreeOp(state, "FriendsTab", { kind: "showView", arg: "friends" }, tabbed);
+  replay(state, before);
+  assert.equal(state.view, "friends");
+  assert.deepEqual(selected(state), ["FriendsTab"]);
+});
+
+test("a resumed root keeps its view and draws that view's tab selected", () => {
+  // Restored on Friends: its first pass skips the pager (initialFire), and
+  // the art is the restored view's, before and after a re-press.
+  const state = restoredTreeState({ nodes: {}, view: "friends", pages: { 1: 0 } }, tabbed);
+  const before = replay(state, null, (f) => initialFire(f, true));
+  assert.equal(state.view, "friends");
+  assert.deepEqual(selected(state), ["FriendsTab"]);
+  applyTreeOp(state, "CommunitiesTab", { kind: "showView", arg: "communities" }, tabbed);
+  replay(state, before);
+  assert.deepEqual([state.view, selected(state)], ["communities", ["CommunitiesTab"]]);
+});
+
+test("a pack whose Show triggers cycle stops at the pass limit and says so", () => {
+  const cycling = [
+    {
+      id: "Pager",
+      role: { kind: "decor" },
+      triggers: [
+        { on: { kind: "show", arg: "friends" }, run: { kind: "showView", arg: "communities" } },
+        { on: { kind: "show", arg: "communities" }, run: { kind: "showView", arg: "friends" } },
+      ],
+    },
+    ...alloy,
+  ];
+  const state = initialTreeState();
+  const ran = runTriggers(
+    cycling,
+    null,
+    signals,
+    () => state.view,
+    (f) => applyTreeOp(state, f.node, f.run, cycling, f.cause)
+  );
+  assert.equal(ran.settled, false);
+  const settled = replay(initialTreeState(), null);
+  assert.equal(settled.settled, true);
 });
