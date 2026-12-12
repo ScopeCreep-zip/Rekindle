@@ -42,7 +42,6 @@ pub(crate) struct ReadWake {
 }
 
 /// Which of two things a task waited on came first.
-#[cfg(not(target_os = "linux"))]
 pub(crate) enum Ready {
     /// The wake was raised (and is lowered again).
     Raised,
@@ -121,7 +120,6 @@ impl ReadWake {
 
     /// Wait until the wake is raised or `other` is readable, whichever is
     /// first; a raised wake is lowered.
-    #[cfg(not(target_os = "linux"))]
     pub fn wait_or(&self, other: BorrowedFd<'_>) -> Ready {
         if self.poll(Some(other.as_raw_fd()), -1) {
             self.clear();

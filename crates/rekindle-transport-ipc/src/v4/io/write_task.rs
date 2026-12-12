@@ -1,5 +1,6 @@
-//! Blocking write task — dedicated OS thread, coalescing frame writer for
-//! every Unix target without io_uring.
+//! Blocking write task — dedicated OS thread, coalescing frame writer. It
+//! runs on every Unix target without io_uring, and on Linux wherever the
+//! kernel refuses a ring (`io::backend`).
 //!
 //! What is written next, in what order, and which channel's end ends the
 //! task are `lane_channels::LaneReceivers::next`'s to say, as they are for
@@ -25,6 +26,9 @@ use crate::v4::io::lane_channels::{LaneReceivers, Next, Sealed};
 use crate::v4::io::progress::IoProgress;
 use crate::v4::wire::outbound::Charge;
 
+/// Write what the lanes hand over until the Control lane ends or a write
+/// fails. Runs on its own OS thread, and holds the socket until it exits:
+/// what the task is given is its own, and ends with its body.
 pub(crate) fn run(
     stream: Arc<UnixStream>,
     mut lanes: LaneReceivers,
@@ -32,7 +36,7 @@ pub(crate) fn run(
     progress: IoProgress,
     error_tx: tokio::sync::mpsc::Sender<WriteError>,
 ) {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let io = Io { stream: &stream, counters: &counters, progress: &progress };
         if let Err(error) = run_inner(&io, &mut lanes) {
             crate::v4::io::report_write_error(&error_tx, error);
@@ -130,6 +134,8 @@ fn write_bulk(io: &Io<'_>, frame: WireBuf) -> std::io::Result<()> {
     }
     io.progress.buffer_written();
     io.counters.record_sent(1, frame.len() as u64);
+    // Written whole: the buffer goes back to its pool.
+    drop(frame);
     Ok(())
 }
 

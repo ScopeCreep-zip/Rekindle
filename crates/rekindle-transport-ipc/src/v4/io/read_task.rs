@@ -1,5 +1,6 @@
-//! The inbound path every read task shares, and the blocking read task of
-//! the Unix targets without io_uring.
+//! The inbound path every read task shares, and the blocking read task.
+//! The blocking task runs on every Unix target without io_uring, and on
+//! Linux wherever the kernel refuses a ring (`io::backend`).
 //!
 //! A read task reads one packet at a time (32-byte envelope, then the body
 //! its envelope names) and hands each to [`InboundPath`]: envelope
@@ -597,10 +598,10 @@ impl InboundPath {
 // ── The blocking read task ──────────────────────────────────────
 
 /// Read packets from `stream` until end of stream, a refused packet or
-/// [`ReadHalt::halt`]. Runs on its own OS thread.
-#[cfg(not(target_os = "linux"))]
+/// [`ReadHalt::halt`]. Runs on its own OS thread, and holds the socket
+/// until it exits.
 pub(crate) fn run(stream: Arc<UnixStream>, path: InboundPath, halt: ReadHalt) {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let mut path = path;
         let end = run_inner(&stream, &mut path, &halt);
         path.finish(end);
@@ -610,7 +611,6 @@ pub(crate) fn run(stream: Arc<UnixStream>, path: InboundPath, halt: ReadHalt) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
 fn run_inner(stream: &UnixStream, path: &mut InboundPath, halt: &ReadHalt) -> ReadEnd {
     path.started();
     let reader = Reader { stream };
@@ -638,12 +638,10 @@ fn run_inner(stream: &UnixStream, path: &mut InboundPath, halt: &ReadHalt) -> Re
 }
 
 /// Exact reads that keep held frames moving.
-#[cfg(not(target_os = "linux"))]
 struct Reader<'a> {
     stream: &'a UnixStream,
 }
 
-#[cfg(not(target_os = "linux"))]
 impl Reader<'_> {
     /// Before a read, while frames are held for a full lane: wait for the
     /// socket and the wake together. A lane taking a frame raises the
@@ -675,7 +673,7 @@ impl Reader<'_> {
                     path.received(read);
                 }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) => return Err(failed(error)),
+                Err(error) => return Err(failed(&error)),
             }
         }
         Ok(())
@@ -707,7 +705,7 @@ impl Reader<'_> {
                 Err(_) => {
                     let error = std::io::Error::last_os_error();
                     if error.kind() != std::io::ErrorKind::Interrupted {
-                        return Err(failed(error));
+                        return Err(failed(&error));
                     }
                 }
             }
@@ -716,9 +714,8 @@ impl Reader<'_> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn failed(error: std::io::Error) -> ReadEnd {
-    ReadEnd::Outcome(SessionOutcome::read_failed(&error))
+fn failed(error: &std::io::Error) -> ReadEnd {
+    ReadEnd::Outcome(SessionOutcome::read_failed(error))
 }
 
 #[cfg(test)]

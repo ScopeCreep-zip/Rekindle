@@ -104,17 +104,19 @@ fn detect_kernel() -> String {
     "unknown".to_owned()
 }
 
+/// The I/O the process's connections run on (`v4::io::backend`), with the
+/// kernel's release on Linux.
 fn detect_runtime_detail() -> String {
+    let backend = crate::v4::io::backend::backend();
     #[cfg(target_os = "linux")]
     {
-        // Check io_uring support level from kernel version
         if let Ok(ver) = std::fs::read_to_string("/proc/version") {
             if let Some(kver) = ver.split_whitespace().nth(2) {
-                return format!("io_uring kernel={kver}");
+                return format!("{backend} kernel={kver}");
             }
         }
     }
-    "unknown".to_owned()
+    backend.to_string()
 }
 
 #[cfg(test)]

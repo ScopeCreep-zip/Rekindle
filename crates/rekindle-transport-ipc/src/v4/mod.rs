@@ -43,8 +43,8 @@
 //! # Per-Connection Task Architecture
 //!
 //! Each connection spawns 7 tasks:
-//! 1. **Read task** (std::thread, io_uring) — EMAC verify, replay filter, per-lane demux
-//! 2. **Write task** (std::thread, io_uring) — priority-ordered lane drain, writev coalescing
+//! 1. **Read task** (std::thread, io_uring or blocking reads, `io::backend`) — EMAC verify, replay filter, per-lane demux
+//! 2. **Write task** (std::thread, io_uring or blocking writes, `io::backend`) — priority-ordered lane drain, coalescing
 //! 3. **Control lane** (tokio task) — Channel + Datagram dispatch, heartbeat, lifecycle
 //! 4. **Data lane** (tokio task) — Stream dispatch, bulk decrypt, transfer credit
 //! 5. **Audit lane** (tokio task) — Audit dispatch: checkpoints, gaps, replays
@@ -100,9 +100,17 @@ pub mod client;
 /// answer, a notification, a subscription and an event, a transfer each
 /// way, a key rotation (`tests/v4/socket_e2e/lifecycle.rs`, which also
 /// runs that session confined to exactly these and its own process's
-/// exit). A call the transport's dependencies make under conditions that
-/// session did not meet is not among them: the allocator's (`brk`,
-/// `mremap`), a clock read that does not go through the vDSO.
+/// exit, on io_uring and, with the io_uring calls refused, on blocking
+/// reads and writes). A call the transport's dependencies make under
+/// conditions that session did not meet is not among them: the
+/// allocator's (`brk`, `mremap`), a clock read that does not go through
+/// the vDSO.
+///
+/// A host that refuses io_uring with its own filter answers
+/// `io_uring_setup` with `ENOSYS` or `EPERM`, as podman's and Docker's
+/// default profiles do: the session then runs on blocking reads and
+/// writes (`io::backend`). A filter that traps or kills on it ends the
+/// process at the transport's probe.
 #[cfg(target_os = "linux")]
 pub mod syscalls {
     /// What either end of a session calls.
@@ -113,10 +121,12 @@ pub mod syscalls {
         // their placement, their waits and their end.
         "clone3", "set_robust_list", "rseq", "sigaltstack", "rt_sigprocmask", "prctl", "gettid",
         "sched_getaffinity", "sched_setaffinity", "sched_yield", "futex", "restart_syscall", "exit",
-        // I/O: io_uring for the session's socket, the runtime's poller
-        // for the handshake and the timers.
+        // I/O: io_uring for the session's socket where the kernel admits a
+        // ring, and its probe everywhere (`io::backend`); blocking reads,
+        // writes and vectored writes where it refuses one; the runtime's
+        // poller for the handshake and the timers.
         "io_uring_setup", "io_uring_register", "io_uring_enter", "epoll_ctl", "epoll_wait", "poll", "pipe2",
-        "read", "write", "close", "fcntl",
+        "read", "write", "writev", "close", "fcntl",
         // The socket and the sidechannel: the handshake, the peer's
         // credentials, descriptors passed, the end.
         "socket", "sendto", "recvfrom", "sendmsg", "recvmsg", "socketpair", "getsockopt", "setsockopt", "shutdown",

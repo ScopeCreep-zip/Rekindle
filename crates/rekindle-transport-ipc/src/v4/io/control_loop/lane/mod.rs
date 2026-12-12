@@ -3,7 +3,7 @@
 //! # Architecture
 //!
 //! ```text
-//! read task (io_uring, std::thread)
+//! read task (std::thread, io_uring or blocking reads, io::backend)
 //!   ├─► control::run  — Channel (0x01) + Datagram (0x03), heartbeat, lifecycle
 //!   ├─► data::run     — Stream (0x02), bulk decrypt, transfer credit
 //!   ├─► audit::run    — Audit (0x04)
@@ -53,8 +53,8 @@
 //!   AtomicU64 (SharedAuditLinks).
 //!
 //! IO bottleneck: `u->iolock` in `unix_stream_read_generic` serializes
-//! all reads on one socket. The io_uring read task (single OS thread)
-//! is the throughput ceiling. Lane sharding eliminates the PROCESSING
+//! all reads on one socket. The read task (single OS thread, on either
+//! backend) is the throughput ceiling. Lane sharding eliminates the PROCESSING
 //! bottleneck (per-frame handler dispatch), not the IO bottleneck.
 //! Estimated read task throughput: ~50K small frames/sec (256-byte
 //! datagrams, i7-10875H, kernel 6.18, sk_sndbuf=256KiB).

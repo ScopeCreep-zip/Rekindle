@@ -444,9 +444,10 @@ pub fn prepare_connection(
     }
 }
 
-/// Spawn the connection's read and write tasks, each on its own OS thread:
-/// io_uring on Linux, blocking reads and writes on every other Unix. Each
-/// thread holds the socket until it exits.
+/// Spawn the connection's read and write tasks, each on its own OS thread,
+/// on the I/O the process runs on (`io::backend`): io_uring where the
+/// kernel admits a ring, blocking reads and writes otherwise. Each thread
+/// holds the socket until it exits.
 fn spawn_io(
     stream: &Arc<std::os::unix::net::UnixStream>,
     thread_name_prefix: &str,
@@ -458,34 +459,45 @@ fn spawn_io(
     progress: IoProgress,
     write_error_tx: mpsc::Sender<WriteError>,
 ) -> (std::thread::JoinHandle<()>, std::thread::JoinHandle<()>) {
+    use crate::v4::io::backend::{backend, IoBackend};
+
+    type Task = Box<dyn FnOnce() + Send + 'static>;
     let write_stream = Arc::clone(stream);
     let read_stream = Arc::clone(stream);
 
-    #[cfg(target_os = "linux")]
-    let (write, read) = {
-        use std::os::unix::io::AsRawFd;
-        let fd = stream.as_raw_fd();
-        (
-            move || {
-                crate::v4::io::uring_write_task::run(fd, lanes, counters, progress, write_error_tx);
-                drop(write_stream);
-            },
-            move || {
-                crate::v4::io::uring_read_task::run(fd, inbound, read_halt);
-                drop(read_stream);
-            },
-        )
-    };
-
-    #[cfg(not(target_os = "linux"))]
-    let (write, read) = {
-        // Both tasks block on the socket: a full kernel buffer blocks a
-        // write, and an empty one a read, instead of failing them.
-        stream.set_nonblocking(false).expect("connection socket set to blocking mode");
-        (
-            move || crate::v4::io::write_task::run(write_stream, lanes, counters, progress, write_error_tx),
-            move || crate::v4::io::read_task::run(read_stream, inbound, read_halt),
-        )
+    let (write, read): (Task, Task) = match backend() {
+        #[cfg(target_os = "linux")]
+        IoBackend::Ring => {
+            use std::os::unix::io::AsRawFd;
+            let fd = stream.as_raw_fd();
+            (
+                Box::new(move || {
+                    crate::v4::io::uring_write_task::run(fd, lanes, counters, progress, write_error_tx);
+                    drop(write_stream);
+                }),
+                Box::new(move || {
+                    crate::v4::io::uring_read_task::run(fd, inbound, read_halt);
+                    drop(read_stream);
+                }),
+            )
+        }
+        IoBackend::Blocking(_) => {
+            // Both tasks block on the socket: a full kernel buffer blocks a
+            // write, and an empty one a read, instead of failing them. The
+            // mode is read and, when it is not blocking, written with
+            // fcntl, which the transport states (`v4::syscalls`), as
+            // systemd's `fd_nonblock` and mio do; std's `set_nonblocking`
+            // writes it with an ioctl on Linux, which it does not state.
+            use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+            let flags = fcntl_getfl(&**stream).expect("connection socket's flags are read");
+            if flags.contains(OFlags::NONBLOCK) {
+                fcntl_setfl(&**stream, flags.difference(OFlags::NONBLOCK)).expect("connection socket set to blocking mode");
+            }
+            (
+                Box::new(move || crate::v4::io::write_task::run(write_stream, lanes, counters, progress, write_error_tx)),
+                Box::new(move || crate::v4::io::read_task::run(read_stream, inbound, read_halt)),
+            )
+        }
     };
 
     let write_handle = std::thread::Builder::new()

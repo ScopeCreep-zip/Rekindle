@@ -1,8 +1,11 @@
 //! Connection I/O: one read task and one write task per connection, each
-//! on its own OS thread — io_uring on Linux (`uring_read_task`,
-//! `uring_write_task`), blocking reads and writes on every other Unix
-//! (`read_task::run`, `write_task`) — and the per-lane tasks they feed.
+//! on its own OS thread, and the per-lane tasks they feed. The tasks run
+//! on io_uring (`uring_read_task`, `uring_write_task`) where the kernel
+//! admits a ring, and on blocking reads and writes (`read_task::run`,
+//! `write_task`) on every other Unix and wherever the kernel refuses one
+//! (`backend`).
 
+pub mod backend;
 pub mod lane_channels;
 pub mod encode;
 pub mod decode;
@@ -17,7 +20,6 @@ pub mod connection;
 pub mod uring_write_task;
 #[cfg(target_os = "linux")]
 pub mod uring_read_task;
-#[cfg(not(target_os = "linux"))]
 pub mod write_task;
 
 /// The io_uring of one connection I/O task (`task`, for its messages), with
@@ -45,12 +47,12 @@ pub mod write_task;
 /// neither. Deferred task running delivers completions only when the task
 /// waits for them, which both I/O tasks do on every pass.
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the ring cannot be set up, the kernel lacks
-/// `IORING_FEAT_SUBMIT_STABLE` (before 5.4), `fd` cannot be registered,
-/// the ring cannot be restricted, or it cannot be enabled: the connection
-/// cannot run, and never runs on an unrestricted ring.
+/// The step that failed, named with the task: the ring is not created,
+/// the kernel lacks `IORING_FEAT_SUBMIT_STABLE` (before 5.4), `fd` is not
+/// registered, the ring is not restricted, or it is not enabled. The
+/// connection then ends, and never runs on an unrestricted ring.
 #[cfg(target_os = "linux")]
 pub(crate) fn connection_ring(
     task: &str,
@@ -58,7 +60,11 @@ pub(crate) fn connection_ring(
     entries: u32,
     cq_entries: u32,
     max_workers: Option<[u32; 2]>,
-) -> io_uring::IoUring {
+) -> std::io::Result<io_uring::IoUring> {
+    let failed = |step: &'static str| {
+        let task = task.to_owned();
+        move |error: std::io::Error| std::io::Error::new(error.kind(), format!("io_uring {step} failed for the {task}: {error}"))
+    };
     let base = || {
         let mut builder = io_uring::IoUring::<io_uring::squeue::Entry, io_uring::cqueue::Entry>::builder();
         builder
@@ -77,14 +83,14 @@ pub(crate) fn connection_ring(
         .build(entries)
         .or_else(|_| base().setup_defer_taskrun().build(entries))
         .or_else(|_| base().build(entries))
-        .unwrap_or_else(|error| panic!("io_uring setup failed for the {task}: {error}"));
-    assert!(
-        ring.params().is_feature_submit_stable(),
-        "io_uring: IORING_FEAT_SUBMIT_STABLE required (kernel >= 5.4)"
-    );
-    ring.submitter()
-        .register_files(&[fd])
-        .unwrap_or_else(|error| panic!("io_uring register_files failed for the {task}: {error}"));
+        .map_err(failed("setup"))?;
+    if !ring.params().is_feature_submit_stable() {
+        return Err(failed("setup")(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "the kernel lacks IORING_FEAT_SUBMIT_STABLE (Linux 5.4)",
+        )));
+    }
+    ring.submitter().register_files(&[fd]).map_err(failed("register_files"))?;
     if let Some(mut bounds) = max_workers {
         if let Err(error) = ring.submitter().register_iowq_max_workers(&mut bounds) {
             tracing::warn!(task, %error, "io_uring worker bounds not set — the kernel's defaults apply");
@@ -93,11 +99,9 @@ pub(crate) fn connection_ring(
     if let Err(error) = ring.register_ring_fd() {
         tracing::warn!(task, %error, "io_uring ring fd registration failed — fd table lookup not eliminated");
     }
-    restrict(&ring, task);
-    ring.submitter()
-        .register_enable_rings()
-        .unwrap_or_else(|error| panic!("io_uring enable failed for the {task}: {error}"));
-    ring
+    restrict(&ring, task).map_err(failed("restriction"))?;
+    ring.submitter().register_enable_rings().map_err(failed("enable"))?;
+    Ok(ring)
 }
 
 /// Restrict the disabled `ring` to what the transport states it submits
@@ -105,12 +109,12 @@ pub(crate) fn connection_ring(
 /// kernel already holds a restriction for it: one its creating task holds
 /// (`EBUSY`, the kernel's copy of the task's restriction).
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the kernel refuses the restriction otherwise: the ring is not
-/// enabled unrestricted.
+/// The kernel refuses the restriction otherwise. The caller does not
+/// enable the ring.
 #[cfg(target_os = "linux")]
-fn restrict(ring: &io_uring::IoUring, task: &str) {
+fn restrict(ring: &io_uring::IoUring, task: &str) -> std::io::Result<()> {
     use crate::v4::syscalls::io_uring::{FLAGS, OPERATIONS, REGISTRATIONS};
     use io_uring::register::Restriction;
 
@@ -123,11 +127,12 @@ fn restrict(ring: &io_uring::IoUring, task: &str) {
         .chain(std::iter::once(Restriction::sqe_flags_allowed(FLAGS.bits())))
         .collect();
     match ring.submitter().register_restrictions(&mut restrictions) {
-        Ok(()) => {}
+        Ok(()) => Ok(()),
         Err(error) if error.raw_os_error() == Some(libc::EBUSY) => {
             tracing::debug!(task, "io_uring ring restricted by its task's restriction");
+            Ok(())
         }
-        Err(error) => panic!("io_uring restriction refused for the {task}: {error}"),
+        Err(error) => Err(error),
     }
 }
 
@@ -267,7 +272,7 @@ mod ring_tests {
     /// A connection's ring over one end of a socket pair, and both ends.
     fn connected() -> (io_uring::IoUring, UnixStream, UnixStream) {
         let (ours, peer) = UnixStream::pair().expect("a socket pair");
-        let ring = super::connection_ring("test ring", ours.as_raw_fd(), 4, 8, Some([0, 2]));
+        let ring = super::connection_ring("test ring", ours.as_raw_fd(), 4, 8, Some([0, 2])).expect("the test ring is set up");
         (ring, ours, peer)
     }
 

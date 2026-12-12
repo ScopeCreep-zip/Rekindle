@@ -3,7 +3,7 @@
 //! Each connection spawns 4 lane tasks + 1 audit merge task:
 //!
 //! ```text
-//! read task (io_uring)
+//! read task (io_uring or blocking reads, io::backend)
 //!   ├─► lane::control::run  — Channel + Datagram, heartbeat, lifecycle
 //!   ├─► lane::data::run     — Stream, bulk decrypt, transfer credit
 //!   ├─► lane::audit::run    — Audit

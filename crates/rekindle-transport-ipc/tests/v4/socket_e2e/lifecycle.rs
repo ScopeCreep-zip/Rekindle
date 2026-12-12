@@ -325,14 +325,37 @@ fn under_the_stated_calls() {
         // way out is no part of what is stated.
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         "confined" => {
-            confined::to_the_stated_calls();
+            confined::to_the_stated_calls(None);
             runtime.block_on(a_whole_session(dir.path()));
+            confined::exit(0);
+        }
+        // The session, with the stated calls allowed but the io_uring calls
+        // answered with the errno a container runtime's default profile
+        // gives: podman's ENOSYS, Docker's EPERM. It runs on blocking reads
+        // and writes, and the transport says why.
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        "refused-enosys" | "refused-eperm" => {
+            use rekindle_transport_ipc::v4::io::backend::{backend, Blocked, IoBackend, RingRefusal};
+            let errno = if mode == "refused-enosys" { libc::ENOSYS } else { libc::EPERM };
+            confined::to_the_stated_calls(Some(errno));
+            runtime.block_on(a_whole_session(dir.path()));
+            let expected = IoBackend::Blocking(Blocked::Refused(
+                RingRefusal::of_errno(errno).expect("ENOSYS and EPERM each refuse a ring"),
+            ));
+            let decided = backend();
+            if decided != expected {
+                let _ = std::io::Write::write_fmt(
+                    &mut std::io::stderr(),
+                    format_args!("the session ran on {decided}; the refusal decides {expected}\n"),
+                );
+                confined::exit(confined::MISDECIDED);
+            }
             confined::exit(0);
         }
         // The filter is a filter: a call nobody stated ends the process.
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         "confined-unstated" => {
-            confined::to_the_stated_calls();
+            confined::to_the_stated_calls(None);
             // SAFETY: getppid takes no argument and touches no memory.
             #[allow(unsafe_code)]
             unsafe {
@@ -617,6 +640,25 @@ fn the_stated_system_calls_carry_a_session_from_its_bind_to_its_goodbye() {
     assert!(status.success(), "the confined session ended {status}:\n{said}");
 }
 
+/// A session's whole life, both ends, in a process whose kernel refuses
+/// every io_uring ring, once as podman's default profile does (`ENOSYS`)
+/// and once as Docker's does (`EPERM`): the stated calls carry it on
+/// blocking reads and writes, and the transport reports the refusal it
+/// decided on.
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn a_session_whose_rings_the_kernel_refuses_runs_on_blocking_reads_and_writes() {
+    init_tracing();
+    if !confined::available() {
+        tracing::warn!("seccomp filters are not available here: nothing is shown");
+        return;
+    }
+    for mode in ["refused-enosys", "refused-eperm"] {
+        let (status, said) = run_again(mode, &[]);
+        assert!(status.success(), "{mode}: the session with its rings refused ended {status}:\n{said}");
+    }
+}
+
 /// The confinement is one: the same process is ended, naming the call, at
 /// one the transport does not state.
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -644,6 +686,13 @@ mod confined {
 
     /// The exit status of a process ended at a call not stated.
     pub const UNSTATED: i32 = 70;
+
+    /// The exit status of a process whose transport decided on another
+    /// backend than its kernel's refusal of io_uring calls for.
+    pub const MISDECIDED: i32 = 72;
+
+    /// The io_uring calls a refusing filter answers with an errno.
+    const IO_URING: &[&str] = &["io_uring_setup", "io_uring_register", "io_uring_enter"];
 
     /// What the confined process calls that is its own and not a
     /// session's: its exit.
@@ -710,6 +759,7 @@ mod confined {
             "pipe2" => libc::SYS_pipe2,
             "read" => libc::SYS_read,
             "write" => libc::SYS_write,
+            "writev" => libc::SYS_writev,
             "close" => libc::SYS_close,
             "fcntl" => libc::SYS_fcntl,
             "socket" => libc::SYS_socket,
@@ -751,8 +801,9 @@ mod confined {
     }
 
     /// The filter's program: the architecture checked, then the call's
-    /// number against each allowed, then the trap.
-    fn program(allowed: &[libc::c_long]) -> Vec<libc::sock_filter> {
+    /// number against each refused, each answered with its errno, then
+    /// against each allowed, then the trap.
+    fn program(refused: &[(libc::c_long, i32)], allowed: &[libc::c_long]) -> Vec<libc::sock_filter> {
         let code = |bits: u32| u16::try_from(bits).expect("an instruction's code is sixteen bits");
         let (load, if_equal, give) = (
             code(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS),
@@ -768,6 +819,13 @@ mod confined {
             does(give, libc::SECCOMP_RET_KILL_PROCESS),
             does(load, field(std::mem::offset_of!(libc::seccomp_data, nr))),
         ];
+        for &(number, errno) in refused {
+            // Equal: on to the errno. Otherwise: over it, to the next check.
+            let number = u32::try_from(number).expect("a system call's number");
+            let errno = u32::try_from(errno).expect("an errno is positive") & libc::SECCOMP_RET_DATA;
+            program.push(libc::sock_filter { code: if_equal, jt: 0, jf: 1, k: number });
+            program.push(does(give, libc::SECCOMP_RET_ERRNO | errno));
+        }
         for (checked, number) in allowed.iter().enumerate() {
             // Over the checks still to come and the trap, to the allow.
             let to_allow = u8::try_from(allowed.len() - checked).expect("a jump reaches 255 instructions");
@@ -814,10 +872,14 @@ mod confined {
     }
 
     /// Confine every thread of this process to the stated calls and
-    /// [`HOST`], for good.
-    pub fn to_the_stated_calls() {
+    /// [`HOST`], for good; with `refusing`, the io_uring calls answered
+    /// with that errno instead.
+    pub fn to_the_stated_calls(refusing: Option<i32>) {
+        let refused: Vec<(libc::c_long, i32)> = refusing
+            .map(|errno| IO_URING.iter().filter_map(|&name| number(name)).map(|call| (call, errno)).collect())
+            .unwrap_or_default();
         let allowed: Vec<libc::c_long> = syscalls::stated().chain(HOST.iter().copied()).filter_map(number).collect();
-        let mut program = program(&allowed);
+        let mut program = program(&refused, &allowed);
         let filter = libc::sock_fprog { len: u16::try_from(program.len()).expect("a filter's length"), filter: program.as_mut_ptr() };
         // SAFETY: the handler is installed before the filter, with calls
         // the filter need not allow; the filter is read by the kernel
