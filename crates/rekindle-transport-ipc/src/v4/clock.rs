@@ -75,6 +75,44 @@ pub fn now() -> Instant {
     Instant { ns: u64::try_from(origin().elapsed().as_nanos()).unwrap_or(u64::MAX) }
 }
 
+/// How much processor time this process had used at some point, every
+/// thread's together, in nanoseconds. Its absolute value means nothing;
+/// the [`Duration`] between two readings is the processor time the
+/// process used between them. Held beside the wall time that passed, it
+/// says whether the process spent that time running or waiting to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CpuTime {
+    ns: u64,
+}
+
+impl CpuTime {
+    /// The reading of `ns` nanoseconds.
+    #[must_use]
+    pub const fn from_nanos(ns: u64) -> Self {
+        Self { ns }
+    }
+
+    /// The processor time used since the reading `earlier`; zero when this
+    /// one is not after it.
+    #[must_use]
+    pub const fn saturating_duration_since(self, earlier: Self) -> Duration {
+        Duration::from_nanos(self.ns.saturating_sub(earlier.ns))
+    }
+}
+
+/// The processor time this process has used so far. The crate's one read
+/// of the process's CPU clock (`CLOCK_PROCESS_CPUTIME_ID`), which the vDSO
+/// does not answer: each call is a `clock_gettime(2)`
+/// (`v4::syscalls::SESSION`). Called where a connection's setup starts and
+/// ends, and nowhere on a frame's path.
+#[must_use]
+pub fn process_cpu_now() -> CpuTime {
+    let used = rustix::time::clock_gettime(rustix::time::ClockId::ProcessCPUTime);
+    let seconds = u64::try_from(used.tv_sec).unwrap_or(0);
+    let nanoseconds = u64::try_from(used.tv_nsec).unwrap_or(0);
+    CpuTime { ns: seconds.saturating_mul(1_000_000_000).saturating_add(nanoseconds) }
+}
+
 /// A point in calendar time, in nanoseconds since the Unix epoch: what a
 /// frame or a record carries for a reader on another machine. It is not
 /// monotonic and nothing is decided on the difference of two of them.
@@ -139,6 +177,23 @@ mod tests {
     fn the_clock_does_not_run_backwards() {
         let (first, second) = (now(), now());
         assert!(first <= second);
+    }
+
+    /// Work done between two readings is counted in the second, and a
+    /// reading is never before the one taken earlier.
+    #[test]
+    fn the_processor_time_used_grows_with_the_work_done() {
+        let before = process_cpu_now();
+        let mut hasher = blake3::Hasher::new();
+        let block = vec![0x5A_u8; 1 << 16];
+        for _ in 0..256 {
+            hasher.update(&block);
+        }
+        std::hint::black_box(hasher.finalize());
+        let after = process_cpu_now();
+        assert!(after.saturating_duration_since(before) > Duration::ZERO);
+        assert_eq!(before.saturating_duration_since(after), Duration::ZERO, "not after it");
+        assert_eq!(CpuTime::from_nanos(3_500).saturating_duration_since(CpuTime::from_nanos(1_250)), Duration::from_nanos(2_250));
     }
 
     #[test]

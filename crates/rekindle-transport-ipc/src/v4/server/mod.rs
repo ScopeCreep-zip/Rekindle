@@ -451,8 +451,8 @@ where
     let config = shared.config.clone();
 
     socket::apply_socket_options(&stream, Some(config.socket_buffer_bytes), Some(config.socket_buffer_bytes));
-    use crate::v4::clock::now;
-    let mut setup = crate::v4::io::setup::SetupClock::start("listener", now());
+    use crate::v4::clock::{now, process_cpu_now};
+    let mut setup = crate::v4::io::setup::SetupClock::start("listener", now(), process_cpu_now());
 
     let peers = PeerPair { local: local_creds, remote: peer_creds };
     let observed = Observed::new(Arc::clone(&shared.admission));
@@ -584,7 +584,7 @@ where
     // of this end's calls.
     let runtime = connection::spawn_lanes(prepared, Arc::new(Settling { calls, application: router }));
     setup.stage("lanes spawned", now());
-    setup.finish(conn_id);
+    setup.finish(conn_id, process_cpu_now());
 
     // The session's life: the capacity it holds is released after it.
     let superseded = tokio::select! {

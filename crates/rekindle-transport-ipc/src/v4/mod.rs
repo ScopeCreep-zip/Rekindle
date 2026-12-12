@@ -103,8 +103,8 @@ pub mod client;
 /// exit, on io_uring and, with the io_uring calls refused, on blocking
 /// reads and writes). A call the transport's dependencies make under
 /// conditions that session did not meet is not among them: the
-/// allocator's (`brk`, `mremap`), a clock read that does not go through
-/// the vDSO.
+/// allocator's (`brk`, `mremap`), a read of the monotonic or calendar
+/// clock on a machine whose clock source the vDSO does not answer.
 ///
 /// A host that refuses io_uring with its own filter answers
 /// `io_uring_setup` with `ENOSYS` or `EPERM`, as podman's and Docker's
@@ -133,6 +133,10 @@ pub mod syscalls {
         // Who this process is (the prologue), and randomness (keys,
         // nonces).
         "getpid", "getuid", "getrandom",
+        // The process's processor time, read at the start and the end of
+        // each connection's setup (`clock::process_cpu_now`): the vDSO
+        // does not answer that clock.
+        "clock_gettime",
         // Files read: the machine's processor topology, for the workers.
         "openat", "statx", "fstat", "newfstatat",
     ];

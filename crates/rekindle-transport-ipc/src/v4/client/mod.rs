@@ -310,8 +310,8 @@ impl IpcClient {
         config: SessionConfig,
         handshake_config: HandshakeConfig,
     ) -> Result<Self, ClientError> {
-        use crate::v4::clock::now;
-        let mut setup = crate::v4::io::setup::SetupClock::start("dialler", now());
+        use crate::v4::clock::{now, process_cpu_now};
+        let mut setup = crate::v4::io::setup::SetupClock::start("dialler", now(), process_cpu_now());
         let mut stream = tokio::net::UnixStream::connect(path).await
             .map_err(ClientError::Connect)?;
         setup.stage("connected", now());
@@ -411,7 +411,7 @@ impl IpcClient {
         // Phase 2: spawn lane tasks with the real router
         let runtime = connection::spawn_lanes(prepared, client_router);
         setup.stage("lanes spawned", now());
-        setup.finish(0);
+        setup.finish(0, process_cpu_now());
         let lane_cancel = runtime.lane_cancel.clone();
         let outcome = runtime.outcome.clone();
 

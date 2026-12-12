@@ -812,6 +812,7 @@ mod confined {
             "getpid" => libc::SYS_getpid,
             "getuid" => libc::SYS_getuid,
             "getrandom" => libc::SYS_getrandom,
+            "clock_gettime" => libc::SYS_clock_gettime,
             "openat" => libc::SYS_openat,
             "statx" => libc::SYS_statx,
             "fstat" => libc::SYS_fstat,

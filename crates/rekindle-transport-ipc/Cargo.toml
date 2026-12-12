@@ -38,7 +38,7 @@ dashmap     = "6"
 smallvec    = "1"
 zeroize     = { version = "1", features = ["zeroize_derive"] }
 blake3      = { version = "1", features = ["rayon"] }
-rustix      = { version = "1", features = ["net", "fs", "process", "thread"] }
+rustix      = { version = "1", features = ["net", "fs", "process", "thread", "time"] }
 hex         = "0.4"
 uuid        = { version = "1", features = ["v7", "serde"] }
 tracing     = { workspace = true }
