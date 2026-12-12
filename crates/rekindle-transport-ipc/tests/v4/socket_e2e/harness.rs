@@ -149,6 +149,28 @@ pub async fn reached(router: &MockRouter, phase: ConnectionPhase) -> bool {
     settles(|| router.state_changes.lock().iter().any(|change| change.new_phase == phase)).await
 }
 
+/// How the one session of the server's router ended. Waits, within
+/// [`TEST_TIMEOUT`], for the router to be told a terminal phase: that is
+/// the last thing a router is told of a session, after its end
+/// (`FrameRouter::on_session_ended`), so the end and every phase of the
+/// session are recorded when this returns. A wait on the end alone returns
+/// between the two, before the terminal phase is recorded.
+///
+/// # Panics
+///
+/// When no terminal phase comes within the deadline, or the router was
+/// told the end of another number of sessions than one.
+#[allow(dead_code)]
+pub async fn ended(router: &MockRouter) -> rekindle_transport_ipc::v4::io::read_task::SessionOutcome {
+    eventually("the router is told its session's terminal phase", || {
+        router.state_changes.lock().iter().any(|change| matches!(change.new_phase, ConnectionPhase::Closed | ConnectionPhase::Dead))
+    })
+    .await;
+    let ends = router.session_ends.lock();
+    assert_eq!(ends.len(), 1, "one session ended: {ends:?}");
+    ends[0].1.clone()
+}
+
 /// Whether `client`'s delivery ends within [`TEST_TIMEOUT`]: what the
 /// session delivered before it ended is taken first, then the end.
 #[allow(dead_code)]

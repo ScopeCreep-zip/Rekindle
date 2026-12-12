@@ -77,15 +77,9 @@ async fn a_peer_that_answers_a_request_never_sent_has_its_session_ended() {
     let never_sent = std::num::NonZeroU64::new(1).expect("one is not zero");
     peer.send(OutboundFrame::reply(never_sent, 0, b"unasked")).await;
 
-    eventually("the listener ends the session", || !server.router.session_ends.lock().is_empty()).await;
-    {
-        let ends = server.router.session_ends.lock();
-        assert!(
-            matches!(&ends[0].1, SessionOutcome::HandlerFatal { code: FailureCode::DeliveryUnknown, .. }),
-            "{:?}",
-            ends[0].1
-        );
-    }
+    let outcome = ended(&server.router).await;
+    assert!(matches!(outcome, SessionOutcome::HandlerFatal { code: FailureCode::DeliveryUnknown, .. }), "{outcome:?}");
+    assert_eq!(phases(&server.router).last(), Some(&rekindle_transport_ipc::v4::router::ConnectionPhase::Dead));
     assert!(server.router.replies.lock().is_empty(), "the application is not given an answer to what it never asked");
     drop(peer);
 }

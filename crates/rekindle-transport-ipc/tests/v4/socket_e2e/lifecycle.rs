@@ -89,11 +89,8 @@ async fn the_end_that_says_goodbye_first_closes_by_the_exchange_and_sends_nothin
     peer.send(OutboundFrame::goodbye_ack()).await;
     peer.send(OutboundFrame::goodbye(FailureCode::NoError, drain)).await;
 
-    eventually("the listener's session ends", || !server.router.session_ends.lock().is_empty()).await;
-    {
-        let ends = server.router.session_ends.lock();
-        assert!(matches!(&ends[0].1, SessionOutcome::Closed { peer_initiated: true }), "{:?}", ends[0].1);
-    }
+    let outcome = ended(&server.router).await;
+    assert!(matches!(outcome, SessionOutcome::Closed { peer_initiated: true }), "{outcome:?}");
     assert_eq!(phases(&server.router).last(), Some(&ConnectionPhase::Closed));
 
     // Everything the listener sent after its GOODBYE, to its hanging up.
@@ -128,11 +125,9 @@ async fn a_frame_that_crosses_the_close_is_not_applied_and_not_answered() {
     peer.send(OutboundFrame::goodbye_ack()).await;
     peer.send(OutboundFrame::goodbye(FailureCode::NoError, drain)).await;
 
-    eventually("the listener's session ends", || !server.router.session_ends.lock().is_empty()).await;
-    {
-        let ends = server.router.session_ends.lock();
-        assert!(matches!(&ends[0].1, SessionOutcome::Closed { peer_initiated: true }), "{:?}", ends[0].1);
-    }
+    let outcome = ended(&server.router).await;
+    assert!(matches!(outcome, SessionOutcome::Closed { peer_initiated: true }), "{outcome:?}");
+    assert_eq!(phases(&server.router).last(), Some(&ConnectionPhase::Closed));
 
     let mut after = Vec::new();
     while let Some(frame) = tokio::time::timeout(TEST_TIMEOUT, peer.next()).await.expect("the listener hangs up once closed") {
