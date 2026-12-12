@@ -1,5 +1,5 @@
 import type { Browser } from "webdriverio";
-import { waitUntil } from "../walk/helpers.ts";
+import { press, waitUntil } from "../walk/helpers.ts";
 
 /**
  * The reflowed body as laid against the budget the Host serves for it at the
@@ -85,7 +85,9 @@ export async function showBudgetPage(b: Browser): Promise<void> {
   let pressed = false;
   for (const t of await b.$$(tab)) {
     if (await t.isDisplayed()) {
-      await t.click();
+      // The pack's tabs act on their press (`leftDown`): a WebDriver click
+      // sends Mac WebKit no pointerdown, so the tab never ran (2026-12-12).
+      await press(b, t);
       pressed = true;
       break;
     }

@@ -125,6 +125,15 @@ describe("compact skin layout", function () {
     size: { width: number; height: number },
     name = window.label
   ) {
+    expect(await reflowedFaults(window, size, name)).toEqual([]);
+  }
+
+  /** What the reflowed checks find in the window `browser` is in, each named. */
+  async function reflowedFaults(
+    window: SkinWindow,
+    size: { width: number; height: number },
+    name = window.label
+  ): Promise<string[]> {
     await showBudgetPage(browser);
     const faults = await compactFindings(browser);
     await shot(`${name}-compact`);
@@ -135,13 +144,13 @@ describe("compact skin layout", function () {
     // Symbiosis's buddy list failed on its faults and logged no budget).
     const drift = await budgetDrift(browser);
     if (drift) console.log(`[reflow-fit] ${name} budget ${JSON.stringify(drift)}`);
-    expect(faults).toEqual([]);
+    const found = [...faults];
     if (!nativeWayland(browser)) {
       if (!drift) throw new Error(`${window.label}: no Host budget at ${size.width}`);
       const exactContent = window.label === "group-chat" || window.label === "buddy-list";
-      expect(budgetFaults(drift, exactContent)).toEqual([]);
-      expect(await floorClipFaults(browser)).toEqual([]);
+      found.push(...budgetFaults(drift, exactContent), ...(await floorClipFaults(browser)));
     }
+    return found;
   }
 
   /** The window's viewport now. */
@@ -213,6 +222,9 @@ describe("compact skin layout", function () {
     const buddy = windows.find((w) => w.label === "buddy-list");
     if (!buddy) throw new Error("no buddy list");
     await openSettings(browser, "Appearance");
+    // Every pack is checked and every misfit named before the case fails,
+    // so one run reports each pack whose floor does not fit.
+    const misfits: string[] = [];
     for (const pack of builtinPacks()) {
       const href = await applySkin(browser, user, pack.name);
       await browser.switchToWindow(buddy.handle);
@@ -222,8 +234,13 @@ describe("compact skin layout", function () {
       await sizeWindow(browser, limits.floor);
       await skinLayoutShown(browser, "reflowed", `${pack.name} at its buddy-list floor`);
       const size = await viewport();
-      expect(size).toEqual(limits.floor);
-      await reflowedChecks(buddy, size, `${pack.file}-buddy-list`);
+      if (size.width !== limits.floor.width || size.height !== limits.floor.height)
+        misfits.push(
+          `${pack.file}: laid ${size.width}x${size.height}, floor ${limits.floor.width}x${limits.floor.height}`
+        );
+      for (const f of await reflowedFaults(buddy, size, `${pack.file}-buddy-list`))
+        misfits.push(`${pack.file}: ${f}`);
     }
+    expect(misfits).toEqual([]);
   });
 });
