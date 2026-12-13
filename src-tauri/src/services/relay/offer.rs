@@ -118,7 +118,7 @@ pub async fn on_dead_relay_routes(state: &Arc<AppState>, pool: &Db, dead: &[veil
     }
 }
 
-/// Replace persisted offers whose routes were purged before the node attached.
+/// Allocate and publish fresh routes for persisted relay offers at unlock.
 pub(crate) async fn restore_offers(
     state: Arc<AppState>,
     pool: Db,

@@ -18,10 +18,10 @@ pub(crate) async fn own_blob(node: &Node) -> Vec<u8> {
     node.ports.routes.available_own(RouteClass::General).await
 }
 
-/// A process restart keeps the DHT but drops the old route table before
-/// bringing up the new node. A replacement must have a fresh identity.
+/// Reloading saved allocations does not hand them to the new route owner.
+/// A replacement must have a fresh identity.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn restart_discards_saved_routes_and_allocates_fresh_ids() {
+async fn restart_keeps_saved_routes_and_allocates_fresh_ids() {
     let (sim, nodes) = Netsim::nodes(2, 27);
     let _pump = sim.start();
     let old = own_blob(&nodes[0]).await;
@@ -32,8 +32,8 @@ async fn restart_discards_saved_routes_and_allocates_fresh_ids() {
     assert!(live(&sim, &old), "the model kept the saved route");
     let restarted = sim.start_node(0);
     assert!(
-        !live(&sim, &old),
-        "the restarted node purges its saved routes"
+        live(&sim, &old),
+        "the restarted node loaded its saved route"
     );
     assert!(live(&sim, &peer), "the peer's store belongs to the peer");
     let fresh = own_blob(&restarted).await;

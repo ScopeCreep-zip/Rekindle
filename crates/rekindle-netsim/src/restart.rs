@@ -13,8 +13,9 @@
 //!   `NodeSlot::rehydrations`, `NodeSlot::watches` and
 //!   `NodeSlot::outbound`;
 //! - the node's allocated private routes, which the route spec store loads
-//!   again (`routing_table/route_spec_store/mod.rs:157-187`). Rekindle
-//!   purges them before attach, so the model drops them in `start_node`.
+//!   again when their hops still resolve
+//!   (`routing_table/route_spec_store/mod.rs:157-187`). The simulator retains
+//!   its saved allocations, whose hops are modeled by the network.
 //!
 //! **Cleared**, in memory only:
 //! - the opened records and the records created this session
@@ -80,7 +81,6 @@ impl Netsim {
         let ready_rx = ready.follower();
         {
             let mut inner = self.net.inner.lock();
-            inner.routes.retain(|_, route| route.node != node);
             inner.faults.detached.remove(&node);
             inner.faults.dht_offline.remove(&node);
             // Its first attach proves the network by a round trip

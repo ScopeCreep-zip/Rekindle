@@ -41,9 +41,6 @@ pub enum ClientError {
     /// `rekindled` could not be started, or did not come up.
     #[error("{0}")]
     Spawn(String),
-    /// The launched daemon exited before attach because its route purge failed.
-    #[error(transparent)]
-    RoutePurgeFailed(#[from] rekindle_types::error::RoutePurgeFailed),
     /// The log file cannot be set up.
     #[error("logging: {0}")]
     Log(String),

@@ -22,10 +22,6 @@ pub enum TransportError {
     #[error("attach failed: {reason}")]
     AttachFailed { reason: String },
 
-    /// Veilid failed to confirm the pre-attach purge of saved routes.
-    #[error(transparent)]
-    RoutePurgeFailed(rekindle_types::error::RoutePurgeFailed),
-
     /// Failed to shut down the transport node gracefully.
     #[error("shutdown failed: {reason}")]
     ShutdownFailed { reason: String },
@@ -303,10 +299,12 @@ impl From<rekindle_protocol::error::ProtocolError> for TransportError {
                 type_id: 0,
                 reason,
             },
-            // Both are "the node did not come up"; transport draws no
-            // distinction between failing to start and failing to attach.
+            // The transport uses one startup error for initialization,
+            // recovery, and attach failures.
             P::AttachFailed(reason) | P::NodeStartup(reason) => Self::AttachFailed { reason },
-            P::RoutePurgeFailed(error) => Self::RoutePurgeFailed(error),
+            error @ P::OwnRouteRecovery(_) => Self::AttachFailed {
+                reason: error.to_string(),
+            },
             // Not started, or the pool's session ended (logout or lock).
             P::NodeNotInitialized | P::PoolClosed => Self::NotStarted,
             P::PeerNotFound(peer) => Self::NoRoute { peer },

@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use tracing::{info, warn};
+use tracing::info;
 use veilid_core::{RoutingContext, VeilidAPI, VeilidUpdate};
 
 use crate::error::ProtocolError;
+use crate::own_route_registry;
+use crate::own_routes::VeilidRouteAllocator;
 use crate::veilid_config::{build_veilid_config, VeilidStartupOptions};
-use rekindle_types::error::RoutePurgeFailed;
 
 /// Configuration for starting a Rekindle node.
 #[derive(Debug, Clone)]
@@ -53,10 +54,9 @@ impl RekindleNode {
     ///
     /// This will:
     /// 1. Initialize Veilid with the given config
-    /// 2. Purge saved private routes
-    /// 3. Attach to the P2P network
-    /// 4. Create a `RoutingContext` for DHT / messaging
-    /// 5. Return the node together with a `VeilidUpdate` receiver
+    /// 2. Attach to the P2P network
+    /// 3. Create a `RoutingContext` for DHT / messaging
+    /// 4. Return the node together with a `VeilidUpdate` receiver
     pub async fn start(config: NodeConfig) -> Result<Self, ProtocolError> {
         let (update_tx, update_rx) = mpsc::channel::<VeilidUpdate>(UPDATE_QUEUE);
         let api = startup(
@@ -140,6 +140,19 @@ pub(crate) async fn startup(
     callback: veilid_core::UpdateCallback,
 ) -> Result<VeilidAPI, ProtocolError> {
     info!(namespace = %config.app_namespace, "starting rekindle node");
+    let api = start_detached(config, callback, VeilidRouteAllocator::release_id).await?;
+    api.attach()
+        .await
+        .map_err(|e| ProtocolError::AttachFailed(e.to_string()))?;
+    info!("rekindle node started and attached");
+    Ok(api)
+}
+
+pub(crate) async fn start_detached(
+    config: &NodeConfig,
+    callback: veilid_core::UpdateCallback,
+    release: impl FnMut(&VeilidAPI, veilid_core::RouteId) -> veilid_core::VeilidAPIResult<()>,
+) -> Result<VeilidAPI, ProtocolError> {
     // The shared builder is the single translation of tuning knobs into
     // `VeilidConfig`; knob rationale (UPnP history, route-hop policy,
     // ProtectedStore workaround) lives on `VeilidStartupOptions` and in
@@ -154,41 +167,15 @@ pub(crate) async fn startup(
     dht.max_concurrent_operations = dht
         .max_concurrent_operations
         .min(rekindle_types::config::APP_DHT_CONCURRENCY);
-    let api = start_detached(veilid_config, callback).await?;
-    api.attach()
-        .await
-        .map_err(|e| ProtocolError::AttachFailed(e.to_string()))?;
-    info!("rekindle node started and attached");
-    Ok(api)
-}
-
-async fn start_detached(
-    config: veilid_core::VeilidConfig,
-    callback: veilid_core::UpdateCallback,
-) -> Result<VeilidAPI, ProtocolError> {
-    let api = veilid_core::api_startup(callback, config)
+    let api = veilid_core::api_startup(callback, veilid_config)
         .await
         .map_err(|error| ProtocolError::NodeStartup(error.to_string()))?;
-
-    // Veilid reloads allocated routes without their publication and release
-    // flags. Purge both app routes and the automatic pool before selection
-    // can reuse either. The command saves only the route store
-    // (veilid-core 0.5.8 veilid_api/debug.rs:1769-1777 and
-    // routing_table/route_spec_store/mod.rs:245-263).
-    let reason = match api.debug("purge routes".into()).await {
-        Ok(response) if response == "Routes purged" => return Ok(api),
-        Ok(_) => "unexpected debug response",
-        Err(_) => "debug command failed",
-    };
-    let error = RoutePurgeFailed;
-    warn!(reason, %error, "Veilid route purge failed");
-    api.shutdown().await;
-    Err(error.into())
+    if let Err(error) = own_route_registry::recover(&api, release).await {
+        api.shutdown().await;
+        return Err(error);
+    }
+    Ok(api)
 }
-
-#[cfg(test)]
-#[path = "../tests/support/node_restart.rs"]
-mod restart_tests;
 
 /// Log an update the full channel dropped. During shutdown Veilid emits
 /// many "Other" events, which are safe to drop, so those log at debug.

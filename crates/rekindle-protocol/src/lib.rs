@@ -13,6 +13,7 @@
 pub mod dht;
 pub mod error;
 pub mod node;
+mod own_route_registry;
 pub mod own_routes;
 pub mod ports;
 pub mod veilid_config;
