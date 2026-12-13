@@ -101,10 +101,9 @@ pub mod client;
 /// way, a key rotation (`tests/v4/socket_e2e/lifecycle.rs`, which also
 /// runs that session confined to exactly these and its own process's
 /// exit, on io_uring and, with the io_uring calls refused, on blocking
-/// reads and writes). A call the transport's dependencies make under
-/// conditions that session did not meet is not among them: the
-/// allocator's (`brk`, `mremap`), a read of the monotonic or calendar
-/// clock on a machine whose clock source the vDSO does not answer.
+/// reads and writes). [`syscalls::ALLOCATOR`] states the allocator's
+/// calls from source. A read of the monotonic or calendar clock on a
+/// machine whose clock source the vDSO does not answer is not stated.
 ///
 /// A host that refuses io_uring with its own filter answers
 /// `io_uring_setup` with `ENOSYS` or `EPERM`, as podman's and Docker's
@@ -156,6 +155,11 @@ pub mod syscalls {
     /// not counted.
     pub const UNCOUNTED: &[&str] = &["epoll_pwait", "ppoll", "fchmodat", "unlinkat", "mkdir", "mkdirat"];
 
+    /// What the C library's allocator calls beside [`SESSION`]: `brk`
+    /// grows and trims the main arena, `mremap` resizes a mapped block.
+    /// Stated from glibc `malloc/malloc.c`, not counted.
+    pub const ALLOCATOR: &[&str] = &["brk", "mremap"];
+
     /// The directories a session reads files under, beside its own socket:
     /// what a host that confines its file access (Landlock) allows
     /// reading, or the session does without. Without the first, the
@@ -177,7 +181,7 @@ pub mod syscalls {
     /// Every call stated, each once.
     pub fn stated() -> impl Iterator<Item = &'static str> {
         let mut seen = std::collections::BTreeSet::new();
-        [SESSION, LISTENER, DIALLER, UNCOUNTED].into_iter().flatten().copied().filter(move |name| seen.insert(*name))
+        [SESSION, LISTENER, DIALLER, UNCOUNTED, ALLOCATOR].into_iter().flatten().copied().filter(move |name| seen.insert(*name))
     }
 
     /// What a session submits to and registers on its io_uring rings, as

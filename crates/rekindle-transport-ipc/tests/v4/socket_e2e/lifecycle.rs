@@ -763,6 +763,8 @@ mod confined {
             return None;
         }
         Some(match name {
+            "brk" => libc::SYS_brk,
+            "mremap" => libc::SYS_mremap,
             "mmap" => libc::SYS_mmap,
             "munmap" => libc::SYS_munmap,
             "mprotect" => libc::SYS_mprotect,
