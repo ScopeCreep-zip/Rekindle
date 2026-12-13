@@ -32,6 +32,7 @@ import { skinSignals } from "../../stores/skin-signals.store";
 import { actionLabel } from "../../utils/skin_action_words";
 import AdArea from "./AdArea";
 import ChatTitle from "./ChatTitle";
+import { createFlow } from "./flow_memo";
 import NodeLabelView, { ServedLabel } from "./NodeLabelView";
 import { nodeRefusal } from "./node_refusal";
 import {
@@ -54,7 +55,7 @@ import {
 } from "./nodeQueries";
 import { InBar, PackContextMenu, PackMenu, PackMenuBar } from "./PackMenus";
 import ReflowLayout from "./ReflowLayout";
-import { flowOf, reflowVars } from "./reflow";
+import { reflowVars } from "./reflow";
 import {
   applyTreeOp,
   pageView,
@@ -521,12 +522,12 @@ const SkinTreeWindow: Component<{
   const menus = (menu: EngineMenu): MenuEntry[] =>
     props.shell.menus.menus.find((m) => m.menu === menu)?.items ?? [];
   const parent = createMemo(() => parents(props.shell.root));
-  const flow = createMemo(() => {
-    const reflow = props.shell.reflow;
-    return skinLayoutMode() === "reflowed" && reflow
-      ? flowOf(reflow, props.shell.root, parent())
-      : undefined;
-  });
+  const flow = createFlow(
+    skinLayoutMode,
+    () => props.shell.reflow,
+    () => props.shell.root,
+    parent
+  );
   createEffect(on(flow, () => queueMicrotask(() => restoreUi(place))));
   const viewportWidth = () => {
     const width = skinLayoutWidth();
