@@ -34,7 +34,7 @@ fn hold(t: &TestHost) {
 }
 
 #[tokio::test]
-async fn the_buddy_list_and_the_communitys_window_are_handed_the_held_withdrawal() {
+async fn the_buddy_list_and_the_community_window_are_handed_the_held_withdrawal() {
     let t = TestHost::start().await;
     hold(&t);
     let payload = serde_json::to_value(withdrawn()).unwrap();
@@ -49,7 +49,7 @@ async fn the_buddy_list_and_the_communitys_window_are_handed_the_held_withdrawal
 }
 
 #[tokio::test]
-async fn only_the_communitys_own_window_ends_its_withdrawal() {
+async fn only_the_community_own_window_ends_its_withdrawal() {
     let t = TestHost::start().await;
     hold(&t);
     for other in [
