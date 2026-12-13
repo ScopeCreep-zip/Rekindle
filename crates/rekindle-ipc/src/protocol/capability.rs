@@ -93,12 +93,20 @@ impl IpcRequest {
     pub fn agent_capability(&self) -> Option<AgentCapability> {
         use AgentCapability as C;
         match self {
-            // A community's page reads the community; every other subject
-            // reads our friends (design §2.2).
+            // Explicit subjects use their domain's read scope. Selection
+            // follows a local shell window and can move between domains.
             Self::InfoviewGet {
                 subject: crate::protocol::InfoviewSubject::Community { .. },
                 ..
             } => Some(C::CommunitiesRead),
+            Self::InfoviewGet {
+                subject: crate::protocol::InfoviewSubject::GroupDm { .. },
+                ..
+            } => Some(C::ImHistory),
+            Self::InfoviewGet {
+                subject: crate::protocol::InfoviewSubject::Selection,
+                ..
+            } => None,
             Self::IdentityShow
             | Self::PresenceGet
             | Self::GameTotalsGet

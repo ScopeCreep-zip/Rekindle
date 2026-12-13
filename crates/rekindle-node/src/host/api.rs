@@ -6,6 +6,7 @@ use rekindle_events::EventStream;
 use rekindle_ipc::error::IpcError;
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
+use rekindle_types::dto::{skin_library::SkinServed, CommandError};
 use rekindle_types::subscription_events::{Cursor, SubscriptionEvent};
 
 use super::gate::IntentOwner;
@@ -162,6 +163,25 @@ impl super::Host {
 impl HostApi for super::Host {
     async fn call(&self, caller: Caller, req: IpcRequest) -> IpcResponse {
         self.ctx.call(req, &caller).await
+    }
+
+    async fn skin_file(&self, path: &str) -> Result<SkinServed, CommandError> {
+        // SkinFile is an open query. The same file handler validates
+        // the path and checks package access for shell and bus callers.
+        super::skin::serve::file(&self.ctx, path)
+            .await
+            .map_err(|error| match error {
+                IpcResponse::Error {
+                    code,
+                    message,
+                    remediation,
+                } => CommandError::Failed {
+                    code,
+                    message,
+                    remediation,
+                },
+                _ => CommandError::internal("Unexpected skin file response"),
+            })
     }
 
     async fn subscribe(&self, from: Option<Cursor>) -> Result<EventStream, IpcError> {

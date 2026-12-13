@@ -20,7 +20,17 @@
 //! starts at the start cap's end edge (Total Chaos's 8 px title repeat at
 //! phase x = 74 behind its 75 px cap laid from x = -1, `skr/tools/period.py`).
 
+use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin_tree::{NodePiece, NodePieces, PieceSlot};
+
+/// Content address of a derived image, scoped to its rendering pass.
+pub(super) fn derived_name(prefix: &str, image: &RgbaImage) -> String {
+    let mut hash = blake3::Hasher::new();
+    hash.update(&image.width().to_le_bytes());
+    hash.update(&image.height().to_le_bytes());
+    hash.update(image.as_raw());
+    format!("{prefix}{}.png", hash.finalize().to_hex())
+}
 
 /// The part of a node's box a piece draws in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

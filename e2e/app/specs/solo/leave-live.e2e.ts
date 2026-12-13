@@ -11,6 +11,7 @@ import {
   press,
   resolveIntent,
   shown,
+  sleep,
   switchTo,
   waitUntil,
 } from "../../../walk/helpers.ts";
@@ -39,6 +40,40 @@ async function listed(): Promise<boolean> {
       ),
     COMMUNITY.slice(0, 24)
   )) as boolean;
+}
+
+/**
+ * Opens each pack menu in the community window's tree until one holds an item
+ * the Host refuses (a member action), and returns the refused items' labels
+ * and refusal text. The menu holding them is left open for the shot.
+ */
+async function refusedMenuItems(frame: string): Promise<{ label: string; reason: string }[]> {
+  const actions = (await browser.execute(
+    (root: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>(`${root} [data-skin-action^='menu:']`))
+        .filter((el) => el.checkVisibility())
+        .map((el) => el.getAttribute("data-skin-action") ?? ""),
+    frame
+  )) as string[];
+  for (const action of [...new Set(actions)]) {
+    await press(browser, await shown(browser, `${frame} [data-skin-action="${action}"]`));
+    await shown(browser, ".menu-dropdown");
+    const refused = (await browser.execute(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".menu-dropdown .menu-dropdown-item-disabled"))
+        .filter((el) => el.checkVisibility())
+        .map((el) => ({
+          label: (el.textContent ?? "").trim(),
+          reason: el.getAttribute("aria-description") ?? "",
+          disabled: el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled"),
+        }))
+        .filter((item) => item.disabled)
+        .map(({ label, reason }) => ({ label, reason }))
+    )) as { label: string; reason: string }[];
+    if (refused.length > 0) return refused;
+    await browser.keys("Escape");
+    await sleep(300);
+  }
+  return [];
 }
 
 describe("leaving a community removes its row live", function () {
@@ -89,6 +124,12 @@ describe("leaving a community removes its row live", function () {
     expect(enabled).toBe(0);
     await expect(await browser.$(".community-layout")).not.toExist();
     await shot("left-window");
+    // The pack's menus draw a member action as Disabled, with the Host's reason.
+    const refused = await refusedMenuItems(frame);
+    expect(refused.length).toBeGreaterThan(0);
+    for (const item of refused) expect(item.reason).toBe("You left this community.");
+    await shot("left-window-menu");
+    await browser.keys("Escape");
     await switchTo(browser, BUDDY);
     await communitiesTab(browser);
     await waitUntil(

@@ -22,7 +22,8 @@ export async function handleLoadSettings(): Promise<void> {
       notificationContent: prefs.notificationContent ?? "nameOnly",
     });
   } catch (e) {
-    console.error("Failed to load settings:", e);
+    // A refusal is shown in the Host's words, never swallowed.
+    addToast(`Settings not read: ${String(e)}`, "error");
   }
 }
 
@@ -62,7 +63,7 @@ export async function handleSaveSettings(settings: Partial<SettingsState>): Prom
     await commands.setPreferences(updated);
     setSettingsState(settings);
   } catch (e) {
-    console.error("Failed to save settings:", e);
+    addToast(`Settings not changed: ${String(e)}`, "error");
   }
 }
 
@@ -73,7 +74,7 @@ export async function handleSetAutoAway(minutes: number): Promise<void> {
     const prefs = await commands.setAutoAway(minutes);
     setSettingsState({ autoAwayMinutes: prefs.autoAwayMinutes });
   } catch (e) {
-    console.error("Failed to set auto-away:", e);
+    addToast(`Auto-away not changed: ${String(e)}`, "error");
   }
 }
 
@@ -105,13 +106,14 @@ export async function handleSetAvatar(avatarData: number[], mime: string): Promi
   }
 }
 
-export async function handleCheckForUpdates(): Promise<boolean> {
+/// Whether an update is available; `null` when the check failed, which is
+/// shown in the Host's words (never read as "up to date").
+export async function handleCheckForUpdates(): Promise<boolean | null> {
   try {
-    const available = await commands.checkForUpdates();
-    return available;
+    return await commands.checkForUpdates();
   } catch (e) {
-    console.error("Failed to check for updates:", e);
-    return false;
+    addToast(`Update check failed: ${String(e)}`, "error");
+    return null;
   }
 }
 
@@ -119,7 +121,7 @@ export async function handleGetNetworkStatus(): Promise<NetworkStatus | null> {
   try {
     return await commands.getNetworkStatus();
   } catch (e) {
-    console.error("Failed to get network status:", e);
+    addToast(`Network status not read: ${String(e)}`, "error");
     return null;
   }
 }
@@ -133,7 +135,7 @@ export async function handleGetGameStatus(): Promise<{
   try {
     return await commands.getGameStatus();
   } catch (e) {
-    console.error("Failed to get game status:", e);
+    addToast(`Game status not read: ${String(e)}`, "error");
     return null;
   }
 }

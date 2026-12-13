@@ -4,9 +4,7 @@ use super::*;
 fn set_custom_status_opens_the_status_message_editor() {
     assert_eq!(
         TrayAction::of("status-message"),
-        Some(TrayAction::OpenSettings(Some(
-            windows::SettingsTab::Profile
-        )))
+        Some(TrayAction::OpenSettings(Some(SettingsTab::Profile)))
     );
     assert_eq!(
         TrayAction::of("settings"),

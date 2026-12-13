@@ -74,6 +74,7 @@ enum Pieces {
     Button,
     /// One `Middle` tile behind a container, `stretch`.
     Fill,
+    Disclosure([&'static str; 2]),
 }
 
 /// Which skin file a surface's component is read in. The XML era names
@@ -235,17 +236,20 @@ const INI_SURFACES: [Surface; 7] = [
 /// for the INI `NOTICE`'s read keys.
 #[must_use]
 pub fn is_read_piece(ty: &str) -> bool {
-    [TOP, LMR, HEADER].iter().any(|p| match p {
-        Pieces::Row(types) => types.iter().any(|t| t.eq_ignore_ascii_case(ty)),
-        Pieces::Button | Pieces::Fill => false,
-    })
+    [TOP, LMR, HEADER, COLLAPSED, EXPANDED]
+        .iter()
+        .any(|p| match p {
+            Pieces::Row(types) => types.iter().any(|t| t.eq_ignore_ascii_case(ty)),
+            Pieces::Disclosure(types) => types.iter().any(|t| t.eq_ignore_ascii_case(ty)),
+            Pieces::Button | Pieces::Fill => false,
+        })
 }
 
 /// The fit of a one-image surface: a nine-slice of [`BUTTON_INSET`]
 /// edges for a button, or `stretch` for the status arrow (no label sizes
 /// it) and a container's tile.
 fn button_fit(region: &str, pieces: Pieces) -> RegionFit {
-    if region == "statusbar.arrow" || matches!(pieces, Pieces::Fill) {
+    if region == "statusbar.arrow" || matches!(pieces, Pieces::Fill | Pieces::Disclosure(_)) {
         return RegionFit::Stretch;
     }
     RegionFit::NineSlice(Insets {
@@ -263,6 +267,13 @@ fn image<S: StateImages>(
 ) -> Result<Option<(RgbaImage, Option<RegionFit>)>, ImportError> {
     match pieces {
         Pieces::Button | Pieces::Fill => Ok(set.piece("Middle", false)?.map(|img| (img, None))),
+        Pieces::Disclosure([header, row]) => {
+            let image = match set.piece(header, false)? {
+                Some(image) => Some(image),
+                None => set.piece(row, false)?,
+            };
+            Ok(image.map(|img| (img, None)))
+        }
         Pieces::Row(types) => {
             let mut row = Vec::with_capacity(3);
             for ty in types {
@@ -303,6 +314,32 @@ pub fn fill<S: StateImages>(
         fill_surface(*found, name, sets, controls, tally)?;
     }
     Ok(named)
+}
+
+const COLLAPSED: Pieces = Pieces::Disclosure(["HeaderArrowUp", "Collapsed"]);
+const EXPANDED: Pieces = Pieces::Disclosure(["HeaderArrowDown", "Expanded"]);
+
+/// Import the list header's disclosure at its authored size. A list
+/// without header arrows can draw its disclosure using its row images.
+pub(crate) fn disclosures<S: StateImages>(
+    name: &str,
+    class: Option<&str>,
+    sets: &[S],
+    controls: &mut Vec<Control>,
+    tally: &mut StateTally,
+) -> Result<bool, ImportError> {
+    if !class.is_some_and(|c| {
+        ["BuddyListView", "XfireView"]
+            .iter()
+            .any(|k| c.eq_ignore_ascii_case(k))
+    }) {
+        return Ok(false);
+    }
+    let collapsed = surface("Collapsed", "buddylist.group-collapsed", COLLAPSED);
+    let expanded = surface("Expanded", "buddylist.group-expanded", EXPANDED);
+    let closed = fill_surface(collapsed, name, sets, controls, tally)?;
+    let open = fill_surface(expanded, name, sets, controls, tally)?;
+    Ok(closed || open)
 }
 
 /// Fills `region` from the named button `name`'s `sets` (one set per
@@ -393,7 +430,7 @@ fn fill_surface<S: StateImages>(
     }
     let per_image = match pieces {
         Pieces::Row(types) => types.len(),
-        Pieces::Button | Pieces::Fill => 1,
+        Pieces::Button | Pieces::Fill | Pieces::Disclosure(_) => 1,
     };
     tally.images.0 += (images.len() - 1) * per_image;
     if found.selected_from_down {

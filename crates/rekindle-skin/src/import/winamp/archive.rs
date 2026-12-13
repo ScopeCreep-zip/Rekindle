@@ -62,6 +62,14 @@ fn base_name(name: &str) -> String {
 /// compressed wanted entry, a bad CRC or a duplicate wanted name;
 /// [`ImportError::Refused`] for a malformed zip record.
 pub fn unpack(bytes: &[u8]) -> Result<(Tree, Vec<String>), ImportError> {
+    unpack_selected(bytes, &WANTED)
+}
+
+/// Read only the named members of a legacy ZIP under the same bounds.
+pub(crate) fn unpack_selected(
+    bytes: &[u8],
+    wanted: &[&str],
+) -> Result<(Tree, Vec<String>), ImportError> {
     let size = bytes.len() as u64;
     if size > MAX_ARCHIVE_BYTES {
         return Err(refused(
@@ -99,7 +107,7 @@ pub fn unpack(bytes: &[u8]) -> Result<(Tree, Vec<String>), ImportError> {
             ));
         }
         let base = base_name(&name);
-        if !WANTED.contains(&base.as_str()) || name.ends_with('/') {
+        if !wanted.contains(&base.as_str()) || name.ends_with('/') {
             ignored.push(name);
             continue;
         }

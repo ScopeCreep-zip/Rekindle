@@ -21,8 +21,7 @@ use crate::window_labels::{self as labels, PopupName, WindowKind};
 /// # Errors
 /// `launcher` is not a skin window.
 pub fn launcher_outline(launcher: &WebviewWindow) -> Result<SkinWindow, String> {
-    WindowKind::of_label(launcher.label())
-        .and_then(shape::frame_of)
+    shape::frame_of_label(launcher.label())
         .ok_or_else(|| "this window launches no popups".to_owned())
 }
 
@@ -209,7 +208,7 @@ pub fn skin_changed(app: &AppHandle, state: &SharedState, shells: &[SkinShell]) 
             continue;
         };
         let served = labels::popup_parts(&label).and_then(|(opener, name)| {
-            let outline = WindowKind::of_label(opener).and_then(shape::frame_of)?;
+            let outline = shape::frame_of_label(opener)?;
             let launcher = app.get_webview_window(opener)?;
             Some((served_popup(shells, outline, name), launcher))
         });

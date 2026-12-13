@@ -4,8 +4,10 @@
    * rectangle where the skin lays no frame for it; either way the shaper
    * leaves its corners square, so the drawing must not round them
    * (`.app-frame`'s radius would leave four see-through corner pixels
-   * inside the cut). */
-  .app-frame[data-skin-window] {
+   * inside the cut). A reflowed window (ADR 0024) is a full rectangle, so
+   * its corners are square too (Linux skc: Total Chaos's chat at 332x290,
+   * 20 corner pixels not opaque). */
+  .app-frame:is([data-skin-window], [data-skin-layout="reflowed"]) {
     border-radius: 0;
   }
 
@@ -26,5 +28,43 @@
     display: none;
     position: absolute;
     image-rendering: pixelated;
+  }
+}
+
+@layer components {
+  :root[data-skin-opening] body > :not(.skin-load-error) {
+    display: none;
+  }
+
+  .skin-load-error {
+    display: grid;
+    place-content: center;
+    min-block-size: 100vh;
+    padding: 1rem;
+    color: var(--color-xfire-text-primary);
+    background: var(--color-xfire-bg-dark);
+  }
+
+  /* A failed switch on an open window: a strip above the page, in flow.
+   * The page shrinks beneath it, so no control is covered. */
+  :root:not([data-skin-opening]) .skin-load-error {
+    flex: none;
+    min-block-size: 0;
+    border-block-end: 1px solid currentcolor;
+  }
+
+  :root:not([data-skin-opening]) body:has(> .skin-load-error) {
+    display: flex;
+    flex-direction: column;
+    block-size: 100vh;
+  }
+
+  /* The page scrolls beneath the strip rather than clipping: a tree whose
+   * foot no longer fits keeps its bottom bar and composer reachable. */
+  :root:not([data-skin-opening]) body:has(> .skin-load-error) > #root {
+    flex: 1;
+    min-block-size: 0;
+    block-size: auto;
+    overflow: auto;
   }
 }

@@ -70,6 +70,8 @@ pub mod identity;
 pub(crate) mod idle;
 pub(crate) mod infoview;
 #[cfg(test)]
+mod infoview_popup_tests;
+#[cfg(test)]
 mod infoview_tests;
 mod intent_select;
 pub(crate) mod journal_entry;
@@ -104,6 +106,7 @@ pub(crate) mod servers;
 #[cfg(test)]
 mod servers_tests;
 pub mod session;
+pub mod settings_view;
 pub mod shell_hooks;
 pub(crate) mod skin;
 pub(crate) mod transfers;

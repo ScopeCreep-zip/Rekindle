@@ -126,26 +126,20 @@ pub(super) async fn begin(ctx: &DaemonContext, id: String, hash: String) -> Answ
 }
 
 /// Tell every window the stored choice is back and the trial is over.
-async fn revert_announced(ctx: &DaemonContext) {
+pub(super) async fn revert_announced(ctx: &DaemonContext) {
     if let Err(refused) = serve::announce(ctx).await {
         tracing::warn!(?refused, "the reverted skin was not announced");
     }
     publish(ctx, None);
 }
 
-/// A window could not apply `id` (`SkinApplyFailed`): if it is `owner`'s
-/// trial, end it now and put the stored choice back, so a skin that does
-/// not render is never left on screen until the timer. True if reverted.
-pub(super) async fn revert_failed(ctx: &DaemonContext, owner: &str, id: &str) -> bool {
-    let ended = ctx
-        .skin
+/// Take a trial a window could not apply. The caller announces the
+/// revert after releasing the failure record's lock.
+pub(super) fn take_failed(ctx: &DaemonContext, owner: &str, id: &str) -> bool {
+    ctx.skin
         .trial
         .take_if(|h| h.owner == owner && h.trial.id == id)
-        .is_some();
-    if ended {
-        revert_announced(ctx).await;
-    }
-    ended
+        .is_some()
 }
 
 /// End `owner`'s trial because another choice was stored (a built-in,

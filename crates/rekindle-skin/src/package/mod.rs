@@ -36,10 +36,28 @@ const DOS_REPARSE_POINT: u32 = 0x400;
 /// input bytes. Directory entries are checked and then dropped.
 #[derive(Debug)]
 pub struct Package<'a> {
+    archive: &'a [u8],
     files: BTreeMap<String, &'a [u8]>,
 }
 
 impl<'a> Package<'a> {
+    pub(crate) fn is_archive(&self, bytes: &[u8]) -> bool {
+        self.archive == bytes
+    }
+
+    pub(crate) fn with_images(&self, images: &'a BTreeMap<String, Vec<u8>>) -> Self {
+        let mut files = self.files.clone();
+        files.extend(
+            images
+                .iter()
+                .map(|(path, data)| (path.clone(), data.as_slice())),
+        );
+        Self {
+            archive: self.archive,
+            files,
+        }
+    }
+
     /// The data of the file `name`, if the package holds it.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&'a [u8]> {
@@ -94,7 +112,10 @@ pub fn read(bytes: &[u8]) -> Result<Package<'_>, SkinError> {
     if !walk.files.contains_key(MANIFEST) {
         return Err(SkinError::new(MANIFEST, SkinRule::MissingManifest));
     }
-    Ok(Package { files: walk.files })
+    Ok(Package {
+        archive: bytes,
+        files: walk.files,
+    })
 }
 
 #[derive(Default)]

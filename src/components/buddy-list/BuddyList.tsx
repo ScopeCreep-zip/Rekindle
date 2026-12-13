@@ -179,10 +179,25 @@ const BuddyList: Component = () => {
       );
     }
 
+    let afterClose: (() => void) | undefined;
     return (
       <ContextMenu.Portal>
-        <ContextMenu.Content class="context-menu">
-          <ContextMenu.Item class="context-menu-item" onSelect={() => commands.openChatWindow(key)}>
+        <ContextMenu.Content
+          class="context-menu"
+          onCloseAutoFocus={() => {
+            const run = afterClose;
+            afterClose = undefined;
+            // Finish the modal menu's focus restoration before asking the
+            // Host to activate a different window.
+            if (run) queueMicrotask(run);
+          }}
+        >
+          <ContextMenu.Item
+            class="context-menu-item"
+            onSelect={() => {
+              afterClose = () => void commands.openChatWindow(key);
+            }}
+          >
             Chat
           </ContextMenu.Item>
           {/* Wave 12 W12.8 — quick-call entries so the user doesn't have
@@ -203,7 +218,9 @@ const BuddyList: Component = () => {
           </ContextMenu.Item>
           <ContextMenu.Item
             class="context-menu-item"
-            onSelect={() => commands.openProfileWindow(key)}
+            onSelect={() => {
+              afterClose = () => void commands.openProfileWindow(key);
+            }}
           >
             View Profile
           </ContextMenu.Item>

@@ -4,6 +4,7 @@
 export type SkinTokenId =
   | "bg.dark"
   | "bg.panel"
+  | "bg.chat"
   | "bg.input"
   | "bg.status"
   | "bg.base"
@@ -65,6 +66,9 @@ export type SkinTokenId =
   | "input.selection.bg"
   | "input.selection.bg-inactive"
   | "selection.text"
+  | "list.selection.bg"
+  | "list.selection.bg-inactive"
+  | "list.selection.text"
   | "menubar.bg"
   | "menubar.text"
   | "progress.bg"
@@ -79,6 +83,7 @@ export type SkinTokenId =
 const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "bg.dark": "--color-xfire-bg-dark",
   "bg.panel": "--color-xfire-bg-panel",
+  "bg.chat": "--color-xfire-bg-chat",
   "bg.input": "--color-xfire-bg-input",
   "bg.status": "--color-xfire-bg-status",
   "bg.base": "--color-xfire-bg",
@@ -140,6 +145,9 @@ const CSS_PROPERTY: Readonly<Record<SkinTokenId, string>> = {
   "input.selection.bg": "--color-xfire-input-selection-bg",
   "input.selection.bg-inactive": "--color-xfire-input-selection-bg-inactive",
   "selection.text": "--color-xfire-selection-text",
+  "list.selection.bg": "--color-xfire-list-selection-bg",
+  "list.selection.bg-inactive": "--color-xfire-list-selection-bg-inactive",
+  "list.selection.text": "--color-xfire-list-selection-text",
   "menubar.bg": "--color-xfire-menubar-bg",
   "menubar.text": "--color-xfire-menubar-text",
   "progress.bg": "--color-xfire-progress-bg",

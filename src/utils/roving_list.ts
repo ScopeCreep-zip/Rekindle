@@ -4,6 +4,8 @@ interface RovingListOptions {
   orientation?: "vertical" | "horizontal";
   /** Use the selected item as the tab stop, including after external selection. */
   preferSelected?: boolean;
+  /** Wrap movement at either end. Horizontal lists wrap by default. */
+  wrap?: boolean;
 }
 
 /**
@@ -20,7 +22,11 @@ interface RovingListOptions {
 function attachRovingList(
   list: HTMLElement,
   itemSelector: string,
-  { orientation = "vertical", preferSelected = false }: RovingListOptions = {}
+  {
+    orientation = "vertical",
+    preferSelected = false,
+    wrap = orientation === "horizontal",
+  }: RovingListOptions = {}
 ): () => void {
   let current: HTMLElement | null = null;
   const horizontal = orientation === "horizontal";
@@ -82,9 +88,8 @@ function attachRovingList(
     const rows = items();
     const at = rows.indexOf(row);
     let next: HTMLElement | undefined;
-    if (e.key === forward) next = rows[at + 1] ?? (horizontal ? rows[0] : undefined);
-    else if (e.key === backward)
-      next = rows[at - 1] ?? (horizontal ? rows[rows.length - 1] : undefined);
+    if (e.key === forward) next = rows[at + 1] ?? (wrap ? rows[0] : undefined);
+    else if (e.key === backward) next = rows[at - 1] ?? (wrap ? rows[rows.length - 1] : undefined);
     else if (e.key === "Home") next = rows[0];
     else if (e.key === "End") next = rows[rows.length - 1];
     else return;

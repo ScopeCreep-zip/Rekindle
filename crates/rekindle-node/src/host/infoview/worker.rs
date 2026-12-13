@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rekindle_types::dto::infoview::{InfoviewEvent, InfoviewSubject};
 use rekindle_types::subscription_events::{
-    PresenceEvent, StreamFrame, SubscriptionEvent, SystemEvent,
+    GroupDmEvent, PresenceEvent, StreamFrame, SubscriptionEvent, SystemEvent,
 };
 use tokio::time::Instant;
 
@@ -21,11 +21,14 @@ pub(super) const COALESCE: Duration = Duration::from_millis(250);
 
 /// Whether `event` changes what some Infoview shows: a friend's presence,
 /// name, bio, group or friendship, a member's beat (the online count), a
-/// feed entry or our favourite, an unread count, a membership. Never the Infoview's own push.
+/// feed entry or our favourite, an unread count, a membership, a group
+/// DM's members or name. Never the Infoview's own push.
 fn shown(event: &SubscriptionEvent) -> bool {
     matches!(
         event,
-        SubscriptionEvent::Presence(
+        SubscriptionEvent::GroupDm(
+            GroupDmEvent::Joined { .. } | GroupDmEvent::Left { .. } | GroupDmEvent::Renamed { .. }
+        ) | SubscriptionEvent::Presence(
             PresenceEvent::FriendChanged { .. } | PresenceEvent::CommunityMemberChanged { .. }
         ) | SubscriptionEvent::Friend(_)
             | SubscriptionEvent::Membership(_)
@@ -85,7 +88,8 @@ async fn push(ctx: &DaemonContext, all: bool) {
             continue;
         }
         let subject = super::resolved(ctx, &window, &asked);
-        match super::compose::view(ctx, &subject).await {
+        let shown = super::shown(ctx, &window, &subject);
+        match super::compose::view(ctx, &subject, shown).await {
             Ok(view) => ctx.publish_event(SubscriptionEvent::System(SystemEvent::Infoview(
                 InfoviewEvent::Updated { window, view },
             ))),

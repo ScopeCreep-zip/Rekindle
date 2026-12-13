@@ -92,7 +92,11 @@ pub(super) fn placed(layout: &WindowLayout, width: u32, height: u32) -> Vec<(usi
     out
 }
 
-fn fits(layout: &WindowLayout, masks: &[Mask]) -> Result<(), ShapeError> {
+/// Verify that masks and layout describe the same outline before publication.
+///
+/// # Errors
+/// The number of masks or a tile's dimensions do not match the layout.
+pub fn check_masks(layout: &WindowLayout, masks: &[Mask]) -> Result<(), ShapeError> {
     let nodes: usize = layout.tree.as_ref().map_or(0, |t| {
         outline_nodes(t, 0, 0)
             .iter()
@@ -262,7 +266,7 @@ pub fn silhouette(
     height: u32,
     scale: u32,
 ) -> Result<Vec<Rect>, ShapeError> {
-    fits(layout, masks)?;
+    check_masks(layout, masks)?;
     let runs_of: Vec<Vec<Vec<(u32, u32)>>> = masks
         .iter()
         .map(|m| (0..m.height()).map(|y| m.runs(y)).collect())

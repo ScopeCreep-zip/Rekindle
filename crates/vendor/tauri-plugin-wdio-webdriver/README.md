@@ -69,5 +69,12 @@ check-webdriver-release` keeps it out of every release build.
    - `INCLUDE_SELECTION_HIGHLIGHTING` (`3dfcf6d6c`, plan ST1): WebKitGTK
      leaves the text-selection highlight out of a snapshot unless asked, so
      every Linux shot showed no selected-text band.
+9. **Click focus without a ring** (`src/platform/exec_element.rs`
+   `click_script`). Upstream follows an Element Click's `el.click()` with
+   `el.focus()`. A script focus with no user input matches `:focus-visible`
+   in WebKit, so every control a spec clicked kept a focus ring at rest that
+   a real click never paints (Linux crit49 T7). It now calls
+   `el.focus({ focusVisible: false })` (HTML `FocusOptions`). Test:
+   `src/platform/exec_element_tests.rs`.
 
 Behaviour is otherwise upstream's; upstream's tests are kept.

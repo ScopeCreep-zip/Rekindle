@@ -12,8 +12,9 @@ use crate::{builtin, images, manifest, package};
 fn pack() -> (SkinManifest, BTreeMap<String, Vec<u8>>) {
     let (_, b) = builtin::find("builtin:symbiosis").unwrap();
     let p = package::read(b.bytes).unwrap();
-    let m = manifest::parse(&p).unwrap();
-    let files = images::validate(&p, &m).unwrap();
+    let (m, made) = manifest::served_made(&p).unwrap();
+    let mut files = images::validate(&p, &m).unwrap();
+    files.extend(made);
     (m, files)
 }
 

@@ -41,8 +41,8 @@ const FRAME_HEADER_LEN: usize = 4;
 /// Handshake timeout to prevent DoS via slow handshake. [RC-7]
 const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Build the Noise prologue (v2):
-/// `REKINDLE-IPC-v3 ‖ lower_uid (u32 BE) ‖ higher_uid (u32 BE) ‖ socket path`.
+/// Build the Noise prologue:
+/// `REKINDLE-IPC-v4 ‖ lower_uid (u32 BE) ‖ higher_uid (u32 BE) ‖ socket path`.
 ///
 /// Sorted UIDs give both ends identical bytes. No PIDs: a peer in another PID
 /// namespace has no meaningful PID, and the UID check plus the socket's
@@ -56,7 +56,7 @@ fn build_prologue(local_uid: u32, remote_uid: u32, socket_path: &Path) -> Vec<u8
     };
     let path = socket_path.as_os_str().as_encoded_bytes();
     let mut prologue = Vec::with_capacity(15 + 8 + path.len());
-    prologue.extend_from_slice(b"REKINDLE-IPC-v3");
+    prologue.extend_from_slice(b"REKINDLE-IPC-v4");
     prologue.extend_from_slice(&low.to_be_bytes());
     prologue.extend_from_slice(&high.to_be_bytes());
     prologue.extend_from_slice(path);

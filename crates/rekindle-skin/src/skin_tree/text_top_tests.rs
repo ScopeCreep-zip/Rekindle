@@ -54,12 +54,23 @@ fn chains<'a>(nodes: &'a [SkinNode], up: &[&'a SkinNode], out: &mut Vec<Vec<&'a 
 /// above it covers: the art's branch below their common ancestor takes
 /// no input (an interactive branch keeps its pack order).
 fn covered(name: &str, tree: &SkinTree, at: (i32, i32), out: &mut Vec<String>) {
+    covered_by(name, tree, at, shows_text, out);
+}
+
+/// [`covered`] for the text nodes `text_of` picks.
+fn covered_by(
+    name: &str,
+    tree: &SkinTree,
+    at: (i32, i32),
+    text_of: fn(&SkinNode) -> bool,
+    out: &mut Vec<String>,
+) {
     let laid = boxes(tree, at);
     let stack = Stack::new(&tree.root);
     let apart = Apart::new(&tree.root);
     let mut all = Vec::new();
     chains(&tree.root, &[], &mut all);
-    for t in all.iter().filter(|c| shows_text(c[c.len() - 1])) {
+    for t in all.iter().filter(|c| text_of(c[c.len() - 1])) {
         let text = t[t.len() - 1];
         for a in &all {
             let art = a[a.len() - 1];
@@ -110,5 +121,36 @@ fn no_text_control_lies_under_art_only_nodes_in_any_builtin() {
             }
         }
     }
+    assert!(out.is_empty(), "{} covered:\n{}", out.len(), out.join("\n"));
+}
+
+/// Linux #83 (x11, 1:1 chat at 407x348 and 480x550, group and community
+/// too): XGlow's authored conversation title was empty at about 125,19. Its
+/// `UserNameField` (`Z` 0, holding the title text `UserNameText`) lies under
+/// the `Top` frame art (`Window1.Z=1`, `ChatSkin.ini:13-19`), and the engine
+/// drew a `Class=Text` title over the window's tiles, as XGlow shipped
+/// showing the peer's name. No built-in's chat title lies under an
+/// art-only node stacked above it, in any window or popup.
+#[test]
+fn no_chat_title_lies_under_art_only_nodes_in_any_builtin() {
+    let title = |n: &SkinNode| n.role == rekindle_types::dto::skin_tree::NodeRole::ChatTitle;
+    let mut out = Vec::new();
+    let mut titles = 0;
+    for b in builtin::PACKS {
+        let m = manifest::served(&package::read(b.bytes).unwrap()).unwrap();
+        for (window, l) in &m.windows {
+            if let Some(t) = &l.tree {
+                titles += t.boxes(1, 1).iter().filter(|(n, _)| title(n)).count();
+                covered_by(
+                    &format!("{} {window:?}", b.id),
+                    t,
+                    target::window(l),
+                    title,
+                    &mut out,
+                );
+            }
+        }
+    }
+    assert!(titles > 0, "the built-ins lay chat titles");
     assert!(out.is_empty(), "{} covered:\n{}", out.len(), out.join("\n"));
 }

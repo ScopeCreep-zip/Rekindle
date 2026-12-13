@@ -270,6 +270,7 @@ const MessageInput: Component<MessageInputProps> = (props) => {
               disabled={sendDisabled()}
               aria-disabled={sendDisabled()}
               title={inlineReason()}
+              aria-label="Send"
               aria-description={inlineReason()}
               aria-describedby={notice()}
               data-disabled-by={notice() ? "shell" : undefined}

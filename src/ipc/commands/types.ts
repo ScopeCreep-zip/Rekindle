@@ -478,7 +478,7 @@ export interface GameServer {
   createdAt: number;
 }
 
-/// A settings-window tab. Mirrors `SettingsTab` in `src-tauri/src/windows/mod.rs`.
+/// A settings-window tab. Mirrors `SettingsTab` in `rekindle_node::host::settings_view`.
 export type SettingsTab =
   | "profile"
   | "application"
@@ -490,6 +490,12 @@ export type SettingsTab =
   | "devices"
   | "mobile"
   | "about";
+
+/** One selection shared by the Host's snapshot and its Settings event. */
+export interface SettingsTabRequest {
+  tab: SettingsTab;
+  revision: number;
+}
 
 /// A live 1:1 call (`get_active_call`).
 export interface ActiveCall {

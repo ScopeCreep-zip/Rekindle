@@ -1,4 +1,4 @@
-use super::{EngineMenu, MenuRegistry};
+use super::{EngineMenu, MenuEntry, MenuRegistry};
 
 /// Every engine menu has Rekindle items or is a recorded feature gap.
 #[test]
@@ -20,7 +20,9 @@ fn a_packs_link_is_served_in_the_help_menu() {
         url: "http://www.totalchaos.org.uk/".to_owned(),
     };
     let reg = MenuRegistry::for_pack("Total Chaos", Some(&site));
-    let last = reg.items(EngineMenu::Help).last().unwrap();
+    let Some(MenuEntry::Action(last)) = reg.items(EngineMenu::Help).last() else {
+        panic!("expected the website as the last Help action");
+    };
     assert_eq!(last.label, "Total Chaos's website");
     assert_eq!(last.run, SkinAction::LaunchUrl(site));
     let plain = MenuRegistry::rekindle();

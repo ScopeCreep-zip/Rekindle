@@ -62,7 +62,7 @@ Status StatusText target [0, -1, 186, 24] art [0, 1, 186, 14] Size
 ViewInfo Button target [-3, -3, 24, 24] art [3, 3, 17, 17] Size
 Gripper Button target [-4, -4, 24, 24] art [4, 4, 20, 20] Short
 popup XGlowInfoSkin
-  Top Decor
+  Top Decor target [0, 0, 175, 113] art [0, 0, 175, 113] Frame
   Left Decor
   Middle Decor
   Right Decor

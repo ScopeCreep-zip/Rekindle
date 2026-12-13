@@ -45,9 +45,16 @@ pub fn encode_frame<T: Serialize>(value: &T) -> Result<Vec<u8>> {
 /// Symmetric with [`encode_frame`]. Never panics on malformed input — returns
 /// `Err(DeserializationFailed)` instead. [RC-2]
 pub fn decode_frame<T: DeserializeOwned>(payload: &[u8]) -> Result<T> {
-    postcard::from_bytes(payload).map_err(|e| IpcError::DeserializationFailed {
-        reason: e.to_string(),
-    })
+    let (value, remaining) =
+        postcard::take_from_bytes(payload).map_err(|e| IpcError::DeserializationFailed {
+            reason: e.to_string(),
+        })?;
+    if !remaining.is_empty() {
+        return Err(IpcError::DeserializationFailed {
+            reason: "trailing bytes after frame".into(),
+        });
+    }
+    Ok(value)
 }
 
 /// Read one Noise message: a 16-bit big-endian length, then that many bytes.

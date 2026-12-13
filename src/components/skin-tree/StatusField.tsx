@@ -8,6 +8,7 @@ import {
   routeStatus,
   trackNetworkStatus,
 } from "../../stores/network.store";
+import { returnFocusToTrigger } from "../../utils/dialog_focus";
 import StatusDot from "../status/StatusDot";
 import { handleSelectStatus, statusOptions } from "../status/StatusPicker";
 
@@ -36,6 +37,10 @@ export const StatusText: Component<{ attrs: Record<string, unknown> }> = (props)
     isNetworkConnected()
       ? (statusOptions.find((o) => o.value === authState.status)?.label ?? "")
       : networkLabel();
+  // In flow the input's intrinsic width separates the caption from its
+  // picker. Leave the default room for editing, a message or a route alert.
+  const size = () =>
+    editing() || value() || routeStatus() ? undefined : Math.max(1, shown().length);
   return (
     <div {...props.attrs} class="skin-status">
       <Show when={!editing() && routeStatus()}>
@@ -51,6 +56,7 @@ export const StatusText: Component<{ attrs: Record<string, unknown> }> = (props)
         title={routeStatus()?.text}
         aria-label="Status message"
         placeholder={shown()}
+        size={size()}
         value={value()}
         onInput={(e) => setValue(e.currentTarget.value)}
         onKeyDown={(e) => {
@@ -70,24 +76,40 @@ export const StatusText: Component<{ attrs: Record<string, unknown> }> = (props)
 /** N3's `DownArrow`: opens Online/Away/Busy/Appear Offline. */
 export const StatusList: Component<{ attrs: Record<string, unknown>; children: JSX.Element }> = (
   props
-) => (
-  <DropdownMenu placement="bottom-end">
-    <DropdownMenu.Trigger class="skin-status-list" {...props.attrs} aria-label="Status">
-      {props.children}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content class="context-menu status-picker-dropdown">
-        <DropdownMenu.RadioGroup value={authState.status} onChange={handleSelectStatus}>
-          <For each={statusOptions}>
-            {(option) => (
-              <DropdownMenu.RadioItem class="context-menu-item" value={option.value} closeOnSelect>
-                <StatusDot status={option.value} />
-                <span class="status-picker-label">{option.label}</span>
-              </DropdownMenu.RadioItem>
-            )}
-          </For>
-        </DropdownMenu.RadioGroup>
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu>
-);
+) => {
+  // Closing the list puts focus back on the arrow, its ring a keyboard user's only.
+  const back = returnFocusToTrigger();
+  return (
+    <DropdownMenu placement="bottom-end">
+      <DropdownMenu.Trigger
+        ref={back.trigger}
+        class="skin-status-list"
+        {...props.attrs}
+        aria-label="Status"
+      >
+        {props.children}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          class="context-menu status-picker-dropdown"
+          onCloseAutoFocus={back.onCloseAutoFocus}
+        >
+          <DropdownMenu.RadioGroup value={authState.status} onChange={handleSelectStatus}>
+            <For each={statusOptions}>
+              {(option) => (
+                <DropdownMenu.RadioItem
+                  class="context-menu-item"
+                  value={option.value}
+                  closeOnSelect
+                >
+                  <StatusDot status={option.value} />
+                  <span class="status-picker-label">{option.label}</span>
+                </DropdownMenu.RadioItem>
+              )}
+            </For>
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu>
+  );
+};

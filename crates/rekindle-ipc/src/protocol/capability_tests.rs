@@ -55,3 +55,20 @@ fn a_local_file_is_never_delegated() {
     assert_eq!(pins(upload).agent_capability(), None);
     assert_eq!(pins(download).agent_capability(), None);
 }
+
+#[test]
+fn group_popup_infoview_keeps_direct_message_read_scope() {
+    use crate::protocol::InfoviewSubject;
+    let request = |subject| IpcRequest::InfoviewGet {
+        subject,
+        window: "popup-chat-info".into(),
+    };
+    assert_eq!(
+        request(InfoviewSubject::GroupDm {
+            group_id: "cd".repeat(16)
+        })
+        .agent_capability(),
+        Some(AgentCapability::ImHistory)
+    );
+    assert_eq!(request(InfoviewSubject::Selection).agent_capability(), None);
+}

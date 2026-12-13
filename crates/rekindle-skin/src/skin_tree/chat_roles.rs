@@ -47,7 +47,7 @@ fn by_key(k: &str) -> Option<Role> {
         | "contentarea" | "baseboard" => {
             shows(R::Group)
         }
-        "chattitlebar" | "maintitlebar" | "infobar" => shows(R::TitleBar),
+        "chattitlebar" | "maintitlebar" | "chatmaintitlebar" | "infobar" => shows(R::TitleBar),
         // Alloy's and Simple X's `[ChatLogo]` (`Chatskin.ini:167`, `:150`).
         "logo" | "xfirelogo" | "xfirelogonolink" | "chatlogo" => shows(R::Logo),
         // StealthX's `UserNameText` (`chatwindow.xml:11`) is a text whose
@@ -59,15 +59,17 @@ fn by_key(k: &str) -> Option<Role> {
         "chattitle" | "chatuser" | "usernamefield" | "usernametext" | "title" => {
             shows(R::ChatTitle)
         }
-        "minimize" | "minimizebox" | "buttonminimize" => Some(button(W::Minimize)),
-        "maximize" | "maximizebox" | "buttonmaximize" => Some(button(W::Maximize)),
+        "minimize" | "minimizebox" | "buttonminimize" | "chatminimize" => Some(button(W::Minimize)),
+        "maximize" | "maximizebox" | "buttonmaximize" | "chatmaximize" => Some(button(W::Maximize)),
         // Combat's `[Close]` `Class=PushButton Action.click=AppClose`
         // (`CombatChatSkin.ini:279-286`), in its `[MainTitleBar]` (`:236`).
         "chatclose" | "closechatbox" | "closebox" | "buttonclose" | "close" => {
             Some(button(W::Close))
         }
         // Combat's `[GCMenuBar]` (`CombatChatSkin.ini:454`).
-        "menubar" | "chatmenubar" | "menubackground" | "gcmenubar" => shows(R::MenuBar),
+        "menubar" | "chatmenubar" | "menubackground" | "gcmenubar" | "chatmenucenter" => {
+            shows(R::MenuBar)
+        }
         // The first menu is Rekindle's where the pack's reads "Xfire"
         // (Onyx's and Space Cowboy's `ChatXfireMenuText`, Symbiosis's
         // `XfireMenu`): the brand rule renames only that word. xSLIMFIRE's
@@ -99,7 +101,9 @@ fn by_key(k: &str) -> Option<Role> {
         "tabbedtalkingstate" => shows(R::TalkingState),
         "chatarea" => shows(R::Slot(SlotKey::ChatArea)),
         "chatedit" => shows(R::Slot(SlotKey::ChatEdit)),
-        "typingmessage" | "typingmessagebg" | "chattypingmessage" => {
+        // Doom3 UAC-PDA's `[TYPING]` `Class=Text` shows the engine's
+        // `TypingMessage` string on `ActiveUserTyping` (`ChatSkin.ini:227-235`).
+        "typingmessage" | "typingmessagebg" | "chattypingmessage" | "typing" => {
             shows(R::Slot(SlotKey::TypingNotice))
         }
         // Onyx's and Space Cowboy's `ChatImButton` runs `SendMessage`.
@@ -120,11 +124,14 @@ fn by_key(k: &str) -> Option<Role> {
         "chatmenubutton" | "groupchatmenubutton" | "gamebutton" => {
             Some(Role::Acts(R::Button, None))
         }
-        // XGlow's `[ViewInfoButton]` (`ChatSkin.ini:248`).
+        // The InfoView toggle (XGlow's `[ViewInfoButton]`, `ChatSkin.ini:248`;
+        // Simple X's `[InfoViewButton]` `Skin.Name=Infoskin`): a pack
+        // button run by its own trigger, as on the buddy list
+        // (`roles::info_toggle`): its `LaunchSkin` opens the pack's InfoView
+        // popup, which follows the window's selection, the chat's peer.
+        // Served as a slot, no mount drew it and it laid 0 x 0 (Linux dp46).
         "chatinfoviewbutton" | "infoviewbutton" | "chatexpandbutton" | "expandbutton"
-        | "viewinfobutton" => {
-            shows(R::Slot(SlotKey::InfoviewButton))
-        }
+        | "viewinfobutton" => Some(Role::Acts(R::Button, None)),
         _ => None,
     }
 }
@@ -176,4 +183,58 @@ pub fn role(
         (!f.children.is_empty() && matches!(key(name).as_str(), "listviewbg" | "chateditbg"))
             .then_some(Role::Shows(R::Group))
     })
+}
+
+/// A chat's InfoView launcher paints on its holder. Legacy INI layouts
+/// may give the launcher and the art-only holder the same Z and enumerate
+/// the holder second. Resolve that tie without changing either box.
+pub(super) fn stack_info_buttons(
+    window: rekindle_types::dto::skin::SkinWindow,
+    tree: &mut rekindle_types::dto::skin_tree::SkinTree,
+    layout: &rekindle_types::dto::skin::WindowLayout,
+) {
+    use rekindle_types::dto::skin::SkinWindow;
+    use rekindle_types::dto::skin_tree::SkinNode;
+    use std::collections::BTreeMap;
+
+    fn stack(nodes: &mut [SkinNode], boxes: &BTreeMap<String, [i32; 4]>) {
+        let holders: Vec<_> = nodes
+            .iter()
+            .filter(|node| {
+                node.role == NodeRole::Decor
+                    && node.art.is_some()
+                    && node
+                        .id
+                        .rsplit('.')
+                        .next()
+                        .is_some_and(|name| key(name) == "ivbuttonholder")
+            })
+            .map(|node| (node.z, boxes[&node.id]))
+            .collect();
+        for node in nodes {
+            let opens_info = node.role == NodeRole::Button
+                && node.art.is_some()
+                && node
+                    .presses()
+                    .any(|t| matches!(t.run, SkinAction::LaunchPopup(_)));
+            if opens_info
+                && holders.iter().any(|(z, holder)| {
+                    node.z == *z && super::validate::overlap(boxes[&node.id], *holder)
+                })
+            {
+                node.z = node.z.saturating_add(1);
+            }
+            stack(&mut node.children, boxes);
+        }
+    }
+
+    if window == SkinWindow::Chat {
+        let (w, h) = super::target::window(layout);
+        let boxes = tree
+            .boxes(w, h)
+            .into_iter()
+            .map(|(node, b)| (node.id.clone(), b))
+            .collect();
+        stack(&mut tree.root, &boxes);
+    }
 }

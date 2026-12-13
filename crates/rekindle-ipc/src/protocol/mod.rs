@@ -17,11 +17,6 @@ use super::message::AgentType;
 use rekindle_types::passphrase::Passphrase;
 use rekindle_types::preferences::MediaDeviceChoice;
 
-// ── Subscription filter (re-exported from rekindle-types) ──────────────
-pub use rekindle_types::subscription_events::{
-    EventCategory, SubscriptionFilter, MAX_FILTERS_PER_CONNECTION,
-};
-
 // ── IPC Request ─────────────────────────────────────────────────────────
 
 /// Frontend → Daemon request.
@@ -201,6 +196,7 @@ pub enum IpcRequest {
     /// held files; or one direct conversation's messages. Answered from
     /// the database only (`dto::local_search::LocalSearchResult`).
     LocalSearch {
+        #[serde(with = "rekindle_types::wire_json")]
         scope: rekindle_types::dto::local_search::LocalSearchScope,
         query: String,
     },
@@ -360,6 +356,7 @@ pub enum IpcRequest {
     /// webview's own label, never from the page (lead decision (48)); the
     /// CLI and TUI send their fixed labels.
     InfoviewGet {
+        #[serde(with = "rekindle_types::wire_json")]
         subject: crate::protocol::InfoviewSubject,
         window: String,
     },
@@ -445,6 +442,7 @@ pub enum IpcRequest {
     /// declared pair's ratio and pass/fail, the suggested passing colours
     /// and the draft's token stylesheet (a read; nothing is stored).
     SkinValidateDraft {
+        #[serde(with = "rekindle_types::wire_json")]
         draft: rekindle_types::dto::skin_draft::SkinDraft,
     },
     /// "Start from the current skin": `id`'s active variant as a draft, or
@@ -454,6 +452,7 @@ pub enum IpcRequest {
     /// while any check fails, naming it) and written to `path`, a file the
     /// user chose; answers the package's address.
     SkinExportDraft {
+        #[serde(with = "rekindle_types::wire_json")]
         draft: rekindle_types::dto::skin_draft::SkinDraft,
         path: String,
     },
@@ -461,6 +460,7 @@ pub enum IpcRequest {
     /// imported regions) through `rekindle-skin-helper`, refused with the
     /// rule it breaks; answers the package's address (nothing is stored).
     SkinDraftCheck {
+        #[serde(with = "rekindle_types::wire_json")]
         draft: rekindle_types::dto::skin_draft::SkinDraft,
     },
     /// The JSON Schema of a skin token file for DTCG tools (Figma plugins,
@@ -474,12 +474,14 @@ pub enum IpcRequest {
     RunSkinAction {
         window: String,
         node: String,
+        #[serde(with = "rekindle_types::wire_json")]
         action: rekindle_types::dto::skin_action::SkinAction,
     },
     /// Set or clear what the window labelled `window` has selected, the
     /// selection a selection-dependent skin action acts on.
     SkinSelectionSet {
         window: String,
+        #[serde(with = "rekindle_types::wire_json")]
         selection: Option<rekindle_types::dto::skin_run::SkinSelection>,
     },
     /// The window labelled `window` could not apply `skin` and kept the
@@ -487,7 +489,9 @@ pub enum IpcRequest {
     /// reverts `skin` if it is on trial. Sent before unlock too.
     SkinApplyFailed {
         window: String,
-        skin: String,
+        /// Absent if the desktop timed out before receiving the selected skin.
+        skin: Option<String>,
+        #[serde(with = "rekindle_types::wire_json")]
         cause: rekindle_types::dto::skin_library::SkinApplyFailure,
     },
     /// Set game presence info.
@@ -579,17 +583,5 @@ mod transfer;
 #[cfg(test)]
 mod variant_names;
 
-pub use capability::AgentCapability;
-pub use community::{
-    ActivityRequest, AuditRequest, ChannelMessageRequest, ChannelRequest, CommunityRequest,
-    ExpressionRequest, LifecycleRequest, MemberRequest, PinRequest, RichRequest, SettingsRequest,
-    UnreadRequest,
-};
-pub use group_dm::GroupDmRequest;
-pub use lane::Lane;
-pub use lobby::LobbyRequest;
-pub use rekindle_types::dto::infoview::InfoviewSubject;
-pub use servers::ServersRequest;
-pub use transfer::TransferRequest;
-
-pub use response::{BusPayload, IpcResponse};
+mod exports;
+pub use exports::*;

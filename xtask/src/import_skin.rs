@@ -162,6 +162,39 @@ pub struct Request<'a> {
 /// An unreadable tree, an id outside `[a-z0-9-]`, a credit that is refused
 /// or given to a format that is not Xfire's, or a refused import.
 pub fn import_skin(root: &Path, req: &Request<'_>) -> Result<()> {
+    let (pack, notice) = imported(req)?;
+    let id = req.id;
+    if req.dry_run {
+        println!(
+            "    dry run: {id} imports ({} bytes, {}); nothing written",
+            pack.len(),
+            blake3::hash(&pack).to_hex()
+        );
+        return Ok(());
+    }
+    let dir = root.join(BUILTIN_DIR);
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join(format!("{id}.rkskin"));
+    std::fs::write(&path, &pack).with_context(|| format!("writing {}", path.display()))?;
+    let notice_path = dir.join(format!("{id}.NOTICE"));
+    std::fs::write(&notice_path, notice)
+        .with_context(|| format!("writing {}", notice_path.display()))?;
+    println!(
+        "    wrote {BUILTIN_DIR}/{id}.rkskin ({})",
+        blake3::hash(&pack).to_hex()
+    );
+    println!("    wrote {BUILTIN_DIR}/{id}.NOTICE");
+    Ok(())
+}
+
+/// The pack `req` imports and its NOTICE (with its source corrections),
+/// as `import-skin` writes them: the import is deterministic, so
+/// `check-builtin-sources` compares them with the committed files byte for
+/// byte.
+///
+/// # Errors
+/// As [`import_skin`], less the writes.
+pub fn imported(req: &Request<'_>) -> Result<(Vec<u8>, String)> {
     let (format, from, id) = (req.format, req.from, req.id);
     if !is_id(id) {
         bail!("--builtin {id}: 1-64 of a-z 0-9 -");
@@ -195,28 +228,7 @@ pub fn import_skin(root: &Path, req: &Request<'_>) -> Result<()> {
             accept(miranda::import(&read_tree(from)?, id).map_err(|e| anyhow!("{e}"))?)?
         }
     };
-    if req.dry_run {
-        println!(
-            "    dry run: {id} imports ({} bytes, {}); nothing written",
-            canonical.bytes.len(),
-            canonical.address()
-        );
-        return Ok(());
-    }
-    let dir = root.join(BUILTIN_DIR);
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let pack = dir.join(format!("{id}.rkskin"));
-    std::fs::write(&pack, &canonical.bytes)
-        .with_context(|| format!("writing {}", pack.display()))?;
-    let notice_path = dir.join(format!("{id}.NOTICE"));
-    std::fs::write(&notice_path, with_corrections(notice, req.corrections))
-        .with_context(|| format!("writing {}", notice_path.display()))?;
-    println!(
-        "    wrote {BUILTIN_DIR}/{id}.rkskin ({})",
-        canonical.address()
-    );
-    println!("    wrote {BUILTIN_DIR}/{id}.NOTICE");
-    Ok(())
+    Ok((canonical.bytes, with_corrections(notice, req.corrections)))
 }
 
 /// `notice` with a section listing `corrections`, when there are any.

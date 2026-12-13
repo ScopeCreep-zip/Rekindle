@@ -59,7 +59,10 @@ export const SESSION_ROWS: Row[] = [
       // 9fd296f4). There the row proves what the platform shows: the
       // minimize click keeps the window, which restores. X11 and macOS
       // report the state, so the visibility check stays there.
-      const waylandMinimize = process.platform === "linux" && Boolean(process.env.WAYLAND_DISPLAY);
+      // A runner GDK_BACKEND=x11 makes the app an X11 client (walk/launch.ts
+      // spawns it with the runner's environment), which reports the state.
+      const waylandMinimize =
+        process.platform === "linux" && Boolean(process.env.WAYLAND_DISPLAY) && process.env.GDK_BACKEND !== "x11";
       const minimizeShown = waylandMinimize ? keptMinimized : minimized === "hidden" && keptMinimized;
       const note =
         `after minimize visibilityState=${minimized}${waylandMinimize ? " (Wayland: no minimized state reported)" : ""}, handle kept=${keptMinimized}; ` +

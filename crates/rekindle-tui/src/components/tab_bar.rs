@@ -110,7 +110,12 @@ impl TabBarState {
             | ViewKind::Infoview {
                 subject: InfoviewSubject::Own | InfoviewSubject::Selection,
             } => "dashboard",
-            ViewKind::DmInbox | ViewKind::DmThread { .. } | ViewKind::GroupDms => "dms",
+            ViewKind::DmInbox
+            | ViewKind::DmThread { .. }
+            | ViewKind::GroupDms
+            | ViewKind::Infoview {
+                subject: InfoviewSubject::GroupDm { .. },
+            } => "dms",
             ViewKind::FriendList
             | ViewKind::Profile { .. }
             | ViewKind::Infoview {

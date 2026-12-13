@@ -25,8 +25,8 @@ pub enum ClientError {
     #[error("no response from the daemon within {secs}s")]
     Timeout { secs: u64 },
     /// The connection dropped mid-request.
-    #[error("daemon connection lost")]
-    ConnectionLost,
+    #[error("daemon connection lost while waiting for {request}")]
+    ConnectionLost { request: &'static str },
     /// The daemon answered with an error.
     #[error("daemon ({code}): {message}")]
     Daemon {

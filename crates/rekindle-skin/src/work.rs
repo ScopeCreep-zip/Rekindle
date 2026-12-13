@@ -9,6 +9,9 @@ use std::cell::Cell;
 use std::thread::LocalKey;
 
 thread_local! {
+    /// Count a complete cold serve regardless of which packs other unit
+    /// tests have already requested.
+    pub(crate) static COLD_SERVE: Cell<bool> = const { Cell::new(false) };
     /// The pixels [`crate::regions`]' `worst_contrast` visits (columns ×
     /// rows of each call).
     pub(crate) static CONTRAST_VISITS: Cell<u64> = const { Cell::new(0) };
@@ -62,7 +65,11 @@ pub(crate) fn measure(f: impl FnOnce()) -> Work {
     for k in KEYS {
         k.with(|c| c.set(0));
     }
-    f();
+    COLD_SERVE.with(|cold| {
+        cold.set(true);
+        f();
+        cold.set(false);
+    });
     let [col_evals, contrast_visits, contrast_pixels, contrast_calls, region_cases, label_spans, decodes, decoded_frames] =
         KEYS.map(|k| k.with(Cell::get));
     Work {

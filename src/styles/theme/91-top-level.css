@@ -325,6 +325,12 @@
     color: var(--color-xfire-mention-self);
   }
 
+  /* Keep self-mentions readable on the transcript's authored ground. */
+  .chat-message-area .chat-mention-self {
+    background: color-mix(in srgb, var(--color-xfire-mention-self) 15%, transparent);
+    color: var(--color-xfire-mention-self);
+  }
+
   /* Shared LoadingButton component — async submit + aria-busy. */
   .loading-button-spinner {
     display: inline-block;

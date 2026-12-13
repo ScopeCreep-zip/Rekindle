@@ -148,3 +148,67 @@ fn the_community_window_headers_are_skinned_in_every_family() {
         }
     }
 }
+
+/// Owner ruling (visibly disabled): a disabled control shows the pack's own
+/// disabled image or none, never its normal art; the shell's disabled look
+/// shows where the pack has none. Every slot with a disabled state, in both
+/// sheets (the reduced-motion swap too).
+///
+/// The one exception, by slot kind: the scrollbar's chrome (its buttons,
+/// thumb and track). Its `:disabled` is an arrow or track at the end of
+/// travel, not an action the Host refuses with a reason, and the owner's
+/// "never hide" ruling outranks the visibly-disabled one there: it keeps its
+/// normal art as the fallback. No button-like slot may take that exception.
+#[test]
+fn a_disabled_slot_never_falls_back_to_its_normal_art() {
+    let map: BTreeMap<String, RegionMap> = SLOTS
+        .iter()
+        .filter(|s| s.css)
+        .map(|s| {
+            let el = format!(".e-{}", s.id.replace('.', "-"));
+            let entry = if s.labelled {
+                RegionMap::labelled(&[el.as_str()], &[format!("{el} .label").as_str()])
+            } else {
+                RegionMap::elements(&[el.as_str()])
+            };
+            (s.id.to_owned(), entry)
+        })
+        .collect();
+    let sheets = [
+        app_css("t", &map).unwrap(),
+        app_a11y_css("t", &map).unwrap(),
+    ];
+    let mut checked = 0;
+    for slot in SLOTS
+        .iter()
+        .filter(|s| s.css && s.has(RegionState::Disabled))
+    {
+        let disabled = property(slot.id, Some(RegionState::Disabled));
+        let normal = property(slot.id, None);
+        let chrome = family(slot.id) == "scrollbar";
+        assert_eq!(disabled_keeps_normal_art(slot.id), chrome, "`{}`", slot.id);
+        for css in &sheets {
+            for rule in css
+                .split('}')
+                .filter(|r| r.contains(&format!("var({disabled}")))
+            {
+                if chrome {
+                    assert!(
+                        rule.contains(&format!("var({normal})")),
+                        "scrollbar `{}`'s disabled rule must keep its normal art: {rule}",
+                        slot.id
+                    );
+                } else {
+                    assert!(
+                        !rule.contains(&format!("var({normal})")),
+                        "`{}`'s disabled rule falls back to its normal art: {rule}",
+                        slot.id
+                    );
+                    assert!(rule.contains("none)"), "`{}`: {rule}", slot.id);
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "no slot has a disabled state");
+}

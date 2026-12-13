@@ -84,11 +84,6 @@ const StagePanel: Component<StagePanelProps> = (props) => {
               disabled={hasRaisedHand() || props.requestToSpeakDenied !== null}
               title={props.requestToSpeakDenied ?? undefined}
               aria-description={props.requestToSpeakDenied ?? undefined}
-              aria-label={
-                hasRaisedHand()
-                  ? "Hand raised — waiting for moderator"
-                  : "Raise hand to request speaking"
-              }
               aria-pressed={hasRaisedHand()}
             >
               <SkinGlyph name="mic.off" />

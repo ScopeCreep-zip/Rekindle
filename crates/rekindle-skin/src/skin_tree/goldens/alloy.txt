@@ -10,9 +10,9 @@ StatusWrapper Group
 StatusEdit StatusText inset [0, 22] target [0, -4, 165, 20] art [0, 4, 187, 15] Spacing
 DownArrow StatusList target [-3, -7, 24, 24] art [3, 7, 18, 17] Size
 TopButtonBar Group
-  MinimizeBox Button target [-6, -3, 24, 24] art [6, 3, 18, 18] Size
-  MaximizeBox Button target [0, -3, 18, 24] art [0, 3, 18, 18] Short
-  CloseBox Button target [0, -3, 24, 24] art [0, 3, 18, 18] Size
+  MinimizeBox Button target [-14, -3, 24, 24] art [14, 3, 18, 18] Size
+  MaximizeBox Button target [-8, -3, 24, 24] art [8, 3, 18, 18] Size
+  CloseBox Button target [-2, -3, 24, 24] art [2, 3, 18, 18] Size
 Middle Decor target [0, 0, 376, 8] art [0, 0, 376, 8] Frame
 LeftDetail Decor target [0, 0, 10, 101] art [0, 0, 10, 101] Frame
 InfoViewButton Button target [0, -1, 41, 24] art [0, 1, 41, 21] Size
@@ -29,7 +29,7 @@ TabHeader TabStrip
     TabNormalButton Tab(Friends) target [0, -2, 87, 24] art [0, 2, 87, 20] Size
     TabServerButton Tab(Servers) target [0, -2, 87, 24] art [0, 2, 87, 20] Size
     TabDownloadButton Tab(Files) target [0, -2, 87, 24] art [0, 2, 87, 20] Size
-    TabDownloadButton.Communities Tab(Communities) label "Communities" cover [8, 4, 71, 12] target [0, -4, 87, 24] art [0, 4, 87, 20] Size
+    TabDownloadButton.Communities Tab(Communities) label "COMMUNITIES" cover [8, 4, 71, 12] style 9px 700 var(--color-xfire-menubar-text) Centre box [8, 0, 71, 20] target [0, -4, 87, 24] art [0, 4, 87, 20] Size
 Bottom Decor target [0, 0, 376, 170] art [0, 0, 376, 170] Frame
 AdArea Decor
   AdView AdArea
@@ -80,7 +80,7 @@ popup Infoskin
   InfoView InfoView
   ResizeRight Button target [-14, 0, 24, 410] art [14, 0, 10, 410] Size
   ButtonHolder Group
-    JoinChatTab ButtonBar
+    JoinChatTab ButtonBar (page art)
       HostChatButton Button target [0, -1, 75, 24] art [0, 1, 75, 21] Size
       JoinChatButton Button target [0, -1, 75, 24] art [0, 1, 75, 21] Size
       LeaveChatButton Button target [0, -1, 75, 24] art [0, 1, 75, 21] Size

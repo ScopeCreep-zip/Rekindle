@@ -44,6 +44,7 @@ const CommunitySidebar: Component<{ vm: CommunityVm }> = (props) => {
         </span>
       </div>
       <CommunityList
+        loading={vm.communitiesLoading()}
         selectedId={vm.selectedCommunityId()}
         onSelect={vm.handleSelectCommunity}
         onSettings={(id) => {

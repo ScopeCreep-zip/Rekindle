@@ -132,6 +132,7 @@ impl DaemonClient {
     /// Timeout, a dropped connection, or another bus failure.
     pub async fn request(&self, request: IpcRequest) -> Result<IpcResponse, ClientError> {
         let timeout = request_timeout(&request);
+        let name = request.name();
         self.client
             .request(request, SecurityLevel::Open, timeout)
             .await
@@ -140,7 +141,7 @@ impl DaemonClient {
                     secs: timeout.as_secs(),
                 },
                 IpcError::ConnectionClosed | IpcError::OutboundClosed => {
-                    ClientError::ConnectionLost
+                    ClientError::ConnectionLost { request: name }
                 }
                 other => ClientError::Ipc(other),
             })
@@ -319,3 +320,7 @@ fn community_local_read(request: &CommunityRequest) -> bool {
 #[cfg(test)]
 #[path = "client_timeout_tests.rs"]
 mod timeout_tests;
+
+#[cfg(test)]
+#[path = "disconnect_tests.rs"]
+mod disconnect_tests;

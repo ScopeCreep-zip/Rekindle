@@ -50,7 +50,10 @@ pub(super) fn data<T: serde::de::DeserializeOwned>(answer: IpcResponse) -> T {
 /// A stand-in helper that reads the package and answers `answer`'s frame.
 /// A child `sh` writes the script (see `rekindle-skin/tests/helper.rs`:
 /// a write fd held here would make a sibling's exec fail with ETXTBSY).
-pub(super) fn stand_in(dir: &tempfile::TempDir, answer: &frame::HelperAnswer) -> HelperOpts {
+pub(in crate::host) fn stand_in(
+    dir: &tempfile::TempDir,
+    answer: &frame::HelperAnswer,
+) -> HelperOpts {
     let frame_path = dir.path().join("answer.bin");
     std::fs::write(&frame_path, frame::encode(answer)).unwrap();
     let path = dir.path().join("rekindle-skin-helper");

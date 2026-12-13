@@ -236,7 +236,7 @@ pub(super) fn restore(tree: &mut SkinTree, held: ResolvedChains) -> Result<(), I
 /// SK15b-2).
 fn served_words(n: &SkinNode) -> Option<&'static str> {
     match n.role {
-        NodeRole::Tab(v) => Some(v.title()),
+        NodeRole::Tab(v) | NodeRole::ViewTitle(v) => Some(v.title()),
         NodeRole::MenuTitle => super::titles::menu_of(n).map(|m| m.title().ours),
         _ => None,
     }

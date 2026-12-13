@@ -5,15 +5,12 @@
 //! into a package ([`super::disabled`]).
 //!
 //! The shell's `opacity: 0.5` blends a node with what lies beneath it, so
-//! it changes nothing where the node's art equals the art under it: Alloy's
-//! info-popup `HostChatButton` and Combat's `JoinButton@Friends` are opaque
-//! copies of their parent tab's art at the same box (0 px change, research
-//! `research-dis3-transparent-art-2026-11-26.md`). The copy is drawn as the
+//! visually changes little where the art closely matches its background
+//! (research `research-dis3-transparent-art-2026-11-26.md`). The copy is drawn as the
 //! node's own Disabled layer instead, so it replaces what is seen there:
 //! - a node with Normal art of its own: each of its pieces dimmed, in its
 //!   slot, so the copy lays exactly as the Normal set does;
-//! - an art-less node (Alloy's `JoinChatButton`, whose tab alone draws
-//!   what is seen): its nearest ancestor's Normal set laid at that
+//! - an art-less node: its nearest painted ancestor's Normal set laid at that
 //!   ancestor's box ([`pieces::draw`], as the stylesheet lays it) in the
 //!   window at its served minimum, cropped to the node's box, dimmed.
 //!
@@ -36,7 +33,7 @@ use std::collections::BTreeMap;
 
 use rekindle_image::{encode_png, DynamicImage, RgbaImage};
 use rekindle_types::dto::skin::{SkinError, SkinRule};
-use rekindle_types::dto::skin_tree::{NodePiece, NodePieces, PieceSlot, SkinNode};
+use rekindle_types::dto::skin_tree::{NodePiece, NodePieces, NodeRole, PieceSlot, SkinNode};
 
 use super::disabled::{changed_pixels, load, visibly_changed, Measured};
 use super::pieces;
@@ -54,6 +51,8 @@ pub(super) const MADE: &str = "served:disabled/";
 /// A dimming filter, as CSS defines it on each colour channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Dim {
+    /// Darken only the foreground of an opaque dark button plate.
+    Plate,
     /// `brightness(0.5)`.
     Darken,
     /// `contrast(0.5)`: halfway to mid-grey.
@@ -65,21 +64,46 @@ impl Dim {
 
     const fn channel(self, v: u8) -> u8 {
         match self {
-            Self::Darken => v / 2,
+            Self::Plate | Self::Darken => v / 2,
             Self::Flatten => v / 2 + 64,
         }
     }
 
     /// `src` with each colour channel dimmed; alpha kept.
-    fn image(self, src: &RgbaImage) -> RgbaImage {
+    fn image(self, src: &RgbaImage) -> Option<RgbaImage> {
+        if self == Self::Plate {
+            return plate(src);
+        }
         let mut out = src.clone();
         for p in out.pixels_mut() {
             for c in &mut p.0[..3] {
                 *c = self.channel(*c);
             }
         }
-        out
+        Some(out)
     }
+}
+
+/// A button on a dark plate can dim its foreground while keeping the
+/// authored ground continuous with the surrounding frame.
+fn plate(src: &RgbaImage) -> Option<RgbaImage> {
+    let dark = src
+        .pixels()
+        .filter(|p| p.0[3] == 255 && p.0[..3].iter().all(|&channel| channel <= 64))
+        .count();
+    if dark <= src.pixels().len() / 2 {
+        return None;
+    }
+    let foreground = super::cover::differing(src, usize::try_from(src.width()).ok()?);
+    let mut out = src.clone();
+    for (p, is_foreground) in out.pixels_mut().zip(foreground) {
+        if is_foreground {
+            for channel in &mut p.0[..3] {
+                *channel = Dim::Darken.channel(*channel);
+            }
+        }
+    }
+    Some(out)
 }
 
 /// What is painted under an art-less node: its nearest ancestor's Normal
@@ -105,7 +129,7 @@ pub fn copy(
     package: &Package<'_>,
     measured: &mut Measured,
 ) -> Result<Option<NodePieces>, SkinError> {
-    let normal = match n.art.as_ref().filter(|a| !a.normal.is_empty()) {
+    let normal = match n.paint_art().filter(|a| !a.normal.is_empty()) {
         Some(art) => {
             for p in art.normal.values() {
                 load(p, package, &mut measured.frames)?;
@@ -121,12 +145,23 @@ pub fn copy(
         },
     };
     let mut best: Option<(u64, NodePieces)> = None;
-    for dim in Dim::ALL {
-        let set = dimmed(&normal, dim, measured);
+    let plated = n.role == NodeRole::Button
+        && n.paint_art().is_some_and(|a| !a.normal.is_empty())
+        && normal.len() == 1
+        && normal.contains_key(&PieceSlot::Middle);
+    let kinds = plated.then_some(Dim::Plate).into_iter().chain(Dim::ALL);
+    for dim in kinds {
+        let Some(set) = dimmed(&normal, dim, measured) else {
+            continue;
+        };
         if !visibly_changed(&normal, &set, package, measured)? {
             continue;
         }
         let changed = changed_pixels(&normal, &set, package, measured)?;
+        if dim == Dim::Plate {
+            best = Some((changed, set));
+            break;
+        }
         if best.as_ref().is_none_or(|(b, _)| changed > *b) {
             best = Some((changed, set));
         }
@@ -151,33 +186,25 @@ pub fn copy(
     Ok(Some(set))
 }
 
-/// The name of a made image: its pixels' content address.
-fn name(image: &RgbaImage) -> String {
-    let mut h = blake3::Hasher::new();
-    h.update(&image.width().to_le_bytes());
-    h.update(&image.height().to_le_bytes());
-    h.update(image.as_raw());
-    format!("{MADE}{}.png", h.finalize().to_hex())
-}
-
 /// Each piece of `set` dimmed by `dim`, in its slot at its size, its
 /// image decoded into `measured` under its made name.
-fn dimmed(set: &NodePieces, dim: Dim, measured: &mut Measured) -> NodePieces {
+fn dimmed(set: &NodePieces, dim: Dim, measured: &mut Measured) -> Option<NodePieces> {
     set.iter()
         .map(|(slot, p)| {
-            let image = dim.image(&measured.frames[&p.image]);
-            let named = name(&image);
-            measured.frames.entry(named.clone()).or_insert(image);
-            (
-                *slot,
-                NodePiece {
-                    image: named,
-                    width: p.width,
-                    height: p.height,
-                },
-            )
+            let image = dim.image(&measured.frames[&p.image])?;
+            Some((*slot, dim_piece(p, image, measured)))
         })
         .collect()
+}
+
+fn dim_piece(piece: &NodePiece, image: RgbaImage, measured: &mut Measured) -> NodePiece {
+    let named = pieces::derived_name(MADE, &image);
+    measured.frames.entry(named.clone()).or_insert(image);
+    NodePiece {
+        image: named,
+        width: piece.width,
+        height: piece.height,
+    }
 }
 
 /// `under`'s set laid at its box and cropped to the box `at`, as one
@@ -225,7 +252,7 @@ fn crop(
             }
         }
     }
-    let named = name(&out);
+    let named = pieces::derived_name(MADE, &out);
     measured.frames.entry(named.clone()).or_insert(out);
     Ok(Some(NodePieces::from([(
         PieceSlot::Middle,

@@ -47,4 +47,5 @@ ButtonBar Group
   Separator3 Decor
   ButtonInfo Button
   Separator4 Decor
-ChatInfoViewButton Slot(InfoviewButton)
+ChatInfoViewButton Button target [-7, 0, 20, 115] art [7, 0, 13, 115] Spacing
+rekindle-direct-chat-toolbar Slot(DirectChatToolbar)

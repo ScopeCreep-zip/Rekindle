@@ -233,6 +233,25 @@ const Section: Component<{ section: InfoviewSection }> = (props) => (
         </section>
       )}
     </Match>
+    <Match when={props.section.type === "groupDmMembers" && props.section}>
+      {(s) => (
+        <section
+          class="infoview-section"
+          aria-label={s().name}
+          data-infoview-section="groupDmMembers"
+        >
+          <div class="infoview-section-title">{s().name}</div>
+          <div class="infoview-meta">
+            {s().members.length} {s().members.length === 1 ? "member" : "members"}
+          </div>
+          <ul class="infoview-list">
+            <For each={s().members}>
+              {(m) => <li class="infoview-row infoview-text">{m.label}</li>}
+            </For>
+          </ul>
+        </section>
+      )}
+    </Match>
     <Match when={props.section.type === "communityHeader" && props.section}>
       {(s) => (
         <section class="infoview-section" aria-label={s().name}>
@@ -295,17 +314,22 @@ const Section: Component<{ section: InfoviewSection }> = (props) => (
       {(s) => (
         <section class="infoview-section" aria-label="Game servers">
           <div class="infoview-section-title">Game Servers</div>
-          <ul class="infoview-list">
-            <For each={s().servers}>
-              {(srv) => (
-                <li class="infoview-row">
-                  <span class="infoview-text">{srv.label || srv.address}</span>
-                  <span class="infoview-meta">{srv.address}</span>
-                  <JoinLink action={srv.join} />
-                </li>
-              )}
-            </For>
-          </ul>
+          <Show
+            when={s().servers.length > 0}
+            fallback={<div class="infoview-empty">No game servers.</div>}
+          >
+            <ul class="infoview-list">
+              <For each={s().servers}>
+                {(srv) => (
+                  <li class="infoview-row">
+                    <span class="infoview-text">{srv.label || srv.address}</span>
+                    <span class="infoview-meta">{srv.address}</span>
+                    <JoinLink action={srv.join} />
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
         </section>
       )}
     </Match>

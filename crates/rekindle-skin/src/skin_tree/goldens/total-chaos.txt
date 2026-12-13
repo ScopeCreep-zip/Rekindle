@@ -3,9 +3,9 @@ MainTitleBar Drag
   TopRight Decor target [-8, 0, 24, 24] art [8, 0, 16, 46] Short
   Logo Logo label "Rekindle" cover [0, 0, 23, 9] glyph RekindleMarkSmall target [0, -7, 24, 24] art [0, 7, 23, 9] Size
   Title Decor target [0, 0, 206, 52] art [0, 0, 206, 52] Frame
-  Minimize Button target [-12, -6, 24, 24] art [12, 6, 12, 12] Size
-  Maximize Button target [0, -6, 12, 24] art [0, 6, 12, 12] Short
-  Close Button target [0, -6, 24, 24] art [0, 6, 12, 12] Size
+  Minimize Button target [-18, -6, 24, 24] art [18, 6, 12, 12] Size
+  Maximize Button target [-6, -6, 24, 24] art [6, 6, 12, 12] Size
+  Close Button target [6, -6, 24, 24] art [-6, 6, 12, 12] Size
 AdBar Decor
   AdArea AdArea
 MenuBar MenuBar
@@ -16,10 +16,12 @@ MenuBar MenuBar
 Content Group
   ExpandButton Button target [-8, -1, 24, 24] art [8, 1, 16, 21] Size
   TabHeader TabStrip
-    TabNormalButton Tab(Friends) target [0, -3, 74, 24] art [0, 3, 74, 17] Size
-    TabServerButton Tab(Servers) target [0, -3, 74, 24] art [0, 3, 74, 17] Size
-    TabDownloadButton Tab(Files) target [0, -3, 74, 24] art [0, 3, 74, 17] Size
-    TabDownloadButton.Communities Tab(Communities) label "Communities" cover [7, 3, 60, 11] target [0, -3, 74, 24] art [0, 3, 74, 17] Size
+    TabNormalButton Tab(Friends) target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
+    TabServerButton Tab(Servers) target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
+    TabDownloadButton Tab(Files) target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
+    TabDownloadButton.Communities Tab(Communities) label "Communities" cover [7, 3, 60, 11] style 10px 400 var(--color-xfire-menubar-text) Centre box [7, 0, 60, 17] target [0, -3, 74, 22] art [0, 3, 74, 17] Spacing
+  StatusEdit StatusText target [0, -2, 348, 22] art [0, 2, 348, 20] Spacing
+  DownArrow StatusList target [-3, -2, 24, 22] art [3, 2, 18, 18] Spacing
   TabbedControl Views
     BuddyView View(Friends)
     ServerView View(Servers)
@@ -62,7 +64,7 @@ popup InfoPopup
   InfoBottomRow Decor
     CloseInfoView Button target [0, -5, 31, 24] art [0, 5, 31, 13] Size
     InfoJoinButton Button target [0, -5, 30, 24] art [0, 5, 30, 13] Size
-    JoinChatTab ButtonBar
+    JoinChatTab ButtonBar (page art)
       HostChatButton Button target [0, -5, 30, 24] art [0, 5, 30, 13] Size
       JoinChatButton Button target [0, -5, 30, 24] art [0, 5, 30, 13] Size
       LeaveChatButton Button target [0, -5, 30, 24] art [0, 5, 30, 13] Size

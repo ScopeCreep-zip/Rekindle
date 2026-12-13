@@ -3,6 +3,18 @@
  * The `buddylist` region slots (`rekindle-skin::regions`) on the
  * elements `src/styles/regions.toml` `[regions]` names. */
 @layer components {
+  .buddy-group-header[aria-expanded="false"] > .buddy-group-disclosure {
+    border-image: var(--skin-region-buddylist-group-collapsed);
+    image-rendering: pixelated;
+    width: var(--skin-region-buddylist-group-collapsed-width, 0);
+    height: var(--skin-region-buddylist-group-collapsed-height, 0);
+  }
+  .buddy-group-header[aria-expanded="true"] > .buddy-group-disclosure {
+    border-image: var(--skin-region-buddylist-group-expanded);
+    image-rendering: pixelated;
+    width: var(--skin-region-buddylist-group-expanded-width, 0);
+    height: var(--skin-region-buddylist-group-expanded-height, 0);
+  }
   .buddy-list-window .menu-bar {
     border-image: var(--skin-region-buddylist-menubar);
     image-rendering: pixelated;
@@ -164,6 +176,6 @@
     border-image: var(--skin-region-buddylist-action-button--down, var(--skin-region-buddylist-action-button));
   }
   .buddy-list-window .action-bar-icon-btn:disabled, .buddy-list-window .action-bar-icon-btn[aria-disabled="true"] {
-    border-image: var(--skin-region-buddylist-action-button--disabled, var(--skin-region-buddylist-action-button));
+    border-image: var(--skin-region-buddylist-action-button--disabled, none);
   }
 }

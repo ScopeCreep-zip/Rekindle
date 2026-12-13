@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use super::skin_menu::{EngineMenuItems, MenuItem, MenuRegistry};
+pub use super::skin_menu::{EngineMenuItems, MenuEntry, MenuItem, MenuRegistry, MenuSubmenu};
 use super::skin_tree_role::Edge;
 use crate::presence::SessionStatus;
 
@@ -189,6 +189,20 @@ pub enum SkinSettingsTab {
     Appearance,
 }
 
+/// A conversation action assigned to a pressable control in a served skin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CallControl {
+    Start,
+    Join,
+    Cancel,
+    End,
+    Video,
+    GroupStart,
+    GroupJoin,
+    GroupEnd,
+}
+
 /// Every engine action, closed (design §2.1 census + §2.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind", content = "arg")]
@@ -338,6 +352,8 @@ pub enum Capability {
     /// `RoomName` field's edit). Rekindle's own: Xfire's rooms were
     /// renamed on the server.
     RenameRoom,
+    /// Editing a name through the skin's room-name field.
+    EditRoomName,
     Delete,
     DeleteSelected,
     OpenSelected,

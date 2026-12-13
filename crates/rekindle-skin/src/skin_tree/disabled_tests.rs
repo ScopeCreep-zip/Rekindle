@@ -201,7 +201,10 @@ fn builtin_nodes_whose_disabled_art_is_not_visibly_distinct_are_dimmed_by_the_sh
     moved.sort();
     moved.dedup();
     let expected = [
-        "total-chaos Community/InfoPopup InfoJoinButton",
+        "total-chaos Chat ChatExpandButton",
+        "total-chaos Chat/ChatInfoPopup InfoJoinButton",
+        "total-chaos Community ChatExpandButton",
+        "total-chaos Community/ChatInfoPopup InfoJoinButton",
         "total-chaos Main AddServerButton",
         "total-chaos Main CommunitiesNew",
         "total-chaos Main CommunitiesOpen",

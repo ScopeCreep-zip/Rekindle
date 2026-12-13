@@ -125,21 +125,21 @@ const ChannelList: Component<ChannelListProps> = (props) => {
           <Show when={props.onSetNotification}>
             <ContextMenu.Item
               class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "all")}
+              onSelect={() => props.onSetNotification?.(channel.id, "all")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
               Notify: All
             </ContextMenu.Item>
             <ContextMenu.Item
               class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "mentions")}
+              onSelect={() => props.onSetNotification?.(channel.id, "mentions")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
               Notify: Mentions
             </ContextMenu.Item>
             <ContextMenu.Item
               class="context-menu-item"
-              onSelect={() => props.onSetNotification!(channel.id, "nothing")}
+              onSelect={() => props.onSetNotification?.(channel.id, "nothing")}
             >
               <SkinGlyph name="bell" class="context-menu-icon" />
               Notify: Nothing
@@ -218,10 +218,9 @@ const ChannelList: Component<ChannelListProps> = (props) => {
 
           return (
             <>
-              <Show
-                when={group.category}
-                fallback={<div class="channel-section-header">Channels</div>}
-              >
+              {/* Channels outside a category stand under the sidebar's own
+                  "Channels" title with no second header (Linux #83). */}
+              <Show when={group.category}>
                 {(cat) => (
                   <ContextMenu>
                     {/* Never-hide: the category's menu is always there; its items are

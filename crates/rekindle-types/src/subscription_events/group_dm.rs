@@ -94,6 +94,7 @@ pub enum GroupDmEvent {
     /// changed the fold.
     Lobby {
         group_id: String,
+        #[serde(with = "crate::wire_json")]
         lobby: Option<crate::dto::group_lobby::LobbyView>,
     },
     /// `member`'s group chain was retired past our cursor: their entries

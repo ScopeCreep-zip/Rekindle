@@ -56,6 +56,7 @@ const CommunityDeviceStatus: Component<{ communityId: string; notice?: DeviceReE
                 "community-device-needs-reenrol":
                   (props.notice ? props.notice.tone : c().notice?.tone) === "danger",
               }}
+              data-device-status={communityState.communities[props.communityId]?.deviceStatus}
               role="status"
               id={statusId()}
             >

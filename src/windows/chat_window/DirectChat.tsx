@@ -24,6 +24,7 @@ import MessageInput from "../../components/chat/MessageInput";
 import MessageList from "../../components/chat/MessageList";
 import TypingIndicator from "../../components/chat/TypingIndicator";
 import OwnRecordsWait from "../../components/common/OwnRecordsWait";
+import SkinGlyph from "../../components/common/SkinGlyph";
 import SafetyNumberPanel from "../../components/profile/SafetyNumberPanel";
 import VerifiedBadge from "../../components/profile/VerifiedBadge";
 import SkinTreeWindow from "../../components/skin-tree/SkinTreeWindow";
@@ -34,8 +35,7 @@ import { subscribeCallEvents } from "../../handlers/calls.handlers";
 import { subscribeDmChatEvents } from "../../handlers/chat-events.handlers";
 import { subscribeBuddyListPresenceEvents } from "../../handlers/presence-events.handlers";
 import { useSafetyNumber } from "../../hooks/useSafetyNumber";
-import { skinShell } from "../../hooks/useSkin";
-import { ICON_GAMEPAD, ICON_HANGUP, ICON_PHONE, ICON_SHIELD, ICON_VIDEO } from "../../icons";
+import { skinAuthorsCall, skinShell } from "../../hooks/useSkin";
 import { startEventStream, type UnlistenFn } from "../../ipc/channels";
 import { authState } from "../../stores/auth.store";
 import { callsState } from "../../stores/calls.store";
@@ -194,94 +194,91 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
         )}
       </Show>
       <div id="main-content" tabindex="-1" class="window-main">
-        {/* Each part mounts into its slot when the pack's chat tree lays one
-         *  (plan SK17-2, components/skin-tree/slots.tsx), else stands here.
-         *  The chat area is one mount (one Portal, one container) holding,
-         *  in this order, what the app adds that no pack lays (status, calls,
-         *  safety number, game invites) and then the messages: two mounts
-         *  appended in effect order, and a skin re-applied could draw the
-         *  messages above the status row. */}
+        {/* The Host can move the status row to the authored menu strip.
+         * Other layouts keep it with the chat area's notices and transcript. */}
         <SlotMount slot="chatArea">
-          <div class="chat-peer-status">
-            <StatusDot status={peerStatus()} />
-            <span class="chat-peer-status-label">{peerStatus()}</span>
-            <VerifiedBadge view={safety.view()} />
-            <Show when={isFriend()}>
-              <button
-                type="button"
-                class="chat-safety-btn"
-                onClick={() => setShowSafety(!showSafety())}
-                title="Safety number"
-                aria-label={`Safety number with ${peerName()}`}
-                aria-expanded={showSafety()}
-                aria-controls={showSafety() ? "chat-safety-number" : undefined}
-              >
-                <span class="nf-icon" aria-hidden="true">
-                  {ICON_SHIELD}
-                </span>
-              </button>
-              <button
-                type="button"
-                class="chat-safety-btn"
-                onClick={() => setShowInvite(!showInvite())}
-                title="Invite to a game"
-                aria-label={`Invite ${peerName()} to a game server`}
-                aria-expanded={showInvite()}
-                aria-controls={showInvite() ? "chat-game-invite" : undefined}
-              >
-                <span class="nf-icon" aria-hidden="true">
-                  {ICON_GAMEPAD}
-                </span>
-              </button>
-              <DisappearingTimerControl
-                conversation={peerId}
-                label={`your chat with ${peerName()}`}
-              />
-            </Show>
-            {/* W13-fix.1 — voice + video buttons matching the buddy-list
-             *  right-click menu. Both go through the start_dm_call →
-             *  CallInvite handshake. When a call is active with this peer,
-             *  the voice button collapses into a hangup. */}
-            <Show
-              when={!activeCallWithPeer() && !outgoingToThisPeer()}
-              fallback={
+          <SlotMount slot="directChatToolbar">
+            <section class="chat-peer-status" aria-label="Conversation controls">
+              <StatusDot status={peerStatus()} />
+              <span class="chat-peer-status-label" aria-hidden="true">
+                {peerStatus()}
+              </span>
+              <VerifiedBadge view={safety.view()} />
+              <Show when={isFriend()}>
                 <button
                   type="button"
-                  class="chat-call-btn chat-call-btn-active"
-                  onClick={hangup}
-                  title="End call"
-                  aria-label={`End call with ${peerName()}`}
+                  class="chat-safety-btn"
+                  onClick={() => setShowSafety(!showSafety())}
+                  title="Safety number"
+                  aria-label={`Safety number with ${peerName()}`}
+                  aria-expanded={showSafety()}
+                  aria-controls={showSafety() ? "chat-safety-number" : undefined}
                 >
-                  <span class="nf-icon" aria-hidden="true">
-                    {ICON_HANGUP}
-                  </span>
+                  <SkinGlyph name="shield" />
                 </button>
-              }
-            >
-              <button
-                type="button"
-                class="chat-call-btn"
-                onClick={() => startCall(false)}
-                title="Voice call"
-                aria-label={`Start voice call with ${peerName()}`}
+                <button
+                  type="button"
+                  class="chat-safety-btn"
+                  onClick={() => setShowInvite(!showInvite())}
+                  title="Invite to a game"
+                  aria-label={`Invite ${peerName()} to a game server`}
+                  aria-expanded={showInvite()}
+                  aria-controls={showInvite() ? "chat-game-invite" : undefined}
+                >
+                  <SkinGlyph name="gamepad" />
+                </button>
+                <DisappearingTimerControl
+                  conversation={peerId}
+                  label={`your chat with ${peerName()}`}
+                  compact
+                />
+              </Show>
+              {/* W13-fix.1 — voice + video buttons matching the buddy-list
+               *  right-click menu. Both go through the start_dm_call →
+               *  CallInvite handshake. When a call is active with this peer,
+               *  the voice button collapses into a hangup. */}
+              <Show
+                when={!activeCallWithPeer() && !outgoingToThisPeer()}
+                fallback={
+                  <Show when={!skinAuthorsCall(outgoingToThisPeer() ? "cancel" : "end")}>
+                    <button
+                      type="button"
+                      class="chat-call-btn chat-call-btn-active"
+                      onClick={hangup}
+                      title="End call"
+                      aria-label={`End call with ${peerName()}`}
+                    >
+                      <SkinGlyph name="hangup" />
+                    </button>
+                  </Show>
+                }
               >
-                <span class="nf-icon" aria-hidden="true">
-                  {ICON_PHONE}
-                </span>
-              </button>
-              <button
-                type="button"
-                class="chat-call-btn"
-                onClick={() => startCall(true)}
-                title="Video call"
-                aria-label={`Start video call with ${peerName()}`}
-              >
-                <span class="nf-icon" aria-hidden="true">
-                  {ICON_VIDEO}
-                </span>
-              </button>
-            </Show>
-          </div>
+                <Show when={!skinAuthorsCall("start")}>
+                  <button
+                    type="button"
+                    class="chat-call-btn"
+                    onClick={() => startCall(false)}
+                    title="Voice call"
+                    aria-label={`Start voice call with ${peerName()}`}
+                    data-chat-call="start"
+                  >
+                    <SkinGlyph name="phone" />
+                  </button>
+                </Show>
+                <Show when={!skinAuthorsCall("video")}>
+                  <button
+                    type="button"
+                    class="chat-call-btn"
+                    onClick={() => startCall(true)}
+                    title="Video call"
+                    aria-label={`Start video call with ${peerName()}`}
+                  >
+                    <SkinGlyph name="video" />
+                  </button>
+                </Show>
+              </Show>
+            </section>
+          </SlotMount>
           <Show when={awaitingAccept()}>
             <div class="chat-awaiting-accept" role="status">
               Waiting for {peerName()} to accept your friend request. Messages stay queued until

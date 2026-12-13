@@ -4,7 +4,7 @@
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::dto::local_search::LocalSearchScope;
 use rekindle_types::dto::skin::SkinWindow;
-use rekindle_types::dto::skin_action::{EngineMenu, EngineView, SkinAction as A};
+use rekindle_types::dto::skin_action::{EngineMenu, EngineView, MenuEntry, SkinAction as A};
 use rekindle_types::dto::skin_run::{ShellOp, ShellPanel, SkinRun, SkinSelection};
 use rekindle_types::dto::skin_tree::ShellNode;
 
@@ -56,7 +56,10 @@ fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
             .menus
             .items(EngineMenu::File)
             .iter()
-            .find(|item| item.label == "Notifications")
+            .find_map(|entry| match entry {
+                MenuEntry::Action(item) if item.label == "Notifications" => Some(item),
+                _ => None,
+            })
             .unwrap_or_else(|| panic!("{} has no Notifications menu item", pack.id));
         let (window, expected) = if let Some(popup) = &shell.popup {
             assert!(

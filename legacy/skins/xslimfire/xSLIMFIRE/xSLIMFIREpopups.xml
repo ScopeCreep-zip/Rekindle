@@ -26,7 +26,7 @@
 	
 <!-- CHAT INFOVIEW  -->
 
-	<Tile Name="ChatInfoViewPopup" JustX="LEFT" JustY="TOP" X="ChatRightOuterEdge.RIGHT-17" Y="67" Z="5" IndentBottom="44" Component="MainInfoWindow">
+	<Tile Name="ChatInfoViewPopup" JustX="LEFT" JustY="TOP" X="ResizeChatRight.RIGHT-17" Y="67" Z="5" IndentBottom="44" Component="MainInfoWindow">
 		<Tile Name="InfoTopRow" ResizeX="100" Component="ChatInfoTopRow"></Tile>
 		<Tile Name="InfoBottomRow" ResizeX="100" JustY="BOTTOM" Component="ChatInfoBottomRow">
 			<Tile Name="InfoBottomRowBG" JustX="RIGHT" JustY="BOTTOM" X="20" Y="5" Component="InfoInfoBottomRowBG"></Tile>
@@ -50,7 +50,7 @@
 	
 <!-- GROUPCHAT INFOVIEW  -->
 
-	<Tile Name="GroupChatInfoViewPopup" JustX="LEFT" JustY="TOP" X="ChatRightOuterEdge.RIGHT-17" Y="67" Z="5" IndentBottom="44" Component="MainInfoWindow">
+	<Tile Name="GroupChatInfoViewPopup" JustX="LEFT" JustY="TOP" X="ResizeChatRight.RIGHT-17" Y="67" Z="5" IndentBottom="44" Component="MainInfoWindow">
 		<Tile Name="InfoTopRow" ResizeX="100" Component="ChatInfoTopRow"></Tile>
 		<Tile Name="InfoBottomRow" ResizeX="100" JustY="BOTTOM" Component="ChatInfoBottomRow">
 			<Tile Name="InfoBottomRowBG" JustX="RIGHT" JustY="BOTTOM" X="20" Y="5" Component="InfoInfoBottomRowBG"></Tile>

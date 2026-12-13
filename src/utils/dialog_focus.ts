@@ -1,3 +1,5 @@
+import { focusAs, keyboardLast } from "./focus_visible";
+
 /**
  * Focus return for modal dialogs (wiring guide §13c: "on Esc or close,
  * return focus to the element that opened it").
@@ -28,8 +30,34 @@ export function returnFocusToOpener(onOpen?: (e: Event) => void): {
       opener = null;
       if (target?.isConnected) {
         e.preventDefault();
-        target.focus({ preventScroll: true });
+        focusAs(target, keyboardLast());
       }
+    },
+  };
+}
+
+/**
+ * Focus return for a Kobalte menu (`DropdownMenu`, `Menubar`, `ContextMenu`):
+ * on close the menu puts focus back on its trigger, a ring only for a
+ * keyboard user (focus_visible.ts). Pass `trigger` as the trigger's `ref`
+ * and spread `onCloseAutoFocus` onto the menu's `Content`.
+ */
+export function returnFocusToTrigger(): {
+  trigger: (el: HTMLElement) => void;
+  onCloseAutoFocus: (e: Event) => void;
+} {
+  let el: HTMLElement | undefined;
+  return {
+    trigger: (t) => {
+      el = t;
+    },
+    onCloseAutoFocus: (e: Event) => {
+      if (!el?.isConnected) return;
+      // Kobalte cancels restoration when another control already has focus.
+      // Moving it back would close the menu the user just moved to.
+      if (e.defaultPrevented && document.activeElement !== el) return;
+      e.preventDefault();
+      focusAs(el, keyboardLast());
     },
   };
 }

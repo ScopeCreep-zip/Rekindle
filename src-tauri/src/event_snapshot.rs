@@ -4,24 +4,23 @@
 //! replay from its cursor followed by that same snapshot, so a review held
 //! or an alert raised while it was away reaches it either way.
 
+use rekindle_node::host::Host;
+use rekindle_types::subscription_events::{Cursor, StreamFrame};
+
 use crate::event_dispatch::WebviewEvent;
 use crate::event_router::OutboundEnvelope;
 
 /// A reloading window's replay from `from` (plan D3.2): the journaled
 /// events after it that were addressed to `label`, then `Resumed`; or
-/// `InvalidSession`, when the host cannot serve the cursor.
+/// `InvalidSession`, when the host cannot serve the cursor. The shared
+/// audience leaves framed skin delivery to the presentation controller.
 #[must_use]
-pub fn replay_for(
-    host: &rekindle_node::host::Host,
-    label: &str,
-    from: rekindle_types::subscription_events::Cursor,
-) -> Vec<OutboundEnvelope> {
-    use rekindle_types::subscription_events::StreamFrame;
+pub fn replay_for(host: &Host, label: &str, from: Cursor) -> Vec<OutboundEnvelope> {
     host.replay(from)
         .into_iter()
         .filter_map(|frame| match frame {
             StreamFrame::Event(sequenced) => {
-                let event = crate::event_dispatch::WebviewEvent::Subscription(sequenced.event);
+                let event = WebviewEvent::Subscription(sequenced.event);
                 event
                     .audience()
                     .includes(label)
@@ -43,7 +42,7 @@ pub fn replay_for(
 /// unlock, or a review held, before the window subscribed still reaches
 /// it. Every envelope is marked `standing`.
 #[must_use]
-pub fn standing_for(host: &rekindle_node::host::Host, label: &str) -> Vec<OutboundEnvelope> {
+pub fn standing_for(host: &Host, label: &str) -> Vec<OutboundEnvelope> {
     host.standing()
         .into_iter()
         .map(|sequenced| (Some(sequenced.cursor), sequenced.event))
@@ -64,11 +63,7 @@ pub fn standing_for(host: &rekindle_node::host::Host, label: &str) -> Vec<Outbou
 /// [`standing_for`], whose held set replaces the one the window had (a
 /// review resolved while it was away arrives as `heldReviews: []`).
 #[must_use]
-pub fn resume_for(
-    host: &rekindle_node::host::Host,
-    label: &str,
-    from: rekindle_types::subscription_events::Cursor,
-) -> Vec<OutboundEnvelope> {
+pub fn resume_for(host: &Host, label: &str, from: Cursor) -> Vec<OutboundEnvelope> {
     let mut envelopes = replay_for(host, label, from);
     envelopes.extend(standing_for(host, label));
     envelopes

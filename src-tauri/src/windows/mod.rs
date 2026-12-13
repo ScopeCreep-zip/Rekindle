@@ -7,111 +7,65 @@
 //! Nothing the webview passes in reaches a label, URL or title unchecked.
 
 mod first_show;
+pub mod floor;
 mod navigation;
 pub mod popup;
 pub mod popup_place;
 mod rebind;
 mod reveal;
 mod shape;
+pub(crate) mod skin_load;
+mod skin_reveal;
+pub(crate) use shape::{frame_of_label, layout, validated_skin, LayoutRequest, LayoutSnapshot};
 mod titles;
 
 pub use rebind::follow_event;
 pub use reveal::reveal_window;
-/// Which skin frame a window wears, by label (the signal windows, `skin_windows`).
-pub use shape::frame_of_label;
 
+use std::future::Future;
+use std::sync::Arc;
+
+use rekindle_lifecycle::SessionScope;
+use rekindle_node::host::settings_view::{SettingsTab, SettingsTabRequest};
+use rekindle_node::host::Host;
+use rekindle_skin::shape::content_minimum;
+use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::id::ChannelId;
 use rekindle_types::key_format::{self, PublicKeyHex};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tauri::utils::config::BackgroundThrottlingPolicy;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
 use crate::state::SharedState;
 use crate::window_labels::{self as labels, WindowKind};
 use rekindle_db::Db;
 
-/// A settings tab, as named by `src/windows/SettingsWindow.tsx`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SettingsTab {
-    Profile,
-    Application,
-    Appearance,
-    Notifications,
-    Audio,
-    Video,
-    Privacy,
-    Devices,
-    Mobile,
-    About,
-}
-
-impl SettingsTab {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Profile => "profile",
-            Self::Application => "application",
-            Self::Appearance => "appearance",
-            Self::Notifications => "notifications",
-            Self::Audio => "audio",
-            Self::Video => "video",
-            Self::Privacy => "privacy",
-            Self::Devices => "devices",
-            Self::Mobile => "mobile",
-            Self::About => "about",
-        }
-    }
-}
-
 /// Size limits for one window kind: (inner, min inner).
 struct Size {
     inner: (f64, f64),
-    min: (f64, f64),
+    min: (u16, u16),
 }
 
-const fn size(kind: WindowKind) -> Size {
+fn size(kind: WindowKind) -> Size {
     let (inner, min) = match kind {
-        WindowKind::Login => ((380.0, 480.0), (340.0, 440.0)),
-        WindowKind::BuddyList => ((320.0, 650.0), (300.0, 500.0)),
-        WindowKind::Settings => ((500.0, 550.0), (420.0, 450.0)),
-        WindowKind::Chat => ((480.0, 550.0), (380.0, 400.0)),
-        WindowKind::Community => ((900.0, 650.0), (750.0, 500.0)),
-        WindowKind::Call => ((420.0, 540.0), (360.0, 420.0)),
-        WindowKind::Profile => ((380.0, 500.0), (340.0, 420.0)),
-        WindowKind::SkinEditor => ((640.0, 620.0), (480.0, 480.0)),
+        WindowKind::Login => ((380.0, 480.0), (340, 440)),
+        // A framed window's minimum is its skin's floor (`floor::hold`,
+        // served on the frames and the shells); before a skin is staged it
+        // is the Host's content minimum, which no floor goes below.
+        WindowKind::BuddyList => ((320.0, 650.0), content_minimum(SkinWindow::Main)),
+        WindowKind::Settings => ((500.0, 550.0), (420, 450)),
+        WindowKind::Chat => ((480.0, 550.0), content_minimum(SkinWindow::Chat)),
+        WindowKind::Community => ((900.0, 650.0), content_minimum(SkinWindow::Community)),
+        WindowKind::Call => ((420.0, 540.0), (360, 420)),
+        WindowKind::Profile => ((380.0, 500.0), (340, 420)),
+        WindowKind::SkinEditor => ((640.0, 620.0), (480, 480)),
         // Placed and sized from the served popup (`popup::open`).
-        WindowKind::SkinPopup => ((200.0, 300.0), (100.0, 100.0)),
+        WindowKind::SkinPopup => ((200.0, 300.0), (100, 100)),
     };
     Size { inner, min }
 }
 
-/// The builder every window starts from: frameless transparent chrome,
-/// the navigation guard, no new windows, the media-permission policy for
-/// `kind`, background throttling, and the data root's webview store.
-///
-/// No OS shadow (plan SK0 S2/S3, research §5): the window is cut to its
-/// skin's silhouette ([`shape`]), and a shadow is drawn around the window
-/// **rectangle**, not the silhouette. On Windows `shadow(true)` also adds a
-/// 1px white border and Windows 11's rounded corners (tauri 2.12.1
-/// `window/mod.rs:2124-2132`), which a region window cannot have anyway;
-/// Linux does not support it; on macOS AppKit's shape-derived shadow is
-/// unreliable over WKWebView's layer tree. Classic Xfire drew none.
-///
-/// Background throttling is `Throttle` (plan A1.5, finding E7.14 F5): a
-/// hidden or covered window limits its timers but keeps running, so the
-/// buddy list in the tray and a covered chat window still take events,
-/// countdowns and badges. Without a policy, macOS WKWebView's inactive
-/// scheduling suspends a hidden view's tasks entirely; Signal and Element
-/// Desktop keep Electron's throttle-not-suspend default. wry maps it to
-/// WKPreferences `inactiveSchedulingPolicy` (macOS 14+, the E7.10 floor);
-/// WebKitGTK and WebView2 ignore it. `cargo xtask
-/// check-background-throttling` holds every window to this builder.
-///
-/// # Errors
-/// No data root is managed yet (`setup::run` manages it before the first
-/// window): a window is never built on the platform's default store when
-/// the root names another.
 /// Whether a window of `kind` acts on the click that activates it (macOS
 /// otherwise only focuses an inactive window, so a skin's close or chat
 /// button needed two clicks): every window drawn from a skin tree, as
@@ -124,12 +78,12 @@ const fn accepts_first_mouse(kind: WindowKind) -> bool {
     )
 }
 
-/// How a window of `kind`'s page runs while it is in the background
-/// (Tauri's `BackgroundThrottlingPolicy`, macOS 14+; Linux and Windows
-/// ignore it). A window that can carry live media (a call window, a chat
-/// window's video call, a community window's voice and video) decodes and
-/// answers keyframe and consent requests in its page, so it is never
-/// throttled; every other window is throttled, not suspended (lead ruling).
+/// `Throttle` keeps a background page processing Host state with limited
+/// scheduling (plan A1.5, finding E7.14 F5). Windows carrying live media
+/// use `Disabled` to answer keyframe and consent requests in real time.
+/// wry applies this to WKWebView's inactive scheduling on macOS 14+.
+/// WebKitGTK and WebView2 ignore the policy. Wayland native layout must
+/// advance independently of the compositor's paint callbacks.
 const fn background_policy(kind: WindowKind) -> BackgroundThrottlingPolicy {
     match kind {
         WindowKind::Call | WindowKind::Chat | WindowKind::Community => {
@@ -139,6 +93,17 @@ const fn background_policy(kind: WindowKind) -> BackgroundThrottlingPolicy {
     }
 }
 
+/// The builder every window starts from: frameless transparent chrome,
+/// navigation and media permissions, background scheduling, and the webview store.
+///
+/// No OS shadow (plan SK0 S2/S3, research §5): it would follow the window's
+/// rectangle while the window is cut to its skin's silhouette ([`shape`]).
+/// On Windows `shadow(true)` also adds a 1px white border and Windows 11's
+/// rounded corners (tauri 2.12.1 `window/mod.rs:2124-2132`). Linux lacks
+/// support and AppKit's shape-derived shadow is unreliable over WKWebView.
+///
+/// # Errors
+/// The data root is not yet managed (`setup::run` manages it before the first window).
 fn base_builder<'a>(
     app: &'a AppHandle,
     kind: WindowKind,
@@ -155,10 +120,19 @@ fn base_builder<'a>(
         None
     };
     let captures_media = kind.captures_media();
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(path.into()));
+    // Every window keeps its minimum (the native min-size hint, held
+    // against any resize by [`floor`]): a framed window its skin's floor,
+    // below which its skin's reflow is not usable; the skin's served
+    // minimum decides where its authored layout gives way to the reflowed
+    // one (ADR 0024).
     let Size { inner, min } = size(kind);
-    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(path.into()))
-        .inner_size(inner.0, inner.1)
-        .min_inner_size(min.0, min.1)
+    let min = shape::initial_floor(app, label).unwrap_or(min);
+    let (width, height) = shape::initial_size(app, label).unwrap_or(inner);
+    let builder = builder
+        .inner_size(width.max(f64::from(min.0)), height.max(f64::from(min.1)))
+        .min_inner_size(f64::from(min.0), f64::from(min.1));
+    let builder = builder
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -166,11 +140,40 @@ fn base_builder<'a>(
         .resizable(true)
         .background_throttling(background_policy(kind))
         .on_navigation(move |url| navigation::is_app_origin(url, dev_origin.as_ref()))
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Started {
+                #[cfg(target_os = "linux")]
+                defer_document_started(window);
+                #[cfg(not(target_os = "linux"))]
+                reset_document(&window);
+            }
+        })
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_permission_request(move |_, permission| {
             navigation::permission_for(captures_media, permission)
         });
     Ok(with_store(builder, &store))
+}
+
+/// WebKitGTK invokes the page-load hook during its load-changed signal.
+#[cfg(target_os = "linux")]
+fn defer_document_started(window: WebviewWindow) {
+    use gtk::glib;
+
+    glib::idle_add_local_once(move || {
+        let Ok(widget) = window.gtk_window() else {
+            return;
+        };
+        let live = window.app_handle().get_webview_window(window.label());
+        if live.and_then(|current| current.gtk_window().ok()).as_ref() == Some(&widget) {
+            reset_document(&window);
+        }
+    });
+}
+
+fn reset_document(window: &WebviewWindow) {
+    skin_load::page_started(window);
+    shape::page_started(window);
 }
 
 /// Point the webview at `store`: a real install keeps the platform's
@@ -192,30 +195,72 @@ fn with_store<'a>(
     }
 }
 
+/// Native callbacks can arrive on a UI thread outside the runtime.
+fn spawn_window_task(
+    scope: &Arc<SessionScope>,
+    name: &'static str,
+    task: impl Future<Output = ()> + Send + 'static,
+) {
+    let runtime = tauri::async_runtime::handle();
+    let _entered = runtime.inner().enter();
+    scope.spawn_or_drop(name, task);
+}
+
 /// Build the window hidden, enable platform media capture if `kind`
 /// captures, then show it ([`first_show`]: a window built visible opens
-/// taller than its inner size on GTK Wayland), and shape it once shown
-/// ([`shape::attach`]; GTK realizes the GDK window on the show).
+/// taller than its inner size on GTK Wayland). Attach the shape controller
+/// before the show realizes the native surface.
 fn finish(
     builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
     kind: WindowKind,
 ) -> Result<WebviewWindow, String> {
-    let window = first_show::open(builder, |window| {
+    finish_with_focus(builder, kind, OpenMode::Foreground)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OpenMode {
+    Foreground,
+    Background,
+}
+
+fn finish_with_focus(
+    builder: WebviewWindowBuilder<'_, Wry, AppHandle>,
+    kind: WindowKind,
+    mode: OpenMode,
+) -> Result<WebviewWindow, String> {
+    let show = match mode {
+        OpenMode::Foreground => skin_reveal::Show::First,
+        OpenMode::Background => skin_reveal::Show::Background,
+    };
+    first_show::open(builder, |window| {
+        let frame = frame_of_label(window.label());
+        skin_load::prepare(window);
+        shape::attach(window, frame);
         if kind.captures_media() {
             crate::platform::enable_webview_media_capture(window);
         }
-    })?;
-    shape::attach(&window, shape::frame_of_label(window.label()));
-    Ok(window)
+        if frame.is_some() {
+            skin_load::request(window, show);
+        } else if mode == OpenMode::Background {
+            reveal::show_skinned(window, show, false);
+        }
+        frame.is_none() && mode == OpenMode::Foreground
+    })
 }
 
 /// Show, restore and focus an existing window ([`reveal_window`]). Returns
 /// false when `label` is not open.
 fn raise(app: &AppHandle, label: &str) -> bool {
+    already_open(app, label, OpenMode::Foreground)
+}
+
+fn already_open(app: &AppHandle, label: &str, mode: OpenMode) -> bool {
     let Some(window) = app.get_webview_window(label) else {
         return false;
     };
-    reveal_window(&window);
+    if mode == OpenMode::Foreground {
+        reveal_window(&window);
+    }
     true
 }
 
@@ -252,23 +297,40 @@ pub fn open_login(app: &AppHandle, preselect: Option<&PublicKeyHex>) -> Result<(
 /// revealed in place, never rebuilt: destroying a tray-hidden window and
 /// building another under its label left it hidden on COSMIC. A new one
 /// hydrates after the backend identity is set.
-pub fn open_buddy_list(app: &AppHandle) -> Result<(), String> {
+pub async fn open_buddy_list(app: &AppHandle, state: &SharedState) -> Result<(), String> {
+    static OPEN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let scope = crate::state_helpers::login_scope(state).ok_or("No identity is unlocked")?;
+    let stop = scope.token();
+    let _opening = OPEN.lock().await;
+    if stop.is_cancelled() {
+        return Err("The login session ended".to_owned());
+    }
     if raise(app, labels::BUDDY_LIST) {
         return Ok(());
     }
-    let builder = base_builder(
-        app,
-        WindowKind::BuddyList,
-        labels::BUDDY_LIST,
-        "/buddy-list".to_owned(),
-    )?
-    .title("Rekindle")
-    .max_inner_size(400.0, 900.0);
-    finish(builder, WindowKind::BuddyList)?;
-    // A skin window: the Host serves its signals from now on (plan CR1); one
-    // opened before the Host is announced when it starts (`announce_open`).
-    crate::skin_windows::opened(app, labels::BUDDY_LIST, None, None);
-    Ok(())
+    first_show::after_skin(
+        async {
+            tokio::select! {
+                biased;
+                () = stop.cancelled() => Err("The login session ended".to_owned()),
+                prepared = shape::prepare(app, state) => prepared,
+            }
+        },
+        || {
+            let builder = base_builder(
+                app,
+                WindowKind::BuddyList,
+                labels::BUDDY_LIST,
+                "/buddy-list".to_owned(),
+            )?
+            .title("Rekindle");
+            finish(builder, WindowKind::BuddyList)?;
+            // The Host serves the window's signals from now on (plan CR1).
+            crate::skin_windows::opened(app, labels::BUDDY_LIST, None, None);
+            Ok(())
+        },
+    )
+    .await
 }
 
 /// What a chat window shows: a 1:1 conversation with a friend (identity
@@ -287,12 +349,13 @@ pub async fn open_chat_window(
     state: &SharedState,
     pool: &Db,
     target: &ChatTarget,
+    mode: OpenMode,
 ) -> Result<(), String> {
     let (label, path, title, selection) = match target {
         ChatTarget::Peer(peer) => {
             let peer = key_format::public_key_hex(peer).map_err(|e| invalid("peer key", &e))?;
             let label = labels::chat_label(&peer);
-            if raise(app, &label) {
+            if already_open(app, &label, mode) {
                 return Ok(());
             }
             let title = titles::chat(state, pool, &peer).await;
@@ -306,7 +369,7 @@ pub async fn open_chat_window(
             let group = labels::GroupIdHex::parse(group)
                 .ok_or_else(|| "invalid group id: not 32 lowercase hex".to_owned())?;
             let label = labels::group_chat_label(&group);
-            if raise(app, &label) {
+            if already_open(app, &label, mode) {
                 return Ok(());
             }
             (
@@ -318,7 +381,7 @@ pub async fn open_chat_window(
         }
     };
     let builder = base_builder(app, WindowKind::Chat, &label, path)?.title(title);
-    finish(builder, WindowKind::Chat)?;
+    finish_with_focus(builder, WindowKind::Chat, mode)?;
     crate::skin_windows::opened(app, &label, None, selection);
     Ok(())
 }
@@ -328,23 +391,40 @@ pub async fn open_chat_window(
 /// An open settings window switches tab through `settings-switch-tab`
 /// instead of being rebuilt, so unsaved edits survive.
 pub fn open_settings(app: &AppHandle, tab: Option<SettingsTab>) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(labels::SETTINGS) {
-        if let Some(tab) = tab {
-            crate::event_dispatch::emit(
-                app,
-                crate::event_dispatch::WebviewEvent::SettingsSwitchTab(tab),
-            );
-        }
+    let window = app.get_webview_window(labels::SETTINGS);
+    if let Some(tab) = tab.or_else(|| window.is_none().then(SettingsTab::default)) {
+        let state = app.state::<SharedState>();
+        let host = state
+            .host
+            .current()
+            .ok_or("Settings is unavailable while Rekindle starts")?;
+        request_settings_tab(&state, &host, tab);
+    }
+    if let Some(window) = window {
         reveal_window(&window);
         return Ok(());
     }
-    let path = match tab {
-        Some(tab) => format!("/settings?tab={}", tab.as_str()),
-        None => "/settings".to_owned(),
-    };
-    let builder = base_builder(app, WindowKind::Settings, labels::SETTINGS, path)?
-        .title("Rekindle - Settings");
+    let builder = base_builder(
+        app,
+        WindowKind::Settings,
+        labels::SETTINGS,
+        "/settings".into(),
+    )?
+    .title("Rekindle - Settings");
     finish(builder, WindowKind::Settings).map(drop)
+}
+
+pub(crate) fn request_settings_tab(
+    state: &SharedState,
+    host: &Host,
+    tab: SettingsTab,
+) -> SettingsTabRequest {
+    let request = host.select_settings_tab(tab);
+    crate::event_dispatch::emit_from_state(
+        state,
+        crate::event_dispatch::WebviewEvent::SettingsSwitchTab(request),
+    );
+    request
 }
 
 /// Open a community window, or the community browser when `community` is
@@ -419,15 +499,15 @@ pub fn surface_buddy_list(app: &AppHandle) {
 /// Wave 12 W12.7 — pop the active call out into its own window. It mounts
 /// the same `<CallController />` (see `main.tsx`) on the `/call` route, and
 /// renders from the same `callsState` as every other window.
-pub fn open_call_window(app: &AppHandle, call: &str) -> Result<(), String> {
+pub fn open_call_window(app: &AppHandle, call: &str, mode: OpenMode) -> Result<(), String> {
     let call = key_format::call_id(call).map_err(|e| invalid("call id", &e))?;
     let label = labels::call_label(&call);
-    if raise(app, &label) {
+    if already_open(app, &label, mode) {
         return Ok(());
     }
     let builder =
         base_builder(app, WindowKind::Call, &label, format!("/call?id={call}"))?.title("Call");
-    finish(builder, WindowKind::Call).map(drop)
+    finish_with_focus(builder, WindowKind::Call, mode).map(drop)
 }
 
 /// The 1:1 call is over: destroy its window (plan CL2).
@@ -482,10 +562,11 @@ pub async fn open_profile_window(
     state: &SharedState,
     pool: &Db,
     peer: &str,
+    mode: OpenMode,
 ) -> Result<(), String> {
     let peer = key_format::public_key_hex(peer).map_err(|e| invalid("peer key", &e))?;
     let label = labels::profile_label(&peer);
-    if raise(app, &label) {
+    if already_open(app, &label, mode) {
         return Ok(());
     }
     let title = titles::profile(state, pool, &peer).await;
@@ -496,7 +577,7 @@ pub async fn open_profile_window(
         format!("/profile?key={peer}"),
     )?
     .title(title);
-    finish(builder, WindowKind::Profile).map(drop)
+    finish_with_focus(builder, WindowKind::Profile, mode).map(drop)
 }
 
 #[cfg(test)]

@@ -69,6 +69,11 @@ const MessageList: Component<MessageListProps> = (props) => {
     if (props.channelId && sel.channelId === props.channelId) return sel;
     return null;
   });
+  const selectionDenied = createMemo(
+    () =>
+      props.bulkDeleteDenied ??
+      (props.messages.some((message) => message.serverMessageId) ? null : "No messages to select")
+  );
   const selectionActive = createMemo(() => selectionForChannel() !== null);
   const selectedCount = createMemo(() => selectionForChannel()?.selectedIds.size ?? 0);
 
@@ -130,7 +135,7 @@ const MessageList: Component<MessageListProps> = (props) => {
   }
 
   function handleEnterSelection(): void {
-    if (!props.channelId) return;
+    if (!props.channelId || selectionDenied() !== null) return;
     startBulkSelection(props.channelId);
   }
 
@@ -180,13 +185,17 @@ const MessageList: Component<MessageListProps> = (props) => {
               type="button"
               class="message-list-mod-btn"
               onClick={handleEnterSelection}
-              disabled={props.bulkDeleteDenied != null}
-              title={props.bulkDeleteDenied ?? "Enter bulk-delete selection mode"}
-              aria-description={props.bulkDeleteDenied ?? undefined}
+              disabled={selectionDenied() !== null}
+              aria-disabled={selectionDenied() !== null}
+              title={selectionDenied() ?? "Enter bulk-delete selection mode"}
+              aria-description={selectionDenied() ?? undefined}
             >
               Select messages…
             </button>
           </div>
+        </Show>
+        <Show when={props.channelId && props.messages.length === 0 && !props.isLoadingOlder}>
+          <p class="chat-message-body">No messages yet</p>
         </Show>
         <For each={props.messages}>
           {(msg) => {

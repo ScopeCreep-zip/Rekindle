@@ -218,6 +218,7 @@ fn cut_art(
     Ok(Some(NodeArt {
         normal,
         states,
+        size_only: false,
         refused: None,
     }))
 }

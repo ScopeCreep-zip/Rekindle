@@ -282,10 +282,22 @@
     display: none;
   }
 
-  /* Scroll area */
+  /* Scroll area. A flex column, so its children are laid to the box its
+   * scrollbar leaves: Mac WebKit adds our 8 px bar to a block scroller after
+   * laying its children and lays them 8 px under it (the buddy list's
+   * Communities rows, 2026-12-12), while it lays a flex column's children to
+   * the client box with or without the bar (measured after a fresh layout
+   * on Alloy, Combat and XGlow). Its children keep their height and the
+   * area scrolls. */
   .scroll-area {
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
     overflow-x: hidden;
+  }
+
+  .scroll-area > * {
+    flex-shrink: 0;
   }
 
   /* Identity bar */

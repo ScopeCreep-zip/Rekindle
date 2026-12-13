@@ -474,7 +474,7 @@ fn the_app_css_paints_the_chat_buttons_and_backs_the_toolbar() {
 #[test]
 fn the_app_css_paints_the_send_button_the_titlebar_and_the_ok_button() {
     let css = app_css("h", &full_map()).unwrap();
-    assert!(css.contains("  .chat-send-button:disabled, .chat-send-button[aria-disabled=\"true\"] {\n    border-image: var(--skin-region-chat-send-button--disabled, var(--skin-region-chat-send-button));\n"), "{css}");
+    assert!(css.contains("  .chat-send-button:disabled, .chat-send-button[aria-disabled=\"true\"] {\n    border-image: var(--skin-region-chat-send-button--disabled, none);\n"), "{css}");
     assert!(
         css.contains(".chat-send-button::before"),
         "Send's label is backed"

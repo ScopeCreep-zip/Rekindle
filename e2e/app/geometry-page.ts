@@ -1,6 +1,6 @@
 // Plan E7.14 S4 (moved from E7.12's e2e/fixtures/layout.ts): the box,
 // overflow, flex, focus and spacing checks, as page-side functions (the
-// text, row and target checks are in geometry-page-text.ts). Each runs
+// text, row, target and text-overflow checks are in geometry-page-text.ts). Each runs
 // inside the window under test with its root element and one argument, and
 // returns what it found wrong (an empty list or the expected object when
 // nothing is). They cross into the page as source text (geometry.ts), so
@@ -119,11 +119,42 @@ export function geometryLib(): void {
       h: parseFloat(b.height),
     };
   };
+  /**
+   * How far the text `el` shows runs past its padding box sideways: each text
+   * node's glyphs, cut by every clipping box between it and `el` (a Host
+   * label's text span clips and ellipsizes on its own). A child's art drawn
+   * past `el` is no text (a pack tab's button art, outdented 4 px around its
+   * text node: a 68 px Communities tab scrolled to 72, crit49).
+   */
+  const textSpill = (el: Element): number => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    const left = r.left + parseFloat(s.borderLeftWidth);
+    const right = r.right - parseFloat(s.borderRightWidth);
+    let spill = 0;
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!(n.textContent ?? "").trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const g of Array.from(range.getClientRects())) {
+        let x0 = g.left, x1 = g.right;
+        for (let a = n.parentElement; a && a !== el; a = a.parentElement) {
+          if (!clips(getComputedStyle(a))) continue;
+          const c = a.getBoundingClientRect();
+          x0 = Math.max(x0, c.left); x1 = Math.min(x1, c.right);
+        }
+        if (x1 - x0 >= 0.5) spill = Math.max(spill, left - x0, x1 - right);
+      }
+    }
+    return spill;
+  };
   w.__geo = {
     describe,
     shown,
     visibleRect,
     pressBox,
+    textSpill,
     /** Visible interactive and text elements under `root`, outside the overlays. */
     candidates(root: Element, skip: string[]): { el: Element; box: Box }[] {
       const out: { el: Element; box: Box }[] = [];
@@ -192,11 +223,30 @@ export function overlaps(rootEl: Element, skip: string[]): Clash[] {
   const g = (window as any).__geo;
   const items = g.candidates(rootEl, skip) as { el: Element; box: Box }[];
   const out: Clash[] = [];
-  // Whether `label` is a Host label (`.skin-node-label`) of the skin node
-  // holding `other` (defined here: a check crosses to the page as its source).
+  // Whether `label` is a Host label (`.skin-node-label`, or the reflowed
+  // layout's `.skin-reflow-label`) of the skin node holding `other`: its own
+  // control's words over that control's press plate (Linux skc46t: Combat's
+  // InfoViewSwitchIn over its "Info view") (defined here: a check crosses
+  // to the page as its source).
   const ownLabel = (label: Element, other: Element): boolean => {
-    const owner = label.closest(".skin-node-label")?.parentElement?.closest("[data-skin-node]");
+    const owner = label
+      .closest(".skin-node-label, .skin-reflow-label")
+      ?.parentElement?.closest("[data-skin-node]");
     return !!owner && owner.contains(other);
+  };
+  // Whether `label` is a pack's decorative second ink of its control's
+  // words: an aria-hidden Host label repeating the label of an ancestor
+  // skin node that holds `other` (xSLIMFIRE's *MenuTextT, lighter blue and
+  // cropped, over its *MenuText title; the title's press plate is `other`).
+  const secondInk = (label: Element, other: Element): boolean => {
+    const box = label.closest<HTMLElement>(".skin-node-label");
+    if (!box || box.getAttribute("aria-hidden") !== "true") return false;
+    const words = (label.textContent ?? "").trim();
+    for (let p = box.parentElement?.parentElement?.closest("[data-skin-node]"); p; p = p.parentElement?.closest("[data-skin-node]")) {
+      const own = p.querySelector(":scope > .skin-node-label .skin-node-label-text");
+      if (own && (own.textContent ?? "").trim() === words) return p.contains(other);
+    }
+    return false;
   };
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
@@ -206,6 +256,7 @@ export function overlaps(rootEl: Element, skip: string[]): Clash[] {
       // pressing part on purpose (a text-drawn pack's menu title carries
       // the label, its Part child the press), not a neighbour's.
       if (ownLabel(a.el, b.el) || ownLabel(b.el, a.el)) continue;
+      if (secondInk(a.el, b.el) || secondInk(b.el, a.el)) continue;
       const overlapX = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
       const overlapY = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
       if (overlapX > 1 && overlapY > 1) out.push({ a: g.describe(a.el), b: g.describe(b.el), boxA: a.box, boxB: b.box });
@@ -221,30 +272,6 @@ export function horizontalOverflow(rootEl: Element): { document: number; root: n
     document: doc.scrollWidth - doc.clientWidth,
     root: rootEl.scrollWidth - rootEl.clientWidth,
   };
-}
-
-/**
- * Every visible block-level text element fits its box or shows the declared
- * ellipsis. Form fields and declared scrollers (`overflow-x: auto|scroll`)
- * scroll by design.
- */
-export function textOverflows(rootEl: Element, skip: string[]): { el: string; scrollWidth: number; clientWidth: number }[] {
-  const g = (window as any).__geo;
-  const out: { el: string; scrollWidth: number; clientWidth: number }[] = [];
-  for (const { el } of g.candidates(rootEl, skip) as { el: HTMLElement }[]) {
-    if (el.matches("input, textarea, select")) continue;
-    // Text that does not fit needs text: a box holding none overflows only
-    // by what the skin draws past it on purpose (a served ::before hit area
-    // growing an 18 px button to 24 px, WCAG 2.5.8; a frame's ::after art).
-    if ((el.textContent ?? "").trim() === "") continue;
-    const s = getComputedStyle(el);
-    if (s.display.startsWith("inline") && s.display !== "inline-block" && s.display !== "inline-flex") continue;
-    if (s.overflowX === "auto" || s.overflowX === "scroll") continue;
-    if (el.scrollWidth <= el.clientWidth + 1) continue;
-    if (s.textOverflow === "ellipsis" && s.overflowX !== "visible") continue;
-    out.push({ el: g.describe(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
-  }
-  return out.slice(0, 12);
 }
 
 export interface FlexContract {
@@ -368,109 +395,87 @@ export function treeFit(root: Element): TreeFit | null {
   };
 }
 
+interface FocusFinding {
+  el: string;
+  why: string;
+  to?: string;
+}
+
+export interface FocusReading {
+  checked: number;
+  findings: FocusFinding[];
+  menu?: string;
+}
+
 /**
- * Every focusable element under `root` takes focus, looks different in its
- * focused state (outline, shadow, border, background or text colour), and
- * a ring it draws (outline or box-shadow) is not cut by a clipping
- * ancestor.
- *
- * The focused state is forced, as Web Inspector's "force state" does:
- * WebKit matches `:focus`/`:focus-visible` only while the document has
- * system focus, and a test app's window is usually not frontmost on a
- * desktop in use (probe 2026-11-19: `document.hasFocus()` false,
- * `visibilityState` hidden, `activeElement` moved, `:focus` false), nor can
- * the suite take focus (macOS and Wayland refuse focus stealing), and the
- * driver's keys are untrusted events, so they set no keyboard modality.
- * Each rule that names `:focus-visible`, `:focus` or `:focus-within` gets a
- * clone right after it with the pseudo-class swapped for a data attribute,
- * so the cascade, specificity and order stay WebKit's own; the attribute is
- * set on the element (and on it and its ancestors for `:focus-within`)
- * while its computed style is read; the clones are removed at the end. The
- * app draws its own ring for every element (`*:focus-visible`,
- * src/styles/regions.toml), so no UA rule is needed.
+ * Read each control with the document in keyboard modality, established by
+ * a native Tab before this script. Direct focus also covers controls reached
+ * by arrow navigation or the app's focus management, outside the tab order.
  */
-export function focusIndicators(rootEl: Element, skip: string[]): { el: string; why: string; to?: string }[] {
+export function focusIndicators(
+  rootEl: Element,
+  [skip, captureMenu]: [string[], boolean]
+): FocusReading {
+  if (!document.hasFocus()) throw new Error("The webview lost keyboard focus before measurement");
   const g = (window as any).__geo;
   const skipSel = skip.join(", ");
-  const out: { el: string; why: string; to?: string }[] = [];
-  const FOCUS = "data-geo-focus";
-  const WITHIN = "data-geo-focus-within";
-  const swap = (sel: string): string =>
-    sel.replace(/:focus-visible\b/g, `[${FOCUS}]`).replace(/:focus-within\b/g, `[${WITHIN}]`).replace(/:focus(?![-\w])/g, `[${FOCUS}]`);
-  type Owner = { cssRules: CSSRuleList; insertRule(rule: string, index: number): number; deleteRule(index: number): void };
-  const clones: { owner: Owner; rule: CSSRule }[] = [];
-  const isOwner = (r: unknown): r is Owner =>
-    !!r && typeof (r as Owner).insertRule === "function" && (r as Owner).cssRules !== undefined;
-  const clone = (owner: Owner): void => {
-    for (let i = 0; i < owner.cssRules.length; i++) {
-      const r = owner.cssRules[i];
-      if (r instanceof CSSStyleRule && /:focus/.test(r.selectorText)) {
-        owner.insertRule(swap(r.selectorText) + r.cssText.slice(r.selectorText.length), i + 1);
-        clones.push({ owner, rule: owner.cssRules[i + 1] });
-        i++;
-        continue;
-      }
-      // @media, @supports, @layer, @container blocks and nested style rules.
-      if (isOwner(r)) clone(r);
-    }
-  };
-  for (const sheet of Array.from(document.styleSheets)) {
-    let rules: CSSRuleList | null = null;
-    try { rules = sheet.cssRules; } catch { rules = null; }
-    if (rules) clone(sheet);
-  }
+  const findings: FocusFinding[] = [];
   const look = (el: HTMLElement): string => {
     const s = getComputedStyle(el);
     return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.backgroundColor,
       s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor, s.color].join("|");
   };
-  const force = (el: HTMLElement, on: boolean): void => {
-    el.toggleAttribute(FOCUS, on);
-    for (let a: Element | null = el; a; a = a.parentElement) a.toggleAttribute(WITHIN, on);
-  };
+  let checked = 0;
+  let menu: HTMLElement | undefined;
+  const blur = () => (document.activeElement as HTMLElement | null)?.blur();
   try {
     const els = Array.from(rootEl.querySelectorAll(g.INTERACTIVE)) as HTMLElement[];
     for (const el of els) {
       if (skipSel && el.closest(skipSel)) continue;
       if (!g.shown(el) || (el as HTMLButtonElement).disabled) continue;
+      checked++;
+      blur();
       el.scrollIntoView({ block: "nearest", inline: "nearest" });
-      // Read before focusing, as E7.12's check did: a focus handler may
-      // restyle the element itself (Kobalte highlights a menubar trigger on
-      // focus), and that change is an indicator too.
+      // A control may already be active when the window opens or the Tab
+      // lands. Blur it before reading the genuinely unfocused baseline.
       const before = look(el);
       el.focus();
       if (document.activeElement !== el) {
-        // Where focus went instead, and any inert or aria-hidden ancestor (detail only: keys read el and why).
         const shut = el.closest("[inert], [aria-hidden='true']");
         const to = document.activeElement ? g.describe(document.activeElement) : "none";
-        out.push({ el: g.describe(el), why: "not focusable", to: shut ? `${to}; under ${g.describe(shut)}` : to });
+        findings.push({ el: g.describe(el), why: "not focusable", to: shut ? `${to}; under ${g.describe(shut)}` : to });
         continue;
       }
-      force(el, true);
+      if (!el.matches(":focus-visible")) {
+        findings.push({ el: g.describe(el), why: "did not take keyboard-visible focus" });
+        continue;
+      }
+      if (captureMenu && !menu && el.matches(".skin-menu")) menu = el;
       const s = getComputedStyle(el);
       const after = look(el);
       const ow = s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth) || 0;
       const shadow = s.boxShadow;
       const offset = parseFloat(s.outlineOffset) || 0;
       const r = el.getBoundingClientRect();
-      force(el, false);
-      if (after === before) { out.push({ el: g.describe(el), why: `no indicator${el.matches(":hover") ? " (hovered)" : ""}` }); continue; }
+      if (after === before) {
+        findings.push({ el: g.describe(el), why: `no indicator${el.matches(":hover") ? " (hovered)" : ""}` });
+        continue;
+      }
       if (ow === 0 && shadow === "none") continue;
       const grow = Math.max(0, ow + offset);
       const ring = { x: r.left - grow, y: r.top - grow, w: r.width + 2 * grow, h: r.height + 2 * grow };
       const seen = g.visibleRect(el.parentElement ?? el, ring);
       if (!seen || seen.w + 0.5 < ring.w || seen.h + 0.5 < ring.h) {
-        out.push({ el: g.describe(el), why: `ring clipped to ${seen ? `${seen.w.toFixed(1)}x${seen.h.toFixed(1)}` : "nothing"} of ${ring.w.toFixed(1)}x${ring.h.toFixed(1)}` });
+        findings.push({ el: g.describe(el), why: `ring clipped to ${seen ? `${seen.w.toFixed(1)}x${seen.h.toFixed(1)}` : "nothing"} of ${ring.w.toFixed(1)}x${ring.h.toFixed(1)}` });
       }
     }
+    if (!checked) throw new Error("The focus audit measured no controls");
+    if (!document.hasFocus()) throw new Error("The webview lost keyboard focus during measurement");
+    return { checked, findings: findings.slice(0, 12), menu: menu?.dataset.skinNode };
   } finally {
-    (document.activeElement as HTMLElement | null)?.blur();
-    for (const { owner, rule } of clones.reverse()) {
-      const i = Array.from(owner.cssRules).indexOf(rule);
-      if (i >= 0) owner.deleteRule(i);
-    }
+    blur();
+    menu?.focus();
   }
-  return out.slice(0, 12);
 }
 
 /**
@@ -479,7 +484,21 @@ export function focusIndicators(rootEl: Element, skip: string[]): { el: string; 
  * grid: whole multiples of `--layout-grid` (`src/styles/global.css`). The
  * step is read from the page, never written here.
  */
-export function spacingOffScale(rootEl: Element, containers: string[]): string[] {
+export interface LayoutSpacing {
+  authored: string[];
+  reflowed: string[];
+  unframed: string[];
+}
+
+export function spacingOffScale(rootEl: Element, spacing: string[] | LayoutSpacing): string[] {
+  // Choose and measure in the same page task. Native maximize can deliver
+  // a new skin layout between WebDriver commands.
+  const layout = rootEl.getAttribute("data-skin-layout");
+  const containers = Array.isArray(spacing)
+    ? spacing
+    : layout === "authored" || layout === "reflowed"
+      ? spacing[layout]
+      : spacing.unframed;
   const raw = getComputedStyle(document.documentElement).getPropertyValue("--layout-grid").trim();
   if (!raw) return ["--layout-grid is not defined"];
   const probe = document.createElement("div");

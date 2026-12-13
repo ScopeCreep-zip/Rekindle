@@ -8,8 +8,11 @@ use std::collections::HashMap;
 
 use rekindle_image::RgbaImage;
 use rekindle_types::dto::skin::{RegionState, SkinError, SkinRule, WindowLayout};
+use rekindle_types::dto::skin_action::{
+    AppSignal, Capability, NodeState, NodeTrigger, SkinAction, SkinEvent,
+};
 use rekindle_types::dto::skin_tree::{
-    DisabledBy, NodeArt, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey,
+    DisabledBy, NodeArt, NodeLabel, NodePiece, NodePieces, NodeRole, SkinNode, SkinTree, SlotKey,
 };
 
 use super::dim::{self, Made, Under};
@@ -47,6 +50,29 @@ impl Measured {
     #[must_use]
     pub fn made(self) -> Made {
         self.made
+    }
+}
+
+/// The room-name editor has no edit binding in the shell. Keep its
+/// authored box and let the Host's capability signal explain the refusal.
+pub(crate) fn bind_room_name(nodes: &mut [SkinNode]) {
+    for node in nodes {
+        if node.role == NodeRole::RoomName {
+            let refusal = NodeTrigger {
+                on: SkinEvent::App(AppSignal::Cannot(Capability::EditRoomName)),
+                run: SkinAction::SetState(NodeState::Disabled),
+            };
+            node.label = Some(NodeLabel {
+                text: "Room name".to_owned(),
+                cover: None,
+                glyph: None,
+                style: None,
+            });
+            if !node.triggers.contains(&refusal) {
+                node.triggers.push(refusal);
+            }
+        }
+        bind_room_name(&mut node.children);
     }
 }
 
@@ -116,8 +142,7 @@ fn mark(
             None
         };
         let own = n
-            .art
-            .as_ref()
+            .paint_art()
             .filter(|a| !a.normal.is_empty())
             .zip(boxes.get(&n.id))
             .map(|(a, at)| Under {
@@ -126,7 +151,7 @@ fn mark(
             });
         // The Host's mark covers a branded node's whole box: nothing of
         // the art above it is seen inside it.
-        let inside = if super::brand::branded(n) {
+        let inside = if super::brand::covers(n) {
             None
         } else {
             own.as_ref().or(under)
@@ -174,6 +199,7 @@ fn look(
         .get_or_insert_with(|| NodeArt {
             normal: NodePieces::new(),
             states: std::collections::BTreeMap::new(),
+            size_only: false,
             refused: None,
         })
         .refused = Some(set);
@@ -190,7 +216,7 @@ pub(super) fn shell_only(n: &SkinNode) -> bool {
     let parts = n.children.iter().filter(|c| c.role == NodeRole::Part);
     worded(n)
         || parts.clone().any(|c| worded(c) || c.art.is_some())
-        || super::brand::branded(n)
+        || super::brand::covers(n)
         || super::validate::text_sized(n)
 }
 

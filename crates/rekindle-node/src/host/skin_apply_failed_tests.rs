@@ -29,7 +29,7 @@ fn image() -> SkinApplyFailure {
 fn failed(window: &str, skin: &str, cause: SkinApplyFailure) -> IpcRequest {
     IpcRequest::SkinApplyFailed {
         window: window.into(),
-        skin: skin.into(),
+        skin: Some(skin.into()),
         cause,
     }
 }
@@ -42,10 +42,10 @@ async fn library(host: &Host) -> SkinLibrary {
     data(host.call(Caller::shell(), IpcRequest::SkinList).await)
 }
 
-/// The next `SkinApplyFailed` on the journal, as (window, skin, cause, reverted).
+/// The next `SkinApplyFailed` on the journal, as (window, skin, cause, reverted, notify_settings).
 async fn next_failed(
     events: &mut rekindle_events::EventStream,
-) -> (String, String, SkinApplyFailure, bool) {
+) -> (String, String, SkinApplyFailure, bool, bool) {
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(10), events.next())
             .await
@@ -56,10 +56,17 @@ async fn next_failed(
                 window,
                 skin,
                 cause,
+                notice,
                 reverted,
+                notify_settings,
             }) = s.event
             {
-                return (window, skin, cause, reverted);
+                assert_eq!(
+                    notice,
+                    cause.notice(),
+                    "the event carries the Host's words for its cause"
+                );
+                return (window, skin, cause, reverted, notify_settings);
             }
         }
     }
@@ -117,7 +124,7 @@ async fn a_report_without_a_trial_is_told_and_reverts_nothing() {
     );
     assert_eq!(
         next_failed(&mut events).await,
-        ("login".into(), builtin::DEFAULT.into(), sheet, false)
+        ("login".into(), builtin::DEFAULT.into(), sheet, false, true)
     );
 
     create_ann(&host).await;
@@ -131,7 +138,8 @@ async fn a_report_without_a_trial_is_told_and_reverts_nothing() {
             REPORTING_WINDOW.into(),
             builtin::DEFAULT.into(),
             image(),
-            false
+            false,
+            true,
         )
     );
     assert_eq!(library(&host).await.active, before);
@@ -177,7 +185,7 @@ async fn a_skin_on_trial_that_fails_is_reverted_and_logged() {
     assert_eq!(status_of(&answer), None, "{answer:?}");
     assert_eq!(
         next_failed(&mut events).await,
-        (REPORTING_WINDOW.into(), id.clone(), image(), true)
+        (REPORTING_WINDOW.into(), id.clone(), image(), true, true)
     );
     let after = library(&host).await;
     assert!(after.trial.is_none(), "the trial ended");
@@ -200,11 +208,10 @@ fn sheet() -> SkinApplyFailure {
     }
 }
 
-/// Every window applying a skin reports its own failure: N reports of one
-/// (skin, cause) are one event, logged at WARN once. A different cause is
-/// a new event, and so is the same cause after the skin is applied again.
+/// Each window is told once. A different cause or a re-apply starts a
+/// fresh failure, including its Settings notice and WARN.
 #[tokio::test]
-async fn n_windows_reporting_one_failure_publish_one_event() {
+async fn n_windows_reporting_one_failure_publish_one_event_per_window() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
     create_ann(&host).await;
@@ -215,92 +222,134 @@ async fn n_windows_reporting_one_failure_publish_one_event() {
         .set(stand_in(&dir, &Ok(canonical)))
         .unwrap();
     let mut events = host.ctx.journal.subscribe(None);
-    let captured = Captured::default();
-    {
-        let _armed = capture(&captured);
-        for window in REPORTING_WINDOWS {
-            let answer = report(&host, failed(window, builtin::DEFAULT, image())).await;
-            assert_eq!(status_of(&answer), None, "{answer:?}");
+    for round in 0..2 {
+        if round == 1 {
+            let again: SkinLibrary = data(
+                run(
+                    &host,
+                    IpcRequest::SkinSelect {
+                        id: builtin::DEFAULT.into(),
+                    },
+                )
+                .await
+                .0,
+            );
+            assert_eq!(again.active, builtin::DEFAULT);
         }
-    }
-    // Events are in order: the next one after the first is the other cause.
-    let _ = report(
-        &host,
-        failed(REPORTING_WINDOWS[1], builtin::DEFAULT, sheet()),
-    )
-    .await;
-    assert_eq!(
-        next_failed(&mut events).await,
-        (
-            REPORTING_WINDOWS[0].into(),
-            builtin::DEFAULT.into(),
-            image(),
-            false
+
+        let captured = Captured::default();
+        {
+            let _armed = capture(&captured);
+            for window in REPORTING_WINDOWS {
+                for _ in 0..2 {
+                    let answer = report(&host, failed(window, builtin::DEFAULT, image())).await;
+                    assert_eq!(data::<String>(answer), image().notice());
+                }
+            }
+        }
+        assert_warned_once(&captured);
+        let _ = report(
+            &host,
+            failed(REPORTING_WINDOWS[1], builtin::DEFAULT, sheet()),
         )
-    );
-    assert_eq!(
-        next_failed(&mut events).await,
-        (
-            REPORTING_WINDOWS[1].into(),
-            builtin::DEFAULT.into(),
-            sheet(),
-            false
-        ),
-        "the other windows' reports of the same failure published nothing"
-    );
+        .await;
+
+        for (index, window) in REPORTING_WINDOWS.into_iter().enumerate() {
+            assert_eq!(
+                next_failed(&mut events).await,
+                (
+                    window.into(),
+                    builtin::DEFAULT.into(),
+                    image(),
+                    false,
+                    index == 0
+                ),
+                "round {round}"
+            );
+        }
+        assert_eq!(
+            next_failed(&mut events).await,
+            (
+                REPORTING_WINDOWS[1].into(),
+                builtin::DEFAULT.into(),
+                sheet(),
+                false,
+                true
+            ),
+            "round {round}: the next event is for the other cause"
+        );
+    }
+}
+
+fn assert_warned_once(captured: &Captured) {
     let log = String::from_utf8(captured.0.lock().clone()).unwrap();
     let warned = log
         .lines()
-        .filter(|l| l.contains("WARN") && l.contains("could not apply a skin"))
+        .filter(|l| l.contains("WARN") && l.contains("a window could not apply a skin"))
         .count();
-    assert_eq!(warned, 1, "WARN once, not once per window: {log}");
+    assert_eq!(warned, 1, "{log}");
+}
 
-    // The user applies the skin again: the same failure is told again.
-    let again: SkinLibrary = data(
-        run(
-            &host,
-            IpcRequest::SkinSelect {
-                id: builtin::DEFAULT.into(),
-            },
-        )
-        .await
-        .0,
-    );
-    assert_eq!(again.active, builtin::DEFAULT);
-    for window in REPORTING_WINDOWS {
-        let _ = report(&host, failed(window, builtin::DEFAULT, image())).await;
+#[tokio::test]
+async fn two_windows_that_never_started_apply_each_get_the_load_timeout_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    create_ann(&host).await;
+    let cursor = host.ctx.journal.head();
+    let cause = SkinApplyFailure::load_timeout();
+    let captured = Captured::default();
+    {
+        let _armed = capture(&captured);
+        for window in ["buddy-list", REPORTING_WINDOW] {
+            let answer = report(&host, failed(window, builtin::DEFAULT, cause.clone())).await;
+            assert_eq!(
+                data::<String>(answer),
+                SkinApplyFailure::LOAD_TIMEOUT_MESSAGE
+            );
+        }
     }
-    let _ = report(
-        &host,
-        failed(REPORTING_WINDOWS[2], builtin::DEFAULT, sheet()),
-    )
-    .await;
+    assert_warned_once(&captured);
+
+    let notices: Vec<_> = host
+        .ctx
+        .journal
+        .replay(cursor)
+        .into_iter()
+        .filter_map(|frame| {
+            let StreamFrame::Event(event) = frame else {
+                return None;
+            };
+            let SubscriptionEvent::System(SystemEvent::SkinApplyFailed {
+                window,
+                skin,
+                cause: reported,
+                notice,
+                reverted,
+                notify_settings,
+            }) = event.event
+            else {
+                return None;
+            };
+            assert_eq!(skin, builtin::DEFAULT);
+            assert_eq!(reported, cause);
+            assert!(!reverted);
+            Some((window, notice, notify_settings))
+        })
+        .collect();
+    let notice = SkinApplyFailure::LOAD_TIMEOUT_MESSAGE.to_owned();
     assert_eq!(
-        next_failed(&mut events).await,
-        (
-            REPORTING_WINDOWS[0].into(),
-            builtin::DEFAULT.into(),
-            image(),
-            false
-        ),
-        "a re-apply tells the same failure again"
-    );
-    assert_eq!(
-        next_failed(&mut events).await,
-        (
-            REPORTING_WINDOWS[2].into(),
-            builtin::DEFAULT.into(),
-            sheet(),
-            false
-        )
+        notices,
+        [
+            ("buddy-list".into(), notice.clone(), true),
+            (REPORTING_WINDOW.into(), notice, false),
+        ]
     );
 }
 
-/// N windows failing a skin on trial: one event, the trial reverted once,
-/// and the late reports leave the stored choice shown. Trying the skin
-/// again tells its failure again.
+/// A failed trial is reverted once and Settings is told once. All
+/// reporting windows learn the outcome, including after a retrial.
 #[tokio::test]
-async fn n_windows_failing_a_trial_revert_it_once_and_tell_it_once() {
+async fn n_windows_failing_a_trial_revert_it_once_and_tell_each_window() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
     create_ann(&host).await;
@@ -323,22 +372,44 @@ async fn n_windows_failing_a_trial_revert_it_once_and_tell_it_once() {
     for round in 0..2 {
         let chosen: SkinLibrary = data(run(&host, select.clone()).await.0);
         assert!(chosen.trial.is_some(), "round {round}: on trial");
+        let cursor = host.ctx.journal.head();
         let mut events = host.ctx.journal.subscribe(None);
         for window in REPORTING_WINDOWS {
             let answer = report(&host, failed(window, &id, image())).await;
             assert_eq!(status_of(&answer), None, "{answer:?}");
         }
         let _ = report(&host, failed(REPORTING_WINDOWS[1], &id, sheet())).await;
+        for (index, window) in REPORTING_WINDOWS.into_iter().enumerate() {
+            assert_eq!(
+                next_failed(&mut events).await,
+                (window.into(), id.clone(), image(), true, index == 0),
+                "round {round}"
+            );
+        }
         assert_eq!(
             next_failed(&mut events).await,
-            (REPORTING_WINDOWS[0].into(), id.clone(), image(), true),
-            "round {round}"
+            (
+                REPORTING_WINDOWS[1].into(),
+                id.clone(),
+                sheet(),
+                false,
+                true
+            ),
+            "round {round}: the other cause gets its own Settings notice"
         );
-        assert_eq!(
-            next_failed(&mut events).await,
-            (REPORTING_WINDOWS[1].into(), id.clone(), sheet(), false),
-            "round {round}: one event for the three reports"
-        );
+        let trial_ends = host
+            .ctx
+            .journal
+            .replay(cursor)
+            .iter()
+            .filter(|frame| {
+                matches!(frame, StreamFrame::Event(event) if matches!(
+                    event.event,
+                    SubscriptionEvent::System(SystemEvent::SkinTrialChanged { trial: None })
+                ))
+            })
+            .count();
+        assert_eq!(trial_ends, 1, "round {round}: the trial ends once");
         let after = library(&host).await;
         assert!(after.trial.is_none(), "the trial ended");
         assert_eq!(shown(&host).await, before, "the stored choice is back");

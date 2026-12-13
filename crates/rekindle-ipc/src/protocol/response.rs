@@ -83,14 +83,14 @@ impl IpcResponse {
 /// is schema-aware and cannot decode `Message<IpcRequest>` bytes as
 /// `Message<IpcResponse>`.
 ///
-/// The server is a pure router: it decodes `Message<BusPayload>`, routes
-/// by `correlation_id` for responses, broadcasts for new requests, and
-/// stamps `verified_sender_name`. It never inspects the inner variant.
+/// The server decodes `Message<BusPayload>`, routes responses by
+/// `correlation_id` and requests to the daemon, and stamps the verified
+/// sender. It handles the subscription requests directly.
 ///
 /// Participants wrap their payloads:
 /// - CLI/TUI clients: `BusPayload::Request(Box<IpcRequest>)`
-/// - Daemon subscriber: `BusPayload::Response(IpcResponse)`
-/// - Subscription delivery: `BusPayload::Event(SubscriptionEvent)`
+/// - Daemon subscriber: `BusPayload::Response(Vec<u8>)`
+/// - Subscription delivery: `BusPayload::Event(StreamFrame)`
 /// - Media fan-out: `BusPayload::Media(MediaFrame)` (daemon → client only)
 ///
 /// # Wire compatibility
@@ -110,8 +110,8 @@ pub enum BusPayload {
     /// handle (postcard requires schema-aware types, not self-describing).
     /// The response is serialized to JSON by the daemon subscriber, carried
     /// as raw bytes through the postcard-encoded bus, and deserialized from
-    /// JSON by the client. This is the only type that crosses the postcard/JSON
-    /// boundary — all other variants are fully postcard-compatible.
+    /// JSON by the client. Some request and event DTOs also use length-prefixed
+    /// JSON at individual fields through `rekindle_types::wire_json`.
     Response(Vec<u8>),
     /// Host → frontend stream frame (plan D3.2): a journaled event with its
     /// cursor, `Resumed` after a replay, or `InvalidSession`. Each

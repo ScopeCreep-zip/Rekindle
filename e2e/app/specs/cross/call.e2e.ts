@@ -1,7 +1,8 @@
 import { browser } from "@wdio/globals";
 import { byText, gone, NET_WAIT_MS, press, shown, waitUntil } from "../../../walk/helpers.ts";
 import { inBuddy } from "../../../walk/nav.ts";
-import { call, connected, rings, voiceCallButton } from "../../call-journeys.ts";
+import { call, connected, rings } from "../../call-journeys.ts";
+import { START_VOICE } from "../../chat_call_controls.ts";
 import { isAlice, openPeerDm, peer, sendSignal, step, waitForSignal } from "../../cross.ts";
 import { shot } from "../../shots.ts";
 
@@ -56,7 +57,7 @@ describe("cross-device 1:1 voice calls", () => {
     );
     await inBuddy(browser);
     await openPeerDm();
-    await shown(browser, voiceCallButton(peer), NET_WAIT_MS);
+    await shown(browser, START_VOICE, NET_WAIT_MS);
     return `saw the call window close and the voice call button return for ${peer}`;
   });
 

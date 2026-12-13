@@ -86,6 +86,7 @@ pub enum SocialEvent {
     /// (`rekindle-node` `governance/thread_events.rs`).
     ThreadCreated {
         community: String,
+        #[serde(with = "crate::wire_json")]
         thread: Box<ThreadInfo>,
     },
     /// A new message was posted in a thread.
@@ -119,12 +120,14 @@ pub enum SocialEvent {
     /// Triggered by: gossip `ControlPayload::EventCreated`.
     EventCreated {
         community: String,
+        #[serde(with = "crate::wire_json")]
         event: Box<EventInfo>,
     },
     /// A community event was updated.
     /// Triggered by: gossip `ControlPayload::EventUpdated`.
     EventUpdated {
         community: String,
+        #[serde(with = "crate::wire_json")]
         event: Box<EventInfo>,
     },
     /// A community event was deleted.

@@ -1,9 +1,8 @@
 //! Plan SK17-6 (SKW2, the lead's review of SKW1's real-app community
 //! shots): the served Community window's content slot draws above the art
 //! it meets (Alloy, Simple X), its title is the pack's text point
-//! (xSLIMFIRE, Alloy), and a window composed from a buddy list (Total
-//! Chaos) draws none of the buddy list's own nodes and gives the community
-//! content the whole content area.
+//! (xSLIMFIRE, Alloy), and a window composed from a buddy list draws none
+//! of the buddy list's own nodes and gives the community its whole content area.
 
 use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, SkinTree, SlotKey};
@@ -142,7 +141,16 @@ fn the_community_title_is_the_packs_text_point() {
 
 #[test]
 fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
-    let (tree, at) = community("total-chaos");
+    let (_, pack) = builtin::find("builtin:total-chaos").unwrap();
+    let package = package::read(pack.bytes).unwrap();
+    let mut skin = manifest::served(&package).unwrap();
+    // Exercise a buddy-list-only package with the same authored aperture.
+    skin.windows.remove(&SkinWindow::Chat);
+    skin.windows.remove(&SkinWindow::Community);
+    compose::community(&mut skin);
+    let layout = &skin.windows[&SkinWindow::Community];
+    let tree = layout.tree.as_ref().unwrap();
+    let at = super::target::window(layout);
     let mut all = Vec::new();
     flat(&tree.root, None, &mut all);
     let kept: Vec<_> = all
@@ -160,8 +168,17 @@ fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
     };
     let (s, e) = (only(SlotKey::ChatArea), only(SlotKey::ChatEdit));
     let p = all[s].1.unwrap();
-    assert_eq!(all[p].0.id, "Content", "the slot is the content group's");
-    assert_eq!(all[e].1, Some(p), "the composer is the content group's");
+    assert_eq!(
+        all[p].0.id, "TabbedControl",
+        "the authored aperture is retained"
+    );
+    assert_eq!(
+        all[e].1,
+        Some(p),
+        "the composer shares the authored aperture"
+    );
+    let body = all[p].1.unwrap();
+    assert_eq!(all[body].0.id, "Content");
     let roles: Vec<NodeRole> = all[p].0.children.iter().map(|c| c.role).collect();
     assert_eq!(
         roles,
@@ -174,6 +191,13 @@ fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
     for (w, h) in [at, LARGE] {
         let boxes: Vec<[i32; 4]> = tree.boxes(w, h).into_iter().map(|(_, b)| b).collect();
         let (area, edit, group) = (boxes[s], boxes[e], boxes[p]);
+        let trim = boxes[body];
+        assert!(group[0] > trim[0] && group[0] + group[2] < trim[0] + trim[2]);
+        let bound = |id| boxes[all.iter().position(|(node, _)| node.id == id).unwrap()];
+        let title = bound("MainTitleBar");
+        let menu = bound("MenuBar");
+        assert_eq!(title[1] + title[3], menu[1], "no gap after the title");
+        assert_eq!(menu[1] + menu[3], trim[1], "no gap after the menu");
         for b in [area, edit] {
             assert_eq!((b[0], b[2]), (group[0], group[2]), "full width at {w}x{h}");
             assert!(b[3] > 0, "room at {w}x{h}: {b:?}");
@@ -205,7 +229,7 @@ fn a_community_window_composed_from_a_buddy_list_draws_none_of_its_own_nodes() {
 /// slot ends at most `REACH` px above the first composer-line slot under it
 /// (the typing notice or the composer): Symbiosis's typing notice is 2 px
 /// under its list, xSLIMFIRE's composer 18 px (its pack's own divider art),
-/// Total Chaos's composer flush (`compose::content`).
+/// Total Chaos lays its composer directly below its message list.
 #[test]
 fn the_community_content_slot_reaches_the_composer() {
     const REACH: i32 = 20;
@@ -238,4 +262,19 @@ fn the_community_content_slot_reaches_the_composer() {
             );
         }
     }
+}
+
+/// Plan SKW3: xfire-classic's served Community window, composed from its
+/// group chat (`xfiregroupchatwindow.xml`, whose `ChatEdit` keeps its end
+/// inset past the divider), against its golden.
+#[test]
+fn xfire_classics_community_tree_matches_its_golden() {
+    let (tree, _) = community("xfire-classic");
+    let mut got = String::new();
+    super::golden_tests::lines(&tree.root, 0, &mut got);
+    assert_eq!(
+        got,
+        include_str!("goldens/community-xfire-classic.txt"),
+        "=== community-xfire-classic begin\n{got}=== community-xfire-classic end"
+    );
 }

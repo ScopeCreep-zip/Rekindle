@@ -32,11 +32,14 @@
 //! shell draws inline in that box; the pack's `title-logo.png` is never
 //! served.
 
+use std::collections::BTreeSet;
+
 use rekindle_types::dto::skin::{SkinCredits, SkinManifest, WindowLayout};
 use rekindle_types::dto::skin_action::SkinAction;
-use rekindle_types::dto::skin_tree::{NodeGlyph, NodeLabel, NodeRole, SkinNode, SkinTree};
+use rekindle_types::dto::skin_tree::{NodeGlyph, NodeLabel, NodeRole, SkinNode};
 
-use super::titles::{each_laid, laid_window, place};
+use super::titles::{laid_window, place};
+use crate::package::Package;
 
 /// The brand's name: a branded node's label and accessible name.
 pub const BRAND: &str = "Rekindle";
@@ -184,26 +187,115 @@ pub fn texts(manifest: &mut SkinManifest) {
 
 /// Brands `layout`'s tree and every popup tree, each laid in its window's
 /// served minimum (see the module doc).
-pub fn nodes(layout: &mut WindowLayout) {
-    each_laid(layout, tree);
+pub fn nodes(layout: &mut WindowLayout, marks: &Marks<'_>) {
+    let at = super::target::window(layout);
+    let min_height = layout.min_height;
+    if let Some(tree) = layout.tree.as_mut() {
+        walk(&mut tree.root, laid_window(tree.outsets, at), false, marks);
+    }
+    for popup in layout.popups.values_mut() {
+        let at = super::titles::popup_window(popup, min_height);
+        walk(
+            &mut popup.tree.root,
+            laid_window(popup.tree.outsets, at),
+            false,
+            marks,
+        );
+    }
 }
 
-fn tree(tree: &mut SkinTree, at: (i32, i32)) {
-    walk(&mut tree.root, laid_window(tree.outsets, at), false);
+/// Whether the brand pass covers `n` with the Rekindle mark: a node of
+/// Xfire's mark by role or name ([`branded`]), or one it branded for
+/// painting the mark's art ([`Marks`]), which then carries the brand label
+/// and glyph. Later passes ask this, never [`branded`] alone (the Disabled
+/// copy of what is painted under a covered box would carry the pack's art).
+pub(super) fn covers(n: &SkinNode) -> bool {
+    branded(n)
+        || n.label
+            .as_ref()
+            .is_some_and(|l| l.text == BRAND && l.glyph.is_some() && l.cover.is_some())
 }
 
+/// Whether `n` is one of the nodes that bake Xfire's mark by role or name.
 pub(super) fn branded(n: &SkinNode) -> bool {
     n.role == NodeRole::Logo || XFIRE_DECOR.iter().any(|d| n.id.eq_ignore_ascii_case(d))
 }
 
+/// The pack's Xfire mark by content: the digests of every image its
+/// Xfire-mark nodes ([`branded`]) paint, in any window, before any is
+/// branded, and the package to read a node's images from. A pack reuses its
+/// mark under other names: Xfire Classic's chat and community title bars lay
+/// `TheChatX` and `TheChatXCover` from the components `TheX` and
+/// `TheXCover` (its `xfirechatwindow.xml:12-17`). The importer writes each
+/// node's art to a file of its own (`node-thex.png`, `node-thechatx.png`),
+/// so the mark is known by its bytes, not its path: a node is branded by
+/// what it paints as well as by its name.
+pub struct Marks<'p> {
+    package: &'p Package<'p>,
+    digests: BTreeSet<[u8; 32]>,
+}
+
+impl<'p> Marks<'p> {
+    pub fn of<'a>(
+        windows: impl IntoIterator<Item = &'a WindowLayout>,
+        package: &'p Package<'p>,
+    ) -> Self {
+        fn collect(nodes: &[SkinNode], marks: &mut Marks<'_>) {
+            for n in nodes {
+                if branded(n) {
+                    let found: Vec<_> = marks.of_node(n).collect();
+                    marks.digests.extend(found);
+                }
+                collect(&n.children, marks);
+            }
+        }
+        let mut marks = Marks {
+            package,
+            digests: BTreeSet::new(),
+        };
+        for layout in windows {
+            let trees = layout
+                .tree
+                .iter()
+                .chain(layout.popups.values().map(|p| &p.tree));
+            for t in trees {
+                collect(&t.root, &mut marks);
+            }
+        }
+        marks
+    }
+
+    /// The content digests of the images `n`'s art paints, in every state.
+    fn of_node<'n>(&'n self, n: &'n SkinNode) -> impl Iterator<Item = [u8; 32]> + 'n {
+        n.art
+            .iter()
+            .flat_map(|art| std::iter::once(&art.normal).chain(art.states.values()))
+            .flat_map(|set| set.values())
+            .filter_map(|piece| self.package.get(&piece.image))
+            .map(|bytes| *blake3::hash(bytes).as_bytes())
+    }
+
+    /// Whether `n` shows Xfire's mark: by its role or name, or by painting
+    /// one of the pack's mark images.
+    pub(super) fn shown_by(&self, n: &SkinNode) -> bool {
+        branded(n) || self.of_node(n).any(|digest| self.digests.contains(&digest))
+    }
+}
+
 /// Brands `nodes` laid in `parent`; `inside` when a branded ancestor's
 /// cover is already over them.
-fn walk(nodes: &mut [SkinNode], parent: [i32; 4], inside: bool) {
+fn walk(nodes: &mut [SkinNode], parent: [i32; 4], inside: bool, marks: &Marks<'_>) {
     for n in nodes {
         n.triggers
             .retain(|t| !matches!(&t.run, SkinAction::LaunchUrl(u) if is_xfire_url(&u.url)));
         let b = place(n, parent);
-        let mine = branded(n);
+        let mine = marks.shown_by(n);
+        // Under a branded ancestor's cover nothing of the pack's art is
+        // served either: hidden under the cover when authored, it would show
+        // in a reflow (Classic's chat TheChatXCover, under TheChatX).
+        if inside && !mine {
+            n.art = None;
+        }
         if mine {
             // The cover is the whole box: the pack's (Xfire) art is never
             // served, in any state.
@@ -222,7 +314,7 @@ fn walk(nodes: &mut [SkinNode], parent: [i32; 4], inside: bool) {
                 }
             };
         }
-        walk(&mut n.children, b, inside || mine);
+        walk(&mut n.children, b, inside || mine, marks);
     }
 }
 

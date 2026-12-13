@@ -18,6 +18,15 @@
       border-image: var(--skin-region-statusbar-arrow--down--still, var(--skin-region-statusbar-arrow--down, var(--skin-region-statusbar-arrow--still, var(--skin-region-statusbar-arrow))));
     }
   }
+  .skin-reflow,
+  .skin-tree [data-skin-node][data-skin-role="slot:chatSend"] {
+    --skin-region-statusbar-arrow: none;
+    --skin-region-statusbar-arrow--still: none;
+    --skin-region-statusbar-arrow--hover: none;
+    --skin-region-statusbar-arrow--hover--still: none;
+    --skin-region-statusbar-arrow--down: none;
+    --skin-region-statusbar-arrow--down--still: none;
+  }
 
   @media (forced-colors: active) {
     .buddy-list-window > .status-bar,

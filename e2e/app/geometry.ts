@@ -6,6 +6,7 @@
 
 import { isDeepStrictEqual } from "node:util";
 import type { Browser } from "webdriverio";
+import { auditFocus, type FocusOptions } from "./geometry-focus.ts";
 import {
   CENTRE_TOLERANCE,
   MIN_ELLIPSIS_CHARS,
@@ -17,8 +18,10 @@ import {
   ellipsisIllegible,
   fieldsSqueezed,
   panesScrollingSideways,
+  scrollersWiderThanTheirBox,
   placeholderText,
   textClipped,
+  textOverflows,
   timestampsOffLine,
   titlebarTargetsSmall,
   titlebarTitleUnbounded,
@@ -27,17 +30,17 @@ import {
   FLEX_CONTRACT,
   OVERLAYS,
   flexContract,
-  focusIndicators,
   footerGap,
   geometryLib,
   horizontalOverflow,
+  type LayoutSpacing,
   overlaps,
   spacingOffScale,
   targetsMet,
-  textOverflows,
   type TreeFit,
   treeFit,
 } from "./geometry-page.ts";
+import { reflowContract } from "./geometry-reflow.ts";
 
 /**
  * The suite's TypeScript is loaded by tsx, whose esbuild `keepNames` wraps
@@ -65,7 +68,7 @@ return (${check.toString()})(root, ${JSON.stringify(arg)});`;
 /** What a window case declares beyond its root (E7.12's `WindowCase`). */
 export interface GeometryOptions {
   /** Containers whose declared gaps must sit on the spacing grid. */
-  spacing: string[];
+  spacing: string[] | LayoutSpacing;
   /** Content panes that must never scroll sideways. */
   panes: string[];
   /** More overlays this case shows on purpose (a menu held open). */
@@ -87,6 +90,9 @@ export interface GeometryOptions {
    * ellipses. The structure checks still run.
    */
   onScreen?: boolean;
+  focus?: FocusOptions;
+  /** Native Wayland's opening-size run has a required X11 companion. */
+  allowFocusRefusal?: boolean;
 }
 
 /** How the window's skin tree sits in it (`treeFit`), or null when it lays none. */
@@ -118,7 +124,10 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   // the caller, `treeFitIn`).
   const fit = await treeFitIn(b, rootSelector);
   // The box rides along in a finding only (the pass value stays `true`).
+  // A reflowed frame keeps its own contract (reflowContract).
+  const reflowed = fit ? null : await inPage(b, rootSelector, reflowContract, null);
   if (fit) record("tree inside the window", fit.inWindow ? true : fit.box, true);
+  else if (reflowed) record("window flex contract", reflowed, FLEX_CONTRACT);
   else {
     const flex = await inPage(b, rootSelector, flexContract, null);
     // A failing contract carries where the foot is (footerGap).
@@ -129,6 +138,7 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   if (!opts.onScreen) record("text that neither fits nor ellipsizes", await inPage(b, rootSelector, textOverflows, skip), []);
   if (!opts.onScreen) record("text clipped sideways without an ellipsis", await inPage(b, rootSelector, textClipped, skip), []);
   record("content panes scrolling sideways", await inPage(b, rootSelector, panesScrollingSideways, opts.panes), []);
+  record("scroll containers wider than their client box", await inPage(b, rootSelector, scrollersWiderThanTheirBox, null), []);
   record("badges outside their row", await inPage(b, rootSelector, badgesOutOfRow, null), []);
   record("missing values shown as text", await inPage(b, rootSelector, placeholderText, null), []);
   record("timestamps off their line", await inPage(b, rootSelector, timestampsOffLine, null), []);
@@ -143,7 +153,27 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   }
   record("titlebar title not bounded with an ellipsis", await inPage(b, rootSelector, titlebarTitleUnbounded, TITLE_SHARE), []);
   record("composer controls off one centre line", await inPage(b, rootSelector, composerMisaligned, CENTRE_TOLERANCE), []);
-  record("focus indicators", await inPage(b, rootSelector, focusIndicators, skip), []);
+  const focus = await auditFocus(b, rootSelector, skip, opts.focus);
+  if (focus.status === "measured") record("focus indicators", focus.findings, []);
+  else if (!opts.allowFocusRefusal) found["focus indicators"] = focus.reason;
   record(`titlebar button under ${MIN_TARGET}x${MIN_TARGET}`, await inPage(b, rootSelector, titlebarTargetsSmall, MIN_TARGET), []);
+  return found;
+}
+
+/**
+ * Whether the authored layout holds at the window's size: its tree inside
+ * the window, nothing overflowing sideways, no scroller wider than its
+ * client box (`checkGeometry`'s structure checks). Each finding is named;
+ * `[]` when it holds.
+ */
+export async function authoredHoldFaults(b: Browser, rootSelector: string): Promise<string[]> {
+  const found: string[] = [];
+  const fit = await treeFitIn(b, rootSelector);
+  if (!fit) found.push("lays no skin tree");
+  else if (!fit.inWindow) found.push(`tree outside the window ${JSON.stringify(fit.box)}`);
+  const over = await inPage(b, rootSelector, horizontalOverflow, null);
+  if (over.document > 0 || over.root > 0) found.push(`horizontal overflow ${JSON.stringify(over)}`);
+  for (const s of await inPage(b, rootSelector, scrollersWiderThanTheirBox, null))
+    found.push(`scroll container wider than its client box: ${s}`);
   return found;
 }

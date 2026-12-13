@@ -184,7 +184,7 @@ const SEND_LABEL_INSET: (u32, u32) = (10, 2);
 const CALL_LABEL_INSET: (u32, u32) = (4, 4);
 
 /// The region slots. Every slot appears in every window.
-pub const SLOTS: [RegionSlot; 36] = [
+pub const SLOTS: [RegionSlot; 38] = [
     // The whole window behind its content. DoiDD's frame has hover, down
     // and disabled (window-inactive) images.
     // `.app-frame` (`00-rules.css:115`), every window's root: Symbiosis's
@@ -235,6 +235,22 @@ pub const SLOTS: [RegionSlot; 36] = [
     slot("statusbar.arrow", Extent::Window, Extent::Window, &[])
         .painted(&[Hover, Down])
         .sized(),
+    slot(
+        "buddylist.group-collapsed",
+        Extent::Window,
+        Extent::Window,
+        &[],
+    )
+    .painted(&[])
+    .sized(),
+    slot(
+        "buddylist.group-expanded",
+        Extent::Window,
+        Extent::Window,
+        &[],
+    )
+    .painted(&[])
+    .sized(),
     // `.menu-bar` (`08-community-events.css:170`, 22 px; its items
     // `text.dim`, `text.base` on hover). Xfire `MenuBackground`.
     slot(
@@ -329,18 +345,14 @@ pub const SLOTS: [RegionSlot; 36] = [
         "chat.toolbar",
         Extent::Window,
         CHROME,
-        &[
-            normal("text.dim"),
-            normal("status.online-text"),
-            normal("danger.text"),
-        ],
+        &[normal("text.dim"), normal("danger.text")],
     )
     .labelled(&[], ON_PANEL),
     slot(
         "chat.call-button",
         ACTION_WIDTH,
         ACTION_HEIGHT,
-        &[normal("status.online-text")],
+        &[normal("text.dim")],
     )
     .painted(BUTTON)
     .label_inset(CALL_LABEL_INSET)

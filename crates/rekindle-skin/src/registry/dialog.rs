@@ -33,6 +33,8 @@ const fn on(grounds: &'static [&'static str], min_ratio_x100: u16) -> [Constrain
 const INPUT_TEXT: &[Constraint] = &on(&["input.bg", "input.selection.bg-inactive"], 450);
 /// WCAG 1.4.3: selected text on the selected row and the field selection.
 const SELECTED_TEXT: &[Constraint] = &on(&["accent.fill", "input.selection.bg"], 450);
+const LIST_SELECTED_TEXT: &[Constraint] =
+    &on(&["list.selection.bg", "list.selection.bg-inactive"], 450);
 /// WCAG 1.4.3: Xfire draws `MenuTextCG` only on its menu bar (ST1 ruling 3).
 const MENU_TEXT: &[Constraint] = &on(&["menubar.bg"], 450);
 /// WCAG 1.4.11: a slider's fill against its track.
@@ -142,6 +144,33 @@ pub const DIALOG: &[TokenEntry] = &[
             SELECTED_TEXT,
         ),
         "text.base",
+    ),
+    same_as(
+        row(
+            "list.selection.bg",
+            "--color-xfire-list-selection-bg",
+            c1("#167bc0"),
+            NONE,
+        ),
+        "accent.fill",
+    ),
+    same_as(
+        row(
+            "list.selection.bg-inactive",
+            "--color-xfire-list-selection-bg-inactive",
+            c1("#167bc0"),
+            NONE,
+        ),
+        "list.selection.bg",
+    ),
+    same_as(
+        row(
+            "list.selection.text",
+            "--color-xfire-list-selection-text",
+            c1("#ffffff"),
+            LIST_SELECTED_TEXT,
+        ),
+        "selection.text",
     ),
     // The menu bar's ground: an Xfire import writes the alpha-weighted
     // mean of the pack's own menu-bar art (`import::dialog_roles`), as it

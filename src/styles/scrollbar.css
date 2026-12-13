@@ -1,6 +1,9 @@
 /* Custom dark scrollbar matching Xfire. In `@layer components` like every
  * other app rule: unlayered, it beat every layer, `a11y` included. */
 @layer components {
+  /* The reflowed body always reserves this bar and the Host budgets every
+   * row in the width it leaves (rekindle-skin reflow_rows_size.rs
+   * `SCROLLBAR`, a test reads this rule). */
   ::-webkit-scrollbar {
     width: 8px;
   }

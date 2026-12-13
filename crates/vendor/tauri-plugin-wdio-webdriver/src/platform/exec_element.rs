@@ -252,33 +252,11 @@ pub trait ElementStateOps<R: Runtime>: PlatformExecutor<R> {
 
     /// Click on element
     async fn click_element(&self, js_var: &str) -> Result<(), WebDriverErrorResponse> {
-        let active_element = crate::platform::key_input::deep_active_element_js("activeEl");
-        let text_field = crate::platform::key_input::is_text_field_js("el");
-        let script = format!(
-            r"(function() {{
-                var el = window.{js_var};
-                if (!el || !el.isConnected) {{
-                    throw new Error('stale element reference');
-                }}
-                {active_element}
-                // A caret set before focus stops WebKit selecting a fresh field's text (or putting a
-                // textarea's caret first), while a select-on-focus handler still picks its own selection.
-                if (activeEl !== el && {text_field}) {{
-                    try {{
-                        el.setSelectionRange(el.value.length, el.value.length);
-                    }} catch (e) {{}}
-                }}
-                el.scrollIntoView({{ block: 'center', inline: 'center' }});
-                el.click();
-                // Explicitly focus the element after click - programmatic click()
-                // doesn't always trigger focus like a real click would
-                if (typeof el.focus === 'function') {{
-                    el.focus();
-                }}
-                return true;
-            }})()"
-        );
-        self.evaluate_js(&script).await?;
+        let script = click_script(js_var);
+        let described = self.evaluate_js(&script).await?;
+        if let Ok(described) = extract_string_value(&described) {
+            crate::platform::focus_trace::clicked(&described);
+        }
         Ok(())
     }
 
@@ -401,3 +379,45 @@ pub trait ElementStateOps<R: Runtime>: PlatformExecutor<R> {
 }
 
 impl<R: Runtime, T: PlatformExecutor<R> + ?Sized> ElementStateOps<R> for T {}
+
+/// The script a WebDriver Element Click runs on `window.{js_var}`.
+fn click_script(js_var: &str) -> String {
+    let active_element = crate::platform::key_input::deep_active_element_js("activeEl");
+    let text_field = crate::platform::key_input::is_text_field_js("el");
+    let active_after = crate::platform::key_input::deep_active_element_js("activeAfter");
+    let describe = crate::platform::focus_trace::DESCRIBE_JS;
+    format!(
+        r"(function() {{
+            var el = window.{js_var};
+            if (!el || !el.isConnected) {{
+                throw new Error('stale element reference');
+            }}
+            {active_element}
+            // A caret set before focus stops WebKit selecting a fresh field's text (or putting a
+            // textarea's caret first), while a select-on-focus handler still picks its own selection.
+            if (activeEl !== el && {text_field}) {{
+                try {{
+                    el.setSelectionRange(el.value.length, el.value.length);
+                }} catch (e) {{}}
+            }}
+            el.scrollIntoView({{ block: 'center', inline: 'center' }});
+            el.click();
+            // Explicitly focus the element after click - programmatic click()
+            // doesn't always trigger focus like a real click would. A
+            // script focus with no user input matches :focus-visible in
+            // WebKit, a ring a real click never paints (Linux crit49 T7).
+            if (typeof el.focus === 'function') {{
+                el.focus({{ focusVisible: false }});
+            }}
+            // The target and the element focused after the click, by tag
+            // and class only (focus_trace.rs, defect 157).
+            {active_after}
+            var describe = {describe};
+            return describe(el) + ' -> ' + describe(activeAfter);
+        }})()"
+    )
+}
+
+#[cfg(test)]
+#[path = "exec_element_tests.rs"]
+mod tests;

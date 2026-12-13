@@ -216,7 +216,7 @@
   }
 
   /* Hover rings in selection.text (4.5:1 on the fill): the label's ground stays. */
-  .form-btn-primary:hover {
+  .form-btn-primary:hover:not(:disabled) {
     box-shadow: inset 0 0 0 1px var(--color-xfire-selection-text);
   }
 
@@ -225,6 +225,19 @@
   .form-btn-danger:disabled {
     background: var(--color-xfire-bg-secondary);
     color: var(--color-xfire-text-disabled);
+    cursor: not-allowed;
+  }
+
+  /* Visibly disabled (owner ruling), in every pack, in the skin's own
+   * disabled look: the pack's disabled art (generated region rule) or none
+   * in place of its normal art, the label in text.disabled (4.5:1 on every
+   * ground, ST1) on the unfilled bg.secondary ground, no hover ring. No
+   * dashed outline (Linux #83: it read as a debug box over the pack's art);
+   * `disabled`/`aria-disabled` carry the state (WCAG 4.1.2). A focused
+   * aria-disabled button keeps its focus ring (WCAG 2.4.7). */
+  :is(.form-btn-primary, .form-btn-secondary, .form-btn-danger, .skin-row-btn, .stage-panel-request-btn):is(:disabled, [aria-disabled="true"]):not(:focus-visible) {
+    color: var(--color-xfire-text-disabled);
+    box-shadow: none;
     cursor: not-allowed;
   }
 
@@ -244,8 +257,8 @@
     transition: background var(--motion-duration-fast);
   }
 
-  .form-btn-secondary:hover,
-  .skin-row-btn:hover {
+  .form-btn-secondary:hover:not(:disabled),
+  .skin-row-btn:hover:not(:disabled) {
     background: color-mix(in srgb, var(--color-xfire-accent) 12%, var(--color-xfire-bg-secondary));
   }
 
@@ -269,7 +282,7 @@
     white-space: nowrap;
   }
 
-  .form-btn-danger:hover {
+  .form-btn-danger:hover:not(:disabled) {
     background: var(--color-xfire-danger);
   }
 

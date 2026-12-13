@@ -7,28 +7,11 @@ use rekindle_types::dto::skin::SkinWindow;
 use super::compose;
 use crate::{builtin, manifest, package, serve, validate};
 
-/// The built-ins and the window each one's Community window is composed
-/// from: Total Chaos lays no chat window (its package holds only `main`),
-/// so its Community window falls to its buddy list (plan SK17's order).
-const SOURCES: [(&str, SkinWindow); 11] = [
-    ("symbiosis", SkinWindow::Chat),
-    ("xfire-classic", SkinWindow::Chat),
-    ("combat", SkinWindow::Chat),
-    ("alloy", SkinWindow::Chat),
-    ("onyx", SkinWindow::Chat),
-    ("simple-x", SkinWindow::Chat),
-    ("spacecowboy", SkinWindow::Chat),
-    ("stealthx", SkinWindow::Chat),
-    ("total-chaos", SkinWindow::Main),
-    ("xglow", SkinWindow::Chat),
-    ("xslimfire", SkinWindow::Chat),
-];
-
 #[test]
 fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
-    assert_eq!(SOURCES.len(), builtin::PACKS.len());
-    for (id, want) in SOURCES {
-        let pack = builtin::PACKS.iter().find(|p| p.id == id).unwrap();
+    let want = SkinWindow::Chat;
+    for pack in builtin::PACKS {
+        let id = pack.id;
         let c = validate::run(pack.bytes).unwrap();
         let address = c.address();
         let p = package::read(&c.bytes).unwrap();
@@ -36,21 +19,15 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         let mut uncomposed = m.clone();
         uncomposed.windows.remove(&SkinWindow::Community);
         assert_eq!(compose::source(&uncomposed), Some(want), "{id}");
-        // A chat source is worn whole; a buddy list less its own nodes
-        // (SKW2, `compose::strip_buddy_list`).
-        let mut expect = m.windows.get(&want).cloned();
-        if want == SkinWindow::Main {
-            let tree = expect.as_mut().and_then(|l| l.tree.as_mut()).unwrap();
-            compose::strip_buddy_list(&mut tree.root);
-        }
+        let expect = m.windows.get(&want);
         assert_eq!(
             m.windows.get(&SkinWindow::Community),
-            expect.as_ref(),
+            expect,
             "{id}: the Community layout is its source's"
         );
 
-        // The served shells: the Community window's (and each of its
-        // popups') are the source window's, nodes, roles, art and minimum.
+        // The composed shell shares the source's nodes, roles and art.
+        // Its window size comes from the Community content aperture.
         let sheet = serve::stylesheet(&c.bytes, &address).unwrap();
         let of = |w: SkinWindow| -> Vec<_> {
             sheet
@@ -64,20 +41,63 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
                 })
                 .collect()
         };
-        let source = of(want);
+        let community = of(SkinWindow::Community);
+        let layout = expect.unwrap();
+        let min = crate::shape::authored_minimum(SkinWindow::Community, layout).unwrap();
+        let max = crate::shape::max_size(SkinWindow::Community, min, &layout.size_hints);
+        let shell = community.iter().find(|s| s.popup.is_none()).unwrap();
+        assert_eq!((shell.min_width, shell.min_height), min, "{id}: minimum");
+        assert_eq!((shell.max_width, shell.max_height), max, "{id}: maximum");
+
+        let mut source = of(want);
+        let source_shell = source.iter_mut().find(|s| s.popup.is_none()).unwrap();
+        // The Community uses the same tree but has no chat call strip.
         assert!(
-            source.iter().any(|s| s.popup.is_none()),
-            "{id}: the source lays a tree"
+            shell.call_controls.is_empty(),
+            "{id}: community call controls"
         );
-        if want == SkinWindow::Chat {
-            assert_eq!(of(SkinWindow::Community), source, "{id}: shells");
-        } else {
-            assert_eq!(
-                of(SkinWindow::Community).len(),
-                source.len(),
-                "{id}: shells"
-            );
+        source_shell.call_controls.clear();
+        (source_shell.min_width, source_shell.min_height) = min;
+        (source_shell.max_width, source_shell.max_height) = max;
+        // The floor and the flow's budget are each window's own: the
+        // Community floor never goes below its content minimum.
+        (source_shell.floor_width, source_shell.floor_height) =
+            (shell.floor_width, shell.floor_height);
+        if let (Some(r), Some(c)) = (
+            source_shell.reflow.as_mut(),
+            community
+                .iter()
+                .find(|s| s.popup.is_none())
+                .and_then(|s| s.reflow.as_ref()),
+        ) {
+            r.budget.clone_from(&c.budget);
+            if r.tight != c.tight {
+                // The different apertures can select different densities.
+                // Check the tighter view against the same source before
+                // comparing the shells at the Community density.
+                let (regular, tight) = if r.tight { (c, &*r) } else { (&*r, c) };
+                let mut expected = regular.clone();
+                super::reflow::tighten(&mut expected);
+                super::reflow_rows::size_nodes(&mut expected, &source_shell.root);
+                let tree = layout.tree.as_ref().unwrap();
+                let at = super::target::window(layout);
+                use super::css::reflow_frame::{extents, tight_tiles};
+                expected.stacks = extents(tree, &tight_tiles(tree, at), at);
+                assert_eq!(tight, &expected, "{id}: tighter Community or Chat reflow");
+                r.clone_from(c);
+            }
         }
+        // The community InfoView needs room for more sections than a
+        // chat InfoView. Its popup keeps the source's tree and placement.
+        for (chat, community) in source.iter_mut().zip(&community) {
+            if let (Some(chat_popup), Some(community_popup)) = (&mut chat.popup, &community.popup) {
+                assert!(community_popup.min_height >= chat_popup.min_height, "{id}");
+                chat_popup.min_height = community_popup.min_height;
+                chat.min_height = community.min_height;
+                chat.floor_height = community.floor_height;
+            }
+        }
+        assert_eq!(community, source, "{id}: shells");
         assert!(
             sheet.css.contains("[data-skin-window=\"community\"]"),
             "{id}: the Community window's rules"
@@ -93,32 +113,19 @@ fn every_builtin_serves_its_community_window_in_its_chat_windows_frame() {
         };
         assert!(frame(want).is_some(), "{id}");
         let (layout, masks) = frame(SkinWindow::Community).unwrap();
-        assert_eq!(Some(&layout), expect.as_ref(), "{id}: frame layout");
-        // The masks are the served layout's (`serve::frames` runs
-        // `shape::of_layout` on it): a chat source's exactly; a buddy
-        // list's less the art of its own nodes, which the strip leaves out
-        // of the layout asserted above. The frame tiles' masks lead both.
-        let want_masks =
-            crate::shape::of_layout("windows", expect.as_ref().unwrap(), &serve::files(&p))
-                .unwrap()
-                .into_iter()
-                .map(|m| (m.width(), m.height(), m.bits().to_vec(), m.faint().to_vec()))
-                .collect::<Vec<_>>();
+        assert_eq!(Some(&layout), expect, "{id}: frame layout");
+        // The served masks are the chat layout's masks.
+        let want_masks = crate::shape::of_layout("windows", expect.unwrap(), &serve::files(&p))
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.width(), m.height(), m.bits().to_vec(), m.faint().to_vec()))
+            .collect::<Vec<_>>();
         let got_masks = masks
             .iter()
             .map(|m| (m.width, m.height, m.bits.clone(), m.faint.clone()))
             .collect::<Vec<_>>();
         assert_eq!(got_masks, want_masks, "{id}: frame masks");
-        let source_masks = frame(want).unwrap().1;
-        let tiles = layout.tiles.len();
-        assert_eq!(
-            masks[..tiles],
-            source_masks[..tiles],
-            "{id}: frame tile masks"
-        );
-        if want == SkinWindow::Chat {
-            assert_eq!(masks, source_masks, "{id}: frame masks");
-        }
+        assert_eq!(masks, frame(want).unwrap().1, "{id}: frame masks");
     }
 }
 

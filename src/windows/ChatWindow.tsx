@@ -1,9 +1,10 @@
-import { type Component, Match, onCleanup, onMount, Switch } from "solid-js";
+import { type Component, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { callOps, friendOps, menuOps, muteOps, popupOps } from "../actions/shell_runners";
 import { registerShellRunner, sendSkinSelection } from "../actions/skin.actions";
 import SkinFrame from "../components/common/SkinFrame";
 import { SlotProvider } from "../components/skin-tree/slots";
 import Titlebar from "../components/titlebar/Titlebar";
+import { skinLayoutMode } from "../hooks/skin_layout";
 import { useChatSearchChord } from "../hooks/useChatSearchChord";
 import { subscribeSkinSignals, type UnlistenFn } from "../ipc/channels";
 import { setSkinSignals } from "../stores/skin-signals.store";
@@ -47,8 +48,15 @@ const ChatWindow: Component = () => {
     // `chat-window` scopes the chat window's skin surfaces (plan E7.7.7).
     // `data-skin-window` names the skin's chat frame layout (plan SK0 S2).
     <SlotProvider>
-      <div class="app-frame chat-window" data-skin-window="chat">
-        <SkinFrame />
+      <div
+        class="app-frame chat-window"
+        data-skin-frame="chat"
+        data-skin-window={skinLayoutMode() === "authored" ? "chat" : undefined}
+        data-skin-layout={skinLayoutMode()}
+      >
+        <Show when={skinLayoutMode() === "authored"}>
+          <SkinFrame />
+        </Show>
         {/* Architecture §32 a11y — keyboard skip link past the header. */}
         <a href="#main-content" class="skip-link">
           Skip to messages

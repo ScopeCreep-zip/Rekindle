@@ -36,6 +36,8 @@ pub struct Images<'a> {
     pub colours: &'a [ColourRow],
     /// The theme's `Graphics.<NAME>=` aliases, upper-cased names.
     pub aliases: &'a BTreeMap<String, String>,
+    /// Every named image the tree lacks (spec A8: it lays nothing).
+    pub absent: RefCell<BTreeSet<String>>,
     /// Every file decoded, for the `NOTICE`'s unread list.
     pub files: RefCell<BTreeSet<String>>,
 }
@@ -78,7 +80,13 @@ impl StateImages for IniSet<'_> {
         let Some(value) = self.section.get(&format!("{}.{ty}", self.prefix)) else {
             return Ok(None);
         };
-        let (file, bytes) = resolve(self.images.tree, value, self.images.aliases)?;
+        let (file, bytes) = match resolve(self.images.tree, value, self.images.aliases) {
+            Err(ImportError::UndefinedBitmap { name }) => {
+                self.images.absent.borrow_mut().insert(name);
+                return Ok(None);
+            }
+            other => other?,
+        };
         self.images.files.borrow_mut().insert(file.to_owned());
         let mut img = bitmap::decode(file, bytes)?;
         let group = if background {
@@ -159,9 +167,13 @@ pub fn read_file(
                 state,
             })
             .collect();
+        let class = section.get("Class");
+        let disclosures = window == Window::Main
+            && surfaces::disclosures(&section.name, class, &sets, controls, tally)?;
         let filled = (window == Window::Main
-            && fill(&section.name, section.get("Class"), &sets, controls, tally)?)
-            || surfaces::fill((&section.name, window, true), &sets, controls, tally)?;
+            && fill(&section.name, class, &sets, controls, tally)?)
+            || surfaces::fill((&section.name, window, true), &sets, controls, tally)?
+            || disclosures;
         if filled {
             used.insert(section.name.to_ascii_lowercase());
         }

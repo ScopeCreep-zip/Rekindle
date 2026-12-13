@@ -17,6 +17,7 @@ pub enum ActivityRequest {
     /// Schedule an event; answered with its id.
     EventCreate {
         community: String,
+        #[serde(with = "rekindle_types::wire_json")]
         event: rekindle_types::event::NewEvent,
     },
 

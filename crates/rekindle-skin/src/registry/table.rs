@@ -172,6 +172,17 @@ pub(super) const BASE: &[TokenEntry] = &[
         c4("#1e1e1e", "#ffffff", "#000000", "#ffffff"),
         NONE,
     ),
+    // A transcript keeps the pack's chat-view ground independently of
+    // other panels, which may need a different ground for their controls.
+    same_as(
+        row(
+            "bg.chat",
+            "--color-xfire-bg-chat",
+            c4("#1e1e1e", "#ffffff", "#000000", "#ffffff"),
+            NONE,
+        ),
+        "bg.panel",
+    ),
     same_as(
         row(
             "bg.input",

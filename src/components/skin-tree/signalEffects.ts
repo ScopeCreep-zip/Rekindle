@@ -142,7 +142,7 @@ function causeOf(on: SkinEvent): StateCause | undefined {
  * each trigger whose event holds now and did not before (`before` null:
  * the window's first signals, so every holding trigger fires).
  */
-export function fired(
+function fired(
   root: ShellNode[],
   before: { set: SkinSignalSet | null; view: ViewKey } | null,
   now: { set: SkinSignalSet | null; view: ViewKey }
@@ -161,6 +161,44 @@ export function fired(
   };
   walk(root);
   return out;
+}
+
+/** More passes than any pack has views: a pack whose triggers page between
+ *  two views forever stops here instead of looping. */
+const MAX_VIEW_PASSES = 8;
+
+/**
+ * Run the state triggers an event fires, then again for each view the run
+ * itself showed, until the view settles; answers the signals and view the
+ * last pass was evaluated for, the next event's `before`. A trigger that
+ * moves the view (a `GroupPage` or `ShowView` on a signal) shows that view,
+ * so its own `Show` triggers fire as on a press: recording the moved view
+ * as already seen left the old tab's selected art over the new page
+ * (defect 130: Communities drawn selected over Friends after a skin switch,
+ * Mac and Linux reflow-fit). `first` filters the first pass only
+ * (tree_memory `initialFire`). `settled` is false when the cap stopped it:
+ * the import refuses a pack whose Show triggers cycle
+ * (`rekindle-skin` `skin_tree::view_settle`), so this is a backstop.
+ */
+export function runTriggers(
+  root: ShellNode[],
+  before: { set: SkinSignalSet | null; view: ViewKey } | null,
+  set: SkinSignalSet | null,
+  view: () => ViewKey,
+  apply: (f: Fired) => void,
+  first: (f: Fired[]) => Fired[] = (f) => f
+): { set: SkinSignalSet | null; view: ViewKey; settled: boolean } {
+  let prev = before;
+  let now = { set, view: view() };
+  let pass = first;
+  for (let i = 0; i < MAX_VIEW_PASSES; i++) {
+    for (const f of pass(fired(root, prev, now))) apply(f);
+    pass = (f) => f;
+    if (view() === now.view) return { ...now, settled: true };
+    prev = now;
+    now = { set, view: view() };
+  }
+  return { ...now, settled: false };
 }
 
 /** A trigger on a state event, not a pointer press. */

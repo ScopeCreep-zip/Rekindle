@@ -86,16 +86,16 @@ const CONTROLS: &str = r#"
 fn named_tiles() -> (String, String) {
     let mut components = String::from(CONTROLS);
     let mut layout = String::new();
-    for (tile, file) in [
-        ("TopLeft", "tl"),
-        ("Top", "t"),
-        ("TopRight", "tr"),
-        ("LeftEdge", "l"),
-        ("Middle", "m"),
-        ("RightEdge", "r"),
-        ("BottomLeft", "bl"),
-        ("Bottom", "b"),
-        ("BottomRight", "br"),
+    for (tile, file, x, y) in [
+        ("TopLeft", "tl", 0, 0),
+        ("Top", "t", 6, 0),
+        ("TopRight", "tr", 22, 0),
+        ("LeftEdge", "l", 0, 6),
+        ("Middle", "m", 6, 6),
+        ("RightEdge", "r", 22, 6),
+        ("BottomLeft", "bl", 0, 22),
+        ("Bottom", "b", 6, 22),
+        ("BottomRight", "br", 22, 22),
     ] {
         let _ = write!(
             components,
@@ -103,7 +103,7 @@ fn named_tiles() -> (String, String) {
         );
         let _ = write!(
             layout,
-            "<Tile Name=\"{tile}\" Component=\"C{tile}\"></Tile>"
+            "<Tile Name=\"{tile}\" Component=\"C{tile}\" X=\"{x}\" Y=\"{y}\"></Tile>"
         );
     }
     (components, layout)

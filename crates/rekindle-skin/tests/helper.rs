@@ -210,7 +210,7 @@ fn a_builtin_is_validated_once_per_process() {
         .unwrap()
         .unwrap();
     let (_, pack) = builtin::find(builtin::DEFAULT).unwrap();
-    assert_eq!(first.bytes, pack.bytes);
+    assert!(std::ptr::eq(first, pack));
     let gone = HelperOpts {
         path: PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("no-such-skin-helper"),
         timeout: helper::HELPER_TIMEOUT,
@@ -220,9 +220,9 @@ fn a_builtin_is_validated_once_per_process() {
         helper::validate(pack.bytes, &gone),
         Err(HelperError::Spawn(_))
     ));
-    assert_eq!(
-        builtin::validated(builtin::DEFAULT, &gone).unwrap(),
-        Some(first)
-    );
-    assert_eq!(builtin::validated("builtin:nope", &gone).unwrap(), None);
+    let again = builtin::validated(builtin::DEFAULT, &gone)
+        .unwrap()
+        .unwrap();
+    assert!(std::ptr::eq(again, first));
+    assert!(builtin::validated("builtin:nope", &gone).unwrap().is_none());
 }

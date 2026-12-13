@@ -1,6 +1,6 @@
 //! The intent types cross the postcard bus (plan D3.3): a commit carries an
 //! `IntentProof`, a stream frame can carry an `IntentPending` review, and
-//! their adjacently tagged enums must decode on the other side.
+//! their externally tagged enums must decode on the other side.
 
 use rekindle_types::intent::{
     Escalation, Fact, IntentClass, IntentId, IntentKind, IntentProof, IntentReview, Notifies,

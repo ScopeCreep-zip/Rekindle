@@ -28,6 +28,7 @@ pub enum TransferRequest {
     #[serde(rename = "TransferStart")]
     Start {
         attachment_id: String,
+        #[serde(with = "rekindle_types::wire_json")]
         target: TransferTarget,
         dest: Option<String>,
     },

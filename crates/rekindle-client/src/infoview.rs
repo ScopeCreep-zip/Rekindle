@@ -114,6 +114,15 @@ fn section_lines(section: &InfoviewSection, out: &mut Vec<InfoviewLine>) {
                 row(out, format!("offline  {}", friend_label(f)));
             }
         }
+        InfoviewSection::GroupDmMembers { name, members } => {
+            heading(
+                out,
+                format!("{} ({})", sanitize_for_display(name), members.len()),
+            );
+            for m in members {
+                row(out, sanitize_for_display(&m.label));
+            }
+        }
         InfoviewSection::CommunityHeader {
             name,
             description,

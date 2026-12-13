@@ -53,3 +53,5 @@ pub mod still_wanted;
 pub mod subscription_events;
 pub mod thread;
 pub mod video;
+
+pub mod wire_json;

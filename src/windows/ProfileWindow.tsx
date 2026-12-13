@@ -11,6 +11,7 @@ import {
 import { handleRemoveFriend } from "../actions/buddy.actions";
 import { handleStartDmCall } from "../actions/calls.actions";
 import Avatar from "../components/common/Avatar";
+import SkinFrame from "../components/common/SkinFrame";
 import GameIcon from "../components/game/GameIcon";
 import FriendNicknameField from "../components/profile/FriendNicknameField";
 import SafetyNumberPanel from "../components/profile/SafetyNumberPanel";
@@ -74,7 +75,8 @@ const ProfileWindow: Component = () => {
 
   setWindowKind("profile");
   return (
-    <div class="app-frame">
+    <div class="app-frame" data-skin-companion="profile">
+      <SkinFrame />
       <Titlebar title={`Profile — ${displayName()}`} />
       <div class="profile-content">
         <Avatar displayName={displayName()} size={64} />
@@ -100,19 +102,21 @@ const ProfileWindow: Component = () => {
           </div>
         </Show>
         <Show when={friend()?.gameInfo}>
-          <div class="profile-section">
-            <div class="profile-section-label">Currently Playing</div>
-            <div class="profile-game-name">
-              <GameIcon iconKey={friend().gameInfo!.iconKey} />
-              <span>{friend().gameInfo!.gameName}</span>
+          {(game) => (
+            <div class="profile-section">
+              <div class="profile-section-label">Currently Playing</div>
+              <div class="profile-game-name">
+                <GameIcon iconKey={game().iconKey} />
+                <span>{game().gameName}</span>
+              </div>
+              <Show when={game().serverAddress}>
+                {(address) => <div class="profile-game-server">on {address()}</div>}
+              </Show>
+              <Show when={game().startedAt}>
+                {(time) => <div class="profile-game-elapsed">{formatElapsed(time())}</div>}
+              </Show>
             </div>
-            <Show when={friend().gameInfo!.serverAddress}>
-              <div class="profile-game-server">on {friend().gameInfo!.serverAddress}</div>
-            </Show>
-            <Show when={friend().gameInfo!.startedAt}>
-              <div class="profile-game-elapsed">{formatElapsed(friend().gameInfo!.startedAt!)}</div>
-            </Show>
-          </div>
+          )}
         </Show>
         <Show when={bio()}>
           <div class="profile-section">

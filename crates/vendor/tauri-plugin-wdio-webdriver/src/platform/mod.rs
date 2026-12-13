@@ -9,6 +9,7 @@ mod exec_script;
 mod exec_window;
 mod executor;
 mod executor_util;
+mod focus_trace;
 pub(crate) mod key_input;
 mod native_key;
 mod send_keys;
@@ -39,6 +40,8 @@ mod macos;
 mod macos_convert;
 #[cfg(target_os = "macos")]
 mod macos_delegate;
+#[cfg(target_os = "macos")]
+mod macos_focus;
 #[cfg(target_os = "macos")]
 mod macos_keys;
 

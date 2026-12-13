@@ -9,8 +9,7 @@ use rekindle_types::dto::skin_tree::{
 };
 
 use super::super::disabled::{
-    changed_pixels, shell_only, visible_difference, visibly_changed, visibly_differs, Measured,
-    VISIBLE_PIXELS,
+    changed_pixels, shell_only, visible_difference, visibly_changed, Measured, VISIBLE_PIXELS,
 };
 use super::super::test_support::{each, find, pack};
 use super::super::{popup, target};
@@ -94,7 +93,14 @@ fn walk<'a>(
                 set: a.normal.clone(),
                 at,
             });
-        walk(&n.children, own.as_ref().or(under), boxes, f);
+        // The Host's mark covers a branded node's whole box (brand::covers,
+        // as the serve's own walk): nothing above it is seen under its parts.
+        let next = if crate::skin_tree::brand::covers(n) {
+            None
+        } else {
+            own.as_ref().or(under)
+        };
+        walk(&n.children, next, boxes, f);
     }
 }
 
@@ -157,7 +163,7 @@ fn combat_join_button_serves_a_visibly_dimmed_copy() {
 /// Alloy's art-less `JoinChatButton`: its tab alone draws what is seen, so
 /// its copy is the tab's art cropped to its box and dimmed by one filter.
 #[test]
-fn alloy_join_chat_button_serves_the_tabs_region_cropped_and_dimmed() {
+fn alloy_join_chat_page_owns_the_tab_plate_and_its_refused_state() {
     let (served_manifest, made) = served("alloy");
     let layout: &WindowLayout = &served_manifest.windows[&SkinWindow::Main];
     let pop = &layout.popups["Infoskin"];
@@ -169,9 +175,11 @@ fn alloy_join_chat_button_serves_the_tabs_region_cropped_and_dimmed() {
         .map(|(n, b)| (n.id.as_str(), b))
         .collect();
     let n = find(&pop.tree.root, "JoinChatButton").unwrap();
-    assert!(
-        n.art.as_ref().unwrap().normal.is_empty(),
-        "no art of its own"
+    let owner = find(&pop.tree.root, "JoinChatTab").unwrap();
+    assert!(owner.paint_art().is_none());
+    assert_eq!(
+        n.paint_art().unwrap().normal,
+        owner.art.as_ref().unwrap().normal
     );
     let set = copy_of(n);
     let piece = &set[&rekindle_types::dto::skin_tree::PieceSlot::Middle];
@@ -224,6 +232,7 @@ fn every_builtin_interactive_node_is_visibly_disabled() {
     for b in builtin::PACKS {
         let package = package::read(b.bytes).unwrap();
         let (m, made) = manifest::served_made(&package).unwrap();
+        let package = package.with_images(&made);
         let mut measured = Measured::default();
         for (at_name, tree, (win_w, win_h)) in trees(&m) {
             let boxes: HashMap<&str, [i32; 4]> = tree
@@ -414,46 +423,24 @@ fn the_served_copy_draws_for_a_refusal_never_for_an_inactive_window() {
     assert!(heads.contains(&format!("{sel}{refused} {{")), "{heads:#?}");
 }
 
-/// Lead ruling (DIS3): Space Cowboy's `Main DownArrow` has no art; its
-/// copy crops `StatusWrapper`'s art, which paints 18 pixels of its 270 px
-/// box. Every one of the 18 changes, so the copy is served though fewer
-/// than [`VISIBLE_PIXELS`] change.
+/// Space Cowboy's `Main DownArrow`: the import restores its declared
+/// status control with the standard art (`status_controls`, `cfd9b2d12`),
+/// so its served Disabled copy is made from its own art, visibly changed.
+/// (Before that restore it had no art and its copy cropped
+/// `StatusWrapper`'s, lead ruling DIS3; the every-painted-pixel arm that
+/// served is still checked below on synthetic art.)
 #[test]
-fn spacecowboy_down_arrow_serves_a_copy_changing_every_painted_pixel() {
-    let (served_manifest, made) = served("spacecowboy");
-    let pkg = pack("spacecowboy");
-    let layout = &served_manifest.windows[&SkinWindow::Main];
-    let tree = layout.tree.as_ref().unwrap();
-    let (win_w, win_h) = target::window(layout);
-    let boxes: HashMap<&str, [i32; 4]> = tree
-        .boxes(win_w, win_h)
-        .into_iter()
-        .map(|(n, b)| (n.id.as_str(), b))
-        .collect();
-    let mut measured = Measured::default();
-    let mut from = None;
-    walk(&tree.root, None, &boxes, &mut |n, at, under| {
-        if n.id == "DownArrow" {
-            from = Some(before(n, at, under, &pkg, &mut measured));
-        }
-    });
-    let from = from.unwrap();
-    let copy = copy_of(find(&tree.root, "DownArrow").unwrap());
-    let normal = &measured.frames[&from[&PieceSlot::Middle].image];
-    let dimmed = frame(&copy[&PieceSlot::Middle].image, &made, &pkg);
-    assert_eq!(normal.width() * normal.height(), 270);
-    let painted: Vec<_> = normal
-        .enumerate_pixels()
-        .filter(|(_, _, px)| px.0[3] > 0)
-        .collect();
-    assert_eq!(painted.len(), 18);
-    for (x, y, px) in painted {
-        assert!(
-            visibly_differs(px.0, dimmed.get_pixel(x, y).0),
-            "({x}, {y})"
-        );
-    }
-    assert!(visible_difference(normal, &dimmed) < VISIBLE_PIXELS);
+fn spacecowboy_down_arrow_serves_a_copy_of_its_own_art() {
+    let (m, made) = served("spacecowboy");
+    let tree = m.windows[&SkinWindow::Main].tree.as_ref().unwrap();
+    let n = find(&tree.root, "DownArrow").unwrap();
+    let normal = &n.art.as_ref().unwrap().normal;
+    assert_eq!(
+        normal[&PieceSlot::Middle].image,
+        "assets/frame/main/node-downarrow.png"
+    );
+    let p = pack("spacecowboy");
+    assert!(changed(normal, copy_of(n), &made, &p) >= VISIBLE_PIXELS);
 }
 
 /// Lead ruling (DIS3): the every-painted-pixel arm is only for art that
@@ -492,4 +479,24 @@ fn the_small_art_arm_never_lowers_the_bar_for_large_art() {
     assert!(check(18, 18), "18 painted, every one changed");
     assert!(!check(18, 17), "18 painted, 17 changed");
     assert!(!check(0, 0), "nothing painted");
+}
+
+#[test]
+fn combat_bottom_buttons_keep_their_dark_plate_when_disabled() {
+    let (manifest, made) = served("combat");
+    let layout = &manifest.windows[&SkinWindow::Main];
+    let tree = layout.tree.as_ref().unwrap();
+    let package = pack("combat");
+    for id in ["ChatButton", "JoinButton@Friends", "ProfileButton@Friends"] {
+        let node = find(&tree.root, id).unwrap();
+        let own = &node.art.as_ref().unwrap().normal[&PieceSlot::Middle];
+        let disabled = &copy_of(node)[&PieceSlot::Middle];
+        let normal = frame(&own.image, &made, &package);
+        let refused = frame(&disabled.image, &made, &package);
+        assert_eq!(normal.get_pixel(0, 0), refused.get_pixel(0, 0), "{id}");
+        assert!(
+            visible_difference(&normal, &refused) >= VISIBLE_PIXELS,
+            "{id}"
+        );
+    }
 }

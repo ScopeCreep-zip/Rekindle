@@ -68,7 +68,7 @@
         <!-- <Tile Name="ChatInfoViewButtonMask" X="83" Z="50" JustX="Left" JustY="Bottom" Component="ChatInfoViewButtonMask" /> -->
         <Tile Name="ChatInfoTopRow" Z="1" JustY="Top" ResizeX="100" IndentRight="13" Component="InfoViewTopRow" />
         <Tile Name="ChatInfoLeftSide" Z="1" ResizeY="100" IndentTop="ChatInfoTopRow.Height" IndentBottom="ChatInfoBottomRow.Height" Component="InfoViewLeftSide" />
-        <Tile Name="ChatInfoBackground" Z="1" ResizeX="100" ResizeY="100" IndentTop="ChatInfoTopRow.Height" IndentRight="ChatInfoRightSide.Width+13" IndentBottom="ChatInfoBottomRow.Height" IndentLeft="MainInfoLeftSide.Width" Component="InfoViewBackground" />
+        <Tile Name="ChatInfoBackground" Z="1" ResizeX="100" ResizeY="100" IndentTop="ChatInfoTopRow.Height" IndentRight="ChatInfoRightSide.Width+13" IndentBottom="ChatInfoBottomRow.Height" IndentLeft="ChatInfoLeftSide.Width" Component="InfoViewBackground" />
         <Tile Name="ChatInfoRightSide" X="13" Z="50" JustX="Right" ResizeY="100" IndentTop="ChatInfoTopRow.Height" IndentBottom="ChatInfoBottomRow.Height" Component="InfoViewRightSide" />
         <Tile Name="ChatInfoBottomRow" Z="1" JustY="Bottom" ResizeX="100" IndentRight="13" Component="InfoViewBottomRow" />
 

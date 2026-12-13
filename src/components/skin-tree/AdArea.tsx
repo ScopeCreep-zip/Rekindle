@@ -1,4 +1,5 @@
 import type { Component, JSX } from "solid-js";
+import { BrandGlyph } from "./BrandGlyphs";
 
 /**
  * N4 (design §3, §7.1): the pack's ad slot. Xfire's ad was served and is
@@ -9,7 +10,7 @@ const AdArea: Component<{ attrs: Record<string, unknown>; children: JSX.Element 
   <div {...props.attrs} class="skin-ad" role="img" aria-label="Rekindle">
     {props.children}
     <span class="skin-ad-banner" aria-hidden="true">
-      Rekindle
+      <BrandGlyph glyph="rekindleWordmark" />
     </span>
   </div>
 );

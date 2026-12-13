@@ -55,11 +55,9 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
     if ("channelMessage" in event) {
       const msg = event.channelMessage;
       if ("conversationFocusRequested" in msg) {
-        // W14.3 — backend asked us to surface the conversation. Tauri
-        // opens/focuses the ChatWindow. The "when" decision (after
-        // CallInvite send / after Accept resolution) lives in the
-        // backend; we just navigate.
-        if (owner) void commands.openChatWindow(msg.conversationFocusRequested.peerKey);
+        // Carry the Host's reason through to native window presentation.
+        const { peerKey, reason } = msg.conversationFocusRequested;
+        if (owner) void commands.openChatWindow(peerKey, reason);
       }
       return;
     }

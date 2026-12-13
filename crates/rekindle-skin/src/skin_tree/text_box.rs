@@ -51,8 +51,9 @@ use super::titles::{each_laid, laid_window, place};
 use super::validate::{overlap, Apart};
 
 mod obstacle;
+mod one_line;
 
-use obstacle::{obstacles, on_line, stops};
+use obstacle::{keeps_line, obstacles, on_line, stops};
 pub(super) use obstacle::{obstacles_of, Obstacle};
 
 /// Each small interactive node's target box on the pack's boxes, relative
@@ -173,6 +174,21 @@ pub(super) fn cut(mut t: [i32; 4], stops: &[[i32; 4]]) -> [i32; 4] {
     t
 }
 
+/// `t` cut off each of `stops` it meets along x only. The conversation
+/// title is one line of the shell's words whose height is that line box
+/// ([`super::content`]): a caption control's target padding above or below
+/// it never shortens the line (Space Cowboy's 14 px title beside its 24 px
+/// caption targets was cut to 12 px and its glyphs ran out of it), while
+/// the target's width still stops the words.
+fn cut_along(mut t: [i32; 4], stops: &[[i32; 4]]) -> [i32; 4] {
+    for o in stops {
+        if overlap(t, *o) {
+            t = cut_on(t, *o, 0);
+        }
+    }
+    t
+}
+
 /// The span of a node that moved from `was` to `now` (start, length) in a
 /// parent `len` px long, kept on the same anchor where it has one.
 fn respan(span: &NodeSpan, len: i32, was: (i32, i32), now: (i32, i32)) -> Option<NodeSpan> {
@@ -197,9 +213,10 @@ fn respan(span: &NodeSpan, len: i32, was: (i32, i32), now: (i32, i32)) -> Option
         },
         // A share moved whole keeps its share at the moved start; a share
         // resized to a px length is no longer one: it keeps its place.
-        NodeSpan::Share { permille, .. } if was.1 == now.1 => NodeSpan::Share {
+        NodeSpan::Share { permille, end, .. } if was.1 == now.1 => NodeSpan::Share {
             at: Anchor::Start(i16::try_from(span.place(len).0 + ds).ok()?),
             permille,
+            end,
         },
         NodeSpan::Share { .. } => return None,
     })
@@ -225,7 +242,12 @@ fn cut_one(
         return cut_one(&mut nodes[i].children, rest, b, &own, all);
     }
     let row = [b[0], b[1], b[2], b[3].max(1)];
-    let t = cut(row, &stops(&nodes[i], up, all, true));
+    let stops = stops(&nodes[i], up, all, true);
+    let t = if nodes[i].role == NodeRole::ChatTitle {
+        cut_along(row, &stops)
+    } else {
+        cut(row, &stops)
+    };
     let n = &mut nodes[i];
     for axis in [0, 1] {
         if t[axis] == row[axis] && t[axis + 2] == row[axis + 2] {
@@ -287,7 +309,7 @@ fn usable(
         .map(|(_, (s, sb))| {
             let art = extent(s, *sb, targets);
             let b = reach(s, art, targets);
-            (Some(s), on_line(b, art, nodes[i].fit.is_some()))
+            (Some(s), on_line(b, art, keeps_line(&nodes[i], s.role)))
         })
         .chain(extra.iter().map(|e| (None, *e)))
         .filter(|(_, sb)| sb[1] < line[1] && line[0] < sb[1] + sb[3])
@@ -303,7 +325,14 @@ fn usable(
     // its parent (Classic's `HelpMenuText`, x 269-368 in a parent ending at
     // x 343): the usable box is never wider than the parent's.
     let out = b[0] < lo || b[0] + b[2] > hi;
-    let serve = |len: i32| len > i32::from(size) || (out && len < i32::from(size));
+    // A content-sized menu title (`Stretch=ToContent`, [`super::content`])
+    // is as wide as its served words and never grows to the room beside
+    // it: its menu part's press is laid on those words, and Space Cowboy's
+    // last title, grown to its bar's end, drew "Help" 60 px past the press
+    // its `HelpMenu` part serves (Linux dp50). It still shrinks into a
+    // parent its box reaches past. A runtime text (a name, a title) grows.
+    let grows = !(nodes[i].role == NodeRole::MenuTitle && nodes[i].fit.is_some());
+    let serve = |len: i32| (grows && len > i32::from(size)) || (out && len < i32::from(size));
     match at.clone() {
         Anchor::Start(o) | Anchor::After { gap: o, .. } => {
             let past: Vec<_> = near.iter().filter(|(_, sb)| sb[0] >= b[0]).collect();
@@ -496,6 +525,8 @@ fn lay_tree(tree: &mut SkinTree, window: (i32, i32)) {
         all.retain(|o| !apart.apart(id, &o.id));
         cut_one(&mut tree.root, &path, at, &[], &all);
     }
+    // BL26: a bar's titles share the line the cuts left them.
+    one_line::one_line(&mut tree.root);
 }
 
 /// The node at index path `path` (non-empty) under `nodes`.

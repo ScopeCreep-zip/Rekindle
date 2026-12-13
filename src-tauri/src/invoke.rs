@@ -338,6 +338,10 @@ macro_rules! status_commands {
 macro_rules! skin_commands {
     ($next:ident [$($done:tt)*] $($rest:ident)*) => { $next!([$($done)*
         commands::skin::get_skin,
+        commands::skin::wait_skin_open,
+        commands::skin::start_skin_apply,
+        commands::skin::finish_skin_apply,
+        commands::skin::skin_layout,
         commands::skin::list_skins,
         commands::skin::import_skin,
         commands::skin::remove_skin,
@@ -456,6 +460,8 @@ macro_rules! window_commands {
         commands::window::open_external_url,
         commands::window::open_chat_window,
         commands::window::open_settings_window,
+        commands::window::get_settings_tab,
+        commands::window::select_settings_tab,
         commands::window::open_skin_editor_window,
         commands::window::open_skin_popup,
         commands::window::open_community_window,

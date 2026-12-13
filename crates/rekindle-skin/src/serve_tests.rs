@@ -98,21 +98,40 @@ fn pack_of(bytes: &[u8]) -> Pack {
 /// 40 + 11, Alloy 16 + 27, Simple X 12 + 21, XGlow 7 + 25; each a still
 /// image (decoded frames = decodes). The copies' own pixels are made from
 /// those frames, never decoded.
+// The separate view-tab buttons now have their own disabled-art checks.
+// Total Chaos's restored status arrow adds one normal-art decode for its refusal.
+// xfire-classic decodes one image fewer (94): the chat and community title
+// bars' TheChatXCover is under the brand cover of TheChatX (branded for
+// painting Xfire's mark, brand::Marks), so no refusal copy of the title bar
+// art under it is made.
+// Each pack's chat and buddy-list info popups (the info toggles' LaunchSkin
+// InfoView, imported for every built-in) decode their controls' art once
+// for the Disabled and refusal measures: Symbiosis +11, xfire-classic +9,
+// Onyx +10, Space Cowboy +6, StealthX +10, xslimfire +9, Alloy +6,
+// Simple X +6, XGlow +4 (Combat ships none; Total Chaos's was imported).
+// Symbiosis -9 (130 to 121): its info popup's `ChatInfoContent` is the pane
+// (`InfoView` by class, skc46t), no button whose art is decoded for those measures.
+// Checking the art under a branded box adds at most 13 image decodes
+// (Alloy) at these built-in sizes. It shares the decoded images with the
+// refusal pass, and still has no per-window-size measurements.
+// The chat call slot uses the toolbar's dim text. Sampling its backing
+// needs one fewer contrast call and decode in Symbiosis, Classic and Combat.
+// The imported Total Chaos chat and its popups add 22 distinct decodes.
 const PINNED: [(&str, [u64; 8]); 11] = [
-    ("symbiosis", [39220, 5817, 19277, 26, 0, 245_125, 119, 119]),
+    ("symbiosis", [39220, 5793, 18529, 25, 0, 235_320, 123, 123]),
     (
         "xfire-classic",
-        [705_960, 40618, 79010, 24, 0, 215_710, 86, 86],
+        [705_960, 38376, 76028, 23, 0, 205_905, 104, 104],
     ),
-    ("combat", [0, 66146, 86310, 15, 0, 147_075, 38, 38]),
-    ("onyx", [0, 660, 2496, 10, 0, 98050, 49, 49]),
-    ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 50, 50]),
-    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 81, 81]),
-    ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 57, 57]),
-    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 51, 51]),
-    ("alloy", [0, 526, 1734, 12, 0, 117_660, 43, 43]),
-    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 33, 33]),
-    ("xglow", [0, 32, 126, 3, 0, 29415, 32, 32]),
+    ("combat", [0, 62366, 81630, 14, 0, 137_270, 41, 41]),
+    ("onyx", [0, 660, 2496, 10, 0, 98050, 69, 69]),
+    ("spacecowboy", [0, 3336, 6966, 6, 0, 58830, 68, 68]),
+    ("stealthx", [0, 3522, 5040, 6, 0, 58830, 95, 95]),
+    ("total-chaos", [0, 715_159, 1_117_134, 51, 0, 68635, 82, 82]),
+    ("xslimfire", [1_823_730, 10382, 31110, 9, 0, 68635, 64, 64]),
+    ("alloy", [0, 526, 1734, 12, 0, 117_660, 62, 62]),
+    ("simple-x", [0, 4000, 8514, 12, 0, 117_660, 46, 46]),
+    ("xglow", [0, 32, 126, 3, 0, 29415, 38, 38]),
 ];
 
 fn row(w: Work) -> [u64; 8] {
