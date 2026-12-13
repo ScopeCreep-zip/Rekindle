@@ -74,43 +74,80 @@ fn reachability(host: &dyn FriendHost, peer: &str, reachable: bool) {
 /// held blob stays failure-cached for 120 s, so a refresh after a send
 /// error does not take it back.
 async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
+    match reread(host, node, to).await {
+        Reread::Nothing => {}
+        Reread::Installed { seq } => super::read_replay::route_read(host, to, seq),
+        Reread::Held {
+            blob,
+            generation,
+            same,
+            seq,
+        } => {
+            probe_beside(host, to, blob, generation);
+            // A blob read but not held is only probed, not installed: its
+            // seq is not yet a route our marker could go into.
+            if same {
+                // The installed route, read at `seq` (`dm::read_replay`).
+                super::read_replay::route_read(host, to, seq);
+            }
+        }
+    }
+}
+
+/// What a suspect round's bounded re-read decided (S2): the record re-read
+/// once, a newer route installed, and nothing probed or sent.
+enum Reread {
+    /// No record to re-read, or a stale one.
+    Nothing,
+    /// The peer republished: the route read at `seq` is installed.
+    Installed { seq: u32 },
+    /// The read named `blob` at `seq`; `same` when it is the route we hold.
+    Held {
+        blob: Vec<u8>,
+        generation: u64,
+        same: bool,
+        seq: u32,
+    },
+}
+
+/// The re-read half of a suspect round: begin the round, read the peer's
+/// route record once and install a strictly newer route. Never probes.
+async fn reread(host: &dyn FriendHost, node: &TransportNode, to: &str) -> Reread {
     let live = node.liveness();
     // The generation is read with the held route, before the profile read
     // awaits: a route the watch installs during the read moves it, so a
-    // late answer of the probe below cannot replace that route.
+    // late answer of a probe cannot replace that route.
     let (held, generation) = route::cached_at(node, to);
     if live.begin_round(to, held.clone()) {
         reachability(host, to, false);
     }
     let Some((_, blob, seq)) = route::read_profile_route(host, to).await else {
         tracing::debug!(peer_tag = %tag(to), "suspect route: no route record to re-read");
-        return;
+        return Reread::Nothing;
     };
     let fetched = live.observe(to, seq);
     let same = held.as_deref() == Some(blob.as_slice());
     if fetched == Fetched::Stale {
         tracing::debug!(peer_tag = %tag(to), seq, "suspect route: stale record ignored");
-        return;
+        return Reread::Nothing;
     }
     if fetched == Fetched::Newer && !same {
         tracing::info!(peer_tag = %tag(to), seq, "suspect route: the peer republished; using it");
         route::cache(node, to, blob);
-    } else {
-        if same {
-            // The read names the route we hold: one Veilid evicted the
-            // import of is a cache hit again (defect 154), unless a route
-            // was installed while the read was out.
-            route::cache_if_unchanged(node, to, blob.clone(), generation);
-        }
-        probe_beside(host, to, blob, generation);
-        if !same {
-            // The blob read is only probed, not installed: its seq is not
-            // yet a route our marker could go into.
-            return;
-        }
+        return Reread::Installed { seq };
     }
-    // The installed route, read at `seq` (`dm::read_replay`).
-    super::read_replay::route_read(host, to, seq);
+    if same {
+        // The read names the route we hold: one Veilid evicted the import
+        // of is a cache hit again (defect 154), unless a route was
+        // installed while the read was out.
+        route::cache_if_unchanged(node, to, blob.clone(), generation);
+    }
+    Reread::Held {
+        blob,
+        generation,
+        same,
+        seq,
+    }
 }
 
 /// A probe of `blob` decided at route `generation` answered: `blob` is

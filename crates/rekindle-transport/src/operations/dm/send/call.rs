@@ -89,7 +89,13 @@ pub(in crate::operations::dm) async fn call_datagram_with_profile(
             .await
             .ok_or_else(|| FriendError::NotReady("no usable route for the peer".into()))??,
     };
-    Ok(if reply.is_empty() {
+    Ok(answer_of(reply))
+}
+
+/// How one `app_call`'s reply answered: the classification alone, with no
+/// route refresh and no resend.
+fn answer_of(reply: Vec<u8>) -> CallAnswer {
+    if reply.is_empty() {
         CallAnswer::Receipt
     } else if reply == crate::operations::direct::NAK {
         CallAnswer::Refused
@@ -97,7 +103,7 @@ pub(in crate::operations::dm) async fn call_datagram_with_profile(
         CallAnswer::RetryLater
     } else {
         CallAnswer::Reply(reply)
-    })
+    }
 }
 
 /// A failed `app_call`, named by its kind only: the transport error's
@@ -176,3 +182,7 @@ async fn call_datagram(
     crate::operations::direct::frame::processed(host, &opened);
     Ok(Some(opened))
 }
+
+#[cfg(test)]
+#[path = "call_tests.rs"]
+mod tests;
