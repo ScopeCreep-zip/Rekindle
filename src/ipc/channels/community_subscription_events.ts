@@ -31,6 +31,8 @@ type MembershipEvent =
   | {
       joinWithdrawn: {
         community: string;
+        /** The community's name as the Host held it when it forgot it. */
+        name: string;
         reason: JoinRefusal;
         reasonText: string;
         op: string;

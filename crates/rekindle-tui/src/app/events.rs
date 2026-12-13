@@ -339,7 +339,7 @@ impl App {
             // Our withdrawn join (published in place of `Forgotten`): the
             // dashboard drops the community and says why.
             SubscriptionEvent::Membership(ref m @ MembershipEvent::JoinWithdrawn { ref community, .. }) => {
-                self.cached_communities.retain(|c| c.anchor != *community);
+                self.drop_cached_community(community);
                 self.own_membership_toast(m);
                 Some(Action::Render)
             }

@@ -74,6 +74,7 @@ mod infoview_popup_tests;
 #[cfg(test)]
 mod infoview_tests;
 mod intent_select;
+pub(crate) mod join_withdrawal;
 pub(crate) mod journal_entry;
 pub(crate) mod lobby;
 #[cfg(test)]

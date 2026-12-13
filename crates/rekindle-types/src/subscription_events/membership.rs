@@ -82,9 +82,17 @@ pub enum MembershipEvent {
     /// Triggered by: the Host's `withdraw_refused_join`, once, when the
     /// withdrawal drops the community's store entry (`create_leave.rs`
     /// `drop_community_entry`), in place of `Forgotten`; never for a
-    /// refusal of a join a later re-join superseded.
+    /// refusal of a join a later re-join superseded. Kept as session state
+    /// (the journal's keyed standing events, `host::join_withdrawal`) until
+    /// the community's window closes, we join it again, or the identity
+    /// locks: a window that opens or subscribes after the withdrawal is
+    /// handed it in its standing snapshot.
     JoinWithdrawn {
         community: String,
+        /// The community's name as the Host held it when it forgot the
+        /// community: a window that never read the community's row still
+        /// lists it, in place, beside the withdrawal.
+        name: String,
         /// The inviter's typed refusal.
         reason: crate::join_refusal::JoinRefusal,
         /// What the user is told, in the Host's words

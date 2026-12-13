@@ -155,6 +155,7 @@ fn moderation() -> Vec<Sample> {
             "joinWithdrawn",
             MembershipEvent::JoinWithdrawn {
                 community: community(),
+                name: "Lan Night".into(),
                 reason: rekindle_types::join_refusal::JoinRefusal::InviteUsedUp,
                 reason_text: rekindle_types::join_refusal::JoinRefusal::InviteUsedUp
                     .withdrawn_text(),

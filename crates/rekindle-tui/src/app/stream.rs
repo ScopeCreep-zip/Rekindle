@@ -49,7 +49,27 @@ impl App {
     pub(crate) async fn handle_frame(&mut self, frame: StreamFrame) {
         match frame {
             StreamFrame::Event(sequenced) => {
+                // A resume restates the session's standing state first
+                // (`SessionJournal::connect`): an event at or before our
+                // cursor was already said, so a held withdrawn join only
+                // drops its community again, without a second notice.
+                let restated = self.cursor.is_some_and(|seen| {
+                    seen.epoch == sequenced.cursor.epoch && sequenced.cursor.seq <= seen.seq
+                });
                 self.cursor = Some(sequenced.cursor);
+                if restated {
+                    if let rekindle_types::subscription_events::SubscriptionEvent::Membership(
+                        rekindle_types::subscription_events::MembershipEvent::JoinWithdrawn {
+                            ref community,
+                            ..
+                        },
+                    ) = sequenced.event
+                    {
+                        self.drop_cached_community(community);
+                        let _ = self.action_tx.send(Action::Render);
+                        return;
+                    }
+                }
                 if let Some(action) = self.subscription_event_to_action(sequenced.event) {
                     let _ = self.action_tx.send(action);
                 }

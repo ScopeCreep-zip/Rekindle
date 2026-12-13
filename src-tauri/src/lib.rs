@@ -173,6 +173,11 @@ pub fn run() {
                     state.event_router.remove(window.label());
                     // Plan CL2: its video frame channels go with it.
                     state.video_channels.release_window(window.label());
+                    // A withdrawn join's banner is dismissed by closing its
+                    // community's window (defect 160): the Host ends it.
+                    if let Some(host) = state.host.current() {
+                        windows::join_withdrawal::window_closed(&host, window.label());
+                    }
                 }
             }
             if let WindowEvent::CloseRequested { api, .. } = event {

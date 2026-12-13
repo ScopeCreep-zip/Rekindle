@@ -15,7 +15,7 @@ import { reduceSubscriptionMembership } from "./dispatcher_members";
 /// "moved to" rows beside the co-creator invites. And each community the Host
 /// forgot (a leave from any window, LF1), so its row goes here too.
 export function subscribeBuddyListCommunityEvents(): Promise<UnlistenFn> {
-  return subscribeCommunityEvents((event) => {
+  return subscribeCommunityEvents((event, meta) => {
     if (isLegacyCommunityEvent(event)) return;
     // A kick, a ban or a withdrawn join: this window owns their notices
     // (plan JW lead ruling). A community we are no longer in (LF1): the list
@@ -23,7 +23,7 @@ export function subscribeBuddyListCommunityEvents(): Promise<UnlistenFn> {
     if ("membership" in event) {
       const m = event.membership;
       if ("kicked" in m || "banned" in m || "joinWithdrawn" in m)
-        reduceSubscriptionMembership(event, true);
+        reduceSubscriptionMembership(event, true, meta.standing);
       else if ("forgotten" in m || "selfJoined" in m) reduceSubscriptionMembership(event);
       return;
     }

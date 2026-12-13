@@ -378,6 +378,18 @@ impl DaemonContext {
         self.journal.publish_standing(event);
     }
 
+    /// Journal `event` as the current value of the session state `key`
+    /// (`SessionJournal::publish_state`): sent live once, and handed to
+    /// every subscriber that connects later until the state is cleared or
+    /// the identity locks.
+    pub fn publish_state(
+        &self,
+        key: &str,
+        event: rekindle_types::subscription_events::SubscriptionEvent,
+    ) {
+        self.journal.publish_state(key, event);
+    }
+
     /// A fresh `SystemAlert` id from the Host's clock and RNG (C9.2).
     #[must_use]
     pub fn alert_id(&self) -> String {

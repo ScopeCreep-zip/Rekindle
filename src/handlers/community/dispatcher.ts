@@ -3,7 +3,10 @@ import {
   subscribeVoiceEvents,
   type UnlistenFn,
 } from "../../ipc/channels";
-import { isLegacyCommunityEvent } from "../../ipc/channels/community_subscription_events";
+import {
+  type CommunitySubscriptionEvent,
+  isLegacyCommunityEvent,
+} from "../../ipc/channels/community_subscription_events";
 import { reduceSubscriptionContent } from "./dispatcher_content";
 import { reduceMembership, reduceSubscriptionMembership } from "./dispatcher_members";
 import {
@@ -14,8 +17,20 @@ import {
 } from "./dispatcher_messages";
 import { reduceSubscriptionCrypto, reduceSubscriptionVoice, reduceVoice } from "./dispatcher_voice";
 
-const SUBSCRIPTION_SLICES = [
-  reduceSubscriptionMembership,
+/// Membership in a community window: it says no notices, and a standing
+/// restatement (the Host's held withdrawal) applies without a second effect.
+function reduceWindowMembership(
+  event: CommunitySubscriptionEvent,
+  meta: { standing: boolean }
+): void {
+  reduceSubscriptionMembership(event, false, meta.standing);
+}
+
+const SUBSCRIPTION_SLICES: ((
+  event: CommunitySubscriptionEvent,
+  meta: { standing: boolean }
+) => void)[] = [
+  reduceWindowMembership,
   reduceSubscriptionMessages,
   reduceSubscriptionSystem,
   reduceSubscriptionTyping,
@@ -29,7 +44,7 @@ const SUBSCRIPTION_SLICES = [
 /// exclusive so ordering is incidental). The slices are split to keep
 /// every dispatcher file under the module size cap.
 export function subscribeCommunityEventDispatcher(): Promise<UnlistenFn> {
-  return subscribeCommunityEvents((event) => {
+  return subscribeCommunityEvents((event, meta) => {
     // The daemon vocabulary and the desktop envelope share this
     // channel while the migration is in progress. Membership has moved
     // across; the rest still arrives as `{ type, data }`.
@@ -40,7 +55,7 @@ export function subscribeCommunityEventDispatcher(): Promise<UnlistenFn> {
       // A slice that throws is reported and the others still run.
       for (const reduce of SUBSCRIPTION_SLICES) {
         try {
-          reduce(event);
+          reduce(event, meta);
         } catch (err) {
           console.error(`community event slice ${reduce.name} failed`, err, event);
         }

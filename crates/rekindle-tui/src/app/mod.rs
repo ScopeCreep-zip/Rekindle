@@ -266,6 +266,11 @@ impl App {
             .map_or(anchor, |c| c.name.as_str())
     }
 
+    /// The dashboard no longer lists `anchor` (a no-op for one it does not).
+    pub(crate) fn drop_cached_community(&mut self, anchor: &str) {
+        self.cached_communities.retain(|c| c.anchor != anchor);
+    }
+
     /// Whether `pseudonym` is ours in `anchor`.
     pub(crate) fn is_own_pseudonym(&self, anchor: &str, pseudonym: &str) -> bool {
         self.cached_communities
