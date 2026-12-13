@@ -1,0 +1,38 @@
+//! The Host's calls adapter (plan E4.2, ADR 0020): call policy the Host
+//! owns for every frontend, so the desktop and the daemon admit a ring by
+//! the same rule.
+
+use std::collections::HashMap;
+
+use parking_lot::Mutex;
+
+/// Callers the user muted for a while (`mute_caller_temp`): the peer's key
+/// and the end of its mute, in ms. In memory only and cleared at the lock,
+/// so a later session never inherits a mute.
+#[derive(Default)]
+pub struct CallMutes {
+    until: Mutex<HashMap<String, u64>>,
+}
+
+impl CallMutes {
+    /// Mute `peer` for `duration_ms` from `now_ms`; mutes already over go.
+    pub fn mute(&self, peer: String, now_ms: u64, duration_ms: u64) {
+        let mut until = self.until.lock();
+        until.retain(|_, end| *end > now_ms);
+        until.insert(peer, now_ms.saturating_add(duration_ms));
+    }
+
+    /// Whether `peer`'s mute still runs at `now_ms`.
+    #[must_use]
+    pub fn is_muted(&self, peer: &str, now_ms: u64) -> bool {
+        self.until.lock().get(peer).is_some_and(|end| *end > now_ms)
+    }
+
+    /// Forget every mute (the session ended).
+    pub fn clear(&self) {
+        self.until.lock().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -152,9 +152,7 @@ pub async fn get_missed_calls_inner(
 }
 
 pub fn mute_caller_temp_inner(state: &SharedState, peer_public_key: String, duration_ms: u64) {
-    let expires_at = rekindle_utils::timestamp_ms().saturating_add(duration_ms);
-    state
-        .temp_call_muted
-        .lock()
-        .insert(peer_public_key, expires_at);
+    if let Some(host) = state.host.current() {
+        host.mute_caller_temp(peer_public_key, duration_ms);
+    }
 }

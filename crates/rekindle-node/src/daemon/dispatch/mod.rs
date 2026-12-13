@@ -212,6 +212,8 @@ pub struct DaemonContext {
     /// Read markers advanced but not yet written (plan E3.1, D25: ≤ 30 s
     /// write-behind; `host::read_markers`).
     pub read_markers: crate::host::read_markers::PendingMarkers,
+    /// Callers muted for a while (`host::adapters::calls`), cleared at the lock.
+    pub call_mutes: crate::host::adapters::calls::CallMutes,
     /// Departure-triggered MEK rotations, queued for the worker that
     /// owns the daemon's `Arc<DaemonContext>`.
     ///

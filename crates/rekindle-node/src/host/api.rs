@@ -70,6 +70,19 @@ impl super::Host {
         super::adapters::presence::presence_policy(&self.ctx, community_id)
     }
 
+    /// Mute `peer`'s calls for `duration_ms` (`mute_caller_temp`).
+    pub fn mute_caller_temp(&self, peer: String, duration_ms: u64) {
+        self.ctx
+            .call_mutes
+            .mute(peer, self.ctx.clock.now_ms(), duration_ms);
+    }
+
+    /// Whether `peer`'s calls are muted now.
+    #[must_use]
+    pub fn caller_temp_muted(&self, peer: &str) -> bool {
+        self.ctx.call_mutes.is_muted(peer, self.ctx.clock.now_ms())
+    }
+
     /// The session state `key` ended: no later window is handed it.
     pub fn clear_state(&self, key: &str) {
         self.ctx.journal.clear_state(key);

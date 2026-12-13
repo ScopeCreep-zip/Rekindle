@@ -311,6 +311,7 @@ impl Host {
             transfers: Arc::default(),
             mode,
             read_markers: super::read_markers::PendingMarkers::default(),
+            call_mutes: super::adapters::calls::CallMutes::default(),
             communities: Arc::new(super::community::CommunityStore::new(Arc::clone(
                 &stores.communities,
             ))),

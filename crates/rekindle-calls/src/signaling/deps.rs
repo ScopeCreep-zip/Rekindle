@@ -53,7 +53,7 @@ pub trait CallSignalingDeps: Send + Sync + 'static {
 
     // --- Mute policy ---
 
-    /// Returns `true` if the peer is temp-muted (W12.12 — `temp_call_muted`
+    /// Returns `true` if the peer is temp-muted (W12.12 — the Host's `CallMutes`
     /// map). Signaling drops their CallInvite payloads silently in that
     /// case (the adapter looks up the map; this trait method abstracts).
     fn is_peer_temp_muted(&self, peer_pubkey_hex: &str) -> bool;
