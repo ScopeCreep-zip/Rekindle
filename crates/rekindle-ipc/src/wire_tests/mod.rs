@@ -121,7 +121,8 @@ fn skin_reflow_presentation_crosses_the_bus() {
         "window": "main",
         "root": [{ "id": "Title", "role": { "kind": "viewTitle", "key": "friends" } }],
         "reflow": {
-            "nodes": [{ "id": "Title", "section": "tabs", "show": "text", "label": "Friends" }]
+            "nodes": [{ "id": "Title", "section": "tabs", "show": "text", "label": "Friends" }],
+            "tight": false
         },
         "menus": { "menus": [] },
         "minWidth": 320,
