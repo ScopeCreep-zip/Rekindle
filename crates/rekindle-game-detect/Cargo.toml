@@ -17,7 +17,7 @@ rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "paths" ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sysinfo = { version = "=0.38.4", default-features = false, features = [ "system" ] }
+sysinfo = { version = "=0.40.4", default-features = false, features = [ "system" ] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = "0.7.19"

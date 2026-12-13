@@ -117,7 +117,7 @@ blake3 = "1.8.7"
 hex = "0.4.3"
 image = { version = "0.25", default-features = false, features = [ "webp", "png", "jpeg", "gif" ] }
 indexmap = "2"
-rand = "0.8"
+rand = "0.10"
 regex = "1.13.1"
 tokio_rusqlite = { package = "rekindle-asql", path = "../crates/rekindle-asql" }
 uuid = { version = "1", features = [ "v4" ] }
@@ -127,7 +127,7 @@ zeroize = "1.9.0"
 # pairing flow. SVG output keeps the frontend dep-free (it just
 # `innerHTML`s the string into a <div>), per "all business logic in
 # Rust" CLAUDE.md guidance.
-qrcode = { version = "0.14", default-features = false, features = [ "svg" ] }
+qrcode = { version = "0.15", default-features = false, features = [ "svg" ] }
 # Architecture §17.2 quiet hours — IANA timezone database for DST-aware
 # local-time computation. The previous schema stored a static UTC
 # offset which silently broke twice a year; chrono-tz resolves the
