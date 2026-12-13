@@ -211,6 +211,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
         // The selected window takes keyboard focus first, as a user's click
         // gives it (linux_focus.rs); dispatch still refuses an unfocused webview.
         super::linux_focus::hold_keyboard_focus(&self.window).await?;
+        super::focus_trace::native_key(self, key, is_down).await;
         let (tx, rx) = oneshot::channel();
         self.window
             .with_webview(move |webview| {

@@ -9,6 +9,7 @@ mod exec_script;
 mod exec_window;
 mod executor;
 mod executor_util;
+mod focus_trace;
 pub(crate) mod key_input;
 mod native_key;
 mod send_keys;

@@ -253,7 +253,10 @@ pub trait ElementStateOps<R: Runtime>: PlatformExecutor<R> {
     /// Click on element
     async fn click_element(&self, js_var: &str) -> Result<(), WebDriverErrorResponse> {
         let script = click_script(js_var);
-        self.evaluate_js(&script).await?;
+        let described = self.evaluate_js(&script).await?;
+        if let Ok(described) = extract_string_value(&described) {
+            crate::platform::focus_trace::clicked(&described);
+        }
         Ok(())
     }
 
@@ -381,6 +384,8 @@ impl<R: Runtime, T: PlatformExecutor<R> + ?Sized> ElementStateOps<R> for T {}
 fn click_script(js_var: &str) -> String {
     let active_element = crate::platform::key_input::deep_active_element_js("activeEl");
     let text_field = crate::platform::key_input::is_text_field_js("el");
+    let active_after = crate::platform::key_input::deep_active_element_js("activeAfter");
+    let describe = crate::platform::focus_trace::DESCRIBE_JS;
     format!(
         r"(function() {{
             var el = window.{js_var};
@@ -404,7 +409,11 @@ fn click_script(js_var: &str) -> String {
             if (typeof el.focus === 'function') {{
                 el.focus({{ focusVisible: false }});
             }}
-            return true;
+            // The target and the element focused after the click, by tag
+            // and class only (focus_trace.rs, defect 157).
+            {active_after}
+            var describe = {describe};
+            return describe(el) + ' -> ' + describe(activeAfter);
         }})()"
     )
 }

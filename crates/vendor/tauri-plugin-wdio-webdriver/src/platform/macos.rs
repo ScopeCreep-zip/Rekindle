@@ -224,6 +224,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for MacOSExecutor<R> {
         // confirms it (macos_focus.rs); dispatch still refuses an unfocused
         // webview.
         super::macos_focus::hold_keyboard_focus(self, &self.window).await?;
+        super::focus_trace::native_key(self, key, is_down).await;
         super::macos_keys::dispatch_to_window(
             &self.window,
             key,
