@@ -239,6 +239,53 @@ async fn rejections_are_limited_per_base_key_and_per_sender() {
     );
 }
 
+/// B5 for a call carrying an init already rejected: the repeat reply is
+/// allowed only for the sender the rejection went to, counts toward that
+/// sender's limit, adds no row, and a replay stops at the limit however
+/// old the first rejection.
+#[tokio::test]
+async fn repeat_rejections_by_call_stop_at_the_senders_limit() {
+    let bob = Party::new(9);
+    let owner = bob.local.owner();
+    let (mallory, carol) = ([1; 32], [2; 32]);
+    let repeat = |sender: [u8; 32], at: i64| {
+        let db = bob.db.clone();
+        async move {
+            admit_repeat(&db, &owner, &sender, [7; 32], at)
+                .await
+                .unwrap()
+        }
+    };
+    assert!(!repeat(mallory, 1_000).await, "nothing was rejected yet");
+    assert_eq!(
+        admit_rejection(&bob.db, &owner, &mallory, [7; 32], 1_000)
+            .await
+            .unwrap(),
+        RejectionVerdict::Send
+    );
+    assert!(!repeat(carol, 1_001).await, "another sender's rejection");
+    // Long after the first: a replay is counted from the first repeat on.
+    let later = 1_000 + 2 * REJECTION_WINDOW_MS;
+    for n in 1..REJECTIONS_PER_WINDOW {
+        assert!(repeat(mallory, later + i64::from(n)).await, "repeat {n}");
+    }
+    assert!(
+        !repeat(mallory, later + 100).await,
+        "the rejection and its repeats reached the sender's limit"
+    );
+    assert_eq!(
+        admit_rejection(&bob.db, &owner, &mallory, [8; 32], later + 101)
+            .await
+            .unwrap(),
+        RejectionVerdict::RateLimited,
+        "repeats count toward a first rejection's limit too"
+    );
+    assert!(
+        repeat(mallory, later + 100 + REJECTION_WINDOW_MS).await,
+        "the window passed"
+    );
+}
+
 /// The sweep deletes retired and consumed rows past the archive, the
 /// rejections past it, and used slots past a slot's life; nothing newer.
 #[tokio::test]

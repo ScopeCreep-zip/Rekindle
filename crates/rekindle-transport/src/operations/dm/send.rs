@@ -105,6 +105,10 @@ pub enum Framed {
         body: Vec<u8>,
         profile_record_key: String,
         retried: bool,
+        /// The departed group's creator, kept while the row is queued: only
+        /// a roster that creator signs ends the row (review of #124,
+        /// finding 4).
+        creator: String,
     },
     /// The same departure after framing. Retries reuse the ciphertext
     /// and resolve the route from the saved profile.
@@ -115,6 +119,7 @@ pub enum Framed {
         body: Vec<u8>,
         profile_record_key: String,
         retried: bool,
+        creator: String,
     },
 }
 

@@ -111,8 +111,16 @@ fn group_bodies_hold_their_shapes() {
         epoch: 0,
         sender_key: [0xAB; 32],
         chain_record_key: dht_key(),
+        membership_generation: [7; 16],
+        recipient_generation: [8; 16],
     };
     assert!(!format!("{accept:?}").contains("171"));
+    let bytes = DirectBody::GroupDmAccept(accept.clone()).encode().unwrap();
+    assert_eq!(
+        DirectBody::decode(DmTypeId::GroupDmAccept, &bytes).unwrap(),
+        DirectBody::GroupDmAccept(accept.clone()),
+        "both generations travel"
+    );
     let mut rechained = invite.clone();
     rechained.creator_chain_key.push('x');
     assert_ne!(invite.signing_bytes(), rechained.signing_bytes());

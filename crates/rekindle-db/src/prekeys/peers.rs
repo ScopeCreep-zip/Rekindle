@@ -104,7 +104,8 @@ pub enum RejectionVerdict {
 
 /// B5's limits for a rejection of `sender`'s init with this base-key hash
 /// (the hash the notice carries): one per base key and
-/// [`REJECTIONS_PER_WINDOW`] per sender per window. A [`RejectionVerdict::Send`]
+/// [`REJECTIONS_PER_WINDOW`] per sender per window, repeats
+/// ([`admit_repeat`]) counted. A [`RejectionVerdict::Send`]
 /// is recorded in the same transaction, so two concurrent checks cannot
 /// both send.
 ///
@@ -128,13 +129,7 @@ pub async fn admit_rejection(
         if seen {
             return Ok(RejectionVerdict::AlreadySent);
         }
-        let recent: u32 = conn.query_row(
-            "SELECT count(*) FROM prekey_rejections \
-             WHERE owner_key = ?1 AND sender = ?2 AND sent_at > ?3",
-            params![owner, sender, now_ms - REJECTION_WINDOW_MS],
-            |row| row.get(0),
-        )?;
-        if recent >= REJECTIONS_PER_WINDOW {
+        if sent_in_window(conn, &owner, &sender, now_ms)? >= REJECTIONS_PER_WINDOW {
             return Ok(RejectionVerdict::RateLimited);
         }
         conn.execute(
@@ -145,4 +140,58 @@ pub async fn admit_rejection(
         Ok(RejectionVerdict::Send)
     })
     .await
+}
+
+/// B5 for a call carrying an init whose rejection already went
+/// ([`RejectionVerdict::AlreadySent`]): the caller is waiting on this call,
+/// so its reply carries the rejection again, within the sender's
+/// [`REJECTIONS_PER_WINDOW`] per window. Whether it may; a repeat is
+/// counted on the rejection's own row (no row is added) and moves it into
+/// the window, so a member replaying one init by call gets at most the
+/// limit, however old the first rejection.
+///
+/// # Errors
+/// The database failed.
+pub async fn admit_repeat(
+    db: &Db,
+    owner: &[u8; 32],
+    sender: &[u8; 32],
+    base_key_hash: [u8; 32],
+    now_ms: i64,
+) -> Result<bool, RatchetError> {
+    let (owner, sender) = (identity_text(owner), identity_text(sender));
+    in_transaction(db, move |conn| {
+        let ours: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM prekey_rejections \
+             WHERE owner_key = ?1 AND base_key_hash = ?2 AND sender = ?3)",
+            params![owner, base_key_hash.as_slice(), sender],
+            |row| row.get(0),
+        )?;
+        if !ours || sent_in_window(conn, &owner, &sender, now_ms)? >= REJECTIONS_PER_WINDOW {
+            return Ok(false);
+        }
+        conn.execute(
+            "UPDATE prekey_rejections SET repeats = repeats + 1, sent_at = ?3 \
+             WHERE owner_key = ?1 AND base_key_hash = ?2",
+            params![owner, base_key_hash.as_slice(), now_ms],
+        )?;
+        Ok(true)
+    })
+    .await
+}
+
+/// The rejections sent to `sender` in the window ending at `now_ms`, each
+/// row's repeats counted.
+fn sent_in_window(
+    conn: &Connection,
+    owner: &str,
+    sender: &str,
+    now_ms: i64,
+) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT COALESCE(SUM(1 + repeats), 0) FROM prekey_rejections \
+         WHERE owner_key = ?1 AND sender = ?2 AND sent_at > ?3",
+        params![owner, sender, now_ms - REJECTION_WINDOW_MS],
+        |row| row.get(0),
+    )
 }

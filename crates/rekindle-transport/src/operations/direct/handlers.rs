@@ -218,7 +218,13 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
         | DirectBody::GroupDmLeave(_)
         | DirectBody::GroupDmRosterGrow(_)
         | DirectBody::GroupContent(_) => {
-            applied = crate::operations::group_dm::apply(host, sender, &opened.body).await;
+            applied = crate::operations::group_dm::apply(
+                host,
+                sender,
+                &opened.body,
+                opened.init_base_key,
+            )
+            .await;
             if applied {
                 // A pairwise group kind to a friend is an entry of their DM
                 // chain (plan RV2c); `committed` passes over the rest.

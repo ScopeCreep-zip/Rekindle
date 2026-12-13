@@ -104,6 +104,14 @@ impl Session {
 }
 
 impl SessionRecord {
+    /// A fingerprint of the record's stored form: equal exactly when the
+    /// stored bytes are. It names no key and opens nothing, so a test can
+    /// compare a record before and after without holding its secrets.
+    #[must_use]
+    pub fn digest(&self) -> [u8; 32] {
+        *blake3::hash(&self.to_bytes()).as_bytes()
+    }
+
     /// The record's stored form.
     ///
     /// The buffer is sized once from every session's stored length, so it

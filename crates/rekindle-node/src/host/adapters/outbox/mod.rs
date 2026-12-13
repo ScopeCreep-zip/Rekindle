@@ -12,6 +12,7 @@ mod channel_post;
 mod community_end;
 pub(crate) mod dht_write;
 mod dm;
+mod dm_states;
 mod forum_starters;
 mod governance_op;
 mod governance_publication;

@@ -244,7 +244,7 @@ pub(crate) async fn forget_session(host: &dyn FriendHost, peer: &str) {
         return;
     };
     if let Err(e) = rekindle_db::ratchet::forget(&db, &local.owner(), &theirs.to_bytes()).await {
-        tracing::error!(peer = %peer, error = %e, "session with former friend not forgotten");
+        tracing::error!(error = %e, "session with former group member not forgotten");
     }
 }
 

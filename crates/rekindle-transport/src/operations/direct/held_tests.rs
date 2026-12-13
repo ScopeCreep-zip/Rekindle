@@ -16,6 +16,7 @@ fn opened(peer: &str, seq: u64) -> Opened {
         stream_seq: seq,
         chain_seq: seq,
         held: true,
+        init_base_key: None,
     }
 }
 

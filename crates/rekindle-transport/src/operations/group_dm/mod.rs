@@ -10,7 +10,7 @@
 //! it settles and survives a restart. The keys inside are never
 //! printed.
 
-mod admission;
+pub(crate) mod admission;
 pub mod content;
 mod inbound;
 pub mod lobby;
@@ -32,13 +32,19 @@ pub use inbound::apply;
 pub(crate) use inbound::on_stream_record;
 pub(crate) use pairwise::member_profile;
 pub use pairwise::GroupFirstContact;
-pub(crate) use pairwise::{drop_sessions, member_bundle, opens_member_session};
+pub(crate) use pairwise::{
+    drop_sessions, member_bundle, opened_by_group, opens_member_session, refusal_admitted,
+};
+pub use pairwise::{
+    end_former_member_sessions, end_previous_admission, sweep_former_member_sessions,
+    sweep_own_ended,
+};
 pub use review::{key_changes, send_reviewed};
 pub use view::{find, list, mark_read, messages};
 #[path = "mod_first_contact.rs"]
 pub(crate) mod first_contact;
 
-use rekindle_codec::capnp_codec::direct::{DirectBody, GroupId};
+use rekindle_codec::capnp_codec::direct::{DirectBody, GroupDmAccept, GroupId};
 use rekindle_dm::{DmError, Outbound};
 
 use crate::operations::dm::friend_control;
@@ -50,9 +56,11 @@ use crate::operations::friend::{state, FriendError, FriendHost};
 pub(crate) fn friend_error(e: &DmError) -> FriendError {
     match e {
         DmError::UnknownGroup(_) => FriendError::NotFound(e.to_string()),
-        DmError::AlreadyMember(_) | DmError::StaleEpoch { .. } | DmError::ConflictingKey(_) => {
-            FriendError::Conflict(e.to_string())
-        }
+        DmError::AlreadyMember(_)
+        | DmError::StaleEpoch { .. }
+        | DmError::ConflictingKey(_)
+        | DmError::AdmissionEnded
+        | DmError::StaleInvite => FriendError::Conflict(e.to_string()),
         DmError::Storage(_) | DmError::Crypto(_) | DmError::EpochExhausted => {
             FriendError::Failed(e.to_string())
         }
@@ -62,7 +70,9 @@ pub(crate) fn friend_error(e: &DmError) -> FriendError {
         | DmError::NotOnRoster(_)
         | DmError::Codec(_)
         | DmError::KeyMissing { .. } => FriendError::Invalid(e.to_string()),
-        DmError::ChainMissing(_) => FriendError::NotReady(e.to_string()),
+        DmError::ChainMissing(_) | DmError::AdmissionNotHeld => {
+            FriendError::NotReady(e.to_string())
+        }
     }
 }
 
@@ -101,6 +111,31 @@ pub(crate) async fn send_pairwise<F>(
         if let Err(e) = friend_control::enqueue_when_ready(host, to, &body).await {
             tracing::warn!(to = %to, kind = ?body.type_id(), error = %e,
                 "group frame not committed to this member");
+            first_error.get_or_insert(e);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+/// Send our key frame `out`, one copy per recipient naming that
+/// recipient's admission in the roster we hold (`rekindle_dm::key_copies`,
+/// #124), each committed to its own row as [`send_pairwise`] does.
+///
+/// # Errors
+/// The group is no longer held, or a member's row.
+pub(crate) async fn send_key_frames(
+    host: &dyn FriendHost,
+    out: Outbound<GroupDmAccept>,
+) -> Result<(), FriendError> {
+    let deps = host.group_dm()?;
+    let copies = rekindle_dm::key_copies(deps.as_ref(), out)
+        .await
+        .map_err(|e| friend_error(&e))?;
+    let mut first_error = None;
+    for (to, frame) in copies {
+        let body = DirectBody::GroupDmAccept(frame);
+        if let Err(e) = friend_control::enqueue_when_ready(host, &to, &body).await {
+            tracing::warn!(peer_tag = %rekindle_utils::log_scrub::tag(&to), error = %e, "group key frame not committed to this member");
             first_error.get_or_insert(e);
         }
     }
@@ -319,18 +354,19 @@ pub async fn accept(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendE
         .map_err(|e| friend_error(&e))?;
     drop(gate);
     host.sync_group_rendezvous().await;
-    send_pairwise(host, out, DirectBody::GroupDmAccept).await
+    send_key_frames(host, out).await
 }
 
 async fn send_departure(
     host: &dyn FriendHost,
     members: Vec<GroupDmRosterMember>,
     body: &DirectBody,
+    creator: &str,
 ) -> Result<(), FriendError> {
     let mut first_error = None;
     for member in members {
         if let Err(e) =
-            crate::operations::dm::handshake::enqueue_departure(host, member, body).await
+            crate::operations::dm::handshake::enqueue_departure(host, member, body, creator).await
         {
             tracing::warn!(kind = ?body.type_id(), error = %e, "group departure not committed");
             first_error.get_or_insert(e);
@@ -349,15 +385,31 @@ pub async fn decline(host: &dyn FriendHost, group_id: &str) -> Result<(), Friend
     // accept checks the invite, makes its chain and accepts under it, so
     // a decline never consumes the invite between its check and its chain.
     let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
-    let out = rekindle_dm::decline(deps.as_ref(), &parse_group_id(group_id)?)
+    let id = parse_group_id(group_id)?;
+    // The invite's signer, kept on each departure row it queues.
+    let creator = deps
+        .invites()
+        .await
+        .map_err(|e| friend_error(&e))?
+        .into_iter()
+        .find(|pending| pending.invite.group_id == id)
+        .map(|pending| pending.from);
+    let out = rekindle_dm::decline(deps.as_ref(), &id)
         .await
         .map_err(|e| friend_error(&e))?;
     drop(gate);
+    let creator = creator.ok_or_else(|| FriendError::NotFound("the declined invite".into()))?;
     tracing::info!(
         recipients = out.to.len(),
         "group DM invite declined locally"
     );
-    send_departure(host, out.to, &DirectBody::GroupDmDecline(out.frame)).await
+    send_departure(
+        host,
+        out.to,
+        &DirectBody::GroupDmDecline(out.frame),
+        &creator,
+    )
+    .await
 }
 
 /// Leave `group_id`: our state of it is deleted and the leave goes to
@@ -372,9 +424,16 @@ pub async fn leave(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendEr
     // Under the group chain's gate: an append already writing finishes
     // first, and none starts after the group is gone (defect 53).
     let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
+    // The group's creator, kept on each departure row it queues.
+    let creator = deps
+        .group(&id)
+        .await
+        .map_err(|e| friend_error(&e))?
+        .map(|g| g.roster.creator().identity.clone());
     let out = rekindle_dm::leave(deps.as_ref(), &id)
         .await
         .map_err(|e| friend_error(&e))?;
+    let creator = creator.ok_or_else(|| FriendError::NotFound("the left group".into()))?;
     // Our chain in it goes with it, its re-sends cancelled (decision 67
     // item 2): the vault entry shares the dm variant, keyed by group id.
     host.forget_participant_writer(&gate);
@@ -382,7 +441,7 @@ pub async fn leave(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendEr
     tracing::info!(recipients = out.to.len(), "group DM left locally");
     // The group is gone: our column's watch goes with its row, and, as its
     // creator, the writers we minted (plan decision 67 item 3).
-    let sent = send_departure(host, out.to, &DirectBody::GroupDmLeave(out.frame)).await;
+    let sent = send_departure(host, out.to, &DirectBody::GroupDmLeave(out.frame), &creator).await;
     let forgot = host.forget_group_rendezvous(group_id);
     let owned = host.owned();
     host.scope()
@@ -408,7 +467,7 @@ pub async fn on_blocked(host: &dyn FriendHost, peer: &str) -> Result<(), FriendE
     let mut first_error = None;
     for group in groups.iter().filter(|g| g.roster.contains(peer)) {
         let sent = match rekindle_dm::remove_member(deps.as_ref(), &group.group_id, peer).await {
-            Ok(out) => send_pairwise(host, out, DirectBody::GroupDmAccept).await,
+            Ok(out) => send_key_frames(host, out).await,
             Err(e) => Err(friend_error(&e)),
         };
         if let Err(e) = sent {

@@ -42,7 +42,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 pub use archive::{sweep_archive, ArchiveSweep};
 pub(crate) use peers::insert_slot_used;
-pub use peers::{admit_rejection, sweep_used_slots, used_slots, RejectionVerdict};
+pub use peers::{admit_rejection, admit_repeat, sweep_used_slots, used_slots, RejectionVerdict};
 pub(crate) use responder::{
     consume_one_time, is_last_resort_only, lr_init_seen, record_lr_init, responder_secrets,
 };

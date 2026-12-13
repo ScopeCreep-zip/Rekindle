@@ -52,6 +52,10 @@ pub struct Opened {
     /// Held until our request's accept lands ([`super::held`], plan E2.5i
     /// R2-2): user content from a `PendingOut` peer, opened on its session.
     pub held: bool,
+    /// The base key of the PreKeyInit this message arrived in, which
+    /// opened (or re-delivered into) its session; `None` for a ratchet
+    /// message, a sealed frame or a replayed row.
+    pub init_base_key: Option<[u8; 32]>,
 }
 
 /// Why an inbound frame did not open.
@@ -61,8 +65,11 @@ pub enum Dropped {
     /// the gate admits for it: the signed `PreKeyRejected` for `to`,
     /// already framed and counted (framed first, D6). An `app_call` is
     /// answered with it ([`super::receive_call`]); an init that came by
-    /// message gets it by message.
-    Rejected { to: String, frame: Box<DmFrame> },
+    /// message gets it by message; a repeat goes only as a call's reply.
+    Rejected {
+        to: String,
+        rejected: Box<crate::operations::prekeys::FramedRejection>,
+    },
     /// From a sender we blocked: dropped unstored, with no state change
     /// and no event. A call is answered the silent receipt, the empty
     /// reply any reachable peer gives, so the block is never told to the
@@ -95,6 +102,12 @@ pub enum Dropped {
     /// sender's receipted row is attempted again after the accept lands;
     /// a chain entry stays pending.
     NotYet,
+    /// A PreKeyInit carrying a group key of an admission our roster ended
+    /// (defect 83, [`rekindle_db::ratchet::RatchetError::Stale`]): rolled
+    /// back, so no session exists, but answered as received, as a
+    /// duplicate is: a call gets the receipt, so the sender's row settles,
+    /// and a chain entry is passed. It is never stored or applied.
+    Stale,
     /// Not judged: an internal error of ours (no unlocked identity, our
     /// database, the block-list or friendship read, or framing our reply
     /// failed). Not a refusal: a call is answered [`super::RETRY_LATER`],
@@ -191,6 +204,18 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
     Ok(opened)
 }
 
+/// [`crate::operations::group_dm::admission::key_frame_gate`]; groups we
+/// cannot read leave the frame unjudged ([`Dropped::Failed`]).
+async fn key_frame_gate(
+    host: &dyn FriendHost,
+    sender_hex: &str,
+    kind: DmTypeId,
+) -> Result<Option<ratchet::Admit>, Dropped> {
+    crate::operations::group_dm::admission::key_frame_gate(host, sender_hex, kind)
+        .await
+        .map_err(|_| Dropped::Failed)
+}
+
 /// Whether a session we hold with `sender_hex` has `base_key`.
 async fn known_init(
     host: &dyn FriendHost,
@@ -268,6 +293,7 @@ pub(super) fn open_sealed(
         unprocessed: None,
         nonce: Some(content.nonce),
         held: false,
+        init_base_key: None,
     })
 }
 
@@ -302,6 +328,7 @@ async fn open_ratchet(
     if type_id.is_ephemeral() {
         return open_ephemeral(host, sender_hex, type_id, body, &local).await;
     }
+    let admit = key_frame_gate(host, &sender_hex, type_id).await?;
     let inbound = ratchet::decrypt_and_record_inbound(
         &host.db().or_failed()?,
         &local,
@@ -309,6 +336,7 @@ async fn open_ratchet(
         ratchet_message(body),
         &ad_extra(type_id),
         type_id.as_u16(),
+        admit,
     )
     .await;
     match &inbound {
@@ -325,7 +353,7 @@ async fn open_ratchet(
         }
         Err(_) => {}
     }
-    recorded(host, sender, sender_hex, type_id, inbound)
+    super::recorded::recorded(host, sender, sender_hex, type_id, inbound, None)
 }
 
 /// An ephemeral ratchet message (`DmTypeId::is_ephemeral`: typing, a call
@@ -378,6 +406,7 @@ async fn open_ephemeral(
         unprocessed: None,
         nonce: None,
         held: false,
+        init_base_key: None,
     })
 }
 
@@ -392,6 +421,7 @@ async fn open_init(
     status: admission::Status,
 ) -> Result<Opened, Dropped> {
     let local = host.local_party().or_failed()?;
+    let admit = key_frame_gate(host, &sender_hex, init.first_type_id).await?;
     let accepted = ratchet::accept_init(
         &host.db().or_failed()?,
         &local,
@@ -407,6 +437,7 @@ async fn open_init(
         },
         &ad_extra(init.first_type_id),
         init.first_type_id.as_u16(),
+        admit,
     )
     .await;
     let inbound = match accepted {
@@ -435,9 +466,9 @@ async fn open_init(
             )
             .await
             {
-                Ok(Some(frame)) => Err(Dropped::Rejected {
+                Ok(Some(rejected)) => Err(Dropped::Rejected {
                     to: sender_hex,
-                    frame: Box::new(frame),
+                    rejected: Box::new(rejected),
                 }),
                 Ok(None) => Err(Dropped::Refused),
                 Err(crate::operations::prekeys::Unjudged) => Err(Dropped::Failed),
@@ -456,7 +487,14 @@ async fn open_init(
             }
         }
     }
-    recorded(host, sender, sender_hex, init.first_type_id, inbound)
+    super::recorded::recorded(
+        host,
+        sender,
+        sender_hex,
+        init.first_type_id,
+        inbound,
+        Some(init.base_key),
+    )
 }
 
 /// What a failed ratchet step is: our database failing is no judgement
@@ -469,61 +507,12 @@ pub(crate) fn ratchet_dropped(error: &RatchetError) -> Dropped {
     }
 }
 
-/// A decrypted message recorded in `unprocessed`, opened as `type_id`; a
-/// row whose content or body does not decode is deleted (plan audit G10),
-/// since no replay will ever apply it.
-fn recorded(
-    host: &dyn FriendHost,
-    sender: [u8; 32],
-    sender_hex: String,
-    type_id: DmTypeId,
-    inbound: Result<ratchet::Inbound, RatchetError>,
-) -> Result<Opened, Dropped> {
-    let inbound = match inbound {
-        Ok(inbound) => inbound,
-        Err(RatchetError::Crypto(CryptoError::DuplicateMessage)) => {
-            tracing::debug!(from = %sender_hex, ?type_id, "dropping duplicate 1:1 message");
-            return Err(Dropped::Duplicate {
-                from: sender_hex.clone(),
-                nonce: None,
-            });
-        }
-        Err(e) => {
-            tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: ratchet step failed");
-            return Err(ratchet_dropped(&e));
-        }
-    };
-    debug_assert_eq!(inbound.key.peer_identity, sender);
-    if inbound.ended_session {
-        crate::operations::prekeys::session_ended(host, &sender_hex);
-    }
-    let content = match DmContent::decode(&inbound.plaintext) {
-        Ok(content) => content,
-        Err(e) => {
-            tracing::warn!(from = %sender_hex, error = %e, "dropping 1:1 message: content does not decode");
-            delete_unprocessed(host, inbound.key);
-            return Err(Dropped::Refused);
-        }
-    };
-    let Some(body) = decode_body(&sender_hex, type_id, &content.payload) else {
-        delete_unprocessed(host, inbound.key);
-        return Err(Dropped::Refused);
-    };
-    Ok(Opened {
-        sender_hex,
-        type_id,
-        sent_at_ms: content.sent_at_ms,
-        stream_seq: content.stream_seq,
-        chain_seq: content.chain_seq,
-        body,
-        unprocessed: Some(inbound.key),
-        nonce: None,
-        held: false,
-    })
-}
-
 /// A kind's body, or `None` (logged) when the bytes are not one.
-fn decode_body(sender_hex: &str, type_id: DmTypeId, payload: &[u8]) -> Option<DirectBody> {
+pub(super) fn decode_body(
+    sender_hex: &str,
+    type_id: DmTypeId,
+    payload: &[u8],
+) -> Option<DirectBody> {
     match DirectBody::decode(type_id, payload) {
         Ok(body) => Some(body),
         Err(e) => {
@@ -560,6 +549,7 @@ pub(crate) fn replayed(row: &rekindle_db::repo::unprocessed::Unprocessed) -> Opt
         unprocessed: Some(row.key),
         nonce: None,
         held: false,
+        init_base_key: None,
     })
 }
 
