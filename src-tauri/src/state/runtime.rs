@@ -52,6 +52,11 @@ pub struct VoiceEngineHandle {
     /// session ends (plan CL1).
     pub egress: Option<std::sync::Arc<rekindle_lifecycle::SessionScope>>,
     pub channel_id: String,
+    /// Whether this session is still ours to claim: false once our leave of
+    /// it began (`VoiceTransport::still_joined`), read without the
+    /// transport's lock. Our beat and presence row name the channel only
+    /// while it holds, so a beat our leave fires says we left.
+    pub still_joined: rekindle_types::still_wanted::StillWanted,
     /// Community ID if this is a community voice channel (None for DM voice).
     pub community_id: Option<String>,
     /// Shared mute flag — send loop checks this to skip encoding.

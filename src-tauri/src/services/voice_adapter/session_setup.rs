@@ -78,6 +78,7 @@ pub(super) fn init_voice_session_impl(
     );
     let media = transport.media();
     let session_state = transport.session_state();
+    let still_joined = transport.still_joined();
     let shared_transport = Arc::new(tokio::sync::Mutex::new(transport));
 
     *state.voice_engine.lock() = Some(VoiceEngineHandle {
@@ -90,6 +91,7 @@ pub(super) fn init_voice_session_impl(
         mcu: None,
         egress,
         channel_id: channel_id.to_string(),
+        still_joined,
         community_id: community_id.map(String::from),
         muted_flag: Arc::clone(&muted_flag),
         deafened_flag: Arc::clone(&deafened_flag),

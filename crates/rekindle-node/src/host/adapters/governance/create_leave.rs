@@ -478,7 +478,8 @@ impl HostGovernance {
         notice: &rekindle_codec::community::envelope::CommunityEnvelope,
     ) {
         match self.send_to_mesh_awaited(community, notice).await {
-            Ok(peers) => tracing::debug!(peers, "gossip before teardown sent"),
+            Ok(0) => tracing::info!("gossip before teardown: handed off to no peer"),
+            Ok(handed_off) => tracing::debug!(handed_off, "gossip before teardown handed off"),
             Err(error) => tracing::warn!(%error, "gossip before teardown not sent"),
         }
     }

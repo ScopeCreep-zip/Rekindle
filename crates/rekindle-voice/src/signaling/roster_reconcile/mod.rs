@@ -203,6 +203,11 @@ pub async fn reconcile_from_presence(
     let media_live = deps.media_live_peers();
     let (plan, reannounce) = {
         let t = transport.lock().await;
+        // Our leave began: the session's end is what triggered this run
+        // (defect 100). Nothing of ours is announced for it any more.
+        if t.is_leaving() {
+            return;
+        }
         let roster = t.peer_views();
         let plan = compute_roster_reconcile(&channel_id, &my_pk, &roster, &rows, &media_live);
         let reannounce = compute_route_reannounce(&channel_id, &my_pk, &roster, &rows, &media_live);
@@ -261,6 +266,16 @@ pub async fn reconcile_from_presence(
     let Some(our_route) = deps.our_media_route_blob() else {
         return;
     };
+    // Enqueued under the transport's lock and checked against our leave
+    // there, each handed off only while still wanted
+    // (`VoiceTransport::begin_leave`, `still_joined`): no join or ack of
+    // ours is enqueued or handed off after it, but one already inside
+    // Veilid when the leave begins, or a peer's relay of our join, can
+    // still arrive (receiver ordering is defect 82, open and separate).
+    let session = transport.lock().await;
+    if session.is_leaving() {
+        return;
+    }
 
     // Lost-join repair: re-run the join handshake. A peer that missed our
     // `VoiceJoin` adds us from it and acks with its own route, which adds
@@ -280,7 +295,7 @@ pub async fn reconcile_from_presence(
                 &channel_id,
             ),
         });
-        deps.send_to_mesh(community_id, &join);
+        deps.send_to_mesh_while(community_id, &join, session.still_joined());
         tracing::info!(
             community = %community_id,
             channel = %channel_id,
@@ -309,7 +324,7 @@ pub async fn reconcile_from_presence(
                 &channel_id,
             ),
         });
-        deps.send_to_channel(community_id, &channel_id, &ack);
+        deps.send_to_channel(community_id, &channel_id, &ack, session.still_joined());
         tracing::info!(
             community = %community_id,
             channel = %channel_id,
@@ -317,6 +332,7 @@ pub async fn reconcile_from_presence(
             "presence reconcile: re-announced our route to a silent rostered peer (reciprocity retry)",
         );
     }
+    drop(session);
 }
 
 #[cfg(test)]

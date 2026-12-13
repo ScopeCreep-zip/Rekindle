@@ -42,7 +42,12 @@ impl DaemonGossipAdapter {
     /// never land (a restored backup's op at a seq the log already holds,
     /// D15) reaches the members only this way, and a node just unlocked
     /// has no peers until its first poll.
-    pub(super) fn enqueue_pending_mesh_impl(&self, community_id: &str, signed: SignedEnvelope) {
+    pub(super) fn enqueue_pending_mesh_impl(
+        &self,
+        community_id: &str,
+        signed: SignedEnvelope,
+        still: Option<rekindle_gossip::StillWanted>,
+    ) {
         let mut map = self.ctx.communities.map().write();
         let Some(community) = map.get_mut(community_id) else {
             tracing::debug!(
@@ -57,7 +62,9 @@ impl DaemonGossipAdapter {
         if gossip.pending_mesh_broadcasts.len() >= rekindle_gossip::MAX_PENDING_MESH {
             gossip.pending_mesh_broadcasts.pop_front();
         }
-        gossip.pending_mesh_broadcasts.push_back(signed);
+        gossip
+            .pending_mesh_broadcasts
+            .push_back(crate::host::community::HeldBroadcast { signed, still });
         tracing::debug!(
             community = %community_id,
             held = gossip.pending_mesh_broadcasts.len(),

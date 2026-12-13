@@ -131,10 +131,21 @@ async fn queue_delivery(
     };
     let session = session_scope(community_id, channel_id);
     let client_id = format!("{session}/{recipient}/{}", key.index);
-    if let Err(error) = (deps.media_key_outbox())
+    // Not queued once our leave began, read under the transport's lock and
+    // released before the insert: the send loop takes that lock every
+    // frame, so it never waits on a disk write. A key queued in the window
+    // between the two settles unsent at its dispatch, which checks the leave
+    // again (`attempt_media_key`).
+    if let Some(transport) = deps.transport_handle() {
+        if transport.lock().await.is_leaving() {
+            tracing::debug!("media key not queued: we are leaving the channel");
+            return;
+        }
+    }
+    let queued = (deps.media_key_outbox())
         .queue(&session, recipient, &client_id, sealed)
-        .await
-    {
+        .await;
+    if let Err(error) = queued {
         tracing::debug!(%error, community = %community_id, channel = %channel_id, recipient,
             key_index = key.index, "media key not queued");
     }

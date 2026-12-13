@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { browser } from "@wdio/globals";
@@ -7,22 +8,38 @@ import { DEADLINE_MS, judgeLocal, PEER_PACE_MS, seeStamped, stamped } from "./cr
 import { friendRow, newUser, openChat } from "./journeys.ts";
 import { shot } from "./shots.ts";
 
-const { role, directory, batonTimeout } = crossEnvironment();
+const { role, directory, batonTimeout, voiceQuitter } = crossEnvironment();
 
 export { batonTimeout };
 export const isAlice = role === "mac";
 export const user = { ...newUser(role), displayName: isAlice ? "Alice" : "Bob" };
 export const peer = isAlice ? "Bob" : "Alice";
+/** This machine quits at the end of the community voice call (cross-env.ts). */
+export const quitsVoice = voiceQuitter === (isAlice ? "alice" : "bob");
 export const FRIEND_CODE = "alice-friend-code";
 export const COMMUNITY_INVITE = "community-invite";
 /** Bob's fresh code after Alice removed him (specs/cross/removal.e2e.ts): the one baton Bob publishes. */
 export const BOB_FRIEND_CODE = "bob-friend-code";
+/** The member who stays is watching its voice panel; the quitter may quit (call-quit). */
+export const VOICE_WATCHING = "voice-watching";
+/** The quitter's clock at its Quit click, epoch ms, printed by the spec process, which outlives the app. */
+export const VOICE_QUIT_AT = "voice-quit-at";
 
-type Baton = typeof FRIEND_CODE | typeof COMMUNITY_INVITE | typeof BOB_FRIEND_CODE;
+type Baton =
+  | typeof FRIEND_CODE
+  | typeof COMMUNITY_INVITE
+  | typeof BOB_FRIEND_CODE
+  | typeof VOICE_WATCHING
+  | typeof VOICE_QUIT_AT;
 
 export function publishBaton(name: Baton, value: string): void {
   if (!value || /\s/.test(value)) throw new Error(`Invalid value for baton "${name}"`);
   console.log(`[cross-baton] ${name}=${value}`);
+  // The worker's stdout reaches the run log in bursts, seconds late; the
+  // relay reads this file instead, written before the step goes on.
+  const published = path.join(directory, "published");
+  mkdirSync(published, { recursive: true });
+  writeFileSync(path.join(published, name), `${value}\n`);
 }
 
 export async function waitForBaton(name: Baton): Promise<string> {

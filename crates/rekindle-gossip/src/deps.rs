@@ -46,6 +46,8 @@ pub enum GossipError {
     EncodeFailed(#[from] rekindle_codec::CodecError),
 }
 
+pub use rekindle_types::still_wanted::StillWanted;
+
 /// Bag of operations the crate needs from its host. Implemented
 /// in src-tauri by `GossipAdapter` against the live `AppState` +
 /// `AppHandle` + `Db`.
@@ -85,8 +87,15 @@ pub trait GossipDeps: Send + Sync + 'static {
 
     // === Peer overlay mutations ===
     /// Push a signed envelope onto the per-community pending-mesh
-    /// queue when fan-out finds zero peers.
-    fn enqueue_pending_mesh(&self, community_id: &str, signed: SignedEnvelope);
+    /// queue when fan-out finds zero peers, with the predicate its send
+    /// was made under ([`StillWanted`]): the drain hands it off only while
+    /// that still holds.
+    fn enqueue_pending_mesh(
+        &self,
+        community_id: &str,
+        signed: SignedEnvelope,
+        still: Option<StillWanted>,
+    );
 
     /// Patch a peer's route_blob after re-resolving from DHT. The
     /// implementation also updates the `online_members` mirror so the

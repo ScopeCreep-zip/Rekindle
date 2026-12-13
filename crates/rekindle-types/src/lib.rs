@@ -49,6 +49,7 @@ pub mod permissions;
 pub mod preferences;
 pub mod presence;
 pub mod search;
+pub mod still_wanted;
 pub mod subscription_events;
 pub mod thread;
 pub mod video;

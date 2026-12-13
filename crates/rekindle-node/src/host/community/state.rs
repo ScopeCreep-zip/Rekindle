@@ -555,7 +555,34 @@ pub struct GossipOverlay {
     /// Without this, the first member of a fresh community broadcast all
     /// their join announcements / MEK requests / governance updates to a
     /// zero-peer mesh — silently lost.
-    pub pending_mesh_broadcasts: VecDeque<rekindle_codec::community::envelope::SignedEnvelope>,
+    pub pending_mesh_broadcasts: VecDeque<HeldBroadcast>,
+}
+
+/// A broadcast held for want of peers, with the predicate it was sent
+/// under (`rekindle_gossip::StillWanted`): the drain hands it off only
+/// while that still holds (a voice join after our leave began, #125).
+#[derive(Clone)]
+pub struct HeldBroadcast {
+    pub signed: rekindle_codec::community::envelope::SignedEnvelope,
+    pub still: Option<rekindle_gossip::StillWanted>,
+}
+
+impl From<rekindle_codec::community::envelope::SignedEnvelope> for HeldBroadcast {
+    fn from(signed: rekindle_codec::community::envelope::SignedEnvelope) -> Self {
+        Self {
+            signed,
+            still: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for HeldBroadcast {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldBroadcast")
+            .field("signed", &self.signed)
+            .field("conditional", &self.still.is_some())
+            .finish()
+    }
 }
 
 impl Default for GossipOverlay {

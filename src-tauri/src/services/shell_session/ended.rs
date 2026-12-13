@@ -3,6 +3,7 @@
 //! Offline write, the record pool, our routes and the identity's keys and
 //! stores.
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,9 +16,10 @@ use crate::services;
 use crate::state::{AppState, SharedState};
 
 /// How long the end waits for us to leave calls and voice (plan C7.27): the
-/// `CallEnd`s, the `VoiceLeave` and the presence row without a voice claim.
-/// Each step runs on to completion past it; only the teardown's wait is
-/// bounded.
+/// `CallEnd`s, the `VoiceLeave` with its channel-session cleanup, stopping
+/// voice and the presence row without a voice claim. Past it the task doing
+/// them is aborted at its next await (`leave_on_end`); nothing of it is
+/// retried.
 const LEAVE_ON_END_WAIT: Duration = Duration::from_secs(3);
 
 /// Before the Host cancels the unlock scope, while the session can still
@@ -124,49 +126,91 @@ fn show_login(app: &tauri::AppHandle, signed_out: Option<&str>) {
 /// `CallEnd` to each call peer, `VoiceLeave` to the channel roster, voice
 /// shut down, and our community presence row rewritten without its voice
 /// claim, so peers drop us at once instead of after 180 s of presence
-/// staleness (plan C7.27).
-///
-/// The steps run in order as one task on their own scope, which the end
-/// waits for up to `LEAVE_ON_END_WAIT`. Past it the step then running is
-/// named in the log and the task is stopped: an unsent leave message is
-/// simply not delivered, and the presence write is a record-pool call,
-/// which runs on the pool's own scope and is never aborted (C7.6g).
+/// staleness (plan C7.27). The steps and their bound are
+/// [`leave_on_end`]'s.
 async fn leave_calls_and_voice(app: &tauri::AppHandle, state: &Arc<AppState>) {
     let Ok(pool) = state.db.current() else {
         return;
     };
+    let voice_community = state
+        .voice_engine
+        .lock()
+        .as_ref()
+        .and_then(|engine| engine.community_id.clone());
+    let calls = services::calls_adapter::CallsAdapter::new(Arc::clone(state), app.clone(), pool);
+    let voice = services::voice_runtime::build_voice_session_deps(app, state).ok();
+    let (shutdown_state, presence_state) = (Arc::clone(state), Arc::clone(state));
+    let _ = leave_on_end(
+        async move {
+            rekindle_calls::signaling::end_all_calls(calls.as_ref(), "signed out").await;
+        },
+        async move {
+            if let Some(voice) = &voice {
+                rekindle_voice::session::announce_leave(voice).await;
+            }
+        },
+        async move { shutdown_voice(&shutdown_state, &VoiceShutdownOpts::FULL).await },
+        voice_community.map(|community_id| async move {
+            services::community::presence::registry::write_our_presence(
+                &presence_state,
+                &community_id,
+            )
+            .await;
+        }),
+        LEAVE_ON_END_WAIT,
+    )
+    .await;
+}
+
+/// The session end's leave, as one task on its own scope that the end
+/// waits for up to `wait`: the calls' ends and the voice leave at once,
+/// then stopping voice, then the presence row (when we were in a community
+/// channel).
+///
+/// The calls' ends and the voice leave run at once (defect 100): neither
+/// uses what the other tears down (a call's media stops only when that call
+/// owns the voice engine, and the leave only runs while a community channel
+/// holds it), and in one serial budget a slow leave would starve the calls'
+/// ends, or the reverse. The leave bounds its own sends inside this wait
+/// (`rekindle_types::config::VOICE_LEAVE_HANDOFF`); its channel-session
+/// cleanup runs beside them and is bounded only by this wait.
+///
+/// Past `wait` the step then running is logged and answered, and the task
+/// is aborted at its next await, unwinding what it held: a leave message
+/// not yet handed off is simply not delivered (nothing retries it), the
+/// steps after it do not run, and a presence write already begun is a
+/// record-pool call on the pool's own scope, which is never aborted (C7.6g).
+async fn leave_on_end(
+    calls: impl Future<Output = ()> + Send + 'static,
+    voice: impl Future<Output = ()> + Send + 'static,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+    presence: Option<impl Future<Output = ()> + Send + 'static>,
+    wait: Duration,
+) -> Result<(), &'static str> {
     let scope = SessionScope::new(
         "session end",
         Arc::new(|task| tracing::error!(task, "session end task panicked")),
     );
-    let step = Arc::new(parking_lot::Mutex::new("end calls"));
-    let (state_task, step_task, app) = (Arc::clone(state), Arc::clone(&step), app.clone());
+    let step = Arc::new(parking_lot::Mutex::new(
+        "end calls and announce voice leave",
+    ));
+    let step_task = Arc::clone(&step);
     scope.spawn_or_drop("leave calls and voice", async move {
-        let voice_community = state_task
-            .voice_engine
-            .lock()
-            .as_ref()
-            .and_then(|engine| engine.community_id.clone());
-        let calls =
-            services::calls_adapter::CallsAdapter::new(Arc::clone(&state_task), app.clone(), pool);
-        rekindle_calls::signaling::end_all_calls(calls.as_ref(), "signed out").await;
-
-        *step_task.lock() = "announce voice leave";
-        if let Ok(voice) = services::voice_runtime::build_voice_session_deps(&app, &state_task) {
-            rekindle_voice::session::announce_leave(&voice).await;
-        }
-
+        tokio::join!(calls, voice);
         *step_task.lock() = "shut down voice";
-        shutdown_voice(&state_task, &VoiceShutdownOpts::FULL).await;
-
-        if let Some(community_id) = voice_community {
+        shutdown.await;
+        if let Some(presence) = presence {
             *step_task.lock() = "presence row without voice";
-            services::community::presence::registry::write_our_presence(&state_task, &community_id)
-                .await;
+            presence.await;
         }
     });
-    if let Err(stuck) = scope.shutdown(LEAVE_ON_END_WAIT).await {
+    scope.shutdown(wait).await.map_err(|stuck| {
         let step = *step.lock();
         tracing::info!(step, %stuck, "session end: leaving calls and voice ran past its wait");
-    }
+        step
+    })
 }
+
+#[cfg(test)]
+#[path = "ended_tests.rs"]
+mod tests;

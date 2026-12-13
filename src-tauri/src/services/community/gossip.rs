@@ -28,11 +28,16 @@ use crate::state_helpers;
 /// Errors when the local user is not actively joined to
 /// `(community_id, channel_id)` — sending channel media while not in
 /// the channel is a caller bug, not a transport condition.
+///
+/// With `still`, each hand-off is made only while it holds
+/// (`rekindle_gossip::StillWanted`): a join leg of ours, never handed off
+/// once our leave of the channel began.
 pub fn send_to_channel_peers(
     state: &SharedState,
     community_id: &str,
     channel_id: &str,
     envelope: &CommunityEnvelope,
+    still: Option<rekindle_gossip::StillWanted>,
 ) -> Result<(), String> {
     let transport = {
         let ve = state.voice_engine.lock();
@@ -90,7 +95,8 @@ pub fn send_to_channel_peers(
             }
             return;
         }
-        if let Err(error) = rekindle_gossip::send_to_channel_peers(adapter, &cid, &env, peers).await
+        if let Err(error) =
+            rekindle_gossip::send_to_channel_peers_while(adapter, &cid, &env, peers, still).await
         {
             tracing::warn!(community = %cid, channel = %ch, %error, "send_to_channel_peers: pipeline error");
         }
@@ -101,13 +107,14 @@ pub fn send_to_channel_peers(
 /// [`send_to_channel_peers`], awaited and not spawned onto the login
 /// scope: for an envelope that must leave during teardown, after which
 /// the scope is cancelled (the `VoiceLeave` of a quit or logout, plan
-/// C7.27). Returns once every per-peer send is handed to Veilid.
+/// C7.27). Returns once every per-peer send is handed to Veilid: how many
+/// peers it was handed off to (`0` with none on our media roster).
 pub async fn send_to_channel_peers_now(
     state: &SharedState,
     community_id: &str,
     channel_id: &str,
     envelope: &CommunityEnvelope,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     let transport = {
         let ve = state.voice_engine.lock();
         let Some(handle) = ve.as_ref() else {
@@ -135,16 +142,16 @@ pub async fn send_to_channel_peers_now(
         .collect();
     let kind = crate::services::veilid::app_message::envelope_kind(envelope);
     let peer_count = peers.len();
-    let sent = rekindle_gossip::send_to_channel_peers_now(
+    let handed_off = rekindle_gossip::send_to_channel_peers_now(
         Arc::new(adapter),
         community_id,
         envelope,
         peers,
     )
-    .await;
-    let outcome = if sent.is_ok() { "sent" } else { "failed" };
-    tracing::debug!(kind, peer_count, outcome, "direct channel envelope");
-    sent.map_err(|e| e.to_string())
+    .await
+    .map_err(|e| e.to_string())?;
+    tracing::debug!(kind, peer_count, handed_off, "direct channel envelope");
+    Ok(handed_off)
 }
 
 /// Bump a peer's reliability counters and mark dirty for the next

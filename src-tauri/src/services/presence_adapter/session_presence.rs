@@ -32,10 +32,13 @@ pub(crate) fn voice_presence_changed(state: &Arc<AppState>, community_id: &str) 
 }
 
 impl rekindle_presence::SessionPresence for DesktopSessionPresence {
+    /// The channel our beat and presence row name: none once our leave of
+    /// the session began, though the session is torn down only after the
+    /// leave's sends (`VoiceEngineHandle::still_joined`).
     fn active_voice_channel(&self, community_id: &str) -> Option<String> {
         let ve = self.state.voice_engine.lock();
         ve.as_ref()
-            .filter(|h| h.community_id.as_deref() == Some(community_id))
+            .filter(|h| h.community_id.as_deref() == Some(community_id) && (h.still_joined)())
             .map(|h| h.channel_id.clone())
     }
 
@@ -74,3 +77,7 @@ impl rekindle_presence::SessionPresence for DesktopSessionPresence {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "session_presence_tests.rs"]
+mod tests;

@@ -18,6 +18,8 @@ pub mod shutdown;
 pub mod start;
 
 #[cfg(test)]
+mod leave_tests;
+#[cfg(test)]
 mod rejoin_tests;
 
 pub use local_controls::{

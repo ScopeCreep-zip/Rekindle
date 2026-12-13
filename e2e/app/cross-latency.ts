@@ -35,7 +35,7 @@ export const DEADLINE_MS = {
 } as const;
 
 const TARGET_MS = 350;
-const SKEW_MS = 100;
+export const SKEW_MS = 100;
 // No boundary after the digits: the driver reads an element's `textContent`,
 // where a stamped body runs straight into what follows it (a pending
 // request's "Accept"), and a stamp is always the first 13 digits.

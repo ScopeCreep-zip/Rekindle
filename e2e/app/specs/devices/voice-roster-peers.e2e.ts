@@ -14,12 +14,12 @@
 
 import { multiRemoteBrowser } from "@wdio/globals";
 import type { Browser } from "webdriverio";
-import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, switchTo, typeInto, waitUntil } from "../../../walk/helpers.ts";
-import { BUDDY, menu, setValue, underTree } from "../../../walk/nav.ts";
+import { NET_WAIT_MS, byText, gone, press, resolveIntent, shown, typeInto, waitUntil } from "../../../walk/helpers.ts";
+import { setValue } from "../../../walk/nav.ts";
 import { joinFromStage, voiceNames } from "../../../walk/rows-voice.ts";
 import { appLogPath, countInLog, RECONCILE_RESENT } from "../../host_log.ts";
 import { shot } from "../../shots.ts";
-import { createCommunity, createIdentity, createInvite, joinCommunity, newUser, openCommunity, type User } from "../../journeys.ts";
+import { createCommunity, createIdentity, createInvite, joinCommunity, newUser, openCommunity, quitApp, type User } from "../../journeys.ts";
 
 const app = (name: "alice" | "bob"): Browser => multiRemoteBrowser.getInstance(name) as unknown as Browser;
 
@@ -55,15 +55,6 @@ async function joinVoice(b: Browser): Promise<void> {
 async function leaveVoice(b: Browser): Promise<void> {
   await press(b, await shown(b, '.call-stage [aria-label="Leave voice channel"]', NET_WAIT_MS));
   await gone(b, ".voice-panel", NET_WAIT_MS);
-}
-
-/** `b` quits its app from the buddy list's Rekindle menu (the tray's Quit):
- *  under a skin the pack's menu, whose item the Host labels Xfire's "Exit"
- *  (MenuRegistry, EngineMenu::File: Exit runs SkinAction::Quit), else the
- *  app's menu bar's "Quit". */
-async function quitApp(b: Browser): Promise<void> {
-  await switchTo(b, BUDDY);
-  await menu(b, "Rekindle", (await underTree(b)) ? "Exit" : "Quit");
 }
 
 describe("voice join, leave and quit reach the roster by beat, both members in real apps (S8-pre)", function () {

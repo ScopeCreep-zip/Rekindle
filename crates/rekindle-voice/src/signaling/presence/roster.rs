@@ -36,14 +36,17 @@ pub(in crate::signaling) fn named_roster(
 /// `our_media_route_blob()` so the joiner learns about the broadcaster too —
 /// without self, a member that joined first would never appear in a
 /// later joiner's roster.
-pub(super) async fn roster_entries(
+///
+/// Read from the transport the caller holds locked, so the caller can
+/// check our leave and enqueue the roster under the same hold.
+pub(super) fn roster_entries(
     deps: &dyn VoiceSignalingDeps,
     community_id: &str,
     channel_id: &str,
     my_pk: &str,
-    transport: &Arc<tokio::sync::Mutex<VoiceTransport>>,
+    transport: &VoiceTransport,
 ) -> Vec<VoiceRosterEntry> {
-    let peers = transport.lock().await.peer_entries();
+    let peers = transport.peer_entries();
     let peers = peers
         .into_iter()
         .map(|(key, route)| {

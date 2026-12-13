@@ -578,3 +578,12 @@ export async function unlock(b: Browser, user: User): Promise<void> {
   await resolveIntent(b, { passphrase: user.passphrase, appearMs: 1500 });
   await inBuddy(b);
 }
+
+/** `b` quits its app from the buddy list's Rekindle menu (the tray's Quit):
+ *  under a skin the pack's menu, whose item the Host labels Xfire's "Exit"
+ *  (MenuRegistry, EngineMenu::File: Exit runs SkinAction::Quit), else the
+ *  app's menu bar's "Quit". */
+export async function quitApp(b: Browser): Promise<void> {
+  await switchTo(b, BUDDY);
+  await menu(b, "Rekindle", (await underTree(b)) ? "Exit" : "Quit");
+}

@@ -33,6 +33,7 @@ use crate::state::AppState;
 use rekindle_db::Db;
 
 pub mod deps_impl;
+mod envelope_sends;
 pub mod event_mapping;
 pub mod frame_sender;
 pub mod io_helpers;
@@ -102,7 +103,7 @@ pub fn advertise_media_capabilities(
 /// facade for the route-refresh / dead-route recovery paths
 /// (`services/veilid/network.rs`) — no-op when no community voice
 /// session is bound.
-pub fn reannounce_voice_route(state: &Arc<AppState>) {
+pub async fn reannounce_voice_route(state: &Arc<AppState>) {
     let Some(app_handle) = state.app_handle.read().clone() else {
         return;
     };
@@ -111,7 +112,7 @@ pub fn reannounce_voice_route(state: &Arc<AppState>) {
     };
     let adapter = VoiceAdapter::new(Arc::clone(state), app_handle, pool);
     let deps: Arc<dyn VoiceSessionDeps> = adapter;
-    rekindle_voice::session::reannounce_voice_route(&deps);
+    rekindle_voice::session::reannounce_voice_route(&deps).await;
 }
 
 /// Tear down voice with the given scope. Wraps adapter + crate call.

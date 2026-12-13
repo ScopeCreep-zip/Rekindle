@@ -120,8 +120,17 @@ pub async fn attempt_media_key(
     let Some(transport) = deps.transport_handle() else {
         return MediaKeyAttempt::Superseded;
     };
-    let route = (transport.lock().await.peer_entries().into_iter())
-        .find_map(|(peer, route)| (peer == *recipient).then_some(route));
+    // Read under the one lock hold that also says whether our leave began:
+    // a row queued before `begin_leave` is never sent after it (the leave
+    // runs beside the session's cleanup, `announce_leave`).
+    let route = {
+        let session = transport.lock().await;
+        if session.is_leaving() {
+            return MediaKeyAttempt::Superseded;
+        }
+        (session.peer_entries().into_iter())
+            .find_map(|(peer, route)| (peer == *recipient).then_some(route))
+    };
     // Off our roster: it left, and a departure rotates past this key.
     let Some(route) = route else {
         return MediaKeyAttempt::Superseded;

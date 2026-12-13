@@ -150,10 +150,31 @@ impl HostGovernance {
             held = held.len(),
             "mesh: sending the held broadcasts"
         );
-        for signed in held {
-            self.forward_signed(signed);
+        for held in still_wanted(held) {
+            crate::daemon::gossip::send_held(&self.ctx.gossip_tx, held.signed, held.still);
         }
     }
+}
+
+/// The held broadcasts still wanted, in order: one whose predicate no
+/// longer holds (a voice join after our leave of its channel began, #125)
+/// is dropped here, and the fan-out reads the predicate again at each
+/// hand-off of the rest.
+pub(crate) fn still_wanted(
+    held: Vec<crate::host::community::HeldBroadcast>,
+) -> Vec<crate::host::community::HeldBroadcast> {
+    let before = held.len();
+    let wanted: Vec<_> = held
+        .into_iter()
+        .filter(|held| held.still.as_ref().is_none_or(|still| still()))
+        .collect();
+    if wanted.len() < before {
+        tracing::debug!(
+            dropped = before - wanted.len(),
+            "mesh: held broadcasts no longer wanted: dropped"
+        );
+    }
+    wanted
 }
 
 #[cfg(test)]

@@ -290,6 +290,17 @@ pub trait VoiceSignalingDeps: Send + Sync + 'static {
     /// the existing src-tauri function is sync (fire-and-forget).
     fn send_to_mesh(&self, community_id: &str, envelope: &CommunityEnvelope);
 
+    /// [`Self::send_to_mesh`] for a join-like announcement of ours (a
+    /// `VoiceJoin`, a `VoiceRoster`): each hand-off is made only while
+    /// `still` holds (`VoiceTransport::still_joined`), the hold for want of
+    /// peers included.
+    fn send_to_mesh_while(
+        &self,
+        community_id: &str,
+        envelope: &CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
+    );
+
     /// Architecture §10.6 — directed re-advertise of our
     /// `MediaCapabilities` to the current channel roster. Called after
     /// a bound join-apply / roster-apply so capability exchange
@@ -302,8 +313,16 @@ pub trait VoiceSignalingDeps: Send + Sync + 'static {
     /// roster only, never relayed). Carries the join-handshake legs
     /// (VoiceJoinAck / VoiceJoinConfirmed). Adapter delegates to
     /// `services::community::send_to_channel_peers`. Sync
-    /// fire-and-forget; failures log inside the adapter.
-    fn send_to_channel(&self, community_id: &str, channel_id: &str, envelope: &CommunityEnvelope);
+    /// fire-and-forget; failures log inside the adapter. Each hand-off is
+    /// made only while `still` holds (`VoiceTransport::still_joined`):
+    /// every leg it carries announces us.
+    fn send_to_channel(
+        &self,
+        community_id: &str,
+        channel_id: &str,
+        envelope: &CommunityEnvelope,
+        still: rekindle_types::still_wanted::StillWanted,
+    );
 
     /// Our self-sovereign display name, carried in VoiceJoinAck so the
     /// joiner learns who saw them without a registry-scan round trip.
