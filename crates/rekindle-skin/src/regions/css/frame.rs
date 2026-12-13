@@ -14,7 +14,7 @@ use crate::regions::slots::RegionSlot;
 /// (Combat 214/78/113/79) are corner art, not an edge; a 32 px edge still
 /// leaves the narrowest buddy list (300 px, `ui-skin.md`) 236 px of content.
 /// A wider frame keeps the window's 1 px border and paints behind it.
-const FRAME_EDGE_MAX: u16 = 32;
+pub(crate) const FRAME_EDGE_MAX: u16 = 32;
 
 /// The custom property holding a framed slot's border widths: its
 /// nine-slice insets (`Tpx Rpx Bpx Lpx`), set by `skin_css`.

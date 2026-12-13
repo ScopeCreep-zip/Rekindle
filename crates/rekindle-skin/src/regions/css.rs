@@ -541,6 +541,7 @@ pub fn skin_css(
 mod band;
 mod family;
 mod frame;
+pub(crate) use frame::FRAME_EDGE_MAX;
 mod props;
 pub mod scope;
 pub mod slot_guard;

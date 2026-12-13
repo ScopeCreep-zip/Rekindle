@@ -1,6 +1,7 @@
 //! Pack artwork that remains on the rectangular frame behind semantic flow.
 
 use super::{axis, layers};
+use crate::regions::css::FRAME_EDGE_MAX;
 use crate::skin_tree::span_css::nested_axis;
 use rekindle_types::dto::skin::Insets;
 use rekindle_types::dto::skin_reflow::ReflowStacks;
@@ -9,6 +10,24 @@ use std::{collections::BTreeMap, fmt::Write as _};
 
 fn frame_art(node: &SkinNode) -> bool {
     node.label.is_none() && node.shows_with.is_none()
+}
+
+/// Whether `node` is a whole-window bitmap whose corners are art: laid to
+/// every window edge, with piece insets wider than a window edge (an Xfire
+/// INI `[OuterFrame]`, Combat's 214/78/113/79), which the authored region
+/// rule already refuses as an edge ([`FRAME_EDGE_MAX`]). Kept, its rows
+/// painted the pack's console panel across the reflowed list; the window
+/// keeps its 1 px border instead, as it does authored. A ground or list
+/// backdrop inside the window (StealthX's, Onyx's) is no whole-window frame.
+fn corner_art(node: &SkinNode) -> bool {
+    let whole = |span: &NodeSpan| matches!(span, NodeSpan::Stretch { start: 0, end: 0 });
+    whole(&node.x)
+        && whole(&node.y)
+        && node.paint_art().is_some_and(|art| {
+            crate::skin_tree::pieces::insets(&art.normal)
+                .iter()
+                .any(|inset| *inset > i32::from(FRAME_EDGE_MAX))
+        })
 }
 
 /// The stack of the pack's frame rows a kept tile belongs to: the rows
@@ -53,7 +72,7 @@ pub(crate) fn tiles(tree: &SkinTree, at: (i32, i32)) -> Vec<Tile<'_>> {
         .iter()
         .find_map(|n| match (&n.x, &n.y) {
             (NodeSpan::Stretch { .. }, NodeSpan::Stretch { start, end })
-                if n.paint_art().is_some() && frame_art(n) =>
+                if n.paint_art().is_some() && frame_art(n) && !corner_art(n) =>
             {
                 Some((i32::from(*start), i32::from(*end)))
             }
@@ -74,6 +93,7 @@ pub(crate) fn tiles(tree: &SkinTree, at: (i32, i32)) -> Vec<Tile<'_>> {
                 | NodeRole::MenuBar
                 | NodeRole::AdArea
         ) || !frame_art(n)
+            || corner_art(n)
         {
             continue;
         }

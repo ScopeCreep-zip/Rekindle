@@ -66,3 +66,39 @@ fn total_chaos_buddy_list_stacks_are_its_menu_and_bottom_bars() {
     let stacks = super::stacks(tree, at).unwrap();
     assert_eq!((stacks.head, stacks.foot), (181, 61));
 }
+
+/// No pack's compact frame keeps a whole-window tile whose corners are art
+/// (laid to every edge, insets past [`FRAME_EDGE_MAX`]): Combat's
+/// `OuterFrame` painted its console panel and bars across the reflowed list.
+#[test]
+fn no_kept_frame_tile_is_corner_art() {
+    use crate::regions::css::FRAME_EDGE_MAX;
+    use rekindle_types::dto::skin_tree::NodeSpan;
+    for pack in builtin::PACKS {
+        let p = package::read(pack.bytes).unwrap();
+        let m = manifest::served(&p).unwrap();
+        for (window, layout) in &m.windows {
+            let Some(tree) = layout.tree.as_ref() else {
+                continue;
+            };
+            let at = crate::skin_tree::target::window(layout);
+            for t in tiles(tree, at).iter().chain(tight_tiles(tree, at).iter()) {
+                let whole =
+                    |span: &NodeSpan| matches!(span, NodeSpan::Stretch { start: 0, end: 0 });
+                if !(whole(&t.node.x) && whole(&t.node.y)) {
+                    continue;
+                }
+                let Some(art) = t.node.paint_art() else {
+                    continue;
+                };
+                let insets = crate::skin_tree::pieces::insets(&art.normal);
+                assert!(
+                    insets.iter().all(|i| *i <= i32::from(FRAME_EDGE_MAX)),
+                    "{} {window:?} keeps {} with insets {insets:?}",
+                    pack.id,
+                    t.node.id
+                );
+            }
+        }
+    }
+}
