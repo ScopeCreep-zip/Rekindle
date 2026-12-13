@@ -66,8 +66,12 @@ fn node() -> (Arc<OneRoute>, TransportNode) {
     (routes, node)
 }
 
+/// Veilid's eviction of an import keeps the blob held, but no send imports
+/// it from memory until a read of the peer's profile names it again
+/// (defect 154: a superseded blob was imported and sent into round after
+/// round). Named again, it imports at once, with no wait.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn an_evicted_import_keeps_the_blob_and_the_next_send_imports_it_again() {
+async fn an_evicted_import_keeps_the_blob_and_imports_it_again_once_a_read_names_it() {
     let (routes, node) = node();
     let now = tokio::time::Instant::now();
     cache(&node, "ola", b"old".to_vec());
@@ -77,15 +81,18 @@ async fn an_evicted_import_keeps_the_blob_and_the_next_send_imports_it_again() {
         ["ola"],
         "the peer holding the evicted blob is reported"
     );
+    assert_eq!(cached(&node, "ola"), None, "no cache hit before a read");
+    assert!(cached_route(&node, "ola").is_none(), "nor an import");
     assert_eq!(
-        cached(&node, "ola").as_deref(),
+        cached_at(&node, "ola").0.as_deref(),
         Some(b"old".as_slice()),
-        "the blob stays cached"
+        "the blob stays held"
     );
+    cache(&node, "ola", b"old".to_vec());
     assert_eq!(
         cached_route(&node, "ola").unwrap().1.as_str(),
         "old",
-        "the next send imports the same blob"
+        "the read named the same blob: the next send imports it"
     );
     assert_eq!(routes.imports(), 2);
     assert_eq!(now.elapsed(), std::time::Duration::ZERO, "with no wait");

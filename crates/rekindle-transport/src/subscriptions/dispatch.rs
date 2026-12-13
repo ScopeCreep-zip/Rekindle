@@ -460,11 +460,12 @@ fn dispatch_value_change(
 /// Veilid evicted these imported routes after one failed remote route test
 /// (0.5.8 `ping_validator.rs:706-752`): the importer forgets them (the
 /// network already released them, plan C7.9e). The peers holding one of
-/// those blobs keep it: Veilid's import is idempotent (`route_remote.rs:21-28`),
-/// so their next send imports the same blob again and gets a real attempt,
-/// while the owner's route may still be alive. A peer that republished is
-/// heard through its record's watch. Returns those peers. Both hosts take a
-/// `RouteChange` through this.
+/// those blobs keep it, marked for a read of their profile: the next send
+/// reads before it imports, and takes the same blob again while it is
+/// still published (Veilid's import is idempotent, `route_remote.rs:21-28`,
+/// and the owner's route may still be alive) or the newer one a peer
+/// published with no watch of ours open (defect 154). Returns those peers.
+/// Both hosts take a `RouteChange` through this.
 pub(crate) fn forget_dead_remote(
     routes: &dyn RoutePort,
     peers: &parking_lot::RwLock<crate::broadcast::peer_registry::PeerRegistry>,

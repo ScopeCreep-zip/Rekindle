@@ -49,6 +49,7 @@ mod dm_receipt_route;
 mod ephemeral_route_aged;
 mod equivocation;
 mod events;
+mod evicted_route_read;
 mod expressions;
 mod first_contact_reads;
 mod first_contact_receipt;

@@ -7,7 +7,8 @@ use rekindle_utils::log_scrub::tag;
 use crate::broadcast::node::TransportNode;
 use crate::operations::friend::{state, FriendHost};
 
-/// The peer's cached route blob while it is fresh; a stale one is dropped.
+/// The peer's cached route blob while it is fresh and not awaiting a read
+/// of their profile; a stale one is dropped.
 #[must_use]
 pub fn cached(node: &TransportNode, peer: &str) -> Option<Vec<u8>> {
     let peers = node.peers();
@@ -15,7 +16,7 @@ pub fn cached(node: &TransportNode, peer: &str) -> Option<Vec<u8>> {
     if let Some(blob) = registry.get_route(peer) {
         return Some(blob.to_vec());
     }
-    registry.invalidate_route(peer);
+    registry.drop_stale_route(peer);
     None
 }
 
@@ -25,17 +26,18 @@ pub fn cache(node: &TransportNode, peer: &str, blob: Vec<u8>) {
     node.peers().write().cache_route(peer, blob);
 }
 
-/// The peer's cached route blob while it is fresh (a stale one is
-/// dropped, as [`cached`]) and the route generation after that, read
-/// under one lock: what a probe decided on this route compares against
-/// when it answers ([`cache_if_unchanged`]).
+/// The peer's held route blob while it is fresh, whether or not it awaits
+/// a read of their profile (a stale one is dropped, as [`cached`]), and
+/// the route generation after that, read under one lock: what a probe
+/// decided on this route compares against when it answers
+/// ([`cache_if_unchanged`]).
 #[must_use]
 pub fn cached_at(node: &TransportNode, peer: &str) -> (Option<Vec<u8>>, u64) {
     let peers = node.peers();
     let mut registry = peers.write();
-    let held = registry.get_route(peer).map(<[u8]>::to_vec);
+    let held = registry.held_route(peer).map(<[u8]>::to_vec);
     if held.is_none() {
-        registry.invalidate_route(peer);
+        registry.drop_stale_route(peer);
     }
     (held, registry.route_generation(peer))
 }
