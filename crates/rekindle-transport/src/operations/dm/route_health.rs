@@ -96,6 +96,12 @@ async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
         tracing::info!(peer_tag = %tag(to), seq, "suspect route: the peer republished; using it");
         route::cache(node, to, blob);
     } else {
+        if same {
+            // The read names the route we hold: one Veilid evicted the
+            // import of is a cache hit again (defect 154), unless a route
+            // was installed while the read was out.
+            route::cache_if_unchanged(node, to, blob.clone(), generation);
+        }
         probe_beside(host, to, blob, generation);
         if !same {
             // The blob read is only probed, not installed: its seq is not

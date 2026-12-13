@@ -20,6 +20,10 @@ struct CachedRoute {
     /// Whether an import of this blob was traced since it was cached or
     /// since Veilid last evicted its import ([`PeerRegistry::first_import`]).
     import_traced: bool,
+    /// Veilid evicted this blob's import after a failed remote test, and
+    /// the peer's profile has not been read since: the blob is no cache
+    /// hit until a read names it again ([`PeerRegistry::peers_with_blobs`]).
+    revalidate: bool,
 }
 
 /// Per-peer failure tracking for circuit breaking.
@@ -94,6 +98,7 @@ impl PeerRegistry {
                 blob,
                 imported_at: Instant::now(),
                 import_traced,
+                revalidate: false,
             },
         );
         if changed {
@@ -111,10 +116,36 @@ impl PeerRegistry {
     /// Get a cached route blob if it's not stale.
     pub fn get_route(&self, peer_key: &str) -> Option<&[u8]> {
         let cached = self.routes.get(peer_key)?;
-        if cached.imported_at.elapsed().as_secs() > self.route_ttl_secs {
+        if cached.revalidate || self.expired(cached) {
             return None;
         }
         Some(&cached.blob)
+    }
+
+    /// A peer's cached blob while its TTL runs, awaiting a read of their
+    /// profile or not: what a suspect round compares its read against and
+    /// probes ([`Self::get_route`] is the send's cache hit).
+    pub fn held_route(&self, peer_key: &str) -> Option<&[u8]> {
+        let cached = self.routes.get(peer_key)?;
+        (!self.expired(cached)).then_some(cached.blob.as_slice())
+    }
+
+    fn expired(&self, cached: &CachedRoute) -> bool {
+        cached.imported_at.elapsed().as_secs() > self.route_ttl_secs
+    }
+
+    /// Remove a peer's cached route if its TTL ran out. A route awaiting
+    /// revalidation stays: it is the blob a read of the peer's profile
+    /// compares against, and a recache of it is no change.
+    pub fn drop_stale_route(&mut self, peer_key: &str) {
+        if self
+            .routes
+            .get(peer_key)
+            .is_some_and(|cached| self.expired(cached))
+        {
+            self.routes.remove(peer_key);
+            self.route_changed(peer_key);
+        }
     }
 
     /// Remove a peer's cached route.
@@ -138,14 +169,20 @@ impl PeerRegistry {
         }
     }
 
-    /// Peers holding a blob whose import Veilid evicted; their next import
-    /// of it is traced again ([`Self::first_import`]).
+    /// Peers holding a blob whose import Veilid evicted. The blob is no
+    /// cache hit until the peer's profile is read again: a send resolves
+    /// it, and the read caches the publication it finds, this blob again
+    /// (the route may be alive; Veilid's import is idempotent) or a newer
+    /// one. Re-imported from memory, a superseded blob was sent into round
+    /// after round once no watch of the profile was open (defect 154). The
+    /// next import is traced again ([`Self::first_import`]).
     pub fn peers_with_blobs(&mut self, blobs: &[Vec<u8>]) -> Vec<String> {
         self.routes
             .iter_mut()
             .filter(|(_, cached)| blobs.contains(&cached.blob))
             .map(|(key, cached)| {
                 cached.import_traced = false;
+                cached.revalidate = true;
                 key.clone()
             })
             .collect()
