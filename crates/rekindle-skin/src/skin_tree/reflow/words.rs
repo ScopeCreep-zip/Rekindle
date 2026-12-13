@@ -1,4 +1,11 @@
+use std::collections::BTreeMap;
+
+use rekindle_types::dto::skin::PopupLayout;
 use rekindle_types::dto::skin_action::{EngineView, SkinAction};
+use rekindle_types::dto::skin_reflow::{ReflowNode, ReflowShow};
+use rekindle_types::dto::skin_tree::{NodeRole, SkinNode, SkinTree};
+
+use super::{by_id, presses};
 
 pub(super) fn action_label(action: &SkinAction) -> &'static str {
     use SkinAction as A;
@@ -90,5 +97,98 @@ pub(super) fn action_label(action: &SkinAction) -> &'static str {
         A::OpenCommunity => "Open community",
         A::LeaveCommunity => "Leave community",
         A::StartCommunity => "Start community",
+    }
+}
+
+/// A control that opens one of the window's popups, with no words of its
+/// own, is named for what the popup is: "Info view" for one holding the
+/// Infoview (every pack's info panel: Symbiosis's `MainInfoViewPopup`,
+/// Onyx's `InfoPopup`, Alloy's `Infoskin`, Combat's `CombatInfoSkin`),
+/// "Menu" for a rail of the pack's controls (StealthX's `MainMenuPopup`
+/// and `ChatMenuPopup`), never the action's generic words.
+pub(super) fn popup_words(
+    tree: &SkinTree,
+    popups: &BTreeMap<String, PopupLayout>,
+    nodes: &mut [ReflowNode],
+) {
+    let by_id = by_id(&tree.root);
+    for r in nodes.iter_mut() {
+        let Some(n) = by_id.get(r.id.as_str()) else {
+            continue;
+        };
+        if n.label.is_some() || r.label.is_none() {
+            continue;
+        }
+        let Some(popup) = n.presses().find_map(|t| match &t.run {
+            SkinAction::LaunchPopup(p) => popups.get(&p.popup),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let info = popup
+            .tree
+            .root
+            .iter()
+            .flat_map(crate::skin_tree::text_top::subtree)
+            .any(|x| x.role == NodeRole::InfoView);
+        r.label = Some(if info { "Info view" } else { "Menu" }.to_owned());
+    }
+}
+
+/// The same words, case and space aside.
+fn same_words(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// A pack draws a control's words as text layers of their own: Classic's
+/// and Combat's `<Menu>Text` over the pressable `<Menu>`, xSLIMFIRE's
+/// `<Menu>Text` and its shadow `<Menu>TextT`. Authored, the layers lie on
+/// the control; in flow each would be drawn again beside it. A node that
+/// runs nothing on a press, whose words are a pressed control's and whose
+/// box meets that control's (at the large window), is omitted: the control
+/// shows the words. A layer that holds nodes of its own (Classic's
+/// `TabNormalText` caption over its `TabNormalButton` tab) keeps its place
+/// as a group without words: an omitted node takes its subtree with it, and
+/// the tabs vanished (Linux skc45).
+pub(super) fn text_layers(tree: &SkinTree, nodes: &mut [ReflowNode]) {
+    let boxes: BTreeMap<&str, ([i32; 4], &SkinNode)> = tree
+        .boxes(
+            crate::skin_tree::chat_slots::LARGE.0,
+            crate::skin_tree::chat_slots::LARGE.1,
+        )
+        .into_iter()
+        .map(|(n, b)| (n.id.as_str(), (b, n)))
+        .collect();
+    let controls: Vec<([i32; 4], String)> = nodes
+        .iter()
+        .filter_map(|r| {
+            let (b, n) = boxes.get(r.id.as_str())?;
+            // A cover draws no words: the title it presses through stays.
+            (presses(n) && !matches!(r.show, ReflowShow::Mount | ReflowShow::Cover))
+                .then(|| Some((*b, r.label.clone()?)))
+                .flatten()
+        })
+        .collect();
+    for r in nodes.iter_mut() {
+        let Some((b, n)) = boxes.get(r.id.as_str()) else {
+            continue;
+        };
+        if presses(n) || r.show != ReflowShow::Text {
+            continue;
+        }
+        let Some(words) = r.label.as_deref() else {
+            continue;
+        };
+        if controls
+            .iter()
+            .any(|(c, w)| same_words(w, words) && crate::skin_tree::validate::overlap(*b, *c))
+        {
+            r.show = if n.children.is_empty() {
+                ReflowShow::None
+            } else {
+                ReflowShow::Group
+            };
+            r.label = None;
+        }
     }
 }

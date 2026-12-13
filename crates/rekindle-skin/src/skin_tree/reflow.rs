@@ -13,7 +13,7 @@ use rekindle_types::dto::skin_tree::{
     WindowButtonKind,
 };
 
-use self::words::action_label;
+use self::words::{action_label, popup_words, text_layers};
 
 mod words;
 
@@ -244,6 +244,14 @@ fn show(
     {
         return (S::Cover, label(node), None);
     }
+    // A part that does not press, inside a parent drawn with the Host's
+    // words, is a piece of that parent's caption art: XGlow's Communities
+    // `CommunitiesLeave` drew its pack's "Leave" part beside the Host's
+    // "Leave community", which wrapped out of the 26 px control (Mac
+    // reflow-fit 2026-12-12). The words are drawn once, the parent's.
+    if node.role == R::Part && parent_show == Some(S::Text) {
+        return (S::None, None, None);
+    }
     // A press region inside a node drawn as the Rekindle mark (Classic's
     // `TheXCover`, the System menu over its logo): the mark is the control,
     // drawn once, and the region presses over it with the Host's words.
@@ -451,37 +459,6 @@ fn empty_groups(nodes: &[SkinNode], shows: &mut BTreeMap<String, ReflowShow>) ->
     any
 }
 
-/// A control that opens one of the window's popups, with no words of its
-/// own, is named for what the popup is: "Info view" for one holding the
-/// Infoview (every pack's info panel: Symbiosis's `MainInfoViewPopup`,
-/// Onyx's `InfoPopup`, Alloy's `Infoskin`, Combat's `CombatInfoSkin`),
-/// "Menu" for a rail of the pack's controls (StealthX's `MainMenuPopup`
-/// and `ChatMenuPopup`), never the action's generic words.
-fn popup_words(tree: &SkinTree, popups: &BTreeMap<String, PopupLayout>, nodes: &mut [ReflowNode]) {
-    let by_id = by_id(&tree.root);
-    for r in nodes.iter_mut() {
-        let Some(n) = by_id.get(r.id.as_str()) else {
-            continue;
-        };
-        if n.label.is_some() || r.label.is_none() {
-            continue;
-        }
-        let Some(popup) = n.presses().find_map(|t| match &t.run {
-            SkinAction::LaunchPopup(p) => popups.get(&p.popup),
-            _ => None,
-        }) else {
-            continue;
-        };
-        let info = popup
-            .tree
-            .root
-            .iter()
-            .flat_map(super::text_top::subtree)
-            .any(|x| x.role == NodeRole::InfoView);
-        r.label = Some(if info { "Info view" } else { "Menu" }.to_owned());
-    }
-}
-
 /// Every node, by id.
 fn by_id(nodes: &[SkinNode]) -> BTreeMap<&str, &SkinNode> {
     let mut out = BTreeMap::new();
@@ -525,61 +502,6 @@ fn rank(section: ReflowSection, node: Option<&SkinNode>) -> u8 {
 /// that opens the menu, not the `XfireMenuText` words laid over it).
 fn presses(n: &SkinNode) -> bool {
     n.presses().next().is_some()
-}
-
-/// The same words, case and space aside.
-fn same_words(a: &str, b: &str) -> bool {
-    a.trim().eq_ignore_ascii_case(b.trim())
-}
-
-/// A pack draws a control's words as text layers of their own: Classic's
-/// and Combat's `<Menu>Text` over the pressable `<Menu>`, xSLIMFIRE's
-/// `<Menu>Text` and its shadow `<Menu>TextT`. Authored, the layers lie on
-/// the control; in flow each would be drawn again beside it. A node that
-/// runs nothing on a press, whose words are a pressed control's and whose
-/// box meets that control's (at the large window), is omitted: the control
-/// shows the words. A layer that holds nodes of its own (Classic's
-/// `TabNormalText` caption over its `TabNormalButton` tab) keeps its place
-/// as a group without words: an omitted node takes its subtree with it, and
-/// the tabs vanished (Linux skc45).
-fn text_layers(tree: &SkinTree, nodes: &mut [ReflowNode]) {
-    let boxes: BTreeMap<&str, ([i32; 4], &SkinNode)> = tree
-        .boxes(super::chat_slots::LARGE.0, super::chat_slots::LARGE.1)
-        .into_iter()
-        .map(|(n, b)| (n.id.as_str(), (b, n)))
-        .collect();
-    let controls: Vec<([i32; 4], String)> = nodes
-        .iter()
-        .filter_map(|r| {
-            let (b, n) = boxes.get(r.id.as_str())?;
-            // A cover draws no words: the title it presses through stays.
-            (presses(n) && !matches!(r.show, ReflowShow::Mount | ReflowShow::Cover))
-                .then(|| Some((*b, r.label.clone()?)))
-                .flatten()
-        })
-        .collect();
-    for r in nodes.iter_mut() {
-        let Some((b, n)) = boxes.get(r.id.as_str()) else {
-            continue;
-        };
-        if presses(n) || r.show != ReflowShow::Text {
-            continue;
-        }
-        let Some(words) = r.label.as_deref() else {
-            continue;
-        };
-        if controls
-            .iter()
-            .any(|(c, w)| same_words(w, words) && super::validate::overlap(*b, *c))
-        {
-            r.show = if n.children.is_empty() {
-                ReflowShow::None
-            } else {
-                ReflowShow::Group
-            };
-            r.label = None;
-        }
-    }
 }
 
 #[cfg(test)]
