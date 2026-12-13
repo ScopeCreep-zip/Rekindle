@@ -24,10 +24,11 @@
 import { browser, expect } from "@wdio/globals";
 import { switchTo, waitUntil } from "../../../walk/helpers.ts";
 import { BUDDY, openSettings, SETTINGS } from "../../../walk/nav.ts";
+import { cropBox, doubledArt, frameRepeatsTreeArt, frameUnderBrand } from "../../art_faults.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
+import { floorBelowMin } from "../../pack-roles.ts";
 import { decodePng } from "../../png.ts";
-import { cropBox, doubledArt, frameRepeatsTreeArt, frameUnderBrand } from "../../art_faults.ts";
 import { compactFindings } from "../../reflow_faults.ts";
 import { saveImage, shot } from "../../shots.ts";
 import { disagreements, silhouette } from "../../silhouette.ts";
@@ -298,7 +299,11 @@ describe("a pack's tiles join at its minimum and when resized larger (SKC4c)", f
           // (ADR 0024: Simple X's buddy list): squeezed, the window lays
           // reflowed at that floor, or stays authored at its minimum and is
           // walked there like any authored size.
-          const reflows = limits.floor[0] < served[0] || limits.floor[1] < served[1];
+          const reflows = floorBelowMin({
+            min: { width: served[0], height: served[1] },
+            max: {},
+            floor: { width: limits.floor[0], height: limits.floor[1] },
+          });
           if (reflows) {
             await skinLayoutShown(browser, "reflowed", `${pack.name} below its minimum`);
           } else {

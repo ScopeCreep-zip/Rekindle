@@ -1,7 +1,8 @@
 import { browser, expect } from "@wdio/globals";
-import { shown } from "../../../walk/helpers.ts";
+import { press, shown } from "../../../walk/helpers.ts";
 import { openSettings } from "../../../walk/nav.ts";
 import { type Peer, startFleet, stopFleet } from "../../fleet.ts";
+import { authoredHoldFaults } from "../../geometry.ts";
 import { createIdentity, newUser, type User } from "../../journeys.ts";
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { floorBelowMin, wearFirstBuiltin } from "../../pack-roles.ts";
@@ -16,6 +17,7 @@ import {
   servedMode,
   sizeWindow,
   skinLayoutShown,
+  type TreeLimits,
   treeLimits,
 } from "../../windows.ts";
 
@@ -134,7 +136,13 @@ describe("compact skin layout", function () {
     size: { width: number; height: number },
     name = window.label
   ): Promise<string[]> {
-    await showBudgetPage(browser);
+    // A page that cannot be shown is a misfit of its own; the window's other
+    // checks would read the wrong page.
+    try {
+      await showBudgetPage(browser);
+    } catch (e) {
+      return [e instanceof Error ? e.message : String(e)];
+    }
     const faults = await compactFindings(browser);
     await shot(`${name}-compact`);
     // The Host decides the floor from its budget of the flow's rows
@@ -150,6 +158,64 @@ describe("compact skin layout", function () {
       const exactContent = window.label === "group-chat" || window.label === "buddy-list";
       found.push(...budgetFaults(drift, exactContent), ...(await floorClipFaults(browser)));
     }
+    return found;
+  }
+
+  /**
+   * The authored layout at the window's size, on each page its tabs show:
+   * every finding of `authoredHoldFaults`, named by page.
+   */
+  async function authoredPageFaults(name: string): Promise<string[]> {
+    const found: string[] = [];
+    const tabs = (await browser.execute(() =>
+      Array.from(document.querySelectorAll('.app-frame [data-skin-role^="tab:"]'))
+        .filter((e) => e.checkVisibility())
+        .map((e) => e.getAttribute("data-skin-role") ?? "")
+    )) as string[];
+    for (const role of tabs.length > 0 ? tabs : [""]) {
+      const view = role.slice("tab:".length);
+      if (role) {
+        await press(browser, await browser.$(`.app-frame [data-skin-role="${role}"]`));
+        await shown(browser, `.app-frame [data-skin-role="view:${view}"]`);
+      }
+      await shot(`${name}-authored${view ? `-${view}` : ""}`);
+      for (const f of await authoredHoldFaults(browser, ".app-frame"))
+        found.push(`${view || "its page"}: ${f}`);
+    }
+    return found;
+  }
+
+  /**
+   * What the buddy list `buddy` (the window `browser` is in) shows wrong at
+   * its served floor, each named: laid reflowed and fitting its budget where
+   * the floor is below its minimum, laid authored and holding every page
+   * where the Host serves the minimum itself (ADR 0024).
+   */
+  async function floorFaults(
+    buddy: SkinWindow,
+    limits: TreeLimits,
+    name: string,
+    packName: string
+  ): Promise<string[]> {
+    await sizeWindow(browser, limits.floor);
+    const reflows = floorBelowMin(limits);
+    try {
+      await skinLayoutShown(
+        browser,
+        reflows ? "reflowed" : "authored",
+        `${packName} at its buddy-list floor`
+      );
+    } catch (e) {
+      return [e instanceof Error ? e.message : String(e)];
+    }
+    if (!reflows) return authoredPageFaults(name);
+    const size = await viewport();
+    const found: string[] = [];
+    if (size.width !== limits.floor.width || size.height !== limits.floor.height)
+      found.push(
+        `laid ${size.width}x${size.height}, floor ${limits.floor.width}x${limits.floor.height}`
+      );
+    found.push(...(await reflowedFaults(buddy, size, name)));
     return found;
   }
 
@@ -231,14 +297,7 @@ describe("compact skin layout", function () {
       await skinShown(browser, href);
       const limits = await treeLimits(browser);
       if (!limits) throw new Error(`${pack.name}: no buddy-list tree`);
-      await sizeWindow(browser, limits.floor);
-      await skinLayoutShown(browser, "reflowed", `${pack.name} at its buddy-list floor`);
-      const size = await viewport();
-      if (size.width !== limits.floor.width || size.height !== limits.floor.height)
-        misfits.push(
-          `${pack.file}: laid ${size.width}x${size.height}, floor ${limits.floor.width}x${limits.floor.height}`
-        );
-      for (const f of await reflowedFaults(buddy, size, `${pack.file}-buddy-list`))
+      for (const f of await floorFaults(buddy, limits, `${pack.file}-buddy-list`, pack.name))
         misfits.push(`${pack.file}: ${f}`);
     }
     expect(misfits).toEqual([]);

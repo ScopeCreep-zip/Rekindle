@@ -159,3 +159,21 @@ export async function checkGeometry(b: Browser, rootSelector: string, opts: Geom
   record(`titlebar button under ${MIN_TARGET}x${MIN_TARGET}`, await inPage(b, rootSelector, titlebarTargetsSmall, MIN_TARGET), []);
   return found;
 }
+
+/**
+ * Whether the authored layout holds at the window's size: its tree inside
+ * the window, nothing overflowing sideways, no scroller wider than its
+ * client box (`checkGeometry`'s structure checks). Each finding is named;
+ * `[]` when it holds.
+ */
+export async function authoredHoldFaults(b: Browser, rootSelector: string): Promise<string[]> {
+  const found: string[] = [];
+  const fit = await treeFitIn(b, rootSelector);
+  if (!fit) found.push("lays no skin tree");
+  else if (!fit.inWindow) found.push(`tree outside the window ${JSON.stringify(fit.box)}`);
+  const over = await inPage(b, rootSelector, horizontalOverflow, null);
+  if (over.document > 0 || over.root > 0) found.push(`horizontal overflow ${JSON.stringify(over)}`);
+  for (const s of await inPage(b, rootSelector, scrollersWiderThanTheirBox, null))
+    found.push(`scroll container wider than its client box: ${s}`);
+  return found;
+}

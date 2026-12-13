@@ -81,6 +81,16 @@ export async function showBudgetPage(b: Browser): Promise<void> {
     );
   })) as string | null;
   if (!view) return;
+  // The page shows when its own view or button row does.
+  const page = `[data-skin-role="view:${view}"], [data-skin-role="buttonRow:${view}"]`;
+  const pageShown = () =>
+    b.execute(
+      (sel: string) => Array.from(document.querySelectorAll(sel)).some((e) => e.checkVisibility()),
+      page
+    );
+  // A window already on the page (Combat's buddy list, which has no tabs)
+  // has nothing to press.
+  if (await pageShown()) return;
   const tab = `[data-skin-role="tab:${view}"]`;
   let pressed = false;
   for (const t of await b.$$(tab)) {
@@ -93,18 +103,7 @@ export async function showBudgetPage(b: Browser): Promise<void> {
     }
   }
   if (!pressed) throw new Error(`the budget's page "${view}" has no tab shown`);
-  // The page shows when its own view or button row does.
-  const page = `[data-skin-role="view:${view}"], [data-skin-role="buttonRow:${view}"]`;
-  await waitUntil(
-    () =>
-      b.execute(
-        (sel: string) =>
-          Array.from(document.querySelectorAll(sel)).some((e) => e.checkVisibility()),
-        page
-      ),
-    10_000,
-    `the "${view}" page never showed after its tab was pressed`
-  );
+  await waitUntil(pageShown, 10_000, `the "${view}" page never showed after its tab was pressed`);
 }
 
 /**
