@@ -18,6 +18,15 @@ pub const GAP: i32 = 4;
 pub const SECTION_PAD: i32 = 4;
 /// The body's padding, each side (room for a focus ring).
 pub const BODY_PAD: i32 = 4;
+/// The scrollbar the reflowed body always reserves (`skin-reflow.css`
+/// `.skin-reflow-body { overflow-y: scroll }`, its width `scrollbar.css`'s
+/// `::-webkit-scrollbar { width: 8px }`, a test reads that line). Every row
+/// is budgeted in the width it leaves, and the window lays that width
+/// whether or not the body scrolls: with the bar only while scrolling, a
+/// floor that fit only without it was bistable, one overflow showed the
+/// bar, the bar wrapped an exactly full row, and the wrap kept the overflow
+/// (Total Chaos's buddy list at 304, Mac reflow-fit 2026-12-12).
+pub const SCROLLBAR: i32 = 8;
 /// The frame's border zone with grips (`--reflow-grip-zone`), else
 /// its 1 px border.
 pub const GRIP_ZONE: i32 = 8;

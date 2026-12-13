@@ -64,7 +64,8 @@ pub fn usable_height(
     width: u16,
 ) -> Option<u16> {
     let content_w = i32::from(crate::shape::content_minimum(window).0);
-    let room = 2 * (flow.inset() + size::BODY_PAD + size::SECTION_PAD);
+    // The aperture lies in the body's client width, its bar shown.
+    let room = i32::from(width) - flow.body_width(i32::from(width)) + 2 * size::SECTION_PAD;
     // Tight chat chrome wraps into a 352 px pane, including between the
     // community's fixed rails. The whole window still keeps its kind's
     // content minimum across.

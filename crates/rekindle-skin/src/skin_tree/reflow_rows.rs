@@ -252,14 +252,7 @@ impl Flow<'_> {
         }
         match r.show {
             ReflowShow::Group => {
-                // A child standing in a section of its own (a window
-                // control in the title bar) is drawn there, not here.
-                let kids: Vec<Item> = n
-                    .children
-                    .iter()
-                    .filter(|c| !self.stands(c))
-                    .filter_map(|c| self.item(c, avail, view))
-                    .collect();
+                let kids = self.kids(n, avail, view);
                 if kids.is_empty() {
                     return None;
                 }
@@ -286,9 +279,43 @@ impl Flow<'_> {
                     whole_row: false,
                 })
             }
-            ReflowShow::Mount => mount(self.window, n, avail, self.tight),
+            ReflowShow::Mount => self
+                .holding_strip(n, avail, view)
+                .or_else(|| mount(self.window, n, avail, self.tight)),
             _ => None,
         }
+    }
+
+    /// A drag strip holding drawn children (Classic's and Onyx's
+    /// `MainTitleBar` around the logo and the name) lays them inside it,
+    /// sized as a group is: its children's line capped at the row, wrapped
+    /// by [`rows`] (`skin-reflow.css`, "A drag strip that holds drawn
+    /// children"). A strip with none is the grip alone ([`mount`]).
+    fn holding_strip(&self, n: &ShellNode, avail: i32, view: ViewKey) -> Option<Item> {
+        if n.role != rekindle_types::dto::skin_tree::NodeRole::Drag {
+            return None;
+        }
+        let kids = self.kids(n, avail, view);
+        if kids.is_empty() {
+            return None;
+        }
+        let w = line_width(&kids).min(avail);
+        Some(Item {
+            w,
+            h: rows(&kids, w).0.max(size::TARGET),
+            min_w: kids.iter().map(|k| k.min_w).max().unwrap_or(0),
+            whole_row: false,
+        })
+    }
+
+    /// `n`'s children drawn in its box. A child standing in a section of
+    /// its own (a window control in the title bar) is drawn there, not here.
+    fn kids(&self, n: &ShellNode, avail: i32, view: ViewKey) -> Vec<Item> {
+        n.children
+            .iter()
+            .filter(|c| !self.stands(c))
+            .filter_map(|c| self.item(c, avail, view))
+            .collect()
     }
 
     fn stands(&self, n: &ShellNode) -> bool {
@@ -306,6 +333,14 @@ impl Flow<'_> {
                     .filter_map(|n| self.item(n, avail, view))
                     .collect()
             })
+    }
+
+    /// The body's content width at window width `width`: inside the
+    /// window's inset, the body's scrollbar shown ([`size::SCROLLBAR`]) and
+    /// its padding. Every row is budgeted in it.
+    #[must_use]
+    pub fn body_width(&self, width: i32) -> i32 {
+        width - 2 * self.inset() - size::SCROLLBAR - 2 * size::BODY_PAD
     }
 
     /// The window's inset on each side: its grip zone, else its border.
@@ -332,7 +367,7 @@ impl Flow<'_> {
 
     /// [`Self::budget`] for the page `view` shows.
     fn page(&self, width: i32, view: ViewKey) -> Budget {
-        let body_w = width - 2 * self.inset() - 2 * size::BODY_PAD;
+        let body_w = self.body_width(width);
         let mut sections = Vec::new();
         let mut wrapped = Vec::new();
         let mut cut = Vec::new();

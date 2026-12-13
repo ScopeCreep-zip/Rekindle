@@ -1,0 +1,64 @@
+/* A reflowed window's resize grips (ADR 0024, `components/skin-tree/ReflowLayout.tsx`):
+ * the pack's frame edges, fixed on the rectangular window's border zone
+ * (`skin-reflow.css` keeps that zone free). */
+@layer components {
+  /* The frame's resize edges, on the rectangular window. */
+  .skin-reflow-grip {
+    position: fixed;
+    z-index: 1;
+  }
+
+  .skin-reflow-grip > [data-skin-node] {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="top"] {
+    inset: 0 var(--reflow-grip-zone) auto;
+    block-size: var(--reflow-grip-edge);
+    cursor: ns-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottom"] {
+    inset: auto var(--reflow-grip-zone) 0;
+    block-size: var(--reflow-grip-edge);
+    cursor: ns-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="left"] {
+    inset: var(--reflow-grip-zone) auto var(--reflow-grip-zone) 0;
+    inline-size: var(--reflow-grip-edge);
+    cursor: ew-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="right"] {
+    inset: var(--reflow-grip-zone) 0 var(--reflow-grip-zone) auto;
+    inline-size: var(--reflow-grip-edge);
+    cursor: ew-resize;
+  }
+
+  .skin-reflow-grip:is([data-reflow-edge="topLeft"], [data-reflow-edge="topRight"], [data-reflow-edge="bottomLeft"], [data-reflow-edge="bottomRight"]) {
+    inline-size: var(--reflow-grip-zone);
+    block-size: var(--reflow-grip-zone);
+  }
+
+  .skin-reflow-grip[data-reflow-edge="topLeft"] {
+    inset: 0 auto auto 0;
+    cursor: nwse-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="topRight"] {
+    inset: 0 0 auto auto;
+    cursor: nesw-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottomLeft"] {
+    inset: auto auto 0 0;
+    cursor: nesw-resize;
+  }
+
+  .skin-reflow-grip[data-reflow-edge="bottomRight"] {
+    inset: auto 0 0 auto;
+    cursor: nwse-resize;
+  }
+}
