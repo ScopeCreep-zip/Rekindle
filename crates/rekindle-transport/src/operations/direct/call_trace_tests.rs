@@ -35,7 +35,7 @@ fn control_receive_traces_have_only_categories() {
             DmTypeId::GroupCallParticipantJoined,
             DmTypeId::GroupCallParticipantLeft,
         ] {
-            received(operation, &peer, false);
+            received(operation, false);
         }
     });
     let lines = String::from_utf8(output.lock().clone()).unwrap();

@@ -40,11 +40,11 @@ pub(crate) async fn unblocked(host: &dyn FriendHost, sender_hex: &str) -> Result
             .await
             .map_err(|Unreadable| Barred::Unreadable),
         Ok(true) => {
-            tracing::debug!(from = %sender_hex, "dropping frame from a blocked user");
+            tracing::debug!("dropping frame from a blocked user");
             Err(Barred::Blocked)
         }
-        Err(e) => {
-            tracing::warn!(from = %sender_hex, error = %e, "block list unreadable; dropping frame");
+        Err(_) => {
+            tracing::warn!("block list unreadable; dropping frame");
             Err(Barred::Unreadable)
         }
     }
@@ -68,7 +68,7 @@ pub(crate) async fn friend_admitted(
     kind: DmTypeId,
 ) -> bool {
     match unblocked(host, sender_hex).await {
-        Ok(status) => kind_admitted(sender_hex, kind, status),
+        Ok(status) => kind_admitted(kind, status),
         Err(_) => false,
     }
 }
@@ -99,18 +99,24 @@ pub(crate) async fn frame_admitted(
     {
         return true;
     }
-    kind_admitted(sender_hex, kind, status)
+    kind_admitted(kind, status)
 }
 
 /// [`sender_admitted`], logged when it refuses.
-pub(crate) fn kind_admitted(sender_hex: &str, kind: DmTypeId, status: Status) -> bool {
+fn kind_admitted(kind: DmTypeId, status: Status) -> bool {
     let admitted = sender_admitted(kind, status);
     if !admitted && not_yet(status) {
-        tracing::info!(from = %sender_hex, ?status, ?kind,
-            "not admitted yet: our request to the sender is outstanding — retry later");
+        tracing::info!(
+            ?status,
+            ?kind,
+            "not admitted yet: our request to the sender is outstanding — retry later"
+        );
     } else if !admitted {
-        tracing::info!(from = %sender_hex, ?status, ?kind,
-            "dropping frame: sender not admitted for this kind");
+        tracing::info!(
+            ?status,
+            ?kind,
+            "dropping frame: sender not admitted for this kind"
+        );
     }
     admitted
 }
@@ -134,14 +140,22 @@ pub(crate) async fn init_admitted(
         || (crate::operations::group_dm::opens_member_session(kind)
             && crate::operations::group_dm::admitted(host, sender_hex, kind, true).await);
     if !admitted && not_yet(status) {
-        tracing::info!(from = %sender_hex, ?status, ?kind,
-            "PreKeyInit not admitted yet: our request to the sender is outstanding — retry later");
+        tracing::info!(
+            ?status,
+            ?kind,
+            "PreKeyInit not admitted yet: our request to the sender is outstanding — retry later"
+        );
     } else if !admitted && invited_member(host, sender_hex, kind).await {
-        tracing::info!(from = %sender_hex, ?kind,
-            "PreKeyInit not admitted yet: we have not answered the group's invite — retry later");
+        tracing::info!(
+            ?kind,
+            "PreKeyInit not admitted yet: we have not answered the group's invite — retry later"
+        );
     } else if !admitted {
-        tracing::info!(from = %sender_hex, ?status, ?kind,
-            "dropping PreKeyInit: sender may not open a session with this kind");
+        tracing::info!(
+            ?status,
+            ?kind,
+            "dropping PreKeyInit: sender may not open a session with this kind"
+        );
     }
     admitted
 }
@@ -194,16 +208,16 @@ pub(crate) async fn friendship_authoritative(
     host: &dyn FriendHost,
     sender: &str,
 ) -> Result<Status, Unreadable> {
-    let unreadable = |e: &dyn std::fmt::Display| {
-        tracing::warn!(error = %e, from = %sender, "friend status unreadable; failing closed");
+    let unreadable = || {
+        tracing::warn!("friend status unreadable; failing closed");
         Unreadable
     };
-    let store = host.friend_store().map_err(|e| unreadable(&e))?;
-    let owner = state::owner(host).map_err(|e| unreadable(&e))?;
+    let store = host.friend_store().map_err(|_| unreadable())?;
+    let owner = state::owner(host).map_err(|_| unreadable())?;
     store
         .status_of(&owner, sender)
         .await
-        .map_err(|e| unreadable(&e))
+        .map_err(|_| unreadable())
 }
 
 /// Whether a sender with friendship `status` may deliver a `kind`.

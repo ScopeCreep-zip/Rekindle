@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rekindle_codec::capnp_codec::direct::{DmFrame, DmTypeId, FrameBody};
 use tokio::sync::{Mutex, Semaphore};
 
-use super::{frame, Called, Opened};
+use super::{admission, frame, Called, Opened};
 use crate::operations::{dm, friend::FriendHost};
 
 /// Whether the Host applied a call signal.
@@ -71,7 +71,7 @@ pub(super) fn submit(host: &dyn FriendHost, bytes: &[u8], kind: DmTypeId) {
             let host = owned.as_ref();
             let _ordered = host.stores().ring_ingress.order.lock().await;
             let sender = hex::encode(frame.sender);
-            if !admitted(host, &sender).await {
+            if !admission::friend_admitted(host, &sender, kind).await {
                 return;
             }
             if let Ok(opened) =

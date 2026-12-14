@@ -35,6 +35,13 @@ pub fn clear_cancel_rejection(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("DROP TRIGGER reject_second_cancel")
 }
 
+/// Make the block list unreadable on this test connection.
+/// # Errors
+/// The fault could not be installed.
+pub fn make_block_list_unreadable(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("CREATE TEMP TABLE blocked_users (broken INTEGER)")
+}
+
 /// Count stored suppressed legs for this call, including expired rows.
 /// # Errors
 /// The count could not be read.

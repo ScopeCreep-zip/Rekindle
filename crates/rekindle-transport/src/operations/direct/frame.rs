@@ -151,14 +151,9 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
     if DmFrame::declared_ring_kind(bytes).is_some() {
         return Err(Dropped::Refused);
     }
-    let frame = match DmFrame::decode(bytes) {
-        Ok(frame) => frame,
-        Err(e) => {
-            // Before admission, so the only trace of a frame lost here
-            // (live A/B finding 28).
-            tracing::warn!(len = bytes.len(), error = %e, "dropping a 1:1 frame that does not parse");
-            return Err(Dropped::Refused);
-        }
+    let Ok(frame) = DmFrame::decode(bytes) else {
+        tracing::warn!("dropping a 1:1 frame that does not parse");
+        return Err(Dropped::Refused);
     };
     let sender_hex = hex::encode(frame.sender);
     let kind = match &frame.body {
@@ -172,7 +167,7 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
         FrameBody::PreKeyInit(body) => !known_init(host, &sender_hex, body.base_key).await?,
         FrameBody::Ratchet(_) | FrameBody::Sealed(_) => false,
     };
-    super::call_trace::received(kind, &sender_hex, init);
+    super::call_trace::received(kind, init);
     let status = admission::unblocked(host, &sender_hex)
         .await
         .map_err(|barred| match barred {

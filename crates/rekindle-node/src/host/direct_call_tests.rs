@@ -254,3 +254,82 @@ async fn the_frame_received_line_holds_no_raw_sender_key() {
         assert!(!line.contains(&cut), "raw key hex {cut} in {line}");
     }
 }
+
+#[tokio::test]
+async fn rejected_ring_and_group_control_admission_traces_are_categorical() {
+    use rekindle_codec::capnp_codec::direct::{
+        DmFrame, DmTypeId, FrameBody, RatchetBody, RatchetHeader,
+    };
+    use rekindle_transport::operations::dm;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (host, owner) = super::direct_tests::ann(&dir).await;
+    let sender = [0xad; 32];
+    let id = hex::encode(sender);
+    for (branch, diagnostic) in [
+        ("unadmitted", "sender not admitted"),
+        ("blocked", "blocked user"),
+        ("unreadable", "block list unreadable"),
+    ] {
+        let db = host.ctx.db.current().unwrap();
+        match branch {
+            "blocked" => {
+                let (owner, peer) = (hex::encode(owner), id.clone());
+                db.call(move |conn| {
+                    rekindle_db::repo::blocked::insert(conn, &owner, &peer, "Peer", 1)
+                })
+                .await
+                .unwrap();
+            }
+            "unreadable" => db
+                .call(|conn| {
+                    rekindle_db::test_support::group_ring::make_block_list_unreadable(conn)
+                })
+                .await
+                .unwrap(),
+            _ => {}
+        }
+        for kind in [
+            DmTypeId::RingOffer,
+            DmTypeId::GroupCallAccept,
+            DmTypeId::GroupCallParticipantLeft,
+        ] {
+            let frame = DmFrame {
+                type_id: kind,
+                sender,
+                body: FrameBody::Ratchet(RatchetBody {
+                    header: RatchetHeader {
+                        dh: [7; 32],
+                        pn: 0,
+                        n: 0,
+                    },
+                    ciphertext: vec![8; 32],
+                }),
+            };
+            let captured = Captured::default();
+            let _armed = capture(&captured);
+            let data = dm::wire(&frame).unwrap();
+            drop(host.receive_direct_call(&data, None).await);
+            let lines = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                loop {
+                    let lines = String::from_utf8(captured.0.lock().clone()).unwrap();
+                    if lines.contains(diagnostic) {
+                        break lines;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(
+                lines.lines().all(|line| {
+                    !line.contains("from=")
+                        && !line.contains("error=")
+                        && !line.contains("call_id=")
+                        && !line.contains(id.get(..8).expect("the call id is hex"))
+                }),
+                "{branch} {kind:?}: {lines}"
+            );
+        }
+    }
+}
