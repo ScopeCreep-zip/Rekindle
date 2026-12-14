@@ -24,6 +24,7 @@ import {
   gone,
   NET_WAIT_MS,
   press,
+  resolveIntent,
   shown,
   switchTo,
   waitUntil,
@@ -31,10 +32,12 @@ import {
 import { BUDDY, openSettings } from "../../../walk/nav.ts";
 import {
   acceptRequest,
+  createGroup,
   createIdentity,
   friendCode,
   friendRow,
   newUser,
+  openGroup,
   pendingRequest,
   requestFriend,
   type User,
@@ -42,6 +45,17 @@ import {
 import { applySkin, skinShown } from "../../journeys_skins.ts";
 import { painted } from "../../painted.ts";
 import { shot } from "../../shots.ts";
+
+async function endCall(browser: Browser, callId: string): Promise<void> {
+  await browser.execute(async (id: string) => {
+    const { invoke } = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__;
+    await invoke("end_group_call", { callId: id, reason: null });
+  }, callId);
+}
 
 const app = (name: "alice" | "bob" | "carol"): Browser =>
   multiRemoteBrowser.getInstance(name) as unknown as Browser;
@@ -162,7 +176,7 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     await switchTo(a, BUDDY);
     await skinShown(a, alloy);
     await switchTo(b, BUDDY);
-    await startCall(b, [aliceKey, carolKey]);
+    const second = await startCall(b, [aliceKey, carolKey]);
     const inAlloy = await bannerSeen(a, "Alloy");
     const bannerText = inAlloy.text;
     console.log(`[group-call] Alice's banner: ${bannerText}`);
@@ -237,11 +251,7 @@ describe("a group call names its members as the Host serves them (VN2)", functio
       `[group-call] ${samples} grid samples; off samples (a tile name empty or not served): ${JSON.stringify(offSamples)}`
     );
     const callText = (await a.execute(() =>
-      Array.from(
-        document.querySelectorAll(
-          ".group-call-incoming-banner, .group-call-panel"
-        )
-      )
+      Array.from(document.querySelectorAll(".group-call-incoming-banner, .group-call-panel"))
         .map((el) => el.textContent ?? "")
         .join(" ")
     )) as string;
@@ -341,5 +351,91 @@ describe("a group call names its members as the Host serves them (VN2)", functio
       bannerPaintedAlloy: true,
       slivers: [],
     });
+    await endCall(a, second);
+    await endCall(b, second);
+  });
+
+  it("a held group rings each invitee once and confirms both caller legs", async () => {
+    const a = app("alice");
+    const b = app("bob");
+    const c = app("carol");
+    const group = `Verified ring ${Date.now()}`;
+    await createGroup(b, bob, group, [alice.displayName, carol.displayName]);
+    for (const [browser, user] of [
+      [a, alice],
+      [c, carol],
+    ] as const) {
+      await switchTo(browser, BUDDY);
+      await press(
+        browser,
+        await shown(browser, `[aria-label="Accept invite to ${group}"]`, NET_WAIT_MS)
+      );
+      await resolveIntent(browser, { passphrase: user.passphrase, appearMs: NET_WAIT_MS });
+      await gone(browser, ".group-call-incoming-banner", NET_WAIT_MS);
+      await browser.execute(() => {
+        const counts = new Map<string, number>();
+        const seen = new WeakSet<Element>();
+        (window as unknown as { ringPresentations: Map<string, number> }).ringPresentations =
+          counts;
+        new MutationObserver(() => {
+          for (const banner of document.querySelectorAll(
+            ".group-call-incoming-banner[data-call-id]"
+          )) {
+            if (seen.has(banner)) continue;
+            seen.add(banner);
+            const id = (banner as HTMLElement).dataset.callId ?? "";
+            counts.set(id, (counts.get(id) ?? 0) + 1);
+          }
+        }).observe(document.body, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ["data-call-id"],
+        });
+      });
+    }
+    await openGroup(b, group);
+    const call = await shown(b, '[data-skin-node="ChatButtonCall"], .group-chat-call', NET_WAIT_MS);
+    await press(b, call);
+    await press(b, await byText(b, ".modal-footer button.form-btn-primary", "Call", NET_WAIT_MS));
+    await Promise.all([
+      shown(a, ".group-call-incoming-banner", NET_WAIT_MS),
+      shown(c, ".group-call-incoming-banner", NET_WAIT_MS),
+      waitUntil(
+        async () => (await b.$$('.group-ring-legs [data-ring-state="confirmed"]')).length === 2,
+        NET_WAIT_MS,
+        "both caller legs confirm"
+      ),
+    ]);
+    const id = await (await b.$(".group-ring-legs")).getAttribute("data-call-id");
+    expect(id).toMatch(/^[a-f0-9]{32}$/);
+    if (id === null) throw new Error("the group ring status has no call");
+    for (const browser of [a, c]) {
+      const incoming = await browser.$(".group-call-incoming-banner");
+      expect(await incoming.getAttribute("data-call-id")).toEqual(id);
+    }
+    await shot("verified-ring-confirmed-and-incoming");
+    const groupWindow = await b.getWindowHandle();
+    await switchTo(b, `call-${id.slice(0, 12)}`, NET_WAIT_MS);
+    await waitUntil(
+      async () => (await b.$$('.group-ring-legs [data-ring-state="confirmed"]')).length === 2,
+      NET_WAIT_MS,
+      "both legs confirm in the call window"
+    );
+    expect(await (await b.$(".group-ring-legs")).getAttribute("data-call-id")).toEqual(id);
+    await shot("verified-ring-call-window", ["bob"]);
+    await b.switchToWindow(groupWindow);
+    await endCall(b, id);
+    for (const browser of [a, c]) {
+      await gone(browser, ".group-call-incoming-banner", NET_WAIT_MS);
+      const presentations = await browser.execute(
+        (callId: string) =>
+          (window as unknown as { ringPresentations: Map<string, number> }).ringPresentations.get(
+            callId
+          ),
+        id
+      );
+      expect(presentations).toEqual(1);
+    }
   });
 });
