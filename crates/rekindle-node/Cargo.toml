@@ -101,7 +101,7 @@ snow = { version = "=0.10.3", default-features = false }
 
 # Crypto utilities
 blake3 = "1.8.7"
-rand = "0.8"
+rand = "0.10"
 zeroize = { version = "1.9.0", features = [ "derive" ] }
 
 # Identifiers
