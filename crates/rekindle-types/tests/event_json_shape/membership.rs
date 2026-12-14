@@ -52,6 +52,46 @@ pub fn variant_name(e: &MembershipEvent) -> &'static str {
     }
 }
 
+/// A withdrawn community as the Host held it: one channel, one member.
+fn withdrawn_community() -> rekindle_types::dto::community::WithdrawnCommunity {
+    serde_json::from_value(serde_json::json!({
+        "view": {
+            "id": community(),
+            "name": "Lan Night",
+            "description": null,
+            "channels": [{
+                "id": "c0".repeat(16),
+                "name": "general",
+                "channelType": "text",
+                "notificationLevel": "all"
+            }],
+            "categories": [],
+            "myRole": null,
+            "myRoleIds": [],
+            "myPermissions": "0",
+            "myChannelPermissions": {},
+            "weAreCreator": false,
+            "denied": {},
+            "roles": [],
+            "myPseudonymKey": pk('a'),
+            "mekGeneration": 1,
+            "memberRegistryKey": null,
+            "anchor": null,
+            "onboardingComplete": true,
+            "myDisplayName": "Ari",
+            "deviceReEnrol": {
+                "label": "Re-enrol",
+                "statusText": "This device is enrolled.",
+                "disabledReason": null,
+                "postingDisabledReason": null,
+                "notice": null
+            }
+        },
+        "members": []
+    }))
+    .expect("a withdrawn community sample")
+}
+
 fn ev(name: &str, e: MembershipEvent) -> Sample {
     (
         format!("membership.{name}"),
@@ -155,11 +195,13 @@ fn moderation() -> Vec<Sample> {
             "joinWithdrawn",
             MembershipEvent::JoinWithdrawn {
                 community: community(),
+                name: "Lan Night".into(),
                 reason: rekindle_types::join_refusal::JoinRefusal::InviteUsedUp,
                 reason_text: rekindle_types::join_refusal::JoinRefusal::InviteUsedUp
                     .withdrawn_text(),
                 op: "11".repeat(32),
                 posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
+                held: Some(Box::new(withdrawn_community())),
             },
         ),
         ev(

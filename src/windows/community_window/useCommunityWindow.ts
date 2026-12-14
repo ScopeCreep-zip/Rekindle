@@ -35,6 +35,7 @@ import type { ShellOp } from "../../ipc/commands/dto_skin_run";
 import type { Message } from "../../stores/chat.store";
 import type { Thread } from "../../stores/community.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { showRequestedWithdrawal } from "../../stores/community_withdrawal";
 import { hydrateState } from "../../stores/hydrate";
 import { setSkinSignals } from "../../stores/skin-signals.store";
 import { addToast } from "../../stores/toast.store";
@@ -311,6 +312,16 @@ export function useCommunityWindow() {
   }
 
   const unlisteners: Promise<UnlistenFn>[] = [];
+
+  // The community this window was opened for, withdrawn by the Host
+  // (defect 160): shown whenever the withdrawal reaches this window, live
+  // or in its standing snapshot, though its row may never have been read.
+  const requested = getCommunityFromUrl();
+  createEffect(() => {
+    if (requested && showRequestedWithdrawal(requested) && selectedCommunityId() !== requested) {
+      handleSelectCommunity(requested);
+    }
+  });
 
   onMount(async () => {
     await hydrateState();

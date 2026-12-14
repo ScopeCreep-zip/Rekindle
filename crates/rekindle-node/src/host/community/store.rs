@@ -42,6 +42,7 @@ pub type CommunityMap = Arc<RwLock<HashMap<String, CommunityState>>>;
 mod cards;
 mod locks;
 mod removal;
+mod withdrawn;
 
 #[must_use]
 pub fn new_map() -> CommunityMap {
@@ -97,6 +98,11 @@ pub struct CommunityStore {
     barriers: Arc<rekindle_governance_runtime::unlock_barrier::UnlockBarriers>,
     pub(crate) member_routes_changed: Arc<tokio::sync::Notify>,
     pub(crate) member_history_changed: Arc<tokio::sync::Notify>,
+    /// A refused join's community as held just before its withdrawal
+    /// (defect 160), until the withdrawal's event carries it (`withdrawn.rs`).
+    withdrawn: Arc<
+        parking_lot::Mutex<BTreeMap<String, rekindle_types::dto::community::WithdrawnCommunity>>,
+    >,
 }
 
 impl CommunityStore {
@@ -122,6 +128,7 @@ impl CommunityStore {
             barriers: Arc::default(),
             member_routes_changed: Arc::default(),
             member_history_changed: Arc::default(),
+            withdrawn: Arc::default(),
         }
     }
 

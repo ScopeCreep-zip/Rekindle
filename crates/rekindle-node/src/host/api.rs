@@ -75,6 +75,20 @@ impl super::Host {
         self.ctx.journal.clear_state(key);
     }
 
+    /// The window showing `community` closed: the withdrawal of its join,
+    /// if the session holds one, is not handed to any later window
+    /// ([`super::join_withdrawal`]).
+    pub fn join_withdrawal_dismissed(&self, community: &str) {
+        super::join_withdrawal::dismiss(&self.ctx, community);
+    }
+
+    /// The communities whose withdrawn join the session still holds (a
+    /// community window shows it in place until it closes).
+    #[must_use]
+    pub fn withdrawn_communities(&self) -> Vec<String> {
+        super::join_withdrawal::held(&self.ctx)
+    }
+
     /// The session's standing events with their cursors: the snapshot a GUI
     /// window that just opened is handed before its live events.
     #[must_use]

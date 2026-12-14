@@ -9,6 +9,7 @@ import {
   setCommunityMembers,
   setCommunityState,
 } from "../../stores/community.store";
+import { applyWithdrawal } from "../../stores/community_withdrawal";
 import {
   applyJoinProgress,
   type JoinStageStatus,
@@ -38,10 +39,13 @@ export function reduceMembership(event: CommunityEvent): boolean {
 /// the `{ type, data }` cases they replaced; only the shape changed.
 /// `notices`: this window says membership notices (a toast for our own
 /// kick, ban or withdrawn join). Only the buddy list does (lead ruling,
-/// plan JW): every window takes the state, one says it.
+/// plan JW): every window takes the state, one says it. `standing`: the
+/// event restates what the Host holds (a window's standing snapshot), so
+/// its state applies and its notice, already said live, is not repeated.
 export function reduceSubscriptionMembership(
   event: CommunitySubscriptionEvent,
-  notices = false
+  notices = false,
+  standing = false
 ): void {
   if ("system" in event) {
     return;
@@ -59,7 +63,7 @@ export function reduceSubscriptionMembership(
     withCommunity(community, () => applyMembershipRow(m, notices));
     return;
   }
-  applyMembershipNotice(m, notices);
+  applyMembershipNotice(m, notices, standing);
 }
 
 type MembershipEvent = Extract<CommunitySubscriptionEvent, { membership: unknown }>["membership"];
@@ -215,7 +219,7 @@ function applyMembershipRow(m: MembershipEvent, notices: boolean): void {
 }
 
 /** Membership events that can be applied without reading a community row. */
-function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
+function applyMembershipNotice(m: MembershipEvent, notices: boolean, standing: boolean): void {
   if ("forgotten" in m) {
     // The Host forgot the community (LF1): drop its row and selection.
     // A voluntary leave also tells the dedicated window what to show.
@@ -233,23 +237,24 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean): void {
   }
   // A join the inviter refused after it returned (plan JW, lead ruling):
   // the buddy list drops the community, ends the stepper and says the
-  // Host's words verbatim; a community window holding it keeps it and
-  // shows the withdrawal in place (its banner, a closed composer), so the
-  // user sees why rather than a window going blank.
+  // Host's words verbatim, once, for the live event; a community window
+  // keeps the community and shows the withdrawal in place (its banner, a
+  // closed composer), so the user sees why rather than a window going
+  // blank. The Host holds the withdrawal (defect 160): a window that
+  // subscribes later is handed it as standing, and shows it the same way.
   if ("joinWithdrawn" in m) {
-    const { community, reasonText, op, postingDisabledReason } = m.joinWithdrawn;
-    resetJoinProgress();
+    const { community, name, reasonText, op, postingDisabledReason, held } = m.joinWithdrawn;
+    if (!standing) resetJoinProgress();
     if (notices) {
       dropCommunity(community);
-      addToast(reasonText, "error");
-    } else if (communityState.communities[community]) {
-      // The open window retains the row. Its key wait ends with the Host's
-      // withdrawal event.
-      setCommunityState("communities", community, {
-        withdrawn: { reasonText, op, postingDisabledReason },
-        catchUp: null,
-        deviceReEnrol: null,
-        keyStatus: null,
+      if (!standing) addToast(reasonText, "error");
+    } else {
+      applyWithdrawal(community, {
+        name,
+        reasonText,
+        op,
+        postingDisabledReason,
+        ...(held ? { held } : {}),
       });
     }
     return;

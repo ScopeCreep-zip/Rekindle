@@ -202,6 +202,9 @@ impl HostGovernance {
                 name: outcome.invite.community_name.clone(),
             },
         );
+        // A withdrawal of an earlier join of this community is over: no
+        // window opened from now on shows it on the new membership.
+        crate::host::join_withdrawal::dismiss(&self.ctx, &id);
         // Our own join, published once whichever path it took: the
         // activity feed folds it (lead decision (51)).
         self.ctx

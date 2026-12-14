@@ -9,6 +9,7 @@ const members = new URL("../../src/handlers/community/dispatcher_members.ts", im
 const governance = new URL("./dispatcher_governance.ts", members);
 const communityStore = new URL("../../stores/community.store.ts", members);
 const deviceStore = new URL("../../stores/device_reenrol.store.ts", members);
+const withdrawalStore = new URL("../../stores/community_withdrawal.ts", members);
 
 // Load the reducers and Solid stores directly. Stub unrelated window effects
 // so no Tauri webview is required.
@@ -53,7 +54,8 @@ const resolver = registerHooks({
     if (
       (context.parentURL === members.href ||
         context.parentURL === governance.href ||
-        context.parentURL === deviceStore.href) &&
+        context.parentURL === deviceStore.href ||
+        context.parentURL === withdrawalStore.href) &&
       specifier.startsWith(".")
     ) {
       return next(new URL(`${specifier}.ts`, context.parentURL).href, context);
@@ -197,6 +199,7 @@ test("the Host withdrawal ends the open window's key wait even if another key st
     membership: {
       joinWithdrawn: {
         community,
+        name: "Lan Night",
         reason: "INVITE_USED_UP",
         reasonText,
         op,

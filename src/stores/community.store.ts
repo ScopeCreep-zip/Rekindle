@@ -4,6 +4,7 @@ import type {
   OpPublicationState,
   OpQuarantineReason,
 } from "../ipc/channels/community_governance_events";
+import type { HeldCommunity } from "../ipc/channels/community_subscription_events";
 import type {
   GameInfo,
   InviteDto,
@@ -345,6 +346,11 @@ interface CommunityState {
   communities: Record<string, Community>;
   /** Terminal Host reasons for communities that this window saw us leave. */
   leftPostingReasons: Partial<Record<string, string>>;
+  /** Joins the inviter refused after they returned, as the Host holds them
+   *  (`JoinWithdrawn`, live or in the standing snapshot; defect 160): kept
+   *  apart from the rows, so a window that never read the community's row
+   *  still shows the community it was opened for, withdrawn. */
+  withdrawals: Partial<Record<string, Withdrawal>>;
   activeCommunity: string | null;
   activeChannel: string | null;
   channelMessages: Record<string, Message[]>;
@@ -365,6 +371,17 @@ interface CommunityState {
   snapshotMismatch: Record<string, true>;
 }
 
+/** A withdrawn join, in the Host's words: the community's name as the Host
+ *  held it, and the row's `withdrawn` fields. */
+export interface Withdrawal {
+  name: string;
+  reasonText: string;
+  op: string;
+  postingDisabledReason: string;
+  /** The community as the Host held it at the withdrawal, when it held one. */
+  held?: HeldCommunity;
+}
+
 /** One quarantined governance op, as the backend announced it. */
 interface QuarantinedOp {
   author: string;
@@ -375,6 +392,7 @@ interface QuarantinedOp {
 const [communityState, setCommunityState] = createStore<CommunityState>({
   communities: {},
   leftPostingReasons: {},
+  withdrawals: {},
   activeCommunity: null,
   activeChannel: null,
   channelMessages: {},

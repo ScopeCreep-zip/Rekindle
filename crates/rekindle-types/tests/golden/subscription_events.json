@@ -1459,6 +1459,55 @@
     "membership": {
       "joinWithdrawn": {
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "held": {
+          "members": [],
+          "view": {
+            "anchor": null,
+            "categories": [],
+            "channels": [
+              {
+                "channelType": "text",
+                "denied": {},
+                "id": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+                "locked": false,
+                "lockedReason": "",
+                "name": "general",
+                "notificationLevel": "all"
+              }
+            ],
+            "denied": {},
+            "description": null,
+            "deviceReEnrol": {
+              "disabledReason": null,
+              "label": "Re-enrol",
+              "notice": null,
+              "postingDisabledReason": null,
+              "statusText": "This device is enrolled."
+            },
+            "deviceStatus": "enrolled",
+            "id": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+            "keyStatus": {
+              "have": null,
+              "need": null,
+              "postingDisabledReason": null,
+              "sinceMs": null,
+              "state": "current"
+            },
+            "mekGeneration": 1,
+            "memberRegistryKey": null,
+            "myChannelPermissions": {},
+            "myDisplayName": "Ari",
+            "myPermissions": "0",
+            "myPseudonymKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "myRole": null,
+            "myRoleIds": [],
+            "name": "Lan Night",
+            "onboardingComplete": true,
+            "roles": [],
+            "weAreCreator": false
+          }
+        },
+        "name": "Lan Night",
         "op": "1111111111111111111111111111111111111111111111111111111111111111",
         "postingDisabledReason": "Posting is disabled because the join was refused.",
         "reason": "INVITE_USED_UP",

@@ -91,10 +91,12 @@ async fn our_withdrawn_join_drops_the_community_from_the_dashboard() {
     let action = app.subscription_event_to_action(SubscriptionEvent::Membership(
         MembershipEvent::JoinWithdrawn {
             community: "a".into(),
+            name: "a".into(),
             reason: JoinRefusal::InviteUsedUp,
             reason_text: JoinRefusal::InviteUsedUp.withdrawn_text(),
             op: "11".repeat(32),
             posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
+            held: None,
         },
     ));
     assert!(matches!(action, Some(Action::Render)));
@@ -426,5 +428,56 @@ async fn a_permission_change_rereads_the_dashboard_live() {
     assert!(
         matches!(&reread, Action::CommandFailed { context, .. } if context == "status"),
         "the re-read starts with the status snapshot, got {reread:?}"
+    );
+}
+
+/// A resume restates the held withdrawal (`SessionJournal::connect`): its
+/// community is dropped again but its notice, already said, is not
+/// repeated; the live event says it once (defect 160).
+#[tokio::test]
+async fn a_restated_withdrawal_drops_the_community_without_a_second_notice() {
+    use rekindle_types::join_refusal::JoinRefusal;
+    use rekindle_types::subscription_events::{Cursor, MembershipEvent, Sequenced, StreamFrame};
+    let (_dir, mut app) = app_on_test_bus().await;
+    app.cached_communities.push(crate::app::CachedCommunity {
+        anchor: "a".into(),
+        name: "a".into(),
+        our_pseudonym: "p".into(),
+    });
+    let withdrawn = |seq| {
+        StreamFrame::Event(Box::new(Sequenced {
+            cursor: Cursor { epoch: 9, seq },
+            event: SubscriptionEvent::Membership(MembershipEvent::JoinWithdrawn {
+                community: "a".into(),
+                name: "a".into(),
+                reason: JoinRefusal::InviteUsedUp,
+                reason_text: JoinRefusal::InviteUsedUp.withdrawn_text(),
+                op: "11".repeat(32),
+                posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
+                held: None,
+            }),
+        }))
+    };
+    app.cursor = Some(Cursor { epoch: 9, seq: 5 });
+    app.handle_frame(withdrawn(3)).await;
+    assert!(
+        app.cached_communities.is_empty(),
+        "the community is dropped"
+    );
+    assert!(
+        app.notifications.is_empty(),
+        "no second notice for a restated withdrawal"
+    );
+    app.cached_communities.push(crate::app::CachedCommunity {
+        anchor: "a".into(),
+        name: "a".into(),
+        our_pseudonym: "p".into(),
+    });
+    app.handle_frame(withdrawn(6)).await;
+    assert_eq!(app.cached_communities.len(), 0);
+    assert_eq!(
+        app.notifications.visible().len(),
+        1,
+        "the live withdrawal is said once"
     );
 }

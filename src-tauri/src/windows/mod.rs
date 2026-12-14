@@ -8,6 +8,7 @@
 
 mod first_show;
 pub mod floor;
+pub mod join_withdrawal;
 mod navigation;
 pub mod popup;
 pub mod popup_place;

@@ -82,9 +82,17 @@ pub enum MembershipEvent {
     /// Triggered by: the Host's `withdraw_refused_join`, once, when the
     /// withdrawal drops the community's store entry (`create_leave.rs`
     /// `drop_community_entry`), in place of `Forgotten`; never for a
-    /// refusal of a join a later re-join superseded.
+    /// refusal of a join a later re-join superseded. Kept as session state
+    /// (the journal's keyed standing events, `host::join_withdrawal`) until
+    /// the community's window closes, we join it again, or the identity
+    /// locks: a window that opens or subscribes after the withdrawal is
+    /// handed it in its standing snapshot.
     JoinWithdrawn {
         community: String,
+        /// The community's name as the Host held it when it forgot the
+        /// community: a window that never read the community's row still
+        /// lists it, in place, beside the withdrawal.
+        name: String,
         /// The inviter's typed refusal.
         reason: crate::join_refusal::JoinRefusal,
         /// What the user is told, in the Host's words
@@ -94,6 +102,13 @@ pub enum MembershipEvent {
         op: String,
         /// Short reason for the closed composer in the retained window.
         posting_disabled_reason: String,
+        /// The community as this user held it when the Host forgot it (its
+        /// window's view and member list, read before the refusal was
+        /// applied; nothing fetched after): a window that never read the
+        /// community's row lays it out from this as it was. Absent when the
+        /// Host held no view of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        held: Option<Box<crate::dto::community::WithdrawnCommunity>>,
     },
     /// The name on a member's verified card (`M`/0, signed by the
     /// pseudonym, its owner pinned to the member's `MemberJoined`), on the

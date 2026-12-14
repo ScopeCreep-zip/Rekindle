@@ -202,6 +202,11 @@ pub(crate) async fn handle_members(
     if !state.can_query() {
         return state_error(state, "query");
     }
+    // A withdrawn community's members are the ones held at its withdrawal
+    // (defect 160), while the session holds it.
+    if let Some(held) = crate::host::join_withdrawal::held_view(ctx, anchor) {
+        return IpcResponse::ok(&held.members);
+    }
     let membership = match ctx.resolve_community(anchor) {
         Ok(m) => m,
         Err(e) => return e,

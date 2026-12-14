@@ -48,6 +48,8 @@ mod governance_seed;
 mod held_threads;
 #[path = "invite_bounds_tests.rs"]
 mod invite_bounds;
+#[path = "join_withdrawal_tests.rs"]
+mod join_withdrawal_tests;
 #[path = "login_stage_tests.rs"]
 mod login_stage;
 #[path = "mek_transfer_tests.rs"]

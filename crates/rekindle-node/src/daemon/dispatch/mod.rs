@@ -25,7 +25,7 @@ mod audit;
 mod automod;
 pub(crate) mod channel;
 mod channel_admin;
-mod channel_message;
+pub(crate) mod channel_message;
 mod channel_message_ops;
 pub(crate) mod community;
 mod community_profile;
@@ -376,6 +376,18 @@ impl DaemonContext {
     /// the identity locks.
     pub fn publish_standing(&self, event: rekindle_types::subscription_events::SubscriptionEvent) {
         self.journal.publish_standing(event);
+    }
+
+    /// Journal `event` as the current value of the session state `key`
+    /// (`SessionJournal::publish_state`): sent live once, and handed to
+    /// every subscriber that connects later until the state is cleared or
+    /// the identity locks.
+    pub fn publish_state(
+        &self,
+        key: &str,
+        event: rekindle_types::subscription_events::SubscriptionEvent,
+    ) {
+        self.journal.publish_state(key, event);
     }
 
     /// A fresh `SystemAlert` id from the Host's clock and RNG (C9.2).

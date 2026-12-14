@@ -51,7 +51,13 @@ interface OutboundEnvelope {
 /// The stream's own frames (`event_router::STREAM_CHANNEL`).
 const STREAM_CHANNEL = "event-stream";
 
-type Handler = (payload: never) => void;
+/// What a handler is told about the envelope its payload came in: whether
+/// it restates what the Host holds (a standing snapshot), not news.
+export interface EnvelopeMeta {
+  standing: boolean;
+}
+
+type Handler = (payload: never, meta: EnvelopeMeta) => void;
 export type UnlistenFn = () => void;
 
 /// Handlers by logical channel. Every `subscribe*` function registers
@@ -64,10 +70,10 @@ const handlers = new Map<string, Set<Handler>>();
 /// next index (`@tauri-apps/api` 2.12.1 core.js:137-140), and every later
 /// message to this window would wait forever behind it (walk rows M45 and
 /// B61: the window stopped applying events after one reducer threw).
-function dispatch(channel: string, payload: unknown): void {
+function dispatch(channel: string, payload: unknown, meta: EnvelopeMeta): void {
   for (const handler of handlers.get(channel) ?? []) {
     try {
-      (handler as (p: unknown) => void)(payload);
+      (handler as (p: unknown, m: EnvelopeMeta) => void)(payload, meta);
     } catch (err) {
       console.error(`a ${channel} handler failed`, err, payload);
     }
@@ -75,7 +81,10 @@ function dispatch(channel: string, payload: unknown): void {
 }
 
 /// Register `handler` for one logical channel of this window's stream.
-function on<T>(channel: string, handler: (payload: T) => void): Promise<UnlistenFn> {
+function on<T>(
+  channel: string,
+  handler: (payload: T, meta: EnvelopeMeta) => void
+): Promise<UnlistenFn> {
   let set = handlers.get(channel);
   if (!set) {
     set = new Set();
@@ -171,7 +180,7 @@ export function startEventStream(reload?: () => void): Promise<void> {
     // announced it) and never moves the cursor. Applying it twice changes
     // nothing: reviews are kept one per hold, alerts one per id.
     if (envelope.standing === true) {
-      dispatch(envelope.channel, envelope.payload);
+      dispatch(envelope.channel, envelope.payload, { standing: true });
       return;
     }
     const cursor = envelope.cursor;
@@ -182,7 +191,7 @@ export function startEventStream(reload?: () => void): Promise<void> {
       last = cursor;
       writeCursor(last);
     }
-    dispatch(envelope.channel, envelope.payload);
+    dispatch(envelope.channel, envelope.payload, { standing: false });
   };
   stream = invoke<void>("subscribe_events", { channel, from }).then(markLive, (err) => {
     stream = null;
@@ -239,10 +248,10 @@ export function subscribeVoiceEvents(onEvent: (event: VoiceEvent) => void): Prom
  * the daemon vocabulary; `isLegacyCommunityEvent` discriminates them.
  */
 export function subscribeCommunityEvents(
-  onEvent: (event: AnyCommunityEvent) => void
+  onEvent: (event: AnyCommunityEvent, meta: EnvelopeMeta) => void
 ): Promise<UnlistenFn> {
-  return on<AnyCommunityEvent>("community-event", (payload) => {
-    onEvent(payload);
+  return on<AnyCommunityEvent>("community-event", (payload, meta) => {
+    onEvent(payload, meta);
   });
 }
 

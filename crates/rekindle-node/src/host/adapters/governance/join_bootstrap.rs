@@ -148,6 +148,12 @@ impl HostGovernance {
         if self.join_confirmed(community).await {
             return;
         }
+        // The community as this user holds it now, before the refusal is
+        // applied (defect 160): the withdrawal carries it, so a window that
+        // never read the community's row lays it out as it was.
+        if let Some(held) = self.withdrawn_view(community).await {
+            self.ctx.communities.keep_withdrawn(community, held);
+        }
         // Every frontend hears why the community it held is gone (ADR 0019's
         // outcome rule): the withdrawal's drop of the store entry publishes
         // `JoinWithdrawn` and nothing else (`HoldEnd::JoinWithdrawn`).
@@ -158,10 +164,29 @@ impl HostGovernance {
             )
             .await
         {
+            self.ctx.communities.take_withdrawn(community);
             tracing::warn!(community, %error, "refused join not withdrawn");
         } else {
             tracing::info!(community, reason = %refused, "refused join withdrawn");
         }
+    }
+
+    /// `community` as this user holds it now: its window's view and its
+    /// member list (`community_views`, `community_members`), or none when
+    /// the Host lists no view of it. A member list that cannot be read is
+    /// left empty, with a category-only warning.
+    pub(crate) async fn withdrawn_view(
+        &self,
+        community: &str,
+    ) -> Option<rekindle_types::dto::community::WithdrawnCommunity> {
+        let view = (self.community_views().await)
+            .into_iter()
+            .find(|view| view.id == community)?;
+        let members = self.community_members(community).await.unwrap_or_else(|_| {
+            tracing::warn!("a withdrawn community's member list was not read");
+            Vec::new()
+        });
+        Some(rekindle_types::dto::community::WithdrawnCommunity { view, members })
     }
 
     /// The inviter's pseudonym: the member whose record is `inviter_record`
