@@ -20,6 +20,11 @@ fn caller_windows_only() {
             group_id: group_id.clone(),
             leg_ordinal: 0,
         },
+        CallEvent::GroupRingWithdrawn {
+            call_id: call_id.clone(),
+            group_id: group_id.clone(),
+            leg_ordinal: 0,
+        },
         CallEvent::GroupRingNotReached {
             call_id: call_id.clone(),
             group_id: group_id.clone(),

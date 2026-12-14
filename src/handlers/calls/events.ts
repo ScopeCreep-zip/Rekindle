@@ -297,22 +297,23 @@ export function subscribeCallEvents({
       return;
     }
 
-    if ("groupRingConfirmed" in call || "groupRingNotReached" in call) {
-      const confirmed = "groupRingConfirmed" in call;
-      const { callId, groupId, legOrdinal } = confirmed
-        ? call.groupRingConfirmed
-        : call.groupRingNotReached;
+    const outcome =
+      "groupRingConfirmed" in call
+        ? { ...call.groupRingConfirmed, state: "confirmed" as const }
+        : "groupRingWithdrawn" in call
+          ? { ...call.groupRingWithdrawn, state: "withdrawn" as const }
+          : "groupRingNotReached" in call
+            ? { ...call.groupRingNotReached, state: "notReached" as const }
+            : null;
+    if (outcome) {
+      const { callId, groupId, legOrdinal, state } = outcome;
       if (groupId !== groupScope && callId !== callScope) return;
       if (!callsState.groupRings[callId]) {
         void loadGroupRingStatus();
         return;
       }
       setCallsState("groupRings", callId, "legs", (legs) =>
-        legs.map((leg) =>
-          leg.ordinal === legOrdinal
-            ? { ...leg, state: confirmed ? "confirmed" : "notReached" }
-            : leg
-        )
+        legs.map((leg) => (leg.ordinal === legOrdinal ? { ...leg, state } : leg))
       );
       return;
     }

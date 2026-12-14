@@ -3,6 +3,7 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_transport::operations::friend::ParticipantGate;
+use rekindle_types::dto::group_ring::GroupCallControl;
 use rekindle_types::intent::IntentProof;
 
 use super::{fixture, DirectBody, HostFriends, RingFixture, GROUP};
@@ -141,7 +142,14 @@ async fn held_end_rolls_back_every_leg_and_never_restores_an_ended_call() {
 
     assert!(f.host.end_group_ring(&id, false).await.is_err());
     assert_eq!(work(&f).await, original);
-    assert!(f.host.owns_group_ring(&id).await);
+    assert_eq!(
+        f.host
+            .group_call_snapshot(Some(&id), None)
+            .await
+            .unwrap()
+            .control,
+        Some(GroupCallControl::Cancel)
+    );
 
     db.call(|conn| rekindle_db::test_support::group_ring::clear_cancel_rejection(conn))
         .await
@@ -203,7 +211,7 @@ async fn held_end_rolls_back_every_leg_and_never_restores_an_ended_call() {
         .unwrap();
 
     restart(&f.host, f.owner).await;
-    assert!(!f.host.owns_group_ring(&id).await);
+    assert!(f.host.group_call_snapshot(Some(&id), None).await.is_none());
 }
 
 #[tokio::test]

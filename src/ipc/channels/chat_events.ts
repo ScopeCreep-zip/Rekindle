@@ -258,6 +258,7 @@ type CallEvent =
     }
   | { connected: { callId: string; direct: DirectCallInfo | null; groupId: string | null } }
   | { groupRingConfirmed: { callId: string; groupId: string; legOrdinal: number } }
+  | { groupRingWithdrawn: { callId: string; groupId: string; legOrdinal: number } }
   | { groupRingNotReached: { callId: string; groupId: string; legOrdinal: number } }
   | { declined: { callId: string; reason: string } }
   | { missed: { callId: string; from: string } }

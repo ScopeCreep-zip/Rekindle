@@ -2,13 +2,19 @@
 
 use std::time::Duration;
 
+use rekindle_codec::capnp_codec::direct::{
+    DirectBody, DmFrame, DmTypeId, GroupCallParticipantLeft,
+};
 use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
-use rekindle_types::dto::group_ring::GroupRingLegState;
+use rekindle_netsim::Fault;
+use rekindle_transport::operations::dm::ring as transport;
+use rekindle_types::dto::group_ring::{GroupCallControl, GroupRingLegState};
+use rekindle_types::presence::SessionStatus;
 use rekindle_types::subscription_events::{CallEvent, SubscriptionEvent};
 
 use super::{held_group, is_ack, presentations, ring, status};
 use crate::harness::{eventually, Events, SimNode, PASSPHRASE};
-use crate::pair::key;
+use crate::pair::{befriend, key};
 
 fn ended(events: &Events, id: &str) -> bool {
     events.any(|event| {
@@ -23,6 +29,13 @@ fn missed(events: &Events, id: &str, leg: u8) -> usize {
         event, SubscriptionEvent::Call(CallEvent::GroupRingNotReached { call_id, leg_ordinal, .. })
             if call_id == id && *leg_ordinal == leg
     ))
+}
+
+async fn control(node: &SimNode, id: &str) -> Option<GroupCallControl> {
+    node.host
+        .group_call_snapshot(Some(id), None)
+        .await
+        .and_then(|snapshot| snapshot.control)
 }
 
 async fn copy_held_roster(nodes: &[SimNode], from: &str, group: [u8; 16]) -> String {
@@ -164,5 +177,152 @@ async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
     assert_eq!(
         status(&nodes[0], &id).await.legs[0].state,
         GroupRingLegState::NotReached
+    );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn deliberate_join_confirms_and_announces_both_ways_and_leave_is_relayed() {
+    let (sim, nodes, group) = held_group(15615).await;
+    let caller = nodes[0].events().await;
+    let bea = nodes[1].events().await;
+    let cat = nodes[2].events().await;
+    nodes[1]
+        .ok(IpcRequest::PresenceSet {
+            status: SessionStatus::Invisible,
+        })
+        .await;
+    let id = ring(&nodes, &group).await;
+    assert!(
+        eventually(&sim, Duration::from_secs(10), || async {
+            presentations(&bea, &id) == 1 && presentations(&cat, &id) == 1
+        })
+        .await
+    );
+    assert_eq!(
+        control(&nodes[0], &id).await,
+        Some(GroupCallControl::Cancel)
+    );
+    assert_eq!(control(&nodes[1], &id).await, Some(GroupCallControl::Join));
+    assert_eq!(
+        status(&nodes[0], &id).await.legs[0].state,
+        GroupRingLegState::Pending
+    );
+
+    for node in &nodes[1..] {
+        node.ok(IpcRequest::GroupCall(GroupCallRequest::Join {
+            call_id: id.clone(),
+        }))
+        .await;
+    }
+    let joined = |events: &Events, peer: &str| {
+        events.matching(|event| matches!(
+        event, SubscriptionEvent::Call(CallEvent::ParticipantJoined { call_id, participant_pubkey })
+            if call_id == &id && participant_pubkey == peer
+    ))
+    };
+    assert!(
+        eventually(&sim, Duration::from_secs(10), || async {
+            joined(&bea, &key(&nodes[2])) == 1 && joined(&cat, &key(&nodes[1])) == 1
+        })
+        .await
+    );
+    assert_eq!(control(&nodes[0], &id).await, Some(GroupCallControl::Leave));
+    assert_eq!(control(&nodes[1], &id).await, Some(GroupCallControl::Leave));
+    assert_eq!(
+        status(&nodes[0], &id).await.legs[0].state,
+        GroupRingLegState::Confirmed
+    );
+
+    tokio::time::sleep(Duration::from_secs(32)).await;
+    assert_eq!(missed(&caller, &id, 0), 0);
+    nodes[1]
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
+            call_id: id.clone(),
+        }))
+        .await;
+    for events in [&caller, &cat] {
+        assert!(eventually(&sim, Duration::from_secs(10), || async {
+            events.any(|event| matches!(
+                event, SubscriptionEvent::Call(CallEvent::ParticipantLeft { call_id, participant_pubkey, .. })
+                    if call_id == &id && participant_pubkey == &key(&nodes[1])
+            ))
+        }).await);
+    }
+    assert!(nodes[0].host.owns_group_ring(&id).await);
+    sim.fault(Fault::DropNextApp {
+        from: 0,
+        to: 1,
+        matches: |datagram| {
+            rekindle_transport::operations::dm::unwire(datagram)
+                .and_then(|bytes| DmFrame::decode(bytes).ok())
+                .is_some_and(|frame| frame.type_id == DmTypeId::GroupCallParticipantLeft)
+        },
+    });
+    nodes[0]
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
+            call_id: id.clone(),
+        }))
+        .await;
+    assert!(
+        eventually(&sim, Duration::from_secs(10), || async {
+            ended(&cat, &id)
+                && sim
+                    .trace()
+                    .entries()
+                    .iter()
+                    .any(|(_, entry)| entry == "selected AppMessage lost to 1")
+        })
+        .await
+    );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn decline_updates_the_leg_strip_and_a_forged_end_does_not_close_a_ring() {
+    let (sim, nodes, group) = held_group(15616).await;
+    befriend(&sim, &nodes[2], &nodes[1]).await;
+    let caller = nodes[0].events().await;
+    let bea = nodes[1].events().await;
+    let _cat = nodes[2].events().await;
+    let id = ring(&nodes, &group).await;
+    assert!(
+        eventually(&sim, Duration::from_secs(10), || async {
+            presentations(&bea, &id) == 1
+        })
+        .await
+    );
+
+    let sender = nodes[2].host.friend_host();
+    let peer = key(&nodes[1]);
+    let forged = DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
+        call_id: id.clone(),
+        participant_pubkey: key(&nodes[0]),
+        reason: String::new(),
+    });
+    let route = transport::general_route(sender.as_ref(), &peer)
+        .await
+        .unwrap();
+    let datagram = transport::seal(sender.as_ref(), &peer, &forged)
+        .await
+        .unwrap();
+    assert!(route.statement(datagram).await);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    sim.quiesce().await;
+    assert!(nodes[1].host.owns_group_ring(&id).await);
+    assert!(!ended(&bea, &id));
+
+    nodes[1]
+        .ok(IpcRequest::GroupCall(GroupCallRequest::Decline {
+            call_id: id.clone(),
+        }))
+        .await;
+    assert!(eventually(&sim, Duration::from_secs(10), || async {
+        caller.any(|event| matches!(
+            event, SubscriptionEvent::Call(CallEvent::GroupRingWithdrawn { call_id, leg_ordinal: 0, .. })
+                if call_id == &id
+        ))
+    }).await);
+    assert_eq!(
+        status(&nodes[0], &id).await.legs[0].state,
+        GroupRingLegState::Withdrawn
     );
 }

@@ -12,6 +12,7 @@ use crate::daemon::dispatch::DaemonContext;
 
 mod acks;
 mod admission;
+mod controls;
 mod incoming;
 mod lifecycle;
 mod requests;

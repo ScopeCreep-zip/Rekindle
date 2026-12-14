@@ -9,7 +9,9 @@ use rekindle_codec::capnp_codec::direct::{
 };
 use rekindle_db::repo::{group_ring, outbox};
 use rekindle_transport::operations::{direct::rings, friend::FriendHost};
-use rekindle_types::dto::group_ring::{GroupRingLeg, GroupRingStatus};
+use rekindle_types::dto::group_ring::{
+    GroupCallControl, GroupRingLeg, GroupRingSnapshot, GroupRingStatus,
+};
 use rekindle_types::subscription_events::{CallEvent, CallParticipant};
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
@@ -45,30 +47,64 @@ impl HostCalls {
                     && matches!(&call.side, Side::Outgoing(_))
             })
             .max_by_key(|(_, call)| call.expires)?;
-        let Side::Outgoing(legs) = &call.side else {
-            return None;
-        };
-        let mut legs: Vec<_> = legs
+        ring_status(id, call)
+    }
+
+    pub(super) async fn snapshot(
+        &self,
+        call_id: Option<&str>,
+        group_id: Option<&str>,
+        now: i64,
+    ) -> Option<GroupRingSnapshot> {
+        let calls = self.calls.lock().await;
+        let (id, call) = calls
             .iter()
-            .filter_map(|leg| {
-                let ordinal = leg_ordinal(&leg.binding);
-                let participant = call.participants.get(usize::from(ordinal) + 1)?;
-                Some(GroupRingLeg {
-                    ordinal,
-                    display_name: participant.display_name.clone(),
-                    state: leg.state,
-                })
+            .filter(|(id, call)| {
+                call_id.is_none_or(|wanted| *id == wanted)
+                    && group_id.is_none_or(|wanted| hex::encode(call.group) == wanted)
             })
-            .collect();
-        legs.sort_unstable_by_key(|leg| leg.ordinal);
-        Some(GroupRingStatus {
+            .max_by_key(|(_, call)| (call.active || call.expires > now, call.expires))?;
+        let control = if call.active {
+            Some(GroupCallControl::Leave)
+        } else {
+            match call.side {
+                Side::Incoming { .. } if call.expires > now => Some(GroupCallControl::Join),
+                Side::Incoming { .. } => None,
+                Side::Outgoing(_) => Some(GroupCallControl::Cancel),
+            }
+        };
+        Some(GroupRingSnapshot {
             call_id: id.clone(),
-            group_id: hex::encode(call.group),
-            kind: kind_name(call.kind),
-            expires_at_ms: call.expires,
-            legs,
+            control,
+            ring: ring_status(id, call),
         })
     }
+}
+
+fn ring_status(id: &str, call: &LiveCall) -> Option<GroupRingStatus> {
+    let Side::Outgoing(legs) = &call.side else {
+        return None;
+    };
+    let mut legs: Vec<_> = legs
+        .iter()
+        .filter_map(|leg| {
+            let ordinal = leg_ordinal(&leg.binding);
+            let participant = call.participants.get(usize::from(ordinal) + 1)?;
+            Some(GroupRingLeg {
+                ordinal,
+                display_name: participant.display_name.clone(),
+                state: leg.state,
+            })
+        })
+        .collect();
+    legs.sort_unstable_by_key(|leg| leg.ordinal);
+    Some(GroupRingStatus {
+        call_id: id.to_owned(),
+        group_id: hex::encode(call.group),
+        kind: kind_name(call.kind),
+        expires_at_ms: call.expires,
+        legs,
+    })
 }
 
 pub(super) struct LiveCall {
@@ -80,6 +116,7 @@ pub(super) struct LiveCall {
     pub(super) participants: Vec<CallParticipant>,
     pub(super) side: Side,
     pub(super) joined: HashSet<String>,
+    pub(super) departed: HashSet<String>,
     pub(super) active: bool,
     pub(super) expired: bool,
 }
@@ -162,6 +199,7 @@ pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallE
             participants: named,
             side: Side::Outgoing(Vec::new()),
             joined: HashSet::new(),
+            departed: HashSet::new(),
             active: false,
             expired: false,
         });

@@ -315,6 +315,10 @@ pub(super) fn hash_call(h: &mut blake3::Hasher, c: &CallEvent) {
             h.update(b"groupRingConfirmed|");
             h.update(&[*leg_ordinal])
         }
+        CallEvent::GroupRingWithdrawn { leg_ordinal, .. } => {
+            h.update(b"groupRingWithdrawn|");
+            h.update(&[*leg_ordinal])
+        }
         CallEvent::GroupRingNotReached { leg_ordinal, .. } => {
             h.update(b"groupRingNotReached|");
             h.update(&[*leg_ordinal])

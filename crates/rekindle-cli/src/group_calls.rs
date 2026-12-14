@@ -102,11 +102,12 @@ async fn watch(client: &DaemonClient, mode: OutputMode, id: &str) -> anyhow::Res
         };
         match event {
             CallEvent::GroupRingConfirmed { leg_ordinal, .. }
+            | CallEvent::GroupRingWithdrawn { leg_ordinal, .. }
             | CallEvent::GroupRingNotReached { leg_ordinal, .. } => {
-                let state = if matches!(event, CallEvent::GroupRingConfirmed { .. }) {
-                    GroupRingLegState::Confirmed
-                } else {
-                    GroupRingLegState::NotReached
+                let state = match event {
+                    CallEvent::GroupRingConfirmed { .. } => GroupRingLegState::Confirmed,
+                    CallEvent::GroupRingWithdrawn { .. } => GroupRingLegState::Withdrawn,
+                    _ => GroupRingLegState::NotReached,
                 };
                 let leg = status
                     .as_mut()?

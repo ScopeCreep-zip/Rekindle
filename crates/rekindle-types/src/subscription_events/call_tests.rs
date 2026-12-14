@@ -172,6 +172,11 @@ fn sample_events() -> Vec<CallEvent> {
             group_id: "0c".repeat(16),
             leg_ordinal: 0,
         },
+        CallEvent::GroupRingWithdrawn {
+            call_id: "c".into(),
+            group_id: "0c".repeat(16),
+            leg_ordinal: 2,
+        },
         CallEvent::GroupRingNotReached {
             call_id: "c".into(),
             group_id: "0c".repeat(16),

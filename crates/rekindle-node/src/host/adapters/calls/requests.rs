@@ -31,6 +31,18 @@ impl Host {
         self.ctx.group_rings.status(call_id, group_id).await
     }
 
+    /// The current held-group call and the action available to this participant.
+    pub async fn group_call_snapshot(
+        &self,
+        call_id: Option<&str>,
+        group_id: Option<&str>,
+    ) -> Option<rekindle_types::dto::group_ring::GroupRingSnapshot> {
+        self.ctx
+            .group_rings
+            .snapshot(call_id, group_id, self.ctx.clock.now_ms_i64())
+            .await
+    }
+
     /// Start an authenticated ring for a held group.
     ///
     /// # Errors
@@ -141,6 +153,7 @@ pub(crate) async fn start(
             participants: named.clone(),
             side: Side::Outgoing(legs),
             joined: HashSet::new(),
+            departed: HashSet::new(),
             active: false,
             expired: false,
         },
@@ -234,7 +247,7 @@ pub(super) fn announce_end(host: &HostFriends, call_id: String, call: LiveCall, 
         match call.side {
             Side::Outgoing(_) if call.active => {
                 let body = participant_left(&call_id, &call.initiator);
-                for peer in call.joined {
+                for peer in call.joined.into_iter().chain(call.departed) {
                     statement(&host, &peer, &body).await;
                 }
             }

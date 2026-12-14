@@ -28,6 +28,9 @@ pub(crate) fn scope(event: &WebviewEvent) -> Option<(&str, &str)> {
             CallEvent::GroupRingConfirmed {
                 call_id, group_id, ..
             }
+            | CallEvent::GroupRingWithdrawn {
+                call_id, group_id, ..
+            }
             | CallEvent::GroupRingNotReached {
                 call_id, group_id, ..
             },

@@ -17,8 +17,9 @@ use rekindle_types::subscription_events::{CallEvent, NotificationEvent, Subscrip
 
 use super::acks::{self, AckState};
 use super::admission::{fresh, held, participants};
+use super::controls::{self, confirm};
 use super::lifecycle::{leg_ordinal, LegState, LiveCall, Side};
-use super::requests::{announce_end, connected, ended, finish, kind_name, publish, statement};
+use super::requests::{announce_end, ended, finish, kind_name, publish};
 use super::storage;
 use crate::host::adapters::friends::HostFriends;
 
@@ -35,7 +36,7 @@ pub(crate) async fn receive(host: &HostFriends, opened: &Opened, received_at: i6
         }
         DirectBody::RingAck(ack) => ack_received(host, &owner, sender, ack).await,
         DirectBody::RingCancel(cancel) => cancel_received(host, &owner, sender, cancel).await,
-        body => return control(host, &owner, sender, body).await,
+        body => return controls::receive(host, &owner, sender, body).await,
     };
     let (disposition, outcome) = if result.is_ok() {
         (Disposition::Applied, "handled")
@@ -170,6 +171,7 @@ async fn offer_received(
             ack: AckState::Pending,
         },
         joined: HashSet::new(),
+        departed: HashSet::new(),
         active: false,
         expired: false,
     };
@@ -239,21 +241,12 @@ async fn ack_received(
     if !storage::discard(host, binding).await? {
         return Ok(());
     }
-    leg.state = LegState::Confirmed;
-    let leg_ordinal = leg_ordinal(binding);
     tracing::debug!(
         operation = "ring settlement",
-        leg_ordinal,
+        leg_ordinal = leg_ordinal(binding),
         outcome = "confirmed"
     );
-    publish(
-        host,
-        CallEvent::GroupRingConfirmed {
-            call_id: binding.call_id.clone(),
-            group_id: hex::encode(binding.group_id),
-            leg_ordinal,
-        },
-    );
+    confirm(host, leg);
     Ok(())
 }
 
@@ -295,118 +288,4 @@ async fn cancel_received(
         publish(host, ended(id));
     }
     Ok(())
-}
-
-enum Signal<'a> {
-    Accept(&'a str),
-    Decline,
-    Joined(&'a str),
-    Left(&'a str),
-}
-
-async fn control(host: &HostFriends, owner: &str, sender: &str, body: &DirectBody) -> Disposition {
-    let (id, signal) = match body {
-        DirectBody::GroupCallAccept(member) => (&member.call_id, Signal::Accept(&member.pubkey)),
-        DirectBody::GroupCallDecline(closed) => (&closed.call_id, Signal::Decline),
-        DirectBody::GroupCallParticipantJoined(member) => {
-            (&member.call_id, Signal::Joined(&member.pubkey))
-        }
-        DirectBody::GroupCallParticipantLeft(left) => {
-            (&left.call_id, Signal::Left(&left.participant_pubkey))
-        }
-        _ => return Disposition::Unowned,
-    };
-    let mut calls = host.ctx().group_rings.calls.lock().await;
-    let Some(call) = calls.get_mut(id) else {
-        return Disposition::Unowned;
-    };
-    if !rings::admitted(host, sender).await
-        || !call.participants.iter().any(|row| row.public_key == sender)
-        || !held(host, call.group)
-            .await
-            .is_ok_and(|roster| canonical_roster(&roster) == call.roster)
-    {
-        return Disposition::Applied;
-    }
-    match signal {
-        Signal::Accept(member)
-            if member == sender
-                && call.initiator == owner
-                && call.expires > host.clock().now_ms_i64() =>
-        {
-            let Side::Outgoing(legs) = &call.side else {
-                return Disposition::Applied;
-            };
-            if !legs.iter().any(|leg| {
-                leg.eligible && leg.state != LegState::Withdrawn && leg.binding.recipient == sender
-            }) || !call.joined.insert(sender.to_owned())
-            {
-                return Disposition::Applied;
-            }
-            if !call.active {
-                call.active = true;
-                publish(host, connected(id, call.group));
-            }
-            joined(host, id, sender);
-            let announcement = DirectBody::GroupCallParticipantJoined(
-                rekindle_codec::capnp_codec::direct::GroupCallMember {
-                    call_id: id.clone(),
-                    pubkey: sender.to_owned(),
-                },
-            );
-            for peer in call.joined.iter().filter(|peer| peer.as_str() != sender) {
-                statement(host, peer, &announcement).await;
-            }
-        }
-        Signal::Decline if call.initiator == owner => {
-            if let Side::Outgoing(legs) = &mut call.side {
-                if let Some(leg) = legs.iter_mut().find(|leg| leg.binding.recipient == sender) {
-                    if storage::discard(host, &leg.binding).await.is_err() {
-                        return Disposition::Retry;
-                    }
-                    leg.state = LegState::Withdrawn;
-                    call.joined.remove(sender);
-                    left(host, id, sender);
-                }
-            }
-        }
-        Signal::Joined(member) if sender == call.initiator && call.active => {
-            if call.participants.iter().any(|row| row.public_key == member)
-                && call.joined.insert(member.to_owned())
-            {
-                joined(host, id, member);
-            }
-        }
-        Signal::Left(member) if member == sender => {
-            if sender == call.initiator {
-                calls.remove(id);
-                publish(host, ended(id));
-            } else if call.joined.remove(sender) {
-                left(host, id, sender);
-            }
-        }
-        _ => {}
-    }
-    Disposition::Applied
-}
-
-fn joined(host: &HostFriends, id: &str, peer: &str) {
-    publish(
-        host,
-        CallEvent::ParticipantJoined {
-            call_id: id.to_owned(),
-            participant_pubkey: peer.to_owned(),
-        },
-    );
-}
-
-fn left(host: &HostFriends, id: &str, peer: &str) {
-    publish(
-        host,
-        CallEvent::ParticipantLeft {
-            call_id: id.to_owned(),
-            participant_pubkey: peer.to_owned(),
-            reason: String::new(),
-        },
-    );
 }

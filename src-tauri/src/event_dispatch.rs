@@ -222,6 +222,7 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         }
         SubscriptionEvent::Call(
             CallEvent::GroupRingConfirmed { call_id, group_id, .. }
+            | CallEvent::GroupRingWithdrawn { call_id, group_id, .. }
             | CallEvent::GroupRingNotReached { call_id, group_id, .. },
         ) => {
             Audience::default()

@@ -28,3 +28,20 @@ pub struct GroupRingStatus {
     pub expires_at_ms: i64,
     pub legs: Vec<GroupRingLeg>,
 }
+
+/// The control available to the local participant in a held group call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GroupCallControl {
+    Join,
+    Cancel,
+    Leave,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRingSnapshot {
+    pub call_id: String,
+    pub control: Option<GroupCallControl>,
+    pub ring: Option<GroupRingStatus>,
+}
