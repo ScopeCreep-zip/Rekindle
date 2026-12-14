@@ -151,8 +151,12 @@ pub async fn get_missed_calls_inner(
     .await
 }
 
-pub fn mute_caller_temp_inner(state: &SharedState, peer_public_key: String, duration_ms: u64) {
+pub async fn mute_caller_temp_inner(
+    state: &SharedState,
+    peer_public_key: String,
+    duration_ms: u64,
+) {
     if let Some(host) = state.host.current() {
-        host.mute_caller_temp(peer_public_key, duration_ms);
+        host.mute_caller_temp(peer_public_key, duration_ms).await;
     }
 }

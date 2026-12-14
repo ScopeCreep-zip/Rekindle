@@ -12,17 +12,17 @@ use rekindle_transport::operations::direct::{
     rings::{self, Disposition},
     Opened,
 };
-use rekindle_transport::operations::dm::ring;
 use rekindle_transport::operations::friend::{FriendHost, ParticipantGate};
 use rekindle_types::subscription_events::{CallEvent, NotificationEvent, SubscriptionEvent};
 
+use super::acks::{self, AckState};
 use super::admission::{fresh, held, participants};
 use super::lifecycle::{leg_ordinal, LegState, LiveCall, Side};
 use super::requests::{connected, ended, finish, kind_name, publish, statement};
 use super::storage;
 use crate::host::adapters::friends::HostFriends;
 
-pub(crate) async fn receive(host: &HostFriends, opened: &Opened) -> Disposition {
+pub(crate) async fn receive(host: &HostFriends, opened: &Opened, received_at: i64) -> Disposition {
     let ctx = host.ctx();
     let _membership = ctx.friend_stores.group_membership_gate.lock().await;
     let Ok(owner) = ctx.require_owner() else {
@@ -30,7 +30,9 @@ pub(crate) async fn receive(host: &HostFriends, opened: &Opened) -> Disposition 
     };
     let sender = opened.sender_hex.as_str();
     let result = match &opened.body {
-        DirectBody::RingOffer(offer) => offer_received(host, &owner, sender, offer).await,
+        DirectBody::RingOffer(offer) => {
+            offer_received(host, &owner, sender, offer, received_at).await
+        }
         DirectBody::RingAck(ack) => ack_received(host, &owner, sender, ack).await,
         DirectBody::RingCancel(cancel) => cancel_received(host, &owner, sender, cancel).await,
         body => return control(host, &owner, sender, body).await,
@@ -49,6 +51,7 @@ async fn offer_received(
     owner: &str,
     sender: &str,
     offer: &RingOffer,
+    received_at: i64,
 ) -> Result<(), CallError> {
     if !rings::admitted(host, sender).await {
         return Ok(());
@@ -60,16 +63,35 @@ async fn offer_received(
         Err(error) => return Err(error),
     };
     let ctx = host.ctx();
-    let now = host.clock().now_ms_i64();
-    let scope = check_offer(offer, &roster, sender, owner, now);
-    if scope == OfferCheck::Scope
-        || ctx.call_mutes.is_muted(sender, host.clock().now_ms())
-        || scope == OfferCheck::Expired
-    {
+    let scope = check_offer(offer, &roster, sender, owner, received_at);
+    if scope != OfferCheck::Current || ctx.call_mutes.is_muted(sender, host.clock().now_ms()) {
         return Ok(());
     }
     let mut calls = ctx.group_rings.calls.lock().await;
     let marker = storage::record(host, binding.clone(), false).await?;
+    if matches!(
+        marker,
+        Recorded::Rejected | Recorded::Cancelled | Recorded::FreshCancel
+    ) {
+        return Ok(());
+    }
+    let _peer = ParticipantGate::lock(host, sender).await;
+    if ctx.unlock_scope_or_closed().is_closed()
+        || binding.expires_at_ms <= host.clock().now_ms_i64()
+        || ctx.call_mutes.is_muted(sender, host.clock().now_ms())
+        || !rings::admitted(host, sender).await
+    {
+        return Ok(());
+    }
+    let roster = match held(host, binding.group_id).await {
+        Ok(roster)
+            if check_offer(offer, &roster, sender, owner, received_at) == OfferCheck::Current =>
+        {
+            roster
+        }
+        Ok(_) | Err(CallError::NotInGroup(_)) => return Ok(()),
+        Err(error) => return Err(error),
+    };
     let id = binding.call_id.as_str();
     match marker {
         Recorded::Rejected | Recorded::Cancelled | Recorded::FreshCancel => return Ok(()),
@@ -77,7 +99,7 @@ async fn offer_received(
             if let Some(call) = calls.get_mut(id) {
                 if let Side::Incoming {
                     binding: current,
-                    ack_pending,
+                    ack,
                 } = &mut call.side
                 {
                     if current == binding
@@ -88,9 +110,10 @@ async fn offer_received(
                             .skip(1)
                             .map(|p| &p.public_key)
                             .eq(&offer.invitees)
+                        && *ack != AckState::Sending
                     {
-                        *ack_pending = true;
-                        send_ack(host, call).await;
+                        *ack = AckState::Pending;
+                        acks::schedule(host, binding.clone());
                     }
                 }
             }
@@ -131,7 +154,7 @@ async fn offer_received(
         expires_at_ms: binding.expires_at_ms.try_into().unwrap_or_default(),
         group_id: Some(hex::encode(binding.group_id)),
     };
-    let mut call = LiveCall {
+    let call = LiveCall {
         group: binding.group_id,
         initiator: sender.to_owned(),
         expires: binding.expires_at_ms,
@@ -140,13 +163,15 @@ async fn offer_received(
         kind: offer.kind,
         side: Side::Incoming {
             binding: binding.clone(),
-            ack_pending: true,
+            ack: AckState::Pending,
         },
         joined: HashSet::new(),
         active: false,
         expired: false,
     };
-    if ctx.unlock_scope_or_closed().is_closed() || !fresh(binding, host.clock().now_ms_i64()) {
+    if ctx.unlock_scope_or_closed().is_closed()
+        || binding.expires_at_ms <= host.clock().now_ms_i64()
+    {
         return Ok(());
     }
     let CallEvent::Incoming {
@@ -166,67 +191,14 @@ async fn offer_received(
         expires_at_ms: *expires_at_ms,
         is_group: true,
     };
-    publish(host, event);
+    if !ctx.journal.publish_to_live(SubscriptionEvent::Call(event)) {
+        return Ok(());
+    }
     host.publish(SubscriptionEvent::Notification(notice));
-    send_ack(host, &mut call).await;
     calls.insert(binding.call_id.clone(), call);
+    acks::schedule(host, binding.clone());
     ctx.group_rings.wake.notify_one();
     Ok(())
-}
-
-async fn send_ack(host: &HostFriends, call: &mut LiveCall) {
-    let Side::Incoming {
-        binding,
-        ack_pending,
-    } = &mut call.side
-    else {
-        return;
-    };
-    let peer = binding.initiator.as_str();
-    if !*ack_pending
-        || host.invisible()
-        || !fresh(binding, host.clock().now_ms_i64())
-        || host.ctx().call_mutes.is_muted(peer, host.clock().now_ms())
-        || !rings::admitted(host, peer).await
-    {
-        return;
-    }
-    let Ok(current) = held(host, binding.group_id).await else {
-        return;
-    };
-    if canonical_roster(&current) != call.roster {
-        return;
-    }
-    let body = DirectBody::RingAck(RingAck {
-        offer_seq: binding.seq,
-        binding: binding.clone(),
-    });
-    let Some(route) = ring::general_route(host, peer).await else {
-        return;
-    };
-    let _peer = ParticipantGate::lock(host, peer).await;
-    if !rings::admitted(host, peer).await {
-        return;
-    }
-    let Some(bytes) = ring::seal(host, peer, &body).await else {
-        return;
-    };
-    if !host.invisible()
-        && fresh(binding, host.clock().now_ms_i64())
-        && !host.ctx().call_mutes.is_muted(peer, host.clock().now_ms())
-        && route.statement(bytes).await
-    {
-        *ack_pending = false;
-    }
-}
-
-pub(crate) async fn flush(host: &HostFriends) {
-    let ctx = host.ctx();
-    let _membership = ctx.friend_stores.group_membership_gate.lock().await;
-    let mut calls = ctx.group_rings.calls.lock().await;
-    for call in calls.values_mut() {
-        send_ack(host, call).await;
-    }
 }
 
 async fn ack_received(

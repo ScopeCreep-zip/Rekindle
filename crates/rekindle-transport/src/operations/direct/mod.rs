@@ -537,7 +537,7 @@ pub async fn replay_unprocessed(host: &dyn FriendHost) {
             continue;
         };
         if opened.type_id.is_ring_transaction() {
-            rings::apply(host, &opened).await;
+            rings::apply(host, &opened, row.received_at).await;
             continue;
         }
         // Judged again: the sender may have been blocked or removed since,

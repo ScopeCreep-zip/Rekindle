@@ -161,8 +161,9 @@ impl FriendHost for HostFriends {
     async fn on_group_ring(
         &self,
         opened: &rekindle_transport::operations::direct::Opened,
+        received_at: i64,
     ) -> rekindle_transport::operations::direct::rings::Disposition {
-        super::calls::receive(self, opened).await
+        super::calls::receive(self, opened, received_at).await
     }
 
     fn owned(&self) -> Arc<dyn FriendHost> {

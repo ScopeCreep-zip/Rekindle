@@ -118,10 +118,10 @@ async fn handle_status(
     if was_invisible && status != SessionStatus::Invisible {
         // The receipts held while Invisible go now (plan E2.5).
         let host = crate::host::adapters::friends::HostFriends::of(ctx);
+        crate::host::adapters::calls::flush(&host).await;
         ctx.unlock_scope_or_closed()
             .spawn_or_drop("held dm acks", async move {
                 rekindle_transport::operations::dm::ack::flush_held(&host).await;
-                crate::host::adapters::calls::flush(&host).await;
             });
     }
     IpcResponse::ok(&ctx.own_presence.view())

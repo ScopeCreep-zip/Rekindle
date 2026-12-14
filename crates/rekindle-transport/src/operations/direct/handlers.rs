@@ -265,17 +265,19 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
         DirectBody::GroupCallAccept(_)
         | DirectBody::GroupCallDecline(_)
         | DirectBody::GroupCallParticipantJoined(_)
-        | DirectBody::GroupCallParticipantLeft(_) => match host.on_group_ring(&opened).await {
-            super::rings::Disposition::Applied => {
-                processed(host, &opened);
-                return Applied::Done(true);
+        | DirectBody::GroupCallParticipantLeft(_) => {
+            match host.on_group_ring(&opened, host.clock().now_ms_i64()).await {
+                super::rings::Disposition::Applied => {
+                    processed(host, &opened);
+                    return Applied::Done(true);
+                }
+                super::rings::Disposition::Retry => return Applied::Done(false),
+                super::rings::Disposition::Unowned => {
+                    processed(host, &opened);
+                    return Applied::Unported(Box::new(opened));
+                }
             }
-            super::rings::Disposition::Retry => return Applied::Done(false),
-            super::rings::Disposition::Unowned => {
-                processed(host, &opened);
-                return Applied::Unported(Box::new(opened));
-            }
-        },
+        }
         DirectBody::RelayEnvelope(_)
         | DirectBody::RelayOffer(_)
         | DirectBody::RelayWithdraw(_)

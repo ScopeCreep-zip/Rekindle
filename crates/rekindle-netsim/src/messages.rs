@@ -146,6 +146,23 @@ impl FakeMessages {
 }
 
 impl FakeMessages {
+    fn holds_message(&self, to: usize, message: &[u8]) -> bool {
+        let mut inner = self.net.inner.lock();
+        if let Some(index) = inner
+            .faults
+            .hold_next_app_message
+            .iter()
+            .position(|rule| rule.from == self.node && rule.to == to && (rule.matches)(message))
+        {
+            inner.faults.hold_next_app_message.remove(index);
+            inner
+                .trace
+                .push(self.node, format!("selected AppMessage held to {to}"));
+            return true;
+        }
+        inner.faults.send_hung.contains(&to)
+    }
+
     /// A message to `target` over a pool safety route.
     async fn send_over(
         &self,
@@ -162,7 +179,7 @@ impl FakeMessages {
             }
             return Ok(());
         };
-        if self.net.inner.lock().faults.send_hung.contains(&to) {
+        if self.holds_message(to, &message) {
             // Stuck before the first hop takes it: nothing ends it.
             return std::future::pending().await;
         }
@@ -329,5 +346,17 @@ impl AppMessagePort for FakeMessages {
             // `Send`.
             None => Err(PortError::Send(format!("no call {}", call_id.0))),
         }
+    }
+}
+
+impl crate::Netsim {
+    /// Hold the next matching app message before dispatch.
+    pub fn hold_next_app_message(&self, from: usize, to: usize, matches: fn(&[u8]) -> bool) {
+        self.net
+            .inner
+            .lock()
+            .faults
+            .hold_next_app_message
+            .push(crate::fault_state::AppMatch { from, to, matches });
     }
 }

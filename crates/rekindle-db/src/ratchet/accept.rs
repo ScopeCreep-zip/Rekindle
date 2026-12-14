@@ -6,8 +6,8 @@ use rekindle_crypto::CryptoError;
 use rusqlite::Connection;
 
 use super::{
-    admitted, ended, in_transaction, load, record_inbound, store, Accepted, Admit, LocalParty,
-    PeerAddress, RatchetError, Verdict,
+    admitted, ended, in_transaction, load, record_inbound, store, Accepted, Admit, InboundMetadata,
+    LocalParty, PeerAddress, RatchetError, Verdict,
 };
 use crate::prekeys;
 use crate::repo::{identity_text, signal_identities};
@@ -88,8 +88,17 @@ pub async fn accept_init(
                 record.receive_known_init(&init, &ad_extra, local.now_ms, local.rng.as_ref())?;
             admitted(admit.as_ref(), &plaintext, true)?;
             store(conn, &owner, &peer, &next, local.now_ms)?;
-            let mut inbound =
-                record_inbound(conn, &local, &peer, &init.message, type_id, plaintext)?;
+            let mut inbound = record_inbound(
+                conn,
+                &local,
+                &peer,
+                &init.message,
+                InboundMetadata {
+                    type_id,
+                    received_at: local.now_ms,
+                },
+                plaintext,
+            )?;
             inbound.ended_session = ended(&record, &next);
             return Ok(Accepted {
                 inbound,
@@ -141,7 +150,17 @@ pub async fn accept_init(
             .into_iter()
             .map(|subkey| prekeys::fill_slot(conn, &owner_text, &local, subkey))
             .collect::<Result<_, _>>()?;
-        let mut inbound = record_inbound(conn, &local, &peer, &init.message, type_id, plaintext)?;
+        let mut inbound = record_inbound(
+            conn,
+            &local,
+            &peer,
+            &init.message,
+            InboundMetadata {
+                type_id,
+                received_at: local.now_ms,
+            },
+            plaintext,
+        )?;
         inbound.ended_session = ended(&record, &next);
         Ok(Accepted { inbound, refills })
     })

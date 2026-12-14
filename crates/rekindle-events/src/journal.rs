@@ -77,6 +77,7 @@ impl Ring {
 pub struct SessionJournal {
     ring: RwLock<Ring>,
     live: broadcast::Sender<StreamFrame>,
+    internal: broadcast::Sender<StreamFrame>,
     capacity: usize,
     /// The host's RNG (plan C9.2): each epoch is drawn from it.
     rng: Arc<dyn RandomSource>,
@@ -113,6 +114,7 @@ impl SessionJournal {
                 unread_alert: false,
             }),
             live: broadcast::channel(live_capacity).0,
+            internal: broadcast::channel(live_capacity).0,
             capacity,
             rng,
             closed: std::sync::atomic::AtomicBool::new(false),
@@ -127,7 +129,7 @@ impl SessionJournal {
             return;
         }
         // No subscriber is not an error.
-        let _ = self.live.send(StreamFrame::HostStopping { reason });
+        self.broadcast(StreamFrame::HostStopping { reason });
     }
 
     /// Begin a new session (unlock and lock): a new epoch, the ring and the
@@ -139,7 +141,7 @@ impl SessionJournal {
         ring.unread_alert = false;
         Self::new_epoch_in(&mut ring, self.rng.as_ref());
         // No subscriber is not an error.
-        let _ = self.live.send(StreamFrame::InvalidSession);
+        self.broadcast(StreamFrame::InvalidSession);
     }
 
     /// Events were lost before the journal saw them (the transport's
@@ -158,7 +160,7 @@ impl SessionJournal {
             });
         }
         // No subscriber is not an error.
-        let _ = self.live.send(StreamFrame::InvalidSession);
+        self.broadcast(StreamFrame::InvalidSession);
     }
 
     fn new_epoch_in(ring: &mut Ring, rng: &dyn RandomSource) {
@@ -172,8 +174,32 @@ impl SessionJournal {
         let mut ring = self.ring.write();
         let sequenced = self.append_live(&mut ring, event);
         let cursor = sequenced.cursor;
-        let _ = self.live.send(StreamFrame::Event(Box::new(sequenced)));
+        self.broadcast(StreamFrame::Event(Box::new(sequenced)));
         cursor
+    }
+
+    fn broadcast(&self, frame: StreamFrame) {
+        let _ = self.internal.send(frame.clone());
+        let _ = self.live.send(frame);
+    }
+
+    /// Publish and retain an event only if a live frontend receives it.
+    pub fn publish_to_live(&self, event: SubscriptionEvent) -> bool {
+        let mut ring = self.ring.write();
+        let cursor = Cursor {
+            epoch: ring.epoch,
+            seq: ring.next,
+        };
+        let frame = StreamFrame::Event(Box::new(Sequenced {
+            cursor,
+            event: event.clone(),
+        }));
+        if self.live.send(frame.clone()).is_err() {
+            return false;
+        }
+        self.append_live(&mut ring, event);
+        let _ = self.internal.send(frame);
+        true
     }
 
     /// Journal `event` as one of the session's standing events: sent live
@@ -188,7 +214,7 @@ impl SessionJournal {
             key: None,
             sequenced: sequenced.clone(),
         });
-        let _ = self.live.send(StreamFrame::Event(Box::new(sequenced)));
+        self.broadcast(StreamFrame::Event(Box::new(sequenced)));
         cursor
     }
 
@@ -206,7 +232,7 @@ impl SessionJournal {
             key: Some(key.to_owned()),
             sequenced: sequenced.clone(),
         });
-        let _ = self.live.send(StreamFrame::Event(Box::new(sequenced)));
+        self.broadcast(StreamFrame::Event(Box::new(sequenced)));
         cursor
     }
 
@@ -274,6 +300,18 @@ impl SessionJournal {
             source: Source::Journal {
                 first: first.into(),
                 live: Some(live),
+            },
+        }
+    }
+
+    /// Subscribe a Host worker that observes events without presenting them.
+    #[must_use]
+    pub fn subscribe_internal(&self) -> EventStream {
+        let _ring = self.ring.read();
+        EventStream {
+            source: Source::Journal {
+                first: VecDeque::new(),
+                live: Some(self.internal.subscribe()),
             },
         }
     }

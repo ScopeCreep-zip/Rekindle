@@ -18,6 +18,9 @@ use super::Host;
 #[path = "group_ring_quota_tests.rs"]
 mod quota;
 
+#[path = "group_ring_lifecycle_tests.rs"]
+mod lifecycle;
+
 const GROUP: [u8; 16] = [16; 16];
 
 struct RingFixture {
@@ -96,6 +99,7 @@ impl RingFixture {
 #[tokio::test]
 async fn replay_refused_after_presentation_and_after_session_restore() {
     let f = fixture().await;
+    let _events = f.host.ctx.journal.subscribe(None);
     let cursor = f.cursor();
     let offer = DirectBody::RingOffer(f.offer.clone());
     f.replay(f.friend, 11, offer.clone()).await;
@@ -110,6 +114,7 @@ async fn replay_refused_after_presentation_and_after_session_restore() {
 async fn cancellation_tombstone_closes_the_offer_in_either_order() {
     for cancel_first in [true, false] {
         let f = fixture().await;
+        let _events = f.host.ctx.journal.subscribe(None);
         let cursor = f.cursor();
         let offer = DirectBody::RingOffer(f.offer.clone());
         let cancel = DirectBody::RingCancel(RingCancel {
@@ -133,8 +138,9 @@ async fn cancellation_tombstone_closes_the_offer_in_either_order() {
 #[tokio::test]
 async fn a_muted_caller_and_a_removed_roster_do_not_present() {
     let f = fixture().await;
+    let _events = f.host.ctx.journal.subscribe(None);
     let cursor = f.cursor();
-    f.host.mute_caller_temp(hex::encode(f.friend), 60_000);
+    f.host.mute_caller_temp(hex::encode(f.friend), 60_000).await;
     f.replay(f.friend, 31, DirectBody::RingOffer(f.offer.clone()))
         .await;
     assert_eq!(f.incoming_since(cursor), 0);
@@ -329,6 +335,7 @@ async fn ack_rejects_wrong_binding() {
 #[tokio::test]
 async fn a_claim_committed_before_publication_survives_losing_live_state() {
     let f = fixture().await;
+    let _events = f.host.ctx.journal.subscribe(None);
     let cursor = f.cursor();
     let binding = f.offer.binding.clone();
     let bytes = DirectBody::RingAck(RingAck {
@@ -498,6 +505,7 @@ fn fresh_start_accepts_three_invitees_and_refuses_four() {
 #[tokio::test]
 async fn reoffer_does_not_extend_expiry() {
     let f = fixture().await;
+    let _events = f.host.ctx.journal.subscribe(None);
     let cursor = f.cursor();
     f.replay(f.friend, 51, DirectBody::RingOffer(f.offer.clone()))
         .await;

@@ -12,6 +12,7 @@ use rekindle_types::subscription_events::{CallEvent, CallParticipant};
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 
+use super::acks::AckState;
 use super::admission::{held, participants, storage_error};
 use super::requests::{ended, kind_name, publish};
 use super::storage;
@@ -83,10 +84,7 @@ pub(super) struct LiveCall {
 
 pub(super) enum Side {
     Outgoing(Vec<Leg>),
-    Incoming {
-        binding: RingBinding,
-        ack_pending: bool,
-    },
+    Incoming { binding: RingBinding, ack: AckState },
 }
 
 pub(super) struct Leg {

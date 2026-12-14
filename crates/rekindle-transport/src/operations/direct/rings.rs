@@ -51,6 +51,7 @@ pub(super) fn answer(host: &dyn FriendHost, datagram: &[u8]) -> Option<Called> {
 }
 
 pub(super) fn submit(host: &dyn FriendHost, bytes: &[u8], kind: DmTypeId) {
+    let received_at = host.clock().now_ms_i64();
     let Ok(permit) = Arc::clone(&host.stores().ring_ingress.capacity).try_acquire_owned() else {
         return;
     };
@@ -73,8 +74,11 @@ pub(super) fn submit(host: &dyn FriendHost, bytes: &[u8], kind: DmTypeId) {
             if !admitted(host, &sender).await {
                 return;
             }
-            if let Ok(opened) = frame::open_ratchet(host, frame.sender, sender, kind, &body).await {
-                apply(host, &opened).await;
+            if let Ok(opened) =
+                frame::open_ratchet(host, frame.sender, sender, kind, &body, Some(received_at))
+                    .await
+            {
+                apply(host, &opened, received_at).await;
             }
         });
 }
@@ -93,9 +97,9 @@ pub async fn admitted(host: &dyn FriendHost, peer: &str) -> bool {
         )
 }
 
-pub(super) async fn apply(host: &dyn FriendHost, opened: &Opened) {
+pub(super) async fn apply(host: &dyn FriendHost, opened: &Opened, received_at: i64) {
     if !admitted(host, &opened.sender_hex).await
-        || host.on_group_ring(opened).await != Disposition::Retry
+        || host.on_group_ring(opened, received_at).await != Disposition::Retry
     {
         frame::processed(host, opened);
     }

@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use rekindle_records::port::RouteClass;
 
 use super::{pair, toggle, Netsim, PortEvent};
-use crate::fault_state::{AppDrop, LaggingGets};
+use crate::fault_state::{AppMatch, LaggingGets};
 use crate::records::GET_COUNT;
 
 pub use crate::write_faults::{Records, Writes};
@@ -375,7 +375,7 @@ impl Netsim {
                     .lock()
                     .faults
                     .drop_next_app
-                    .push(AppDrop { from, to, matches });
+                    .push(AppMatch { from, to, matches });
             }
             Fault::ReplaceNextAppReply {
                 from,

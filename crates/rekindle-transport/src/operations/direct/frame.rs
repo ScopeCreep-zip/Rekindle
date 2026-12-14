@@ -196,7 +196,7 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
             open_sealed(host, frame.sender, sender_hex, frame.type_id, &sealed)
         }
         FrameBody::Ratchet(body) => {
-            open_ratchet(host, frame.sender, sender_hex, frame.type_id, &body).await
+            open_ratchet(host, frame.sender, sender_hex, frame.type_id, &body, None).await
         }
         FrameBody::PreKeyInit(init) => {
             open_init(host, frame.sender, sender_hex, &init, status).await
@@ -325,6 +325,7 @@ pub(super) async fn open_ratchet(
     sender_hex: String,
     type_id: DmTypeId,
     body: &RatchetBody,
+    received_at: Option<i64>,
 ) -> Result<Opened, Dropped> {
     let local = host.local_party().or_failed()?;
     if type_id.is_ephemeral() {
@@ -337,7 +338,10 @@ pub(super) async fn open_ratchet(
         &peer_address(&sender_hex).or_refused()?,
         ratchet_message(body),
         &ad_extra(type_id),
-        type_id.as_u16(),
+        ratchet::InboundMetadata {
+            type_id: type_id.as_u16(),
+            received_at: received_at.unwrap_or(local.now_ms),
+        },
         admit,
     )
     .await;

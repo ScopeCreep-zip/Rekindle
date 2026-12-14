@@ -192,6 +192,7 @@ pub trait FriendHost: Send + Sync {
     async fn on_group_ring(
         &self,
         opened: &crate::operations::direct::Opened,
+        received_at: i64,
     ) -> crate::operations::direct::rings::Disposition;
 
     /// An owned handle to this Host, for work that outlives the call (a

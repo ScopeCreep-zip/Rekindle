@@ -37,7 +37,7 @@ pub(super) async fn route(
             if rekindle_types::key_format::public_key_hex(&peer).is_err() {
                 return IpcResponse::error(400, "invalid caller");
             }
-            calls::mute_caller_temp(ctx, peer, duration_ms);
+            calls::mute_caller_temp(ctx, peer, duration_ms).await;
             Ok(())
         }
         GroupCallRequest::Status { call_id } => {

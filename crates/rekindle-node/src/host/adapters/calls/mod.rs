@@ -5,22 +5,27 @@
 use std::collections::HashMap;
 
 use parking_lot::Mutex;
+use rekindle_transport::operations::friend::ParticipantGate;
 
+use super::friends::HostFriends;
 use crate::daemon::dispatch::DaemonContext;
 
+mod acks;
 mod admission;
 mod incoming;
 mod lifecycle;
 mod requests;
 mod storage;
 
+pub(crate) use acks::flush;
 pub(crate) use admission::send_allowed;
-pub(crate) use incoming::{flush, receive};
+pub(crate) use incoming::receive;
 pub(crate) use lifecycle::HostCalls;
 pub(crate) use lifecycle::{restore, run};
 pub(crate) use requests::{end, join, start};
 
-pub(crate) fn mute_caller_temp(ctx: &DaemonContext, peer: String, duration_ms: u64) {
+pub(crate) async fn mute_caller_temp(ctx: &DaemonContext, peer: String, duration_ms: u64) {
+    let _peer = ParticipantGate::lock(&HostFriends::of(ctx), &peer).await;
     ctx.call_mutes.mute(peer, ctx.clock.now_ms(), duration_ms);
 }
 

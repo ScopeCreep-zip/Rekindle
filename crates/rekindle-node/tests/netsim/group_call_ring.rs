@@ -346,6 +346,7 @@ async fn locally_suppressed_group_ring_uses_the_shared_deadline() {
     let (sim, nodes, group) = held_group(15609).await;
     let caller = nodes[0].events().await;
     let suppressed = nodes[1].events().await;
+    let _cat = nodes[2].events().await;
     nodes[0]
         .ok(IpcRequest::FriendRemove {
             public_key: key(&nodes[1]),
@@ -398,6 +399,12 @@ async fn ack_only_after_incoming_and_only_while_the_ring_is_live() {
         status(&nodes[0], &id).await.legs[0].state,
         GroupRingLegState::Pending
     );
+    sim.fault(Fault::DropFrom {
+        node: 0,
+        per_mille: 1000,
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    sim.quiesce().await;
     nodes[1]
         .ok(IpcRequest::PresenceSet {
             status: SessionStatus::Online,
@@ -442,6 +449,8 @@ async fn ingress_gate_parity_for_muted_group_rings() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn simultaneous_group_ring_converges_on_the_larger_handle() {
     let (sim, nodes, group) = held_group(15605).await;
+    let _first = nodes[0].events().await;
+    let _second = nodes[1].events().await;
     befriend(&sim, &nodes[1], &nodes[2]).await;
     let start = |index: usize, invitees: Vec<String>| {
         nodes[index].ok(IpcRequest::GroupCall(GroupCallRequest::Start {
@@ -534,3 +543,6 @@ async fn reoffer_is_not_route_death_evidence() {
 
 #[path = "group_call_ring_uniform.rs"]
 mod uniform;
+
+#[path = "group_call_ring_review.rs"]
+mod review;

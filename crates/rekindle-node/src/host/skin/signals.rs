@@ -497,7 +497,7 @@ async fn publish_changes(ctx: &DaemonContext) {
 
 /// The worker: fold the Host's stream and the pokes until shutdown.
 pub(crate) async fn run_worker(ctx: Arc<DaemonContext>) {
-    let mut stream = ctx.journal.subscribe(None);
+    let mut stream = ctx.journal.subscribe_internal();
     publish_changes(&ctx).await;
     loop {
         tokio::select! {

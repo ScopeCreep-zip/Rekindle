@@ -15,7 +15,7 @@ pub(crate) struct LaggingGets {
 }
 
 #[derive(Debug)]
-pub(crate) struct AppDrop {
+pub(crate) struct AppMatch {
     pub from: usize,
     pub to: usize,
     pub matches: fn(&[u8]) -> bool,
@@ -32,7 +32,8 @@ pub(crate) struct AppReplyReplacement {
 /// Faults in force (plan C9.3).
 #[derive(Debug, Default)]
 pub(crate) struct Faults {
-    pub drop_next_app: Vec<AppDrop>,
+    pub drop_next_app: Vec<AppMatch>,
+    pub hold_next_app_message: Vec<AppMatch>,
     pub replace_next_app_reply: Vec<AppReplyReplacement>,
     pub(crate) paused_watch_placement: HashSet<(usize, String)>,
     /// Per node: how many more DHT calls answer "try again".

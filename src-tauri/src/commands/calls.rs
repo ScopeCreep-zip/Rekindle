@@ -175,7 +175,7 @@ pub async fn mute_caller_temp(
     duration_ms: u64,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
-    mute_caller_temp_inner(state.inner(), peer_public_key, duration_ms);
+    mute_caller_temp_inner(state.inner(), peer_public_key, duration_ms).await;
     Ok(())
 }
 

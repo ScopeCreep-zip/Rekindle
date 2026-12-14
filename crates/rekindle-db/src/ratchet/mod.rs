@@ -337,6 +337,13 @@ pub(super) fn admitted(
     }
 }
 
+/// Metadata recorded with a decrypted inbound message.
+#[derive(Clone, Copy)]
+pub struct InboundMetadata {
+    pub type_id: u16,
+    pub received_at: i64,
+}
+
 /// Decrypt a ratchet message from `peer` and record its plaintext in
 /// `unprocessed` as `type_id`, unless `admit` defers it.
 ///
@@ -349,7 +356,7 @@ pub async fn decrypt_and_record_inbound(
     peer: &PeerAddress,
     message: RatchetMessage,
     ad_extra: &[u8],
-    type_id: u16,
+    metadata: InboundMetadata,
     admit: Option<Admit>,
 ) -> Result<Inbound, RatchetError> {
     let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
@@ -360,7 +367,7 @@ pub async fn decrypt_and_record_inbound(
             record.decrypt(&message, &ad_extra, local.now_ms, local.rng.as_ref())?;
         admitted(admit.as_ref(), &plaintext, false)?;
         store(conn, &owner, &peer, &next, local.now_ms)?;
-        let mut inbound = record_inbound(conn, &local, &peer, &message, type_id, plaintext)?;
+        let mut inbound = record_inbound(conn, &local, &peer, &message, metadata, plaintext)?;
         inbound.ended_session = ended(&record, &next);
         Ok(inbound)
     })
@@ -494,7 +501,7 @@ fn record_inbound(
     local: &LocalParty,
     peer: &PeerAddress,
     message: &RatchetMessage,
-    type_id: u16,
+    metadata: InboundMetadata,
     plaintext: Vec<u8>,
 ) -> Result<Inbound, RatchetError> {
     let key = UnprocessedKey {
@@ -506,9 +513,9 @@ fn record_inbound(
         conn,
         &local.owner(),
         &key,
-        type_id,
+        metadata.type_id,
         &plaintext,
-        local.now_ms,
+        metadata.received_at,
     )?;
     Ok(Inbound {
         key,

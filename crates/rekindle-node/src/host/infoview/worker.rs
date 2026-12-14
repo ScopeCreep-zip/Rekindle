@@ -44,7 +44,7 @@ fn shown(event: &SubscriptionEvent) -> bool {
 /// pushes only the views that follow that window's selection (plan E7.15,
 /// IV5). A session's end (`InvalidSession`) closes every view.
 pub(crate) async fn run_worker(ctx: Arc<DaemonContext>) {
-    let mut stream = ctx.journal.subscribe(None);
+    let mut stream = ctx.journal.subscribe_internal();
     let mut due: Option<Instant> = None;
     let mut all = false;
     loop {

@@ -71,8 +71,8 @@ impl super::Host {
     }
 
     /// Mute `peer`'s calls for `duration_ms` (`mute_caller_temp`).
-    pub fn mute_caller_temp(&self, peer: String, duration_ms: u64) {
-        super::adapters::calls::mute_caller_temp(&self.ctx, peer, duration_ms);
+    pub async fn mute_caller_temp(&self, peer: String, duration_ms: u64) {
+        super::adapters::calls::mute_caller_temp(&self.ctx, peer, duration_ms).await;
     }
 
     /// Whether `peer`'s calls are muted now.
