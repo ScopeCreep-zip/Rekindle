@@ -34,6 +34,8 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use crate::state::SharedState;
 
+pub(crate) mod ring_events;
+
 /// The variable naming the walk's data root.
 pub const DATA_ROOT_ENV: &str = "REKINDLE_WDIO_DATA_ROOT";
 
@@ -65,17 +67,30 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .and_then(|p| p.parse::<u16>().ok())
         .filter(|p| *p != 0)
         .expect("TAURI_WEBDRIVER_PORT must name the walk's loopback port");
-    tauri_plugin_wdio_webdriver::init_with_routes(port, governance_routes)
+    tauri_plugin_wdio_webdriver::init_with_routes(port, test_routes)
 }
 
-fn governance_routes<R: Runtime>(app: AppHandle<R>) -> Router {
+fn test_routes<R: Runtime>(app: AppHandle<R>) -> Router {
     Router::new()
         .route("/wdio/hold-governance-ops", post(hold_governance_ops::<R>))
         .route(
             "/wdio/release-governance-ops",
             post(release_governance_ops::<R>),
         )
+        .route("/wdio/ring-events", post(ring_event_counts::<R>))
         .with_state(app)
+}
+
+async fn ring_event_counts<R: Runtime>(
+    State(app): State<AppHandle<R>>,
+    Json(query): Json<ring_events::RingQuery>,
+) -> Json<IpcResponse> {
+    let counts = app
+        .state::<SharedState>()
+        .event_router
+        .ring_events
+        .counts(query.label, query.call);
+    Json(IpcResponse::ok(&counts))
 }
 
 #[derive(Deserialize)]

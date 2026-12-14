@@ -101,3 +101,41 @@ fn a_resolved_backend_review_cannot_follow_the_new_windows_empty_snapshot() {
     let envelope: serde_json::Value = serde_json::from_str(&received[1]).unwrap();
     assert_eq!(envelope["payload"]["intentPending"]["holdId"], "queued");
 }
+
+#[cfg(feature = "webdriver-test")]
+#[test]
+fn native_ring_counts_follow_dedicated_windows_and_replay() {
+    let router = WebviewRouter::default();
+    let call = "call";
+    let group_window = "chat-group";
+    let call_window = "call-window";
+    let notice = |leg| OutboundEnvelope {
+        cursor: None,
+        channel: "chat-event",
+        payload: serde_json::json!({
+            "call": { "groupRingConfirmed": { "callId": call, "legOrdinal": leg } },
+        }),
+        standing: false,
+    };
+    for label in [group_window, call_window] {
+        router.register(label.into(), channel(), Vec::new);
+    }
+    router.deliver(
+        notice(0),
+        &Audience::labels([group_window.to_owned(), call_window.to_owned()]),
+    );
+    router.register(group_window.into(), channel(), || {
+        vec![notice(0), notice(1)]
+    });
+    assert!(router.deliver_to(notice(1), call_window));
+    router.remove(call_window);
+
+    let counts = |label: &str| {
+        serde_json::to_value(router.ring_events.counts(label.into(), call.into())).unwrap()
+    };
+    assert_eq!(
+        counts(group_window)["confirmed"],
+        serde_json::json!([0, 0, 1])
+    );
+    assert_eq!(counts(call_window)["confirmed"], serde_json::json!([0, 1]));
+}

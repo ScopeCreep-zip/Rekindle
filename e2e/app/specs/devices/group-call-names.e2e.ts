@@ -113,6 +113,37 @@ async function ringCounts(browser: Browser, callId: string): Promise<RingCounts>
   return counts;
 }
 
+async function nativeRingCounts(
+  browser: Browser,
+  label: string,
+  call: string
+): Promise<RingCounts> {
+  const { port, headers: driverHeaders } = browser.options;
+  if (!port) throw new Error("the WebDriver session has no port");
+  const headers = new Headers(driverHeaders);
+  headers.set("Content-Type", "application/json");
+  const response = await fetch(`http://127.0.0.1:${port}/wdio/ring-events`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ label, call }),
+  });
+  if (!response.ok) throw new Error(`native ring count failed with HTTP ${response.status}`);
+  const { Ok } = (await response.json()) as { Ok?: { data: RingCounts } };
+  if (!Ok) throw new Error("native ring count unavailable");
+  return Ok.data;
+}
+
+async function setRingStatus(browser: Browser, status: "invisible" | "online"): Promise<void> {
+  await browser.execute(async (value: string) => {
+    const { invoke } = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
+      }
+    ).__TAURI_INTERNALS__;
+    await invoke("set_status", { status: value });
+  }, status);
+}
+
 const app = (name: "alice" | "bob" | "carol"): Browser =>
   multiRemoteBrowser.getInstance(name) as unknown as Browser;
 
@@ -432,9 +463,18 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     }
     await openGroup(b, group);
     await observeRingEvents(b);
+    await Promise.all([setRingStatus(a, "invisible"), setRingStatus(c, "invisible")]);
     const call = await shown(b, '[data-skin-node="ChatButtonCall"], .group-chat-call', NET_WAIT_MS);
     await press(b, call);
     await press(b, await byText(b, ".modal-footer button.form-btn-primary", "Call", NET_WAIT_MS));
+    const originWindow = await b.getWindowHandle();
+    const pending = await shown(b, ".group-ring-legs", NET_WAIT_MS);
+    const pendingId = await pending.getAttribute("data-call-id");
+    if (!pendingId) throw new Error("the pending ring has no call");
+    await switchTo(b, `call-${pendingId.slice(0, 12)}`, NET_WAIT_MS);
+    await shown(b, ".group-ring-legs", NET_WAIT_MS);
+    await b.switchToWindow(originWindow);
+    await Promise.all([setRingStatus(a, "online"), setRingStatus(c, "online")]);
     await Promise.all([
       shown(a, ".group-call-incoming-banner", NET_WAIT_MS),
       shown(c, ".group-call-incoming-banner", NET_WAIT_MS),
@@ -461,17 +501,21 @@ describe("a group call names its members as the Host serves them (VN2)", functio
       "both legs confirm in the call window"
     );
     expect(await (await b.$(".group-ring-legs")).getAttribute("data-call-id")).toEqual(id);
+    expect((await nativeRingCounts(b, callWindow, id)).confirmed).toEqual([0, 1]);
     await shot("verified-ring-call-window", ["bob"]);
     await b.switchToWindow(groupWindow);
     await b.refresh();
     await shown(b, '[data-chat-call="cancel"]', NET_WAIT_MS);
     await observeRingEvents(b);
+    expect((await nativeRingCounts(b, groupWindow, id)).confirmed).toEqual([0, 1]);
     await endCall(b, id);
     await waitUntil(
       async () => !(await b.getWindowHandles()).includes(callWindow),
       NET_WAIT_MS,
       "ending the verified ring closes its dedicated window"
     );
+    expect((await nativeRingCounts(b, callWindow, id)).confirmed).toEqual([0, 1]);
+    expect((await nativeRingCounts(b, groupWindow, id)).confirmed).toEqual([0, 1]);
     for (const browser of [a, c]) {
       await gone(browser, ".group-call-incoming-banner", NET_WAIT_MS);
       const { incoming: presentations } = await ringCounts(browser, id);
@@ -513,6 +557,12 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     expect(missed.notReached).toHaveLength(1);
     expect(missed.confirmed).toHaveLength(1);
     expect(missed.confirmed[0]).not.toEqual(missed.notReached[0]);
+    expect((await nativeRingCounts(b, groupWindow, missedId)).notReached).toEqual(
+      missed.notReached
+    );
+    expect(
+      (await nativeRingCounts(b, `call-${missedId.slice(0, 12)}`, missedId)).notReached
+    ).toEqual(missed.notReached);
     expect(
       await (await b.$('.group-ring-legs [data-ring-state="notReached"]')).getText()
     ).toContain("Not reached");
