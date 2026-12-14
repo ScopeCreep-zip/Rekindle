@@ -21,6 +21,9 @@ mod quota;
 #[path = "group_ring_lifecycle_tests.rs"]
 mod lifecycle;
 
+#[path = "group_ring_scope_tests.rs"]
+mod scope;
+
 const GROUP: [u8; 16] = [16; 16];
 
 struct RingFixture {
