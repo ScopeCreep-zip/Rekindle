@@ -9,6 +9,7 @@
 
 pub mod error; // Phase 14 — unified CallError for signaling + state ops.
 pub mod group;
+pub mod group_ring;
 pub mod group_state; // Phase 14 — GroupCallState + GroupCallStatus types.
 pub mod signaling; // Phase 14 — CallSignalingDeps + CallSignalEvent + registries.
 pub mod state;

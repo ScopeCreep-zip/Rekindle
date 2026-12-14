@@ -2,6 +2,8 @@
 
 use rusqlite::{params, Connection, OptionalExtension as _};
 
+pub mod quota;
+
 /// The storage key and canonical binding of an authenticated ring.
 pub struct Replay<'a> {
     pub owner: &'a str,
