@@ -52,3 +52,19 @@ pub fn count_suppressed(conn: &Connection, owner: &str, call: &str) -> rusqlite:
         |row| row.get(0),
     )
 }
+
+/// Count authenticated ring offers waiting for the Host to apply them.
+/// # Errors
+/// The count could not be read.
+pub fn count_unprocessed_offers(
+    conn: &Connection,
+    owner: &str,
+    peer: &str,
+    kind: u16,
+) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM unprocessed WHERE owner_key = ?1 AND peer_identity = ?2 AND type_id = ?3",
+        rusqlite::params![owner, peer, kind],
+        |row| row.get(0),
+    )
+}
