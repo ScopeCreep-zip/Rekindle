@@ -20,6 +20,7 @@ fn withdrawn() -> SubscriptionEvent {
         reason_text: JoinRefusal::InviteUsedUp.withdrawn_text(),
         op: "11".repeat(32),
         posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
+        held: None,
     })
 }
 

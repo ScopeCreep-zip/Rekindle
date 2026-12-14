@@ -176,3 +176,54 @@ test("a withdrawal before subscription reaches the window as standing; the buddy
   assert.deepEqual(shown(community).banners, [reasonText]);
   assert.equal(toasts.length, 1, "the window says no notice");
 });
+
+test("a withdrawal carrying the Host's held view lays the community out as it was, composer closed", async () => {
+  reset();
+  const community = "VLD0:anchor-held-before-the-list-read";
+  const channel = "c0".repeat(16);
+  const event = withdrawal(community);
+  event.membership.joinWithdrawn.held = {
+    view: {
+      id: community,
+      name: "Lan Night",
+      description: null,
+      channels: [{ id: channel, name: "general", channelType: "text", notificationLevel: "all" }],
+      categories: [],
+      roles: [],
+      myRoleIds: [],
+      myPermissions: "0",
+      myChannelPermissions: {},
+      myPseudonymKey: "a".repeat(64),
+      mekGeneration: 1,
+      onboardingComplete: true,
+      weAreCreator: false,
+      deviceStatus: "enrolled",
+      deviceReEnrol: null,
+      myDisplayName: "Ari",
+      denied: {},
+    },
+    members: [
+      { pseudonymKey: "a".repeat(64), displayName: "Ari", fingerprint: "aaaa aaaa", roleIds: [] },
+      { pseudonymKey: "b".repeat(64), displayName: "Bea", fingerprint: "bbbb bbbb", roleIds: [] },
+    ],
+  };
+  // The refusal landed before this window read its community list: the
+  // withdrawal reaches the empty store, then the list read finds nothing.
+  reduceSubscriptionMembership(event, false, true);
+  assert.ok(showRequestedWithdrawal(community));
+  await hydrateState();
+  const row = communityState.communities[community];
+  assert.deepEqual(
+    row.channels.map((c) => c.id),
+    [channel],
+    "its channels as the Host held them"
+  );
+  assert.equal(row.members.length, 2, "its members as the Host held them");
+  assert.equal(row.membersState, "known");
+  assert.deepEqual(shown(community).banners, [reasonText], "one banner, in the Host's words");
+  assert.equal(
+    postingDisabledReason(row, row.channels[0], undefined),
+    refusal,
+    "the composer is closed by the withdrawal"
+  );
+});

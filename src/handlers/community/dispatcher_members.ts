@@ -243,13 +243,19 @@ function applyMembershipNotice(m: MembershipEvent, notices: boolean, standing: b
   // blank. The Host holds the withdrawal (defect 160): a window that
   // subscribes later is handed it as standing, and shows it the same way.
   if ("joinWithdrawn" in m) {
-    const { community, name, reasonText, op, postingDisabledReason } = m.joinWithdrawn;
+    const { community, name, reasonText, op, postingDisabledReason, held } = m.joinWithdrawn;
     if (!standing) resetJoinProgress();
     if (notices) {
       dropCommunity(community);
       if (!standing) addToast(reasonText, "error");
     } else {
-      applyWithdrawal(community, { name, reasonText, op, postingDisabledReason });
+      applyWithdrawal(community, {
+        name,
+        reasonText,
+        op,
+        postingDisabledReason,
+        ...(held ? { held } : {}),
+      });
     }
     return;
   }

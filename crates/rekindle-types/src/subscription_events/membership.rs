@@ -102,6 +102,13 @@ pub enum MembershipEvent {
         op: String,
         /// Short reason for the closed composer in the retained window.
         posting_disabled_reason: String,
+        /// The community as this user held it when the Host forgot it (its
+        /// window's view and member list, read before the refusal was
+        /// applied; nothing fetched after): a window that never read the
+        /// community's row lays it out from this as it was. Absent when the
+        /// Host held no view of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        held: Option<Box<crate::dto::community::WithdrawnCommunity>>,
     },
     /// The name on a member's verified card (`M`/0, signed by the
     /// pseudonym, its owner pinned to the member's `MemberJoined`), on the

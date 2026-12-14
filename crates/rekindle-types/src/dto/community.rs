@@ -351,6 +351,17 @@ pub struct CommunityRoleView {
     pub exclusion_group: Option<String>,
 }
 
+/// A community whose join the Host withdrew, as this user held it at that
+/// moment (`MembershipEvent::JoinWithdrawn`'s `held`): its window's view and
+/// its member list, so a window that never read them still shows the
+/// community as it was, withdrawn.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WithdrawnCommunity {
+    pub view: CommunityView,
+    pub members: Vec<CommunityMemberView>,
+}
+
 /// A member of a community as its member list renders it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

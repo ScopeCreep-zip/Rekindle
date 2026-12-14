@@ -131,3 +131,61 @@ async fn a_leave_is_not_held() {
     );
     host.shutdown().await.unwrap();
 }
+
+/// Defect 160, removal before hydration: the refusal is applied before a
+/// window reads its community list, so the list holds nothing; the held
+/// withdrawal still carries the community as this user held it (its view
+/// and member list, read before the refusal was applied), so that window
+/// lays it out as it was.
+#[tokio::test]
+async fn a_withdrawal_before_the_list_read_carries_the_community_as_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, name) = holding_c1(&dir).await;
+    let governance = host.governance();
+    let before = (governance.community_views().await)
+        .into_iter()
+        .find(|view| view.id == "c1")
+        .expect("c1 listed before the refusal");
+    let members_before = governance.community_members("c1").await.unwrap_or_default();
+    let held = governance.withdrawn_view("c1").await.expect("c1 held");
+    host.ctx.communities.keep_withdrawn("c1", held);
+    withdraw_c1(&host).await;
+    assert!(
+        !governance
+            .community_views()
+            .await
+            .iter()
+            .any(|view| view.id == "c1"),
+        "a window reading its list now finds nothing"
+    );
+    let standing: Vec<_> = host
+        .standing()
+        .into_iter()
+        .filter_map(|sequenced| match sequenced.event {
+            SubscriptionEvent::Membership(MembershipEvent::JoinWithdrawn { held, .. }) => held,
+            _ => None,
+        })
+        .collect();
+    let [held] = standing.as_slice() else {
+        panic!(
+            "one held community in the standing withdrawal: {}",
+            standing.len()
+        );
+    };
+    assert_eq!(held.view.id, "c1");
+    assert_eq!(held.view.name, name);
+    let ids = |channels: &[rekindle_types::dto::community::CommunityChannelView]| {
+        channels.iter().map(|c| c.id.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(&held.view.channels),
+        ids(&before.channels),
+        "its channels as held"
+    );
+    assert_eq!(
+        held.members.len(),
+        members_before.len(),
+        "its members as held"
+    );
+    host.shutdown().await.unwrap();
+}

@@ -8,6 +8,7 @@
 // disables Leave exactly as it does for a row the window already held.
 
 import { batch } from "solid-js";
+import { transformCommunityDetail, transformMember } from "../utils/transformers";
 import {
   type Community,
   communityState,
@@ -40,11 +41,23 @@ export function applyWithdrawal(community: string, w: Withdrawal): void {
 }
 
 /**
- * The row of a withdrawn community this window never read: the Host's name
- * and words only, with nothing listed under it (the Host no longer holds
- * the community, so there is nothing to read).
+ * The row of a withdrawn community this window never read: the community
+ * as the Host held it at the withdrawal (its view and member list, built
+ * as a held row is built), marked withdrawn. Without a held view, the
+ * Host's name and words only, with nothing listed under it.
  */
 function withdrawnRow(id: string, w: Withdrawal): Community {
+  if (w.held) {
+    return {
+      ...transformCommunityDetail(w.held.view),
+      members: w.held.members.map(transformMember),
+      membersState: "known",
+      withdrawn: withdrawnFields(w),
+      catchUp: null,
+      deviceReEnrol: null,
+      keyStatus: null,
+    };
+  }
   return {
     id,
     name: w.name,

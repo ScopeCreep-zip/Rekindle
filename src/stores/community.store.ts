@@ -4,6 +4,7 @@ import type {
   OpPublicationState,
   OpQuarantineReason,
 } from "../ipc/channels/community_governance_events";
+import type { HeldCommunity } from "../ipc/channels/community_subscription_events";
 import type {
   GameInfo,
   InviteDto,
@@ -377,6 +378,8 @@ export interface Withdrawal {
   reasonText: string;
   op: string;
   postingDisabledReason: string;
+  /** The community as the Host held it at the withdrawal, when it held one. */
+  held?: HeldCommunity;
 }
 
 /** One quarantined governance op, as the backend announced it. */

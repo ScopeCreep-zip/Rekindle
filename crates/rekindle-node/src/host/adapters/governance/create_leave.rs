@@ -215,7 +215,8 @@ impl HostGovernance {
             }
             LeaveOutcome::Left => {
                 if !self.record_departure(&id, false).await? {
-                    self.ctx.publish_event(end.event(&id, &self.held_name(&id)));
+                    self.ctx
+                        .publish_event(end.event(&id, &self.held_name(&id), None));
                 }
             }
         }
@@ -264,7 +265,8 @@ impl HostGovernance {
     async fn leave_locally(&self, id: &str, end: HoldEnd) -> Result<(), String> {
         let already_departing = self.record_departure(id, true).await?;
         if !already_departing {
-            self.ctx.publish_event(end.event(id, &self.held_name(id)));
+            self.ctx
+                .publish_event(end.event(id, &self.held_name(id), None));
         }
         self.forget_content_keys(id);
         self.ctx.mek_cache.write().remove_community(id);

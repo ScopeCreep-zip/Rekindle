@@ -20,11 +20,13 @@ pub(crate) enum HoldEnd {
 
 impl HoldEnd {
     /// The event every frontend hears for this end of `community`, whose
-    /// name the Host held as `name` (said only by `JoinWithdrawn`).
+    /// name the Host held as `name` and whose view at its withdrawal was
+    /// `held` (both said only by `JoinWithdrawn`).
     pub(super) fn event(
         self,
         community: &str,
         name: &str,
+        held: Option<rekindle_types::dto::community::WithdrawnCommunity>,
     ) -> rekindle_types::subscription_events::SubscriptionEvent {
         use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
         let community = community.to_owned();
@@ -43,6 +45,7 @@ impl HoldEnd {
                 reason_text: reason.withdrawn_text(),
                 op: hex::encode(op),
                 posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
+                held: held.map(Box::new),
             },
         })
     }
@@ -78,7 +81,12 @@ impl super::HostGovernance {
         if announced {
             return;
         }
-        let event = end.event(id, &name);
+        // The community as this user held it before the refusal was
+        // applied (`withdraw_refused_join` kept it): the withdrawal carries it.
+        let held = matches!(end, HoldEnd::JoinWithdrawn(..))
+            .then(|| self.ctx.communities.take_withdrawn(id))
+            .flatten();
+        let event = end.event(id, &name, held);
         if matches!(end, HoldEnd::JoinWithdrawn(..)) {
             crate::host::join_withdrawal::hold(&self.ctx, id, event);
         } else {

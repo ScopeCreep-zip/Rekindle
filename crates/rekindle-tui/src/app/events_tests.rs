@@ -96,6 +96,7 @@ async fn our_withdrawn_join_drops_the_community_from_the_dashboard() {
             reason_text: JoinRefusal::InviteUsedUp.withdrawn_text(),
             op: "11".repeat(32),
             posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
+            held: None,
         },
     ));
     assert!(matches!(action, Some(Action::Render)));
@@ -453,6 +454,7 @@ async fn a_restated_withdrawal_drops_the_community_without_a_second_notice() {
                 reason_text: JoinRefusal::InviteUsedUp.withdrawn_text(),
                 op: "11".repeat(32),
                 posting_disabled_reason: "Posting is disabled because the join was refused.".into(),
+                held: None,
             }),
         }))
     };

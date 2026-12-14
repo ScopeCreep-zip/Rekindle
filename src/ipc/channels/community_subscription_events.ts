@@ -12,11 +12,19 @@ import type { Undecryptable } from "../commands/types";
  * between the two) tells them apart.
  */
 
-import type { Message } from "../commands";
+import type { commands, Message } from "../commands";
 import type { EventInfo, GameServer, Thread } from "../commands/types";
 import type { TypingContext, UnreadChanged } from "./chat_events";
 import type { CommunityEvent } from "./community_events";
 import type { GovernanceEvent } from "./community_governance_events";
+
+/** A withdrawn community as the Host held it at the withdrawal
+ *  (`rekindle_types::dto::community::WithdrawnCommunity`): the same view and
+ *  member list the window reads for a community it holds. */
+export interface HeldCommunity {
+  view: Awaited<ReturnType<typeof commands.getCommunityDetails>>[number];
+  members: Awaited<ReturnType<typeof commands.getCommunityMembers>>;
+}
 
 /** Why an inviter refused a join (`rekindle_types::join_refusal::JoinRefusal`). */
 type JoinRefusal = "INVITE_USED_UP" | "INVITE_NO_LONGER_VALID" | "INVITE_UNKNOWN" | "NOT_ADMITTED";
@@ -37,6 +45,8 @@ type MembershipEvent =
         reasonText: string;
         op: string;
         postingDisabledReason: string;
+        /** The community as the Host held it at the withdrawal, when it held one. */
+        held?: HeldCommunity;
       };
     }
   | {
