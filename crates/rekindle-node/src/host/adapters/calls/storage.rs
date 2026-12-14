@@ -1,9 +1,11 @@
 //! Ring claims, fresh-start reservations and outgoing work.
 
-use rekindle_calls::group_ring::quota;
+use rekindle_calls::group_ring::{quota, RingStart};
 use rekindle_calls::CallError;
-use rekindle_codec::capnp_codec::direct::{DirectBody, RingAck, RingBinding};
-use rekindle_db::repo::group_ring::{self, quota as ledger, Recorded, RingReplayClaim};
+use rekindle_codec::capnp_codec::direct::{DirectBody, RingAck, RingBinding, RingRosterMember};
+use rekindle_db::repo::group_ring::{
+    self, quota as ledger, suppressed::SuppressedRing, Recorded, RingReplayClaim,
+};
 use rekindle_db::repo::{outbox, outbox::signaling};
 use rekindle_transport::operations::friend::FriendHost;
 
@@ -16,37 +18,38 @@ use crate::host::adapters::{
 pub(super) async fn enqueue(
     host: &HostFriends,
     binding: RingBinding,
-    invitees: Vec<String>,
+    ring: RingStart,
     work: Vec<Work>,
-    suppressed: Vec<Vec<u8>>,
+    suppressed: Vec<u8>,
 ) -> Result<(), CallError> {
     let db = host.db().map_err(|_| storage_error())?;
     let now = host.clock().now_ms_i64();
+    let metadata = SuppressedRing {
+        call: binding.call_id.clone(),
+        group: ring.group,
+        nonce: ring.nonce,
+        kind: ring.kind,
+        selection: serde_json::to_string(&ring.invitees).map_err(|_| storage_error())?,
+        roster_digest: roster_digest(&ring.roster),
+        expires: ring.expires,
+    };
     let stored = db
         .call(move |conn| {
             let tx = conn.transaction()?;
             let start = start(&binding.initiator, &binding);
             let after = now.saturating_sub(quota::GROUP_RING_QUOTA_WINDOW_MS);
             let group = ledger::group_starts(&tx, &start, after)?;
-            for invitee in &invitees {
+            for invitee in &ring.invitees {
                 if !quota::admits(group, ledger::pair_starts(&tx, &start, invitee, after)?) {
                     return Ok(false);
                 }
             }
             ledger::prune(&tx, start.owner, after)?;
-            ledger::charge(&tx, &start, &invitees, now)?;
+            ledger::charge(&tx, &start, &ring.invitees, now)?;
             for job in &work {
                 outbox::append(&tx, &job.row(start.owner, now), None)?;
             }
-            for leg in &suppressed {
-                group_ring::suppressed::insert(
-                    &tx,
-                    start.owner,
-                    start.call_id,
-                    leg,
-                    binding.expires_at_ms,
-                )?;
-            }
+            group_ring::suppressed::insert(&tx, start.owner, &metadata, &suppressed)?;
             tx.commit()?;
             Ok(true)
         })
@@ -57,6 +60,15 @@ pub(super) async fn enqueue(
     }
     host.ctx().outbox.wake_signaling();
     Ok(())
+}
+
+pub(in crate::host) fn roster_digest(roster: &[RingRosterMember]) -> [u8; 32] {
+    let mut digest = blake3::Hasher::new();
+    for member in roster {
+        digest.update(member.identity.as_bytes());
+        digest.update(&member.membership_generation);
+    }
+    *digest.finalize().as_bytes()
 }
 
 fn start<'a>(owner: &'a str, binding: &'a RingBinding) -> ledger::Start<'a> {
@@ -73,25 +85,14 @@ pub(super) async fn record(
     binding: RingBinding,
     cancel: bool,
 ) -> Result<Recorded, CallError> {
-    let bytes = DirectBody::RingAck(RingAck {
-        offer_seq: binding.seq,
-        binding: binding.clone(),
-    })
-    .encode()
-    .map_err(|_| CallError::invalid("invalid ring binding"))?;
+    let bytes = encode_binding(&binding)?;
     let db = host.db().map_err(|_| storage_error())?;
     let now = host.clock().now_ms_i64();
+    let host = host.clone();
     db.call(move |conn| {
         let tx = conn.transaction()?;
         let owner = binding.recipient.as_str();
-        let replay = RingReplayClaim {
-            owner,
-            group_id: &binding.group_id,
-            call_id: &binding.call_id,
-            initiator: &binding.initiator,
-            binding: &bytes,
-            expires_at: binding.expires_at_ms,
-        };
+        let replay = claim(&binding, &bytes);
         let result = group_ring::record(&tx, &replay, now, cancel)?;
         if matches!(result, Recorded::Fresh | Recorded::FreshCancel) {
             let start = start(owner, &binding);
@@ -103,11 +104,49 @@ pub(super) async fn record(
             ledger::prune(&tx, owner, after)?;
             ledger::charge(&tx, &start, &[owner.to_owned()], now)?;
         }
+        if matches!(result, Recorded::Cancelled | Recorded::FreshCancel) {
+            host.ctx().group_rings.ack_permits.revoke_binding(&binding);
+        }
         tx.commit()?;
         Ok(result)
     })
     .await
     .map_err(|_| storage_error())
+}
+
+fn claim<'a>(binding: &'a RingBinding, bytes: &'a [u8]) -> RingReplayClaim<'a> {
+    RingReplayClaim {
+        owner: &binding.recipient,
+        group_id: &binding.group_id,
+        call_id: &binding.call_id,
+        initiator: &binding.initiator,
+        binding: bytes,
+        expires_at: binding.expires_at_ms,
+    }
+}
+
+fn encode_binding(binding: &RingBinding) -> Result<Vec<u8>, CallError> {
+    DirectBody::RingAck(RingAck {
+        offer_seq: binding.seq,
+        binding: binding.clone(),
+    })
+    .encode()
+    .map_err(|_| CallError::invalid("invalid ring binding"))
+}
+
+pub(super) async fn present(host: &HostFriends, binding: &RingBinding) -> Result<(), CallError> {
+    let bytes = encode_binding(binding)?;
+    let binding = binding.clone();
+    let recorded = host
+        .db()
+        .map_err(|_| storage_error())?
+        .call(move |conn| group_ring::present(conn, &claim(&binding, &bytes)))
+        .await
+        .map_err(|_| storage_error())?;
+    if !recorded {
+        return Err(storage_error());
+    }
+    Ok(())
 }
 
 pub(super) async fn discard(host: &HostFriends, binding: &RingBinding) -> Result<bool, CallError> {
@@ -122,14 +161,48 @@ pub(super) async fn discard(host: &HostFriends, binding: &RingBinding) -> Result
     Ok(removed)
 }
 
+pub(super) async fn transition(
+    host: &HostFriends,
+    owner: &str,
+    offer: Option<&RingBinding>,
+    work: Vec<Work>,
+    revoke: Option<&RingBinding>,
+) -> Result<(), CallError> {
+    let now = host.clock().now_ms_i64();
+    let owner = owner.to_owned();
+    let offer = offer.map(|binding| job_id(binding, false));
+    let revoke = revoke.cloned();
+    let owned = host.clone();
+    host.db()
+        .map_err(|_| storage_error())?
+        .call(move |conn| {
+            let tx = conn.transaction()?;
+            if let Some(id) = offer {
+                signaling::discard_in(&tx, &owner, &id)?;
+            }
+            for notice in work {
+                signaling::supersede(&tx, &notice.row(&owner, now))?;
+            }
+            if let Some(binding) = revoke {
+                owned.ctx().group_rings.ack_permits.revoke_binding(&binding);
+            }
+            tx.commit()
+        })
+        .await
+        .map_err(|_| storage_error())?;
+    host.ctx().outbox.wake_signaling();
+    Ok(())
+}
+
 pub(super) async fn cancel(
     host: &HostFriends,
     owner: String,
     call: String,
     bindings: Vec<RingBinding>,
+    mut notices: Vec<Work>,
 ) -> Result<(), CallError> {
     let now = host.clock().now_ms_i64();
-    let mut terminal = Vec::new();
+
     let mut expired = Vec::new();
     for binding in bindings {
         if binding.expires_at_ms <= now {
@@ -137,7 +210,7 @@ pub(super) async fn cancel(
             continue;
         }
         let terminal_seq = binding.seq.saturating_add(1);
-        terminal.push(
+        notices.push(
             Work::new(&DirectBody::RingCancel(
                 rekindle_codec::capnp_codec::direct::RingCancel {
                     binding,
@@ -151,7 +224,7 @@ pub(super) async fn cancel(
         .map_err(|_| storage_error())?
         .call(move |conn| {
             let tx = conn.transaction()?;
-            for work in &terminal {
+            for work in &notices {
                 signaling::supersede(&tx, &work.row(&owner, now))?;
             }
             for id in expired {

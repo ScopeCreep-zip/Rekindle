@@ -1,5 +1,9 @@
 //! Acknowledgement egress for published group rings.
 
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::Duration;
 
 use rekindle_calls::group_ring::canonical_roster;
@@ -25,15 +29,15 @@ pub(super) fn schedule(host: &HostFriends, binding: RingBinding) {
     let owned = host.clone();
     host.scope()
         .spawn_or_drop("group ring acknowledgement", async move {
-            if !authorize(&owned, &binding, AckState::Pending).await {
+            let Some(permit) = authorize(&owned, &binding).await else {
                 return;
-            }
+            };
             let remaining = binding
                 .expires_at_ms
                 .saturating_sub(owned.clock().now_ms_i64());
             let sent = tokio::time::timeout(
                 Duration::from_millis(remaining.try_into().unwrap_or_default()),
-                send(&owned, &binding),
+                send(&owned, &binding, &permit),
             )
             .await
             .unwrap_or(false);
@@ -49,7 +53,7 @@ pub(super) fn schedule(host: &HostFriends, binding: RingBinding) {
                         && !call.expired
                         && binding.expires_at_ms > owned.clock().now_ms_i64()
                     {
-                        *ack = if sent {
+                        *ack = if sent && permit.swap(false, Ordering::SeqCst) {
                             AckState::Sent
                         } else {
                             AckState::Pending
@@ -60,23 +64,21 @@ pub(super) fn schedule(host: &HostFriends, binding: RingBinding) {
         });
 }
 
-async fn authorize(host: &HostFriends, binding: &RingBinding, expected: AckState) -> bool {
+async fn authorize(host: &HostFriends, binding: &RingBinding) -> Option<Arc<AtomicBool>> {
     let ctx = host.ctx();
     let peer = &binding.initiator;
     let _membership = ctx.friend_stores.group_membership_gate.lock().await;
     let mut calls = ctx.group_rings.calls.lock().await;
-    let Some(call) = calls.get_mut(&binding.call_id) else {
-        return false;
-    };
+    let call = calls.get_mut(&binding.call_id)?;
     let Side::Incoming {
         binding: current,
         ack,
     } = &mut call.side
     else {
-        return false;
+        return None;
     };
-    if current != binding || *ack != expected || call.expired || call.active {
-        return false;
+    if current != binding || *ack != AckState::Pending || call.expired || call.active {
+        return None;
     }
     let _peer = ParticipantGate::lock(host, peer).await;
     if host.invisible()
@@ -87,13 +89,13 @@ async fn authorize(host: &HostFriends, binding: &RingBinding, expected: AckState
         || ctx.call_mutes.is_muted(peer, host.clock().now_ms())
         || binding.expires_at_ms <= host.clock().now_ms_i64()
     {
-        return false;
+        return None;
     }
     *ack = AckState::Sending;
-    true
+    Some(ctx.group_rings.ack_permits.issue(binding, &call.roster))
 }
 
-async fn send(host: &HostFriends, binding: &RingBinding) -> bool {
+async fn send(host: &HostFriends, binding: &RingBinding, permit: &AtomicBool) -> bool {
     let peer = &binding.initiator;
     let Some(route) = ring::general_route(host, peer).await else {
         return false;
@@ -105,7 +107,15 @@ async fn send(host: &HostFriends, binding: &RingBinding) -> bool {
     let Some(bytes) = ring::seal(host, peer, &body).await else {
         return false;
     };
-    authorize(host, binding, AckState::Sending).await && route.statement(bytes).await
+    #[cfg(feature = "netsim-entry")]
+    {
+        let hold = host.ctx().group_rings.ack_permits.sealed.lock().take();
+        if let Some((sealed, resume)) = hold {
+            let _ = sealed.send(());
+            let _ = resume.await;
+        }
+    }
+    binding.expires_at_ms > host.clock().now_ms_i64() && route.acknowledge(bytes, permit).await
 }
 
 pub(crate) async fn flush(host: &HostFriends) {

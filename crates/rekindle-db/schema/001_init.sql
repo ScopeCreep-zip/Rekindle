@@ -1588,19 +1588,37 @@ CREATE TABLE IF NOT EXISTS group_ring_replay (
     binding BLOB NOT NULL,
     expires_at INTEGER NOT NULL,
     cancelled INTEGER NOT NULL CHECK (cancelled IN (0, 1)),
+    presented INTEGER NOT NULL DEFAULT 0 CHECK (presented IN (0, 1)),
     PRIMARY KEY (owner_key, group_id, call_id, initiator)
 );
 
 CREATE INDEX IF NOT EXISTS idx_group_ring_replay_expiry
 ON group_ring_replay (owner_key, expires_at);
 
--- Membership in this table is the suppressed state. There are no delivery outcomes.
-CREATE TABLE IF NOT EXISTS group_ring_suppressed (
+CREATE TABLE IF NOT EXISTS group_ring_local_calls (
     owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
     call_id TEXT NOT NULL,
-    leg BLOB NOT NULL,
+    group_id BLOB NOT NULL CHECK (length(group_id) = 16),
+    nonce BLOB NOT NULL CHECK (length(nonce) = 16),
+    kind INTEGER NOT NULL CHECK (kind IN (0, 1)),
+    selection TEXT NOT NULL,
+    roster_digest BLOB NOT NULL CHECK (length(roster_digest) = 32),
     expires_at INTEGER NOT NULL,
-    PRIMARY KEY (owner_key, call_id, leg)
+    PRIMARY KEY (owner_key, call_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_ring_local_calls_expiry
+ON group_ring_local_calls (owner_key, expires_at);
+
+-- Membership in this table is the suppressed state.
+CREATE TABLE IF NOT EXISTS group_ring_suppressed (
+    owner_key TEXT NOT NULL,
+    call_id TEXT NOT NULL,
+    leg INTEGER NOT NULL CHECK (leg BETWEEN 0 AND 6),
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_key, call_id, leg),
+    FOREIGN KEY (owner_key, call_id) REFERENCES group_ring_local_calls (owner_key, call_id)
+        ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS group_ring_starts (

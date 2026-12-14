@@ -3,9 +3,12 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use rekindle_calls::{group_ring::canonical_roster, CallError};
+use rekindle_calls::{
+    group_ring::{canonical_roster, RingStart},
+    CallError,
+};
 use rekindle_codec::capnp_codec::direct::{
-    DirectBody, DmTypeId, GroupId, RingBinding, RingRosterMember,
+    DirectBody, GroupId, RingBinding, RingOffer, RingRosterMember,
 };
 use rekindle_db::repo::{group_ring, outbox};
 use rekindle_transport::operations::{direct::rings, friend::FriendHost};
@@ -26,11 +29,14 @@ use crate::host::adapters::{friends::HostFriends, outbox::signaling::decode};
 pub(crate) struct HostCalls {
     pub(super) calls: Mutex<HashMap<String, LiveCall>>,
     pub(crate) wake: Notify,
+    pub(crate) ack_permits: super::ack_permits::AckPermits,
 }
 
 impl HostCalls {
     pub(crate) async fn clear(&self) {
-        self.calls.lock().await.clear();
+        let mut calls = self.calls.lock().await;
+        self.ack_permits.revoke_all();
+        calls.clear();
     }
 
     pub(crate) async fn status(
@@ -116,7 +122,7 @@ pub(super) struct LiveCall {
     pub(super) participants: Vec<CallParticipant>,
     pub(super) side: Side,
     pub(super) joined: HashSet<String>,
-    pub(super) departed: HashSet<String>,
+    pub(super) transitions: HashMap<String, u64>,
     pub(super) active: bool,
     pub(super) expired: bool,
 }
@@ -142,7 +148,7 @@ pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallE
         .call(move |conn| {
             Ok((
                 outbox::prefix_rows(conn, &local, "signaling:")?,
-                group_ring::suppressed::load(conn, &local)?,
+                group_ring::suppressed::load(conn, &local, now)?,
             ))
         })
         .await
@@ -155,25 +161,22 @@ pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallE
             Some(DirectBody::RingCancel(cancel)) => {
                 closed.insert(cancel.binding.call_id);
             }
-            Some(offer @ DirectBody::RingOffer(_)) => {
-                sending.push((Some(offer), row.deadline, true));
+            Some(DirectBody::RingOffer(offer)) if offer.binding.expires_at_ms == row.deadline => {
+                sending.push((offer, true));
             }
             _ => {}
         }
     }
-    let local_only = suppressed.into_iter().map(|(leg, deadline)| {
-        (
-            DirectBody::decode(DmTypeId::RingOffer, &leg).ok(),
-            deadline,
-            false,
-        )
-    });
-    for (body, deadline, eligible) in sending.into_iter().chain(local_only) {
-        let Some(DirectBody::RingOffer(offer)) = body else {
-            continue;
-        };
+    for (ring, leg) in suppressed {
+        if closed.contains(&ring.call) {
+            storage::clear_suppressed(host, owner, &ring.call).await?;
+        } else if let Some(offer) = restore_suppressed(host, owner, ring, leg).await? {
+            sending.push((offer, false));
+        }
+    }
+    for (offer, eligible) in sending {
         let binding = offer.binding;
-        if binding.initiator != owner || binding.expires_at_ms != deadline {
+        if binding.initiator != owner {
             continue;
         }
         if closed.contains(&binding.call_id) {
@@ -199,7 +202,7 @@ pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallE
             participants: named,
             side: Side::Outgoing(Vec::new()),
             joined: HashSet::new(),
-            departed: HashSet::new(),
+            transitions: HashMap::new(),
             active: false,
             expired: false,
         });
@@ -212,6 +215,37 @@ pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallE
         }
     }
     Ok(())
+}
+
+async fn restore_suppressed(
+    host: &HostFriends,
+    owner: &str,
+    ring: group_ring::suppressed::SuppressedRing,
+    leg: u8,
+) -> Result<Option<RingOffer>, CallError> {
+    let roster = match held(host, ring.group).await {
+        Ok(roster) => canonical_roster(&roster),
+        Err(CallError::NotInGroup(_)) => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    if storage::roster_digest(&roster) != ring.roster_digest {
+        storage::clear_suppressed(host, owner, &ring.call).await?;
+        return Ok(None);
+    }
+    let start = RingStart {
+        group: ring.group,
+        initiator: owner.to_owned(),
+        nonce: ring.nonce,
+        expires: ring.expires,
+        kind: ring.kind,
+        invitees: serde_json::from_str(&ring.selection).map_err(|_| storage_error())?,
+        roster,
+    };
+    let offer = start.offer(usize::from(leg))?;
+    if offer.binding.call_id != ring.call {
+        return Err(storage_error());
+    }
+    Ok(Some(offer))
 }
 
 pub(crate) async fn run(host: HostFriends, stop: CancellationToken) {
@@ -265,14 +299,6 @@ async fn expire_due(host: &HostFriends) -> Option<i64> {
             next = Some(next.map_or(call.expires, |old| old.min(call.expires)));
         } else if !call.expired {
             if let Side::Outgoing(legs) = &mut call.side {
-                if storage::clear_suppressed(host, &call.initiator, id)
-                    .await
-                    .is_err()
-                {
-                    let retry = now.saturating_add(1_000);
-                    next = Some(next.map_or(retry, |old| old.min(retry)));
-                    continue;
-                }
                 for leg in legs.iter_mut().filter(|leg| leg.state == LegState::Pending) {
                     let _ = storage::discard(host, &leg.binding).await;
                     leg.state = LegState::NotReached;
@@ -290,6 +316,7 @@ async fn expire_due(host: &HostFriends) -> Option<i64> {
         }
     }
     for id in remove {
+        ctx.group_rings.ack_permits.revoke_call(&id);
         if let Some(call) = calls.remove(&id) {
             if let Side::Outgoing(legs) = call.side {
                 let _ = storage::clear_suppressed(host, &call.initiator, &id).await;
@@ -318,8 +345,7 @@ async fn expire_due(host: &HostFriends) -> Option<i64> {
             )
         })
         .await
-        .ok()
-        .flatten();
+        .unwrap_or_else(|_| Some(now.saturating_add(1_000)));
     next.into_iter().chain(stored).min()
 }
 

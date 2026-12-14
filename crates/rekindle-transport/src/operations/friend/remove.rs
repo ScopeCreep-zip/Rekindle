@@ -29,6 +29,7 @@ pub async fn remove(host: &dyn FriendHost, public_key: &str) -> Result<(), Frien
     // The conversation's gate before anything is read (I1): their removal
     // of us, a block or a re-add lands wholly before or after this one.
     let gate = ParticipantGate::lock(host, public_key).await;
+    host.revoke_ring_acks(public_key);
     if !has_session(host, public_key).await? {
         return forget_untold(host, gate).await;
     }

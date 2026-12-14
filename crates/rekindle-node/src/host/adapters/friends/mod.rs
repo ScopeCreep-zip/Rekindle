@@ -166,6 +166,10 @@ impl FriendHost for HostFriends {
         super::calls::receive(self, opened, received_at).await
     }
 
+    fn revoke_ring_acks(&self, peer: &str) {
+        self.ctx.group_rings.ack_permits.revoke_peer(peer);
+    }
+
     fn owned(&self) -> Arc<dyn FriendHost> {
         Arc::new(self.clone())
     }

@@ -147,6 +147,46 @@ async fn no_ring_subscriber_leaves_the_callers_leg_unconfirmed() {
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_reoffer_presents_and_acknowledges_after_a_subscriber_attaches() {
+    let (sim, nodes, group) = held_group(15617).await;
+    let caller = nodes[0].events().await;
+    let id = ring(&nodes, &group).await;
+    assert!(
+        eventually(&sim, Duration::from_secs(8), || async {
+            let owner = key(&nodes[1]);
+            nodes[1]
+                .db
+                .current()
+                .unwrap()
+                .call(move |conn| rekindle_db::repo::group_ring::next_prune(conn, &owner, 60_000))
+                .await
+                .unwrap()
+                .is_some()
+        })
+        .await
+    );
+    assert!(!nodes[1].host.owns_group_ring(&id).await);
+    assert_eq!(
+        status(&nodes[0], &id).await.legs[0].state,
+        GroupRingLegState::Pending
+    );
+
+    let callee = nodes[1].events().await;
+    assert!(
+        eventually(&sim, Duration::from_secs(20), || async {
+            status(&nodes[0], &id).await.legs[0].state == GroupRingLegState::Confirmed
+        })
+        .await
+    );
+    sim.quiesce().await;
+    assert_eq!(presentations(&callee, &id), 1);
+    assert_eq!(caller.matching(|event| matches!(
+        event, SubscriptionEvent::Call(CallEvent::GroupRingConfirmed { call_id, leg_ordinal: 0, .. })
+            if call_id == &id
+    )), 1);
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
     let (sim, nodes, group) = held_group(15614).await;
     nodes[0]
@@ -168,6 +208,18 @@ async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
     assert_eq!(recovered.expires_at_ms, expires);
     assert_eq!(recovered.legs.len(), 2);
     assert_eq!(recovered.legs[0].state, GroupRingLegState::Pending);
+    let stored = || {
+        let db = nodes[0].db.current().unwrap();
+        let (owner, call) = (key(&nodes[0]), id.clone());
+        async move {
+            db.call(move |conn| {
+                rekindle_db::test_support::group_ring::count_suppressed(conn, &owner, &call)
+            })
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(stored().await, 1);
     assert!(
         eventually(&sim, Duration::from_secs(35), || async {
             missed(&caller, &id, 0) == 1
@@ -177,6 +229,12 @@ async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
     assert_eq!(
         status(&nodes[0], &id).await.legs[0].state,
         GroupRingLegState::NotReached
+    );
+    assert!(
+        eventually(&sim, Duration::from_secs(3), || async {
+            stored().await == 0
+        })
+        .await
     );
 }
 
@@ -294,6 +352,7 @@ async fn decline_updates_the_leg_strip_and_a_forged_end_does_not_close_a_ring() 
     let sender = nodes[2].host.friend_host();
     let peer = key(&nodes[1]);
     let forged = DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
+        transition_seq: 2,
         call_id: id.clone(),
         participant_pubkey: key(&nodes[0]),
         reason: String::new(),
@@ -325,4 +384,103 @@ async fn decline_updates_the_leg_strip_and_a_forged_end_does_not_close_a_ring() 
         status(&nodes[0], &id).await.legs[0].state,
         GroupRingLegState::Withdrawn
     );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn committed_revocations_stop_a_sealed_ack_before_dispatch() {
+    use rekindle_ipc::protocol::GroupDmRequest;
+
+    for (seed, change) in ["status", "mute", "block", "roster", "cancel", "end"]
+        .into_iter()
+        .enumerate()
+    {
+        let (sim, nodes, group) = held_group(15630 + seed as u64).await;
+        let callee = nodes[1].events().await;
+        let (mut sealed, release) = nodes[1].host.hold_sealed_ring_ack();
+        let id = ring(&nodes, &group).await;
+        assert!(
+            eventually(&sim, Duration::from_secs(10), || std::future::ready(
+                sealed.try_recv().is_ok()
+            ))
+            .await,
+            "{change}: the ack was never sealed"
+        );
+        assert_eq!(presentations(&callee, &id), 1);
+        sim.hold_next_app_message(1, 0, is_ack);
+
+        let (target, request) = match change {
+            "status" => (
+                1,
+                IpcRequest::PresenceSet {
+                    status: SessionStatus::Invisible,
+                },
+            ),
+            "mute" => (
+                1,
+                IpcRequest::GroupCall(GroupCallRequest::MuteCaller {
+                    peer: key(&nodes[0]),
+                    duration_ms: 60_000,
+                }),
+            ),
+            "block" => (
+                1,
+                IpcRequest::FriendBlock {
+                    public_key: key(&nodes[0]),
+                },
+            ),
+            "roster" => (
+                2,
+                IpcRequest::GroupDm(GroupDmRequest::Leave {
+                    group_id: group.clone(),
+                }),
+            ),
+            "cancel" => (
+                0,
+                IpcRequest::GroupCall(GroupCallRequest::End {
+                    call_id: id.clone(),
+                }),
+            ),
+            "end" => (
+                1,
+                IpcRequest::GroupCall(GroupCallRequest::End {
+                    call_id: id.clone(),
+                }),
+            ),
+            _ => unreachable!(),
+        };
+        nodes[target].ok(request).await;
+        if change == "cancel" {
+            assert!(
+                eventually(&sim, Duration::from_secs(8), || async {
+                    ended(&callee, &id)
+                })
+                .await
+            );
+        }
+        if change == "roster" {
+            assert!(
+                eventually(&sim, Duration::from_secs(10), || async {
+                    crate::group_dm::view(&nodes[1], &group)
+                        .await
+                        .is_some_and(|view| {
+                            !view
+                                .members
+                                .iter()
+                                .any(|member| member.key == key(&nodes[2]))
+                        })
+                })
+                .await
+            );
+        }
+        release.send(()).unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        sim.quiesce().await;
+        assert!(
+            !sim.trace()
+                .entries()
+                .iter()
+                .any(|(node, entry)| { *node == 1 && entry == "selected AppMessage held to 0" }),
+            "{change}: the revoked ack reached dispatch"
+        );
+    }
 }

@@ -40,13 +40,51 @@ impl Work {
         };
         let stream =
             StreamKind::Signaling.stream(&format!("{}:{}", binding.call_id, binding.recipient));
+        Self::encode(
+            body,
+            stream,
+            job_id(binding, terminal),
+            binding.expires_at_ms,
+        )
+    }
+
+    pub(in crate::host::adapters) fn control(
+        body: &DirectBody,
+        peer: &str,
+        owner: &str,
+        deadline: i64,
+    ) -> Option<Self> {
+        let (call, subject, seq) = match body {
+            DirectBody::GroupCallAccept(member)
+            | DirectBody::GroupCallParticipantJoined(member) => (
+                &member.call_id,
+                member.pubkey.as_str(),
+                member.transition_seq,
+            ),
+            DirectBody::GroupCallParticipantLeft(left) => (
+                &left.call_id,
+                left.participant_pubkey.as_str(),
+                left.transition_seq,
+            ),
+            DirectBody::GroupCallDecline(left) => (&left.call_id, owner, 2),
+            _ => return None,
+        };
+        let stream = StreamKind::Signaling.stream(&format!("{call}:{subject}:{peer}"));
+        let id = format!("ring:control:{call}:{subject}:{peer}:{seq}");
+        Self::encode(body, stream, id, deadline)
+    }
+
+    fn encode(body: &DirectBody, stream: String, id: String, deadline: i64) -> Option<Self> {
         let mut encoded = body.type_id().as_u16().to_be_bytes().to_vec();
+        if body.type_id().is_group_call_control() {
+            encoded.extend(deadline.to_be_bytes());
+        }
         encoded.extend(body.encode().ok()?);
         Some(Self {
             stream,
-            id: job_id(binding, terminal),
+            id,
             encoded: pack_signaling(SIGNALING_T1, &encoded),
-            deadline: binding.expires_at_ms,
+            deadline,
         })
     }
 
@@ -70,12 +108,22 @@ pub(in crate::host::adapters) fn job_id(binding: &RingBinding, terminal: bool) -
 }
 
 pub(in crate::host::adapters) fn decode(body: &[u8]) -> Option<DirectBody> {
-    let (_, body) = unpack_signaling(body)?;
-    let (tag, bytes) = body.split_first_chunk::<2>()?;
+    decode_envelope(body).map(|(body, _)| body)
+}
+
+fn decode_envelope(payload: &[u8]) -> Option<(DirectBody, Option<i64>)> {
+    let (_, payload) = unpack_signaling(payload)?;
+    let (tag, bytes) = payload.split_first_chunk::<2>()?;
     let kind = DmTypeId::from_u16(u16::from_be_bytes(*tag))?;
-    matches!(kind, DmTypeId::RingOffer | DmTypeId::RingCancel)
-        .then(|| DirectBody::decode(kind, bytes).ok())
-        .flatten()
+    let (bytes, deadline) = if kind.is_group_call_control() {
+        let (deadline, bytes) = bytes.split_first_chunk::<8>()?;
+        (bytes, Some(i64::from_be_bytes(*deadline)))
+    } else if matches!(kind, DmTypeId::RingOffer | DmTypeId::RingCancel) {
+        (bytes, None)
+    } else {
+        return None;
+    };
+    Some((DirectBody::decode(kind, bytes).ok()?, deadline))
 }
 
 #[async_trait::async_trait]
@@ -87,11 +135,14 @@ impl StreamSender for SignalingSender {
         AttemptOutcome::Calling(row.payload.clone())
     }
 
-    async fn call(&self, _stream: &str, payload: Vec<u8>) -> AttemptOutcome {
+    async fn call(&self, stream: &str, payload: Vec<u8>) -> AttemptOutcome {
         let host = &self.0;
-        let Some(body) = decode(&payload) else {
+        let Some((body, deadline)) = decode_envelope(&payload) else {
             return AttemptOutcome::Superseded("invalid group ring".into());
         };
+        if let Some(deadline) = deadline {
+            return send_control(host, stream, &body, deadline).await;
+        }
         let binding = match &body {
             DirectBody::RingOffer(offer) => &offer.binding,
             DirectBody::RingCancel(cancel) => &cancel.binding,
@@ -135,6 +186,33 @@ impl StreamSender for SignalingSender {
         );
         AttemptOutcome::Awaiting
     }
+}
+
+async fn send_control(
+    host: &HostFriends,
+    stream: &str,
+    body: &DirectBody,
+    deadline: i64,
+) -> AttemptOutcome {
+    let Some((_, peer)) = stream.rsplit_once(':') else {
+        return AttemptOutcome::Superseded("invalid group call notice".into());
+    };
+    let remaining = deadline.saturating_sub(host.clock().now_ms_i64());
+    let Ok(remaining) = u64::try_from(remaining) else {
+        return AttemptOutcome::Superseded("group call notice expired".into());
+    };
+    let outcome = tokio::time::timeout(
+        Duration::from_millis(remaining).min(SIGNALING_T1 * 8),
+        super::super::calls::statement(host, peer, body),
+    )
+    .await;
+    let category = if outcome == Ok(true) {
+        "dispatched"
+    } else {
+        "deferred"
+    };
+    trace_attempt(body.type_id(), 0, category, 0);
+    AttemptOutcome::Awaiting
 }
 
 fn trace_attempt(operation: DmTypeId, leg_ordinal: u64, outcome: &'static str, elapsed_ms: u64) {

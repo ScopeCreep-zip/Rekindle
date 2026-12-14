@@ -1,6 +1,6 @@
 //! Explicit group call actions and participant announcements.
 
-use rekindle_calls::group_ring::canonical_roster;
+use rekindle_calls::{group_ring::canonical_roster, CallError};
 use rekindle_codec::capnp_codec::direct::{DirectBody, GroupCallMember};
 use rekindle_transport::operations::{
     direct::rings::{self, Disposition},
@@ -9,17 +9,20 @@ use rekindle_transport::operations::{
 use rekindle_types::subscription_events::CallEvent;
 
 use super::admission::held;
-use super::lifecycle::{leg_ordinal, Leg, LegState, Side};
-use super::requests::{connected, ended, participant_left, publish, statement};
+use super::lifecycle::{leg_ordinal, Leg, LegState, LiveCall, Side};
+use super::requests::{connected, ended, notice, participant_left, publish};
 use super::storage;
 use crate::host::adapters::friends::HostFriends;
 
+pub(super) const JOINED: u64 = 1;
+pub(super) const LEFT: u64 = 2;
+
 #[derive(Clone, Copy)]
 enum Signal<'a> {
-    Accept(&'a str),
+    Accept(&'a str, u64),
     Decline,
-    Joined(&'a str),
-    Left(&'a str),
+    Joined(&'a str, u64),
+    Left(&'a str, u64),
 }
 
 pub(super) async fn receive(
@@ -29,14 +32,19 @@ pub(super) async fn receive(
     body: &DirectBody,
 ) -> Disposition {
     let (id, signal) = match body {
-        DirectBody::GroupCallAccept(member) => (&member.call_id, Signal::Accept(&member.pubkey)),
+        DirectBody::GroupCallAccept(member) => (
+            &member.call_id,
+            Signal::Accept(&member.pubkey, member.transition_seq),
+        ),
         DirectBody::GroupCallDecline(closed) => (&closed.call_id, Signal::Decline),
-        DirectBody::GroupCallParticipantJoined(member) => {
-            (&member.call_id, Signal::Joined(&member.pubkey))
-        }
-        DirectBody::GroupCallParticipantLeft(left) => {
-            (&left.call_id, Signal::Left(&left.participant_pubkey))
-        }
+        DirectBody::GroupCallParticipantJoined(member) => (
+            &member.call_id,
+            Signal::Joined(&member.pubkey, member.transition_seq),
+        ),
+        DirectBody::GroupCallParticipantLeft(left) => (
+            &left.call_id,
+            Signal::Left(&left.participant_pubkey, left.transition_seq),
+        ),
         _ => return Disposition::Unowned,
     };
     let mut calls = host.ctx().group_rings.calls.lock().await;
@@ -51,108 +59,150 @@ pub(super) async fn receive(
     {
         return Disposition::Applied;
     }
-    match signal {
-        Signal::Accept(member)
-            if member == sender
-                && call.initiator == owner
-                && call.expires > host.clock().now_ms_i64() =>
-        {
-            let Side::Outgoing(legs) = &mut call.side else {
-                return Disposition::Applied;
-            };
-            let Some(leg) = legs.iter_mut().find(|leg| {
-                leg.eligible
-                    && matches!(leg.state, LegState::Pending | LegState::Confirmed)
-                    && leg.binding.recipient == sender
-            }) else {
-                return Disposition::Applied;
-            };
-            if call.joined.contains(sender) {
-                return Disposition::Applied;
+
+    let outcome = if call.initiator == owner {
+        match signal {
+            Signal::Accept(member, JOINED) if member == sender => {
+                transition(host, id, call, sender, JOINED).await
             }
-            if leg.state == LegState::Pending {
-                match storage::discard(host, &leg.binding).await {
-                    Ok(_) => confirm(host, leg),
-                    Err(_) => return Disposition::Retry,
-                }
+            Signal::Left(member, LEFT) if member == sender => {
+                transition(host, id, call, sender, LEFT).await
             }
-            if !call.active {
-                call.active = true;
-                publish(host, connected(id, call.group));
-            }
-            let mut notices = Vec::new();
-            for peer in &call.joined {
-                notices.push((peer.clone(), joined_statement(id, sender)));
-                notices.push((sender.to_owned(), joined_statement(id, peer)));
-            }
-            call.joined.insert(sender.to_owned());
-            joined(host, id, sender);
-            announce(host, notices);
+            Signal::Decline => transition(host, id, call, sender, LEFT).await,
+            _ => Ok(()),
         }
-        Signal::Decline | Signal::Left(_) if call.initiator == owner => {
-            if matches!(signal, Signal::Left(member) if member != sender || !call.joined.contains(member))
-            {
-                return Disposition::Applied;
+    } else if sender == call.initiator {
+        match signal {
+            Signal::Joined(member, JOINED) => {
+                apply_relay(host, id, call, owner, member, JOINED);
+                Ok(())
             }
-            let Side::Outgoing(legs) = &mut call.side else {
-                return Disposition::Applied;
-            };
-            if let Some(leg) = legs.iter_mut().find(|leg| {
-                leg.eligible
-                    && matches!(leg.state, LegState::Pending | LegState::Confirmed)
-                    && leg.binding.recipient == sender
-            }) {
-                if storage::discard(host, &leg.binding).await.is_err() {
-                    return Disposition::Retry;
-                }
-                leg.state = LegState::Withdrawn;
-                publish(
-                    host,
-                    CallEvent::GroupRingWithdrawn {
-                        call_id: id.clone(),
-                        group_id: hex::encode(call.group),
-                        leg_ordinal: leg_ordinal(&leg.binding),
-                    },
-                );
-                let was_joined = call.joined.remove(sender);
-                left(host, id, sender);
-                if was_joined {
-                    call.departed.insert(sender.to_owned());
-                    let notices = call
-                        .joined
-                        .iter()
-                        .map(|peer| (peer.clone(), participant_left(id, sender)))
-                        .collect();
-                    announce(host, notices);
-                }
-            }
-        }
-        Signal::Joined(member) if sender == call.initiator && call.active => {
-            if member != owner
-                && !call.departed.contains(member)
-                && call.participants.iter().any(|row| row.public_key == member)
-                && call.joined.insert(member.to_owned())
-            {
-                joined(host, id, member);
-            }
-        }
-        Signal::Left(member) if sender == call.initiator => {
-            if member == sender {
+            Signal::Left(member, LEFT) if member == sender => {
+                host.ctx().group_rings.ack_permits.revoke_call(id);
                 calls.remove(id);
                 publish(host, ended(id));
-            } else if call.active
-                && member != owner
-                && call.participants.iter().any(|row| row.public_key == member)
-            {
-                call.departed.insert(member.to_owned());
-                if call.joined.remove(member) {
-                    left(host, id, member);
-                }
+                Ok(())
             }
+            Signal::Left(member, LEFT) => {
+                apply_relay(host, id, call, owner, member, LEFT);
+                Ok(())
+            }
+            _ => Ok(()),
         }
-        _ => {}
+    } else {
+        Ok(())
+    };
+    if outcome.is_ok() {
+        Disposition::Applied
+    } else {
+        Disposition::Retry
     }
-    Disposition::Applied
+}
+
+async fn transition(
+    host: &HostFriends,
+    id: &str,
+    call: &mut LiveCall,
+    member: &str,
+    seq: u64,
+) -> Result<(), CallError> {
+    if !is_newer(call, member, seq) || (seq == JOINED && call.expires <= host.clock().now_ms_i64())
+    {
+        return Ok(());
+    }
+    let Side::Outgoing(legs) = &mut call.side else {
+        return Ok(());
+    };
+    let Some(leg) = legs.iter_mut().find(|leg| {
+        leg.eligible
+            && leg.binding.recipient == member
+            && (seq == LEFT || matches!(leg.state, LegState::Pending | LegState::Confirmed))
+    }) else {
+        return Ok(());
+    };
+
+    let body = if seq == JOINED {
+        joined_statement(id, member)
+    } else {
+        participant_left(id, member, seq)
+    };
+    let mut notices = Vec::new();
+    for peer in call.joined.iter().filter(|peer| *peer != member) {
+        notices.push(notice(host, call.expires, peer, &body)?);
+        if seq == JOINED {
+            notices.push(notice(
+                host,
+                call.expires,
+                member,
+                &joined_statement(id, peer),
+            )?);
+        }
+    }
+    storage::transition(host, &call.initiator, Some(&leg.binding), notices, None).await?;
+
+    if seq == JOINED {
+        if leg.state == LegState::Pending {
+            confirm(host, leg);
+        }
+        if !call.active {
+            call.active = true;
+            publish(host, connected(id, call.group));
+        }
+    } else {
+        leg.state = LegState::Withdrawn;
+        publish(
+            host,
+            CallEvent::GroupRingWithdrawn {
+                call_id: id.to_owned(),
+                group_id: hex::encode(call.group),
+                leg_ordinal: leg_ordinal(&leg.binding),
+            },
+        );
+    }
+    apply_transition(host, id, call, member, seq);
+    Ok(())
+}
+
+fn apply_relay(
+    host: &HostFriends,
+    id: &str,
+    call: &mut LiveCall,
+    owner: &str,
+    member: &str,
+    seq: u64,
+) {
+    if call.active
+        && member != owner
+        && is_newer(call, member, seq)
+        && call.participants.iter().any(|row| row.public_key == member)
+    {
+        apply_transition(host, id, call, member, seq);
+    }
+}
+
+fn is_newer(call: &LiveCall, member: &str, seq: u64) -> bool {
+    call.transitions
+        .get(member)
+        .is_none_or(|previous| seq > *previous)
+}
+
+fn apply_transition(host: &HostFriends, id: &str, call: &mut LiveCall, member: &str, seq: u64) {
+    call.transitions.insert(member.to_owned(), seq);
+    let event = if seq == JOINED {
+        call.joined.insert(member.to_owned());
+        CallEvent::ParticipantJoined {
+            call_id: id.to_owned(),
+            participant_pubkey: member.to_owned(),
+        }
+    } else {
+        call.joined.remove(member);
+        CallEvent::ParticipantLeft {
+            call_id: id.to_owned(),
+            participant_pubkey: member.to_owned(),
+            reason: String::new(),
+        }
+    };
+    publish(host, event);
 }
 
 pub(super) fn confirm(host: &HostFriends, leg: &mut Leg) {
@@ -172,36 +222,6 @@ fn joined_statement(id: &str, peer: &str) -> DirectBody {
     DirectBody::GroupCallParticipantJoined(GroupCallMember {
         call_id: id.to_owned(),
         pubkey: peer.to_owned(),
+        transition_seq: JOINED,
     })
-}
-
-fn announce(host: &HostFriends, notices: Vec<(String, DirectBody)>) {
-    for (peer, notice) in notices {
-        let owned = host.clone();
-        host.scope()
-            .spawn_or_drop("group call participant", async move {
-                statement(&owned, &peer, &notice).await;
-            });
-    }
-}
-
-fn joined(host: &HostFriends, id: &str, peer: &str) {
-    publish(
-        host,
-        CallEvent::ParticipantJoined {
-            call_id: id.to_owned(),
-            participant_pubkey: peer.to_owned(),
-        },
-    );
-}
-
-fn left(host: &HostFriends, id: &str, peer: &str) {
-    publish(
-        host,
-        CallEvent::ParticipantLeft {
-            call_id: id.to_owned(),
-            participant_pubkey: peer.to_owned(),
-            reason: String::new(),
-        },
-    );
 }

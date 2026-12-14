@@ -222,8 +222,20 @@ impl GroupDmDeps for HostGroupDm {
         epoch: u32,
     ) -> Result<(), DmError> {
         let (id, members) = (group_id_hex(group_id), roster.members().to_vec());
+        let host = self.host.clone();
+        let group = *group_id;
         let held = db!(self, "update group", |c, o| {
-            group_dms::update_roster_epoch(c, o, &id, &members, epoch)
+            let tx = c.transaction()?;
+            let updated = group_dms::update_roster_epoch(&tx, o, &id, &members, epoch)?;
+            if updated {
+                let canonical = rekindle_calls::group_ring::canonical_roster(&members);
+                host.ctx()
+                    .group_rings
+                    .ack_permits
+                    .revoke_roster(&group, &canonical);
+            }
+            tx.commit()?;
+            Ok(updated)
         })
         .await?;
         if held {
@@ -239,7 +251,16 @@ impl GroupDmDeps for HostGroupDm {
         // Our queued posts to it go in the same commit (defect 57): none is
         // attempted into the group we left, and none holds back our stream
         // to it when we are added again.
-        let failed = db!(self, "delete group", |c, o| group_dms::end(c, o, &id)).await?;
+        let host = self.host.clone();
+        let group = *group_id;
+        let failed = db!(self, "delete group", |c, o| {
+            host.ctx()
+                .group_rings
+                .ack_permits
+                .revoke_roster(&group, &[]);
+            group_dms::end(c, o, &id)
+        })
+        .await?;
         self.host.ctx().group_rings.wake.notify_one();
         if !failed.is_empty() {
             tracing::info!(

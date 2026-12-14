@@ -1,6 +1,6 @@
 //! Shared Host actions for verified group calls.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rekindle_calls::{
     group_ring::{canonical_roster, check_selection, RingStart},
@@ -132,7 +132,7 @@ pub(crate) async fn start(
         if eligible {
             work.push(Work::new(&body).ok_or_else(storage_error)?);
         } else {
-            suppressed.push(body.encode().map_err(|_| storage_error())?);
+            suppressed.push(u8::try_from(index).map_err(|_| storage_error())?);
         }
         legs.push(Leg {
             binding,
@@ -141,7 +141,7 @@ pub(crate) async fn start(
         });
     }
     let first = legs.first().ok_or_else(storage_error)?.binding.clone();
-    storage::enqueue(host, first, invitees, work, suppressed).await?;
+    storage::enqueue(host, first, start, work, suppressed).await?;
     calls.insert(
         call_id.clone(),
         LiveCall {
@@ -153,7 +153,7 @@ pub(crate) async fn start(
             participants: named.clone(),
             side: Side::Outgoing(legs),
             joined: HashSet::new(),
-            departed: HashSet::new(),
+            transitions: HashMap::new(),
             active: false,
             expired: false,
         },
@@ -188,14 +188,12 @@ pub(crate) async fn join(host: &HostFriends, call_id: &str) -> Result<(), CallEr
         return Err(gone());
     }
     let body = DirectBody::GroupCallAccept(GroupCallMember {
+        transition_seq: super::controls::JOINED,
         call_id: call_id.to_owned(),
         pubkey: binding.recipient.clone(),
     });
-    if !statement(host, &call.initiator, &body).await {
-        return Err(CallError::InvalidState(
-            "the group call could not be joined".into(),
-        ));
-    }
+    let work = notice(host, call.expires, &call.initiator, &body)?;
+    storage::transition(host, &binding.recipient, None, vec![work], Some(binding)).await?;
     call.active = true;
     publish(host, connected(call_id, call.group));
     Ok(())
@@ -216,11 +214,9 @@ async fn end_owned(host: &HostFriends, call_id: &str, decline: bool) -> Result<(
     let _membership = ctx.friend_stores.group_membership_gate.lock().await;
     let mut calls = ctx.group_rings.calls.lock().await;
     let call = calls.get(call_id).ok_or_else(gone)?;
-    finish(host, call_id, call).await?;
-    if let Some(call) = calls.remove(call_id) {
-        publish(host, ended(call_id));
-        announce_end(host, call_id.to_owned(), call, decline);
-    }
+    finish(host, call_id, call, decline).await?;
+    calls.remove(call_id);
+    publish(host, ended(call_id));
     Ok(())
 }
 
@@ -228,54 +224,77 @@ pub(super) async fn finish(
     host: &HostFriends,
     call_id: &str,
     call: &LiveCall,
+    decline: bool,
 ) -> Result<(), CallError> {
-    if let Side::Outgoing(legs) = &call.side {
-        let bindings = legs
-            .iter()
-            .filter(|leg| leg.eligible)
-            .map(|leg| leg.binding.clone())
-            .collect();
-        storage::cancel(host, call.initiator.clone(), call_id.to_owned(), bindings).await?;
+    match &call.side {
+        Side::Outgoing(legs) => {
+            let bindings = legs
+                .iter()
+                .filter(|leg| leg.eligible)
+                .map(|leg| leg.binding.clone())
+                .collect();
+            let mut notices = Vec::new();
+            if call.active {
+                let body = participant_left(call_id, &call.initiator, super::controls::LEFT);
+                for peer in call.transitions.keys() {
+                    notices.push(notice(host, call.expires, peer, &body)?);
+                }
+            }
+            storage::cancel(
+                host,
+                call.initiator.clone(),
+                call_id.to_owned(),
+                bindings,
+                notices,
+            )
+            .await?;
+            host.ctx().outbox.wake_signaling();
+        }
+        Side::Incoming { binding, .. } => {
+            let body = if decline || !call.active {
+                DirectBody::GroupCallDecline(CallClosed {
+                    call_id: call_id.to_owned(),
+                    reason: String::new(),
+                })
+            } else {
+                participant_left(call_id, &binding.recipient, super::controls::LEFT)
+            };
+            let work = notice(host, call.expires, &call.initiator, &body)?;
+            storage::transition(host, &binding.recipient, None, vec![work], Some(binding)).await?;
+        }
     }
     Ok(())
 }
 
-pub(super) fn announce_end(host: &HostFriends, call_id: String, call: LiveCall, decline: bool) {
-    host.ctx().outbox.wake_signaling();
-    let host = host.clone();
-    host.scope().spawn_or_drop("group call end", async move {
-        match call.side {
-            Side::Outgoing(_) if call.active => {
-                let body = participant_left(&call_id, &call.initiator);
-                for peer in call.joined.into_iter().chain(call.departed) {
-                    statement(&host, &peer, &body).await;
-                }
-            }
-            Side::Incoming { binding, .. } => {
-                let body = if decline || !call.active {
-                    DirectBody::GroupCallDecline(CallClosed {
-                        call_id,
-                        reason: String::new(),
-                    })
-                } else {
-                    participant_left(&call_id, &binding.recipient)
-                };
-                statement(&host, &call.initiator, &body).await;
-            }
-            Side::Outgoing(_) => {}
-        }
-    });
-}
-
-pub(super) fn participant_left(call_id: &str, participant: &str) -> DirectBody {
+pub(super) fn participant_left(call_id: &str, participant: &str, seq: u64) -> DirectBody {
     DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
         call_id: call_id.to_owned(),
         participant_pubkey: participant.to_owned(),
         reason: String::new(),
+        transition_seq: seq,
     })
 }
 
-pub(super) async fn statement(host: &HostFriends, peer: &str, body: &DirectBody) -> bool {
+pub(super) fn notice(
+    host: &HostFriends,
+    expires: i64,
+    peer: &str,
+    body: &DirectBody,
+) -> Result<Work, CallError> {
+    let window = i64::try_from((SIGNALING_T1 * 64).as_millis()).map_err(|_| storage_error())?;
+    let deadline = expires.max(host.clock().now_ms_i64().saturating_add(window));
+    let owner = host
+        .ctx()
+        .require_owner()
+        .map_err(|_| CallError::IdentityNotLoaded)?;
+    Work::control(body, peer, &owner, deadline).ok_or_else(storage_error)
+}
+
+pub(in crate::host::adapters) async fn statement(
+    host: &HostFriends,
+    peer: &str,
+    body: &DirectBody,
+) -> bool {
     if !rings::admitted(host, peer).await {
         return false;
     }

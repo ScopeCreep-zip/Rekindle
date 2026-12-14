@@ -5,7 +5,7 @@
 //! plan E2.4.
 
 use super::frame::tests::init;
-use super::ring_samples::ring_samples;
+use super::ring_samples::{control_samples, ring_samples};
 use super::*;
 use crate::message::envelope::InboxCapability;
 use rekindle_types::dht_layout::MAX_APP_MESSAGE_LEN;
@@ -298,23 +298,6 @@ fn samples() -> Vec<DirectBody> {
             expires_at_ms: 60_000,
             group_id: Some("0c".repeat(16)),
         }),
-        DirectBody::GroupCallAccept(GroupCallMember {
-            call_id: "0b".repeat(16),
-            pubkey: "cd".repeat(32),
-        }),
-        DirectBody::GroupCallDecline(CallClosed {
-            call_id: "0b".repeat(16),
-            reason: s("no"),
-        }),
-        DirectBody::GroupCallParticipantJoined(GroupCallMember {
-            call_id: "0b".repeat(16),
-            pubkey: "ef".repeat(32),
-        }),
-        DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
-            call_id: "0b".repeat(16),
-            participant_pubkey: "ef".repeat(32),
-            reason: s("left"),
-        }),
         DirectBody::DmVideoFragment(DmVideoFragment {
             stream_id: [6; 16],
             frame_seq: 9,
@@ -342,6 +325,7 @@ fn samples() -> Vec<DirectBody> {
             ts: 1_700_000_000_000,
         }),
     ];
+    bodies.extend(control_samples());
     bodies.extend(ring_samples(id));
     bodies
 }
@@ -433,7 +417,10 @@ pub(super) fn pre_key_init(body: &DirectBody) -> DmFrame {
     DmFrame {
         type_id: DmTypeId::PreKeyInit,
         sender: [0x77; 32],
-        body: FrameBody::PreKeyInit(init(body.type_id(), content.encode().unwrap().len() + AEAD_TAG_LEN)),
+        body: FrameBody::PreKeyInit(init(
+            body.type_id(),
+            content.encode().unwrap().len() + AEAD_TAG_LEN,
+        )),
     }
 }
 
@@ -488,7 +475,10 @@ fn every_sealed_handshake_frame_fits() {
         })),
     ];
     for frame in frames {
-        assert_eq!(DmFrame::decode(&frame.encode().unwrap()).as_ref(), Ok(&frame));
+        assert_eq!(
+            DmFrame::decode(&frame.encode().unwrap()).as_ref(),
+            Ok(&frame)
+        );
         let len = datagram_len(&frame);
         assert!(len <= MAX_APP_MESSAGE_LEN, "{:?} {len} B", frame.type_id);
     }

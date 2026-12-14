@@ -1,6 +1,9 @@
 //! One routed attempt of an authenticated group ring transaction.
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use rekindle_codec::capnp_codec::direct::DirectBody;
 use rekindle_records::port::PeerTarget;
@@ -81,14 +84,25 @@ impl RingRoute {
         }
     }
 
-    /// Send one ratcheted acknowledgement or explicit control as a statement.
+    /// Dispatch a sealed acknowledgement only while its binding permits it.
+    pub async fn acknowledge(self, datagram: Vec<u8>, permit: &AtomicBool) -> bool {
+        let sender = self.node.sender();
+        permit.load(Ordering::SeqCst)
+            && self.statement_result(&sender.send_direct_recorded(&self.target, datagram).await)
+    }
+
+    /// Send one explicit control as a statement.
     pub async fn statement(self, datagram: Vec<u8>) -> bool {
-        match self
+        let result = self
             .node
             .sender()
             .send_direct_recorded(&self.target, datagram)
-            .await
-        {
+            .await;
+        self.statement_result(&result)
+    }
+
+    fn statement_result(&self, result: &crate::error::Result<()>) -> bool {
+        match result {
             Ok(()) => true,
             Err(crate::error::TransportError::RouteUnusable { .. }) => {
                 route::invalidate_blob(&self.node, &self.peer, &self.blob);

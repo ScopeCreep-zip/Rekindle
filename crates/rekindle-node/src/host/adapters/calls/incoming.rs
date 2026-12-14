@@ -1,6 +1,6 @@
 //! Authenticated application of group ring frames.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rekindle_calls::group_ring::{
     canonical_roster, check_offer, compete, current_binding, Glare, OfferCheck,
@@ -19,7 +19,7 @@ use super::acks::{self, AckState};
 use super::admission::{fresh, held, participants};
 use super::controls::{self, confirm};
 use super::lifecycle::{leg_ordinal, LegState, LiveCall, Side};
-use super::requests::{announce_end, ended, finish, kind_name, publish};
+use super::requests::{ended, finish, kind_name, publish};
 use super::storage;
 use crate::host::adapters::friends::HostFriends;
 
@@ -93,34 +93,40 @@ async fn offer_received(
         Ok(_) | Err(CallError::NotInGroup(_)) => return Ok(()),
         Err(error) => return Err(error),
     };
+    if matches!(
+        marker,
+        Recorded::Rejected | Recorded::Cancelled | Recorded::FreshCancel
+    ) {
+        return Ok(());
+    }
     let id = binding.call_id.as_str();
-    match marker {
-        Recorded::Rejected | Recorded::Cancelled | Recorded::FreshCancel => return Ok(()),
-        Recorded::Claimed => {
-            if let Some(call) = calls.get_mut(id) {
-                if let Side::Incoming {
-                    binding: current,
-                    ack,
-                } = &mut call.side
-                {
-                    if current == binding
-                        && call.kind == offer.kind
-                        && call
-                            .participants
-                            .iter()
-                            .skip(1)
-                            .map(|p| &p.public_key)
-                            .eq(&offer.invitees)
-                        && *ack != AckState::Sending
-                    {
-                        *ack = AckState::Pending;
-                        acks::schedule(host, binding.clone());
-                    }
+    if let Some(call) = calls.get_mut(id) {
+        if let Side::Incoming {
+            binding: current,
+            ack,
+        } = &mut call.side
+        {
+            if current == binding
+                && call.kind == offer.kind
+                && call
+                    .participants
+                    .iter()
+                    .skip(1)
+                    .map(|p| &p.public_key)
+                    .eq(&offer.invitees)
+                && *ack != AckState::Sending
+            {
+                if marker != Recorded::Presented {
+                    storage::present(host, binding).await?;
                 }
+                *ack = AckState::Pending;
+                acks::schedule(host, binding.clone());
             }
             return Ok(());
         }
-        Recorded::Fresh => {}
+    }
+    if marker == Recorded::Presented {
+        return Ok(());
     }
     let glare = calls
         .iter()
@@ -132,13 +138,11 @@ async fn offer_received(
             return Ok(());
         }
         if matches!(&call.side, Side::Outgoing(_)) {
-            finish(host, &other, call).await?;
+            finish(host, &other, call, false).await?;
         }
-        if let Some(previous) = calls.remove(&other) {
+        ctx.group_rings.ack_permits.revoke_call(&other);
+        if calls.remove(&other).is_some() {
             publish(host, ended(&other));
-            if matches!(&previous.side, Side::Outgoing(_)) {
-                announce_end(host, other, previous, false);
-            }
         }
         if decision == Glare::CloseBoth {
             return Ok(());
@@ -171,7 +175,7 @@ async fn offer_received(
             ack: AckState::Pending,
         },
         joined: HashSet::new(),
-        departed: HashSet::new(),
+        transitions: HashMap::new(),
         active: false,
         expired: false,
     };
@@ -200,10 +204,12 @@ async fn offer_received(
     if !ctx.journal.publish_to_live(SubscriptionEvent::Call(event)) {
         return Ok(());
     }
-    host.publish(SubscriptionEvent::Notification(notice));
     calls.insert(binding.call_id.clone(), call);
-    acks::schedule(host, binding.clone());
+    let presented = storage::present(host, binding).await;
+    host.publish(SubscriptionEvent::Notification(notice));
     ctx.group_rings.wake.notify_one();
+    presented?;
+    acks::schedule(host, binding.clone());
     Ok(())
 }
 

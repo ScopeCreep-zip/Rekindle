@@ -10,6 +10,7 @@ use rekindle_transport::operations::friend::ParticipantGate;
 use super::friends::HostFriends;
 use crate::daemon::dispatch::DaemonContext;
 
+mod ack_permits;
 mod acks;
 mod admission;
 mod controls;
@@ -23,10 +24,16 @@ pub(crate) use admission::send_allowed;
 pub(crate) use incoming::receive;
 pub(crate) use lifecycle::HostCalls;
 pub(crate) use lifecycle::{restore, run};
+pub(super) use requests::statement;
 pub(crate) use requests::{end, join, start};
+#[cfg(test)]
+pub(in crate::host) use storage::roster_digest;
 
 pub(crate) async fn mute_caller_temp(ctx: &DaemonContext, peer: String, duration_ms: u64) {
     let _peer = ParticipantGate::lock(&HostFriends::of(ctx), &peer).await;
+    if duration_ms > 0 {
+        ctx.group_rings.ack_permits.revoke_peer(&peer);
+    }
     ctx.call_mutes.mute(peer, ctx.clock.now_ms(), duration_ms);
 }
 

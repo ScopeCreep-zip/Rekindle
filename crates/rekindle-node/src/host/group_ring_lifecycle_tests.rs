@@ -192,9 +192,15 @@ async fn held_end_rolls_back_every_leg_and_never_restores_an_ended_call() {
 
     // Simulate a stale leg beside the committed cancellation work.
     let owner = hex::encode(f.owner);
-    let stale = original[0].encode().unwrap();
-    let call = id.clone();
-    let deadline = offer.binding.expires_at_ms;
+    let stale = rekindle_db::repo::group_ring::suppressed::SuppressedRing {
+        call: id.clone(),
+        group: offer.binding.group_id,
+        nonce: offer.binding.call_nonce,
+        kind: offer.kind,
+        selection: serde_json::to_string(&offer.invitees).unwrap(),
+        roster_digest: crate::host::adapters::calls::roster_digest(&offer.roster),
+        expires: offer.binding.expires_at_ms,
+    };
     f.host
         .ctx
         .db
@@ -202,9 +208,7 @@ async fn held_end_rolls_back_every_leg_and_never_restores_an_ended_call() {
         .unwrap()
         .call(move |conn| {
             let tx = conn.transaction()?;
-            rekindle_db::repo::group_ring::suppressed::insert(
-                &tx, &owner, &call, &stale, deadline,
-            )?;
+            rekindle_db::repo::group_ring::suppressed::insert(&tx, &owner, &stale, &[0])?;
             tx.commit()
         })
         .await

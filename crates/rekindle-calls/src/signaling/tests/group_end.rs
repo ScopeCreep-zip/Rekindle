@@ -134,6 +134,7 @@ async fn only_the_leaver_can_say_it_left() {
         .expect("start");
     deliver(&take_sent(&bob), &bk, &alice, &ak).await;
     let forged = DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
+        transition_seq: 2,
         call_id: call.clone(),
         participant_pubkey: bk.clone(),
         reason: String::new(),

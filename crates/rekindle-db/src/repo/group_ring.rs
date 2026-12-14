@@ -21,7 +21,8 @@ pub struct RingReplayClaim<'a> {
 pub enum Recorded {
     Fresh,
     FreshCancel,
-    Claimed,
+    Unpresented,
+    Presented,
     Cancelled,
     Rejected,
 }
@@ -48,7 +49,7 @@ pub fn record(
     ];
     let existing = tx
         .query_row(
-            "SELECT binding, expires_at, cancelled FROM group_ring_replay
+            "SELECT binding, expires_at, cancelled, presented FROM group_ring_replay
              WHERE owner_key = ?1 AND group_id = ?2 AND call_id = ?3 AND initiator = ?4",
             scope,
             |row| {
@@ -56,12 +57,13 @@ pub fn record(
                     row.get::<_, Vec<u8>>(0)?,
                     row.get::<_, i64>(1)?,
                     row.get::<_, bool>(2)?,
+                    row.get::<_, bool>(3)?,
                 ))
             },
         )
         .optional()?;
 
-    if let Some((binding, expires, cancelled)) = existing {
+    if let Some((binding, expires, cancelled, presented)) = existing {
         if expires != replay.expires_at || binding != replay.binding {
             return Ok(Recorded::Rejected);
         }
@@ -74,8 +76,10 @@ pub fn record(
         }
         return Ok(if cancelled || cancel {
             Recorded::Cancelled
+        } else if presented {
+            Recorded::Presented
         } else {
-            Recorded::Claimed
+            Recorded::Unpresented
         });
     }
 
@@ -100,11 +104,33 @@ pub fn record(
     })
 }
 
+/// Mark a live claim as presented.
+///
+/// # Errors
+/// The marker could not be updated.
+pub fn present(conn: &Connection, replay: &RingReplayClaim<'_>) -> rusqlite::Result<bool> {
+    conn.execute(
+        "UPDATE group_ring_replay SET presented = 1
+         WHERE owner_key = ?1 AND group_id = ?2 AND call_id = ?3 AND initiator = ?4
+         AND binding = ?5 AND expires_at = ?6 AND cancelled = 0",
+        params![
+            replay.owner,
+            replay.group_id,
+            replay.call_id,
+            replay.initiator,
+            replay.binding,
+            replay.expires_at
+        ],
+    )
+    .map(|rows| rows == 1)
+}
+
 /// Delete replay markers whose original expiry has passed.
 ///
 /// # Errors
 /// The deletion failed.
 pub fn prune(conn: &Connection, owner: &str, now: i64) -> rusqlite::Result<usize> {
+    suppressed::prune(conn, owner, now)?;
     conn.execute(
         "DELETE FROM group_ring_replay WHERE owner_key = ?1 AND expires_at <= ?2",
         params![owner, now],
@@ -121,6 +147,8 @@ pub fn next_prune(conn: &Connection, owner: &str, window: i64) -> rusqlite::Resu
             SELECT MIN(expires_at) at FROM group_ring_replay WHERE owner_key = ?1
             UNION ALL
             SELECT MIN(started_at) + ?2 FROM group_ring_starts WHERE owner_key = ?1
+            UNION ALL
+            SELECT MIN(expires_at) FROM group_ring_local_calls WHERE owner_key = ?1
         )",
         params![owner, window],
         |row| row.get(0),

@@ -113,6 +113,9 @@ async fn handle_status(
     let was_invisible = ctx.own_presence.status() == SessionStatus::Invisible;
     {
         let _membership = ctx.friend_stores.group_membership_gate.lock().await;
+        if status == SessionStatus::Invisible {
+            ctx.group_rings.ack_permits.revoke_all();
+        }
         ctx.own_presence.set_status(status).await;
     }
     if was_invisible && status != SessionStatus::Invisible {

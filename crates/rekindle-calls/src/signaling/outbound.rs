@@ -364,6 +364,7 @@ pub(super) async fn accept_group_call_untraced<D: CallSignalingDeps + ?Sized>(
 
     let our_ed_pubkey = deps.owner_key()?;
     let payload = DirectBody::GroupCallAccept(GroupCallMember {
+        transition_seq: 1,
         call_id: call_id.to_string(),
         pubkey: our_ed_pubkey,
     });
@@ -441,6 +442,7 @@ pub(super) async fn end_group_call_untraced<D: CallSignalingDeps + ?Sized>(
     });
     for peer in &recipients {
         let left = DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
+            transition_seq: 2,
             call_id: call_id.to_string(),
             participant_pubkey: own.clone(),
             reason: reason.clone(),

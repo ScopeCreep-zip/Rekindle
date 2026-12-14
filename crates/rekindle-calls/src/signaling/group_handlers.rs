@@ -63,7 +63,9 @@ pub async fn handle_group_call_payload<D: CallSignalingDeps + ?Sized>(
             )
             .await;
         }
-        DirectBody::GroupCallAccept(GroupCallMember { call_id, pubkey }) => {
+        DirectBody::GroupCallAccept(GroupCallMember {
+            call_id, pubkey, ..
+        }) => {
             let known = deps.group_registry().contains(&call_id);
             trace::incoming(
                 "accept",
@@ -94,6 +96,7 @@ pub async fn handle_group_call_payload<D: CallSignalingDeps + ?Sized>(
         DirectBody::GroupCallParticipantJoined(GroupCallMember {
             call_id,
             pubkey: participant_pubkey,
+            ..
         }) => {
             // Defend against a malicious peer announcing arbitrary joins:
             // only forward if the announced participant is in the call's
@@ -121,6 +124,7 @@ pub async fn handle_group_call_payload<D: CallSignalingDeps + ?Sized>(
             call_id,
             participant_pubkey,
             reason,
+            ..
         }) => {
             handle_participant_left(deps, sender_hex, &call_id, &participant_pubkey, reason);
         }

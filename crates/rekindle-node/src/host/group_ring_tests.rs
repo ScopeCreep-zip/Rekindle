@@ -375,7 +375,10 @@ async fn a_claim_committed_before_publication_survives_losing_live_state() {
     f.host.ctx.group_rings.clear().await;
     f.replay(f.friend, 228, DirectBody::RingOffer(f.offer.clone()))
         .await;
-    assert_eq!(f.incoming_since(cursor), 0);
+    assert_eq!(f.incoming_since(cursor), 1);
+    f.replay(f.friend, 229, DirectBody::RingOffer(f.offer.clone()))
+        .await;
+    assert_eq!(f.incoming_since(cursor), 1);
 }
 
 #[tokio::test]

@@ -34,3 +34,14 @@ pub fn reject_second_cancel(conn: &Connection) -> rusqlite::Result<()> {
 pub fn clear_cancel_rejection(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("DROP TRIGGER reject_second_cancel")
 }
+
+/// Count stored suppressed legs for this call, including expired rows.
+/// # Errors
+/// The count could not be read.
+pub fn count_suppressed(conn: &Connection, owner: &str, call: &str) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM group_ring_suppressed WHERE owner_key = ?1 AND call_id = ?2",
+        [owner, call],
+        |row| row.get(0),
+    )
+}

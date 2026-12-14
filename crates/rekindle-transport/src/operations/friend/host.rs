@@ -195,6 +195,9 @@ pub trait FriendHost: Send + Sync {
         received_at: i64,
     ) -> crate::operations::direct::rings::Disposition;
 
+    /// Revoke pending ring acknowledgement dispatches when a friendship closes.
+    fn revoke_ring_acks(&self, peer: &str);
+
     /// An owned handle to this Host, for work that outlives the call (a
     /// background send in the unlock scope).
     fn owned(&self) -> Arc<dyn FriendHost>;

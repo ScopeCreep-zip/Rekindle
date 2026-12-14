@@ -1,4 +1,7 @@
-use super::{DirectBody, GroupId, RingAck, RingBinding, RingCancel, RingOffer, RingRosterMember};
+use super::{
+    CallClosed, DirectBody, GroupCallMember, GroupCallParticipantLeft, GroupId, RingAck,
+    RingBinding, RingCancel, RingOffer, RingRosterMember,
+};
 
 pub(super) fn ring_samples(group_id: GroupId) -> [DirectBody; 3] {
     let binding = RingBinding {
@@ -35,6 +38,31 @@ pub(super) fn ring_samples(group_id: GroupId) -> [DirectBody; 3] {
         DirectBody::RingCancel(RingCancel {
             binding,
             terminal_seq: 2,
+        }),
+    ]
+}
+
+pub(super) fn control_samples() -> [DirectBody; 4] {
+    [
+        DirectBody::GroupCallAccept(GroupCallMember {
+            transition_seq: 1,
+            call_id: "0b".repeat(16),
+            pubkey: "cd".repeat(32),
+        }),
+        DirectBody::GroupCallDecline(CallClosed {
+            call_id: "0b".repeat(16),
+            reason: "no".into(),
+        }),
+        DirectBody::GroupCallParticipantJoined(GroupCallMember {
+            transition_seq: 1,
+            call_id: "0b".repeat(16),
+            pubkey: "ef".repeat(32),
+        }),
+        DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
+            transition_seq: 2,
+            call_id: "0b".repeat(16),
+            participant_pubkey: "ef".repeat(32),
+            reason: "left".into(),
         }),
     ]
 }
