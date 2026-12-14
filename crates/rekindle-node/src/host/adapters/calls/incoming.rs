@@ -36,7 +36,7 @@ pub(crate) async fn receive(host: &HostFriends, opened: &Opened, received_at: i6
         }
         DirectBody::RingAck(ack) => ack_received(host, &owner, sender, ack).await,
         DirectBody::RingCancel(cancel) => cancel_received(host, &owner, sender, cancel).await,
-        body => return controls::receive(host, &owner, sender, body).await,
+        body => return controls::receive(host, &owner, sender, body, received_at).await,
     };
     let (disposition, outcome) = if result.is_ok() {
         (Disposition::Applied, "handled")

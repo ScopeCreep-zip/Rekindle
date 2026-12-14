@@ -8,6 +8,7 @@ use rekindle_db::rusqlite::{self, Transaction};
 use rekindle_outbox::{
     pack_signaling, unpack_signaling, AttemptOutcome, OutboxRow, StreamKind, SIGNALING_T1,
 };
+use rekindle_records::port::PortError;
 use rekindle_transport::operations::direct::rings;
 use rekindle_transport::operations::dm::ring;
 use rekindle_transport::operations::friend::FriendHost;
@@ -298,40 +299,56 @@ async fn dispatch_control(
     let Some(bytes) = ring::seal(host, peer, body).await else {
         return AttemptOutcome::Deferred;
     };
-    let membership = host.ctx().friend_stores.group_membership_gate.lock().await;
-    let now = host.clock().now_ms_i64();
-    if header.deadline <= now || !rings::admitted(host, peer).await {
-        return withdrawn();
-    }
-    let scope = header.scope;
-    let current = db
-        .call(move |conn| {
-            let roster = rekindle_db::repo::group_dms::call_roster(
-                conn,
-                &owner,
-                &hex::encode(scope.group),
-                now,
-            )?;
-            let rekindle_types::group_dm::GroupCallRoster::Held(roster) = roster else {
-                return Ok(false);
-            };
-            let canonical = rekindle_calls::group_ring::canonical_roster(&roster);
-            Ok(
-                super::super::calls::roster_digest(&canonical) == scope.roster
-                    && outbox::get(conn, &owner, &id)?.is_some_and(|row| row.payload == payload),
-            )
-        })
+    // A participant's own Leave and the initiator's End are terminal notices
+    // queued by the transaction that removes the call.
+    let relay = matches!(body, DirectBody::GroupCallParticipantJoined(_))
+        || (matches!(body, DirectBody::GroupCallParticipantLeft(_)) && subject != owner);
+    let (db, owner, id, payload) = (&db, &owner, &id, &payload);
+    let result = route
+        .statement_if(
+            bytes,
+            Some(&|| {
+                Box::pin(async move {
+                    let ctx = host.ctx();
+                    let _membership = ctx.friend_stores.group_membership_gate.lock().await;
+                    if (relay && !ctx.group_rings.is_live(call).await)
+                        || !rings::admitted(host, peer).await
+                    {
+                        return Ok(false);
+                    }
+                    let (owner, id, payload, peer) =
+                        (owner.clone(), id.clone(), payload.clone(), peer.to_owned());
+                    let now = host.clock().now_ms_i64();
+                    if header.deadline <= now {
+                        return Ok(false);
+                    }
+                    let scope = header.scope;
+                    db.call(move |conn| {
+                        let roster = rekindle_db::repo::group_dms::call_roster(
+                            conn,
+                            &owner,
+                            &hex::encode(scope.group),
+                            now,
+                        )?;
+                        let rekindle_types::group_dm::GroupCallRoster::Held(roster) = roster else {
+                            return Ok(false);
+                        };
+                        let canonical = rekindle_calls::group_ring::canonical_roster(&roster);
+                        Ok(roster.iter().any(|member| member.identity == peer)
+                            && super::super::calls::roster_digest(&canonical) == scope.roster
+                            && outbox::get(conn, &owner, &id)?
+                                .is_some_and(|row| row.payload == payload))
+                    })
+                    .await
+                    .map_err(|_| PortError::Node("group call notice check unavailable".into()))
+                })
+            }),
+        )
         .await;
-    match current {
-        Ok(true) => {}
-        Ok(false) => return withdrawn(),
-        Err(_) => return AttemptOutcome::Deferred,
-    }
-    drop(membership);
-    if route.statement(bytes).await {
-        AttemptOutcome::Awaiting
-    } else {
-        AttemptOutcome::Deferred
+    match result {
+        Ok(true) => AttemptOutcome::Awaiting,
+        Ok(false) => withdrawn(),
+        Err(_) => AttemptOutcome::Deferred,
     }
 }
 

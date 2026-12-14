@@ -33,6 +33,10 @@ pub(crate) struct HostCalls {
 }
 
 impl HostCalls {
+    pub(crate) async fn is_live(&self, call: &str) -> bool {
+        self.calls.lock().await.contains_key(call)
+    }
+
     pub(crate) async fn clear(&self) {
         let mut calls = self.calls.lock().await;
         self.ack_permits.revoke_all();

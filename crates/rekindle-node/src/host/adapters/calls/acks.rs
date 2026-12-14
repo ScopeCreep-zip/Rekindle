@@ -132,10 +132,17 @@ async fn send(
             let _ = resume.await;
         }
     }
-    binding.expires_at_ms > host.clock().now_ms_i64()
-        && route
-            .acknowledge(bytes, || db.session_dispatch_allowed(permit))
-            .await
+    route
+        .statement_if(
+            bytes,
+            Some(&|| {
+                Box::pin(std::future::ready(Ok(binding.expires_at_ms
+                    > host.clock().now_ms_i64()
+                    && db.session_dispatch_allowed(permit))))
+            }),
+        )
+        .await
+        .unwrap_or(false)
 }
 
 pub(crate) async fn flush(host: &HostFriends) {

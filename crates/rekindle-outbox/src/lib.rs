@@ -27,7 +27,9 @@ pub use engine::{
 };
 pub use signaling::{pack_signaling, unpack_signaling};
 pub use state::{Moved, PeerAck, StateInput, StoredSend};
-pub use stream::{OutboxRetry, StreamKind, DM_APPEND_DEADLINE, DM_FIRST_REASK, SIGNALING_T1};
+pub use stream::{
+    OutboxRetry, StreamKind, DM_APPEND_DEADLINE, DM_FIRST_REASK, SIGNALING_T1, SIGNALING_T2,
+};
 
 #[cfg(test)]
 mod tests;

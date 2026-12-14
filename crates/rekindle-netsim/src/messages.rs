@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_records::port::{
-    check_message_len, AppCallId, AppMessagePort, PeerTarget, PortError, PortEvent,
+    check_message_len, AppCallId, AppMessagePort, DispatchCheck, PeerTarget, PortError, PortEvent,
 };
 use rekindle_types::config::{SafetyProfile, SequencingPreference};
 use tokio::sync::oneshot;
@@ -169,16 +169,41 @@ impl FakeMessages {
         target: &PeerTarget,
         profile: &SafetyProfile,
         message: Vec<u8>,
-    ) -> Result<(), PortError> {
+        check: Option<&DispatchCheck<'_>>,
+    ) -> Result<bool, PortError> {
         check_message_len(&message)?;
         self.net.awake(self.node).await;
-        let Some(to) = self.route_owner(target, profile)? else {
+        let recipient = self.route_owner(target, profile)?;
+        if let Some(check) = check {
+            if !check().await? {
+                return Ok(false);
+            }
+        }
+        let Some(to) = recipient else {
             // Dispatched into a released route: lost, and still "sent".
             if let Some(slot) = self.net.inner.lock().nodes.get_mut(self.node) {
                 slot.messages_lost += 1;
             }
-            return Ok(());
+            return Ok(true);
         };
+        let local_loss = {
+            let mut inner = self.net.inner.lock();
+            let losses = &mut inner.faults.park_local_message_loss;
+            losses
+                .iter()
+                .position(|loss| {
+                    let rule = &loss.message;
+                    rule.from == self.node && rule.to == to && (rule.matches)(&message)
+                })
+                .map(|index| losses.remove(index))
+        };
+        if let Some(loss) = local_loss {
+            let _ = loss.parked.send(());
+            let _ = loss.resume.await;
+            return Err(PortError::LocalRouteLost(
+                "local safety route evicted before dispatch".into(),
+            ));
+        }
         if self.holds_message(to, &message) {
             // Stuck before the first hop takes it: nothing ends it.
             return std::future::pending().await;
@@ -200,7 +225,7 @@ impl FakeMessages {
         // The statement returns once it is on its way: the first hop
         // (Veilid 0.5.8 `rpc_processor/mod.rs:2262-2320`).
         tokio::time::sleep(self.net.latency.draw(self.node, latency::FIRST_HOP)).await;
-        Ok(())
+        Ok(true)
     }
 
     /// A call to `target` over a pool safety route, answered over a pool
@@ -306,7 +331,19 @@ impl AppMessagePort for FakeMessages {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<(), PortError> {
-        self.send_over(target, profile, message).await
+        self.send_over(target, profile, message, None)
+            .await
+            .map(drop)
+    }
+
+    async fn send_if(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        message: Vec<u8>,
+        check: Option<&DispatchCheck<'_>>,
+    ) -> Result<bool, PortError> {
+        self.send_over(target, profile, message, check).await
     }
 
     async fn call(
@@ -350,6 +387,26 @@ impl AppMessagePort for FakeMessages {
 }
 
 impl crate::Netsim {
+    /// Evict the selected local route for the next matching message and park
+    /// the failure before returning it to the retrying sender.
+    pub fn park_local_message_loss(
+        &self,
+        from: usize,
+        to: usize,
+        matches: fn(&[u8]) -> bool,
+    ) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (parked, wait) = oneshot::channel();
+        let (release, resume) = oneshot::channel();
+        self.net.inner.lock().faults.park_local_message_loss.push(
+            crate::fault_state::ParkedLocalLoss {
+                message: crate::fault_state::AppMatch { from, to, matches },
+                parked,
+                resume,
+            },
+        );
+        (wait, release)
+    }
+
     /// Hold the next matching app message before dispatch.
     pub fn hold_next_app_message(&self, from: usize, to: usize, matches: fn(&[u8]) -> bool) {
         self.net

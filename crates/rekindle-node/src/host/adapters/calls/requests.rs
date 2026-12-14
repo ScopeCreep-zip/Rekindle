@@ -68,7 +68,7 @@ impl Host {
 
     /// Whether the Host currently owns this call.
     pub async fn owns_group_ring(&self, call: &str) -> bool {
-        self.ctx.group_rings.calls.lock().await.contains_key(call)
+        self.ctx.group_rings.is_live(call).await
     }
 
     /// Join an incoming verified call.

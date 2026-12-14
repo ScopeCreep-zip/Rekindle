@@ -1,7 +1,10 @@
 //! Explicit group call actions and participant announcements.
 
+use std::time::Duration;
+
 use rekindle_calls::{group_ring::canonical_roster, CallError};
 use rekindle_codec::capnp_codec::direct::{DirectBody, GroupCallMember};
+use rekindle_outbox::SIGNALING_T2;
 use rekindle_transport::operations::direct::rings::{self, Disposition};
 use rekindle_types::subscription_events::CallEvent;
 
@@ -27,6 +30,7 @@ pub(super) async fn receive(
     owner: &str,
     sender: &str,
     body: &DirectBody,
+    received_at: i64,
 ) -> Disposition {
     let (id, signal) = match body {
         DirectBody::GroupCallAccept(member) => (&member.call_id, Signal::Accept(member)),
@@ -55,11 +59,11 @@ pub(super) async fn receive(
     }
 
     let outcome = if call.initiator == owner {
+        let accept_in_time = received_at <= call.expires
+            || Duration::from_millis(received_at.abs_diff(call.expires)) < SIGNALING_T2;
         match signal {
             Signal::Accept(member)
-                if member.transition_seq == JOINED
-                    && member.pubkey == sender
-                    && (1..call.expires).contains(&member.joined_at_ms) =>
+                if member.transition_seq == JOINED && member.pubkey == sender && accept_in_time =>
             {
                 transition(host, id, call, sender, JOINED).await
             }

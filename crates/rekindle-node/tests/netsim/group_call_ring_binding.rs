@@ -143,6 +143,47 @@ async fn committing_a_session_reset_revokes_the_sealed_confirmation_on_each_side
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn confirmation_retry_rechecks_the_binding_after_session_reset() {
+    use rekindle_types::intent::IntentKind;
+
+    let (sim, nodes, group) = held_group(15659).await;
+    let events = nodes[1].frontend_events();
+    nodes[0]
+        .ok(IpcRequest::SessionResetStart {
+            public_key: key(&nodes[1]),
+        })
+        .await;
+    assert!(
+        eventually(&sim, Duration::from_secs(12), || async {
+            events.any(|event| {
+                matches!(event, SubscriptionEvent::IntentPending { review, .. }
+                    if review.kind == IntentKind::AcceptSessionReset)
+            })
+        })
+        .await
+    );
+
+    let (mut parked, retry) = sim.park_local_message_loss(1, 0, super::is_ack);
+    let release = park_confirmation(&sim, &nodes, &group).await;
+    release.send(()).unwrap();
+    assert!(
+        eventually(&sim, Duration::from_secs(3), || {
+            std::future::ready(parked.try_recv().is_ok())
+        })
+        .await
+    );
+    let before = active_binding(&nodes[1], &nodes[0]).await;
+    nodes[1]
+        .call_held(IpcRequest::SessionResetAccept {
+            public_key: key(&nodes[0]),
+        })
+        .await
+        .unwrap();
+    assert_ne!(active_binding(&nodes[1], &nodes[0]).await, before);
+    assert_revoked(&sim, retry).await;
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_fresh_friend_accept_revokes_the_sealed_confirmation_on_each_side() {
     use rekindle_transport::operations::prekeys::pick_bundle;
 

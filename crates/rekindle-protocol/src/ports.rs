@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_records::port::{
-    check_message_len, AppCallId, AppMessagePort, NodeLifecycle, PeerTarget, PortError, PortEvent,
-    RecordPort, RecordStore, RouteClass, RoutePort, RouteState,
+    check_message_len, AppCallId, AppMessagePort, DispatchCheck, NodeLifecycle, PeerTarget,
+    PortError, PortEvent, RecordPort, RecordStore, RouteClass, RoutePort, RouteState,
 };
 use rekindle_route::ordered_watch::Follow;
 use rekindle_route::own_routes::OwnRoutes;
@@ -396,6 +396,16 @@ impl AppMessagePort for VeilidMessages {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<(), PortError> {
+        self.send_if(target, profile, message, None).await.map(drop)
+    }
+
+    async fn send_if(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        message: Vec<u8>,
+        check: Option<&DispatchCheck<'_>>,
+    ) -> Result<bool, PortError> {
         check_message_len(&message)?;
         let ctx = self.context(profile)?;
         let route = route_id(target.as_str())?;
@@ -403,8 +413,14 @@ impl AppMessagePort for VeilidMessages {
             let route = route.clone();
             let ctx = &ctx;
             async move {
+                if let Some(check) = check {
+                    if !check().await? {
+                        return Ok(false);
+                    }
+                }
                 ctx.app_message(Target::RouteId(route), payload)
                     .await
+                    .map(|()| true)
                     .map_err(|error| send_error(&error))
             }
         })

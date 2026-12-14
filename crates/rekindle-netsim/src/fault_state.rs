@@ -22,6 +22,13 @@ pub(crate) struct AppMatch {
 }
 
 #[derive(Debug)]
+pub(crate) struct ParkedLocalLoss {
+    pub message: AppMatch,
+    pub parked: tokio::sync::oneshot::Sender<()>,
+    pub resume: tokio::sync::oneshot::Receiver<()>,
+}
+
+#[derive(Debug)]
 pub(crate) struct AppReplyReplacement {
     pub from: usize,
     pub to: usize,
@@ -34,6 +41,7 @@ pub(crate) struct AppReplyReplacement {
 pub(crate) struct Faults {
     pub drop_next_app: Vec<AppMatch>,
     pub hold_next_app_message: Vec<AppMatch>,
+    pub park_local_message_loss: Vec<ParkedLocalLoss>,
     pub replace_next_app_reply: Vec<AppReplyReplacement>,
     pub(crate) paused_watch_placement: HashSet<(usize, String)>,
     /// Per node: how many more DHT calls answer "try again".

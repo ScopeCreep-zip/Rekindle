@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rekindle_records::port::{AppMessagePort, PeerTarget, PortError, RoutePort};
+use rekindle_records::port::{AppMessagePort, DispatchCheck, PeerTarget, PortError, RoutePort};
 use rekindle_types::message::MessageClass;
 use tracing::debug;
 
@@ -88,17 +88,20 @@ impl Sender {
             len = message.len(),
             "1:1 app_message sent"
         );
-        self.send_direct_recorded(target, message).await
+        self.send_direct_recorded(target, message, None)
+            .await
+            .map(drop)
     }
 
     pub(crate) async fn send_direct_recorded(
         &self,
         target: &PeerTarget,
         message: Vec<u8>,
-    ) -> Result<()> {
+        check: Option<&DispatchCheck<'_>>,
+    ) -> Result<bool> {
         let profile = self.config.safety.for_class(MessageClass::Text);
         self.messages
-            .send(target, profile, message)
+            .send_if(target, profile, message, check)
             .await
             .map_err(|e| send_failure(self.routes.as_ref(), target, e))
     }

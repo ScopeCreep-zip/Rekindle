@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rekindle_codec::capnp_codec::direct::DirectBody;
-use rekindle_records::port::PeerTarget;
+use rekindle_records::port::{DispatchCheck, PeerTarget};
 
 use super::send::{answer_of, CallAnswer};
 use super::{frame, route, route_health};
@@ -81,31 +81,31 @@ impl RingRoute {
         }
     }
 
-    /// Dispatch a sealed acknowledgement only while its binding permits it.
-    pub async fn acknowledge(self, datagram: Vec<u8>, is_permitted: impl FnOnce() -> bool) -> bool {
-        let sender = self.node.sender();
-        is_permitted()
-            && self.statement_result(&sender.send_direct_recorded(&self.target, datagram).await)
-    }
-
     /// Send one explicit control as a statement.
     pub async fn statement(self, datagram: Vec<u8>) -> bool {
+        self.statement_if(datagram, None).await.unwrap_or(false)
+    }
+
+    /// Check permission before every routed attempt of a sealed statement.
+    ///
+    /// # Errors
+    /// The permission check or the send failed.
+    pub async fn statement_if(
+        self,
+        datagram: Vec<u8>,
+        check: Option<&DispatchCheck<'_>>,
+    ) -> crate::error::Result<bool> {
         let result = self
             .node
             .sender()
-            .send_direct_recorded(&self.target, datagram)
+            .send_direct_recorded(&self.target, datagram, check)
             .await;
-        self.statement_result(&result)
-    }
-
-    fn statement_result(&self, result: &crate::error::Result<()>) -> bool {
-        match result {
-            Ok(()) => true,
-            Err(crate::error::TransportError::RouteUnusable { .. }) => {
-                route::invalidate_blob(&self.node, &self.peer, &self.blob);
-                false
-            }
-            Err(_) => false,
+        if matches!(
+            result,
+            Err(crate::error::TransportError::RouteUnusable { .. })
+        ) {
+            route::invalidate_blob(&self.node, &self.peer, &self.blob);
         }
+        result
     }
 }
