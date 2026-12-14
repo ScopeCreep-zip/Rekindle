@@ -57,6 +57,62 @@ async function endCall(browser: Browser, callId: string): Promise<void> {
   }, callId);
 }
 
+type RingCounts = { incoming: number; confirmed: number[]; notReached: number[] };
+
+/** Observe the native channel's messages before the call UI handles them. */
+async function observeRingEvents(browser: Browser): Promise<void> {
+  await browser.execute(() => {
+    type RingEvent = { callId: string; legOrdinal?: number };
+    type Message = {
+      message?: {
+        channel?: string;
+        payload?: { call?: Record<string, RingEvent | undefined> };
+      };
+    };
+    const page = window as unknown as {
+      ringObserverInstalled?: boolean;
+      __TAURI_INTERNALS__: { callbacks: Map<number, (data: Message) => unknown> };
+    };
+    if (page.ringObserverInstalled) return;
+    page.ringObserverInstalled = true;
+    const callbacks = page.__TAURI_INTERNALS__.callbacks;
+    const register = callbacks.set.bind(callbacks);
+    const observe = (receive: (data: Message) => unknown) => (data: Message) => {
+      const envelope = data?.message;
+      const call = envelope?.channel === "chat-event" ? envelope.payload?.call : undefined;
+      const incoming = call?.incoming;
+      const confirmed = call?.groupRingConfirmed;
+      const missed = call?.groupRingNotReached;
+      const callId = incoming?.callId ?? confirmed?.callId ?? missed?.callId;
+      if (callId) {
+        const key = `wdio.ring.events.${callId}`;
+        const counts = JSON.parse(sessionStorage.getItem(key) ?? "null") ?? {
+          incoming: 0,
+          confirmed: [],
+          notReached: [],
+        };
+        if (incoming) counts.incoming += 1;
+        if (confirmed) counts.confirmed.push(confirmed.legOrdinal);
+        if (missed) counts.notReached.push(missed.legOrdinal);
+        sessionStorage.setItem(key, JSON.stringify(counts));
+      }
+      return receive(data);
+    };
+    for (const [id, receive] of callbacks) register(id, observe(receive));
+    callbacks.set = (id, receive) => register(id, observe(receive));
+  });
+}
+
+async function ringCounts(browser: Browser, callId: string): Promise<RingCounts> {
+  const counts = (await browser.execute((id: string) => {
+    const value = sessionStorage.getItem(`wdio.ring.events.${id}`);
+    return value === null ? { incoming: 0, confirmed: [], notReached: [] } : JSON.parse(value);
+  }, callId)) as RingCounts;
+  counts.confirmed.sort((a, b) => a - b);
+  counts.notReached.sort((a, b) => a - b);
+  return counts;
+}
+
 const app = (name: "alice" | "bob" | "carol"): Browser =>
   multiRemoteBrowser.getInstance(name) as unknown as Browser;
 
@@ -372,29 +428,10 @@ describe("a group call names its members as the Host serves them (VN2)", functio
       );
       await resolveIntent(browser, { passphrase: user.passphrase, appearMs: NET_WAIT_MS });
       await gone(browser, ".group-call-incoming-banner", NET_WAIT_MS);
-      await browser.execute(() => {
-        const counts = new Map<string, number>();
-        const seen = new WeakSet<Element>();
-        (window as unknown as { ringPresentations: Map<string, number> }).ringPresentations =
-          counts;
-        new MutationObserver(() => {
-          for (const banner of document.querySelectorAll(
-            ".group-call-incoming-banner[data-call-id]"
-          )) {
-            if (seen.has(banner)) continue;
-            seen.add(banner);
-            const id = (banner as HTMLElement).dataset.callId ?? "";
-            counts.set(id, (counts.get(id) ?? 0) + 1);
-          }
-        }).observe(document.body, {
-          subtree: true,
-          childList: true,
-          attributes: true,
-          attributeFilter: ["data-call-id"],
-        });
-      });
+      await observeRingEvents(browser);
     }
     await openGroup(b, group);
+    await observeRingEvents(b);
     const call = await shown(b, '[data-skin-node="ChatButtonCall"], .group-chat-call', NET_WAIT_MS);
     await press(b, call);
     await press(b, await byText(b, ".modal-footer button.form-btn-primary", "Call", NET_WAIT_MS));
@@ -417,6 +454,7 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     await shot("verified-ring-confirmed-and-incoming");
     const groupWindow = await b.getWindowHandle();
     await switchTo(b, `call-${id.slice(0, 12)}`, NET_WAIT_MS);
+    const callWindow = await b.getWindowHandle();
     await waitUntil(
       async () => (await b.$$('.group-ring-legs [data-ring-state="confirmed"]')).length === 2,
       NET_WAIT_MS,
@@ -425,17 +463,62 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     expect(await (await b.$(".group-ring-legs")).getAttribute("data-call-id")).toEqual(id);
     await shot("verified-ring-call-window", ["bob"]);
     await b.switchToWindow(groupWindow);
+    await b.refresh();
+    await shown(b, '[data-chat-call="cancel"]', NET_WAIT_MS);
+    await observeRingEvents(b);
     await endCall(b, id);
+    await waitUntil(
+      async () => !(await b.getWindowHandles()).includes(callWindow),
+      NET_WAIT_MS,
+      "ending the verified ring closes its dedicated window"
+    );
     for (const browser of [a, c]) {
       await gone(browser, ".group-call-incoming-banner", NET_WAIT_MS);
-      const presentations = await browser.execute(
-        (callId: string) =>
-          (window as unknown as { ringPresentations: Map<string, number> }).ringPresentations.get(
-            callId
-          ),
-        id
-      );
+      const { incoming: presentations } = await ringCounts(browser, id);
       expect(presentations).toEqual(1);
     }
+    expect((await ringCounts(b, id)).confirmed).toEqual([0, 1]);
+
+    const bobKey = (await identity(b)).publicKey;
+    const mute = async (durationMs: number): Promise<void> => {
+      await c.execute(
+        async (peerPublicKey: string, duration: number) => {
+          const { invoke } = (
+            window as unknown as {
+              __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
+            }
+          ).__TAURI_INTERNALS__;
+          await invoke("mute_caller_temp", { peerPublicKey, durationMs: duration });
+        },
+        bobKey,
+        durationMs
+      );
+    };
+    await mute(60_000);
+    await press(
+      b,
+      await shown(b, '[data-skin-node="ChatButtonCall"], .group-chat-call', NET_WAIT_MS)
+    );
+    await press(b, await byText(b, ".modal-footer button.form-btn-primary", "Call", NET_WAIT_MS));
+    await waitUntil(
+      async () => (await b.$$('.group-ring-legs [data-ring-state="notReached"]')).length === 1,
+      NET_WAIT_MS,
+      "one unanswered leg reaches its deadline"
+    );
+    const missedId = await (await b.$(".group-ring-legs")).getAttribute("data-call-id");
+    expect(missedId).toMatch(/^[a-f0-9]{32}$/);
+    expect(missedId).not.toEqual(id);
+    if (missedId === null) throw new Error("the unanswered ring status has no call");
+    const missed = await ringCounts(b, missedId);
+    expect(missed.notReached).toHaveLength(1);
+    expect(missed.confirmed).toHaveLength(1);
+    expect(missed.confirmed[0]).not.toEqual(missed.notReached[0]);
+    expect(
+      await (await b.$('.group-ring-legs [data-ring-state="notReached"]')).getText()
+    ).toContain("Not reached");
+    await shot("verified-ring-not-reached", ["bob"]);
+    await endCall(b, missedId);
+    await mute(0);
+    expect((await ringCounts(b, id)).confirmed).toEqual([0, 1]);
   });
 });
