@@ -5,6 +5,7 @@
 //! plan E2.4.
 
 use super::frame::tests::init;
+use super::ring_samples::ring_samples;
 use super::*;
 use crate::message::envelope::InboxCapability;
 use rekindle_types::dht_layout::MAX_APP_MESSAGE_LEN;
@@ -44,7 +45,7 @@ pub(super) fn roster() -> Vec<rekindle_types::group_dm::GroupDmRosterMember> {
 /// One body of every kind that has one.
 fn samples() -> Vec<DirectBody> {
     let id = [0xA1; 16];
-    vec![
+    let mut bodies = vec![
         DirectBody::FriendRequest(FriendRequest {
             display_name: s("Alice"),
             message: s("hi"),
@@ -340,7 +341,9 @@ fn samples() -> Vec<DirectBody> {
             observed_ratchet_key: [5; 32],
             ts: 1_700_000_000_000,
         }),
-    ]
+    ];
+    bodies.extend(ring_samples(id));
+    bodies
 }
 
 /// The kinds §6 allocates whose bodies a later step defines, and the

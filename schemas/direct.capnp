@@ -471,6 +471,7 @@ struct CallReaction {
 }
 
 # 0x0210.
+# Held-group offers use RingOffer in media_session.capnp.
 struct GroupCallOffer {
   callId @0 :Text;
   offerKind @1 :UInt8;
