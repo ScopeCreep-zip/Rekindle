@@ -2,6 +2,18 @@
 
 use rusqlite::Connection;
 
+/// Count signaling stream cursors held for an owner.
+///
+/// # Errors
+/// The cursor count could not be read.
+pub fn count_cursors(conn: &Connection, owner: &str) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM outbox_streams WHERE owner_key = ?1 AND stream LIKE 'signaling:%'",
+        [owner],
+        |row| row.get(0),
+    )
+}
+
 /// Reject a second cancel insert after the first one has written.
 ///
 /// # Errors

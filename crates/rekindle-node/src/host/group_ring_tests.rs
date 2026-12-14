@@ -327,7 +327,7 @@ async fn ack_rejects_wrong_binding() {
         .unwrap()
         .call(move |conn| {
             let work = rekindle_db::repo::outbox::prefix_rows(conn, &owner, "signaling:")?.len();
-            let cursors = rekindle_db::repo::outbox::signaling::count_cursors(conn, &owner)?;
+            let cursors = rekindle_db::test_support::group_ring::count_cursors(conn, &owner)?;
             Ok((work, cursors))
         })
         .await

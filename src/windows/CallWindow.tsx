@@ -55,7 +55,8 @@ const CallWindow: Component = () => {
     // connection quality) to its call window too; without this the
     // panel's peer state never moved (plan C7.28).
     unlisteners.push(initVoiceEventListener());
-    void startEventStream(() => {
+    await startEventStream(() => {
+      setCallsState("groupCall", null);
       setCallsState("groupRings", {});
       void load();
       void loadGroupRingStatus();

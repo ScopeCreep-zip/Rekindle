@@ -530,8 +530,12 @@ pub fn retire_call_window(app: &AppHandle, call: &str) {
     let Some(window) = app.get_webview_window(&label) else {
         return;
     };
-    if let Err(e) = window.destroy() {
-        tracing::warn!(error = %e, "could not destroy the ended call's window");
+    let owns_call = window.url().is_ok_and(|url| {
+        url.query_pairs()
+            .any(|(key, value)| key == "id" && value == call)
+    });
+    if owns_call && window.destroy().is_err() {
+        tracing::warn!(operation = "call window", outcome = "retirement failed");
     }
 }
 

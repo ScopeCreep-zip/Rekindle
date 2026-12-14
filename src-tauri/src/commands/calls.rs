@@ -226,15 +226,16 @@ pub async fn accept_group_call(
     app: tauri::AppHandle,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
-    let pool = state.db.current()?;
-    let adapter = build_adapter(app, &state, &pool);
-    if !state.group_calls.lock().contains_key(&call_id) {
-        let host = state.host.current().ok_or("identity not loaded")?;
+    let host = state.host.current().ok_or("identity not loaded")?;
+    let ad_hoc = state.group_calls.lock().contains_key(&call_id);
+    if host.owns_group_ring(&call_id).await || !ad_hoc {
         return host
             .join_group_ring(&call_id)
             .await
             .map_err(|error| error.to_string());
     }
+    let pool = state.db.current()?;
+    let adapter = build_adapter(app, &state, &pool);
     rekindle_calls::signaling::accept_group_call(adapter.as_ref(), &call_id)
         .await
         .map_err(|e| e.to_string())
@@ -247,15 +248,16 @@ pub async fn decline_group_call(
     app: tauri::AppHandle,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
-    let pool = state.db.current()?;
-    let adapter = build_adapter(app, &state, &pool);
-    if !state.group_calls.lock().contains_key(&call_id) {
-        let host = state.host.current().ok_or("identity not loaded")?;
+    let host = state.host.current().ok_or("identity not loaded")?;
+    let ad_hoc = state.group_calls.lock().contains_key(&call_id);
+    if host.owns_group_ring(&call_id).await || !ad_hoc {
         return host
             .end_group_ring(&call_id, true)
             .await
             .map_err(|error| error.to_string());
     }
+    let pool = state.db.current()?;
+    let adapter = build_adapter(app, &state, &pool);
     rekindle_calls::signaling::decline_group_call(adapter.as_ref(), &call_id, reason)
         .await
         .map_err(|e| e.to_string())
@@ -268,15 +270,17 @@ pub async fn end_group_call(
     app: tauri::AppHandle,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
+    let host = state.host.current().ok_or("identity not loaded")?;
+    let ad_hoc = state.group_calls.lock().contains_key(&call_id);
+    if host.owns_group_ring(&call_id).await || !ad_hoc {
+        host.end_group_ring(&call_id, false)
+            .await
+            .map_err(|error| error.to_string())?;
+        crate::windows::retire_call_window(&app, &call_id);
+        return Ok(());
+    }
     let pool = state.db.current()?;
     let adapter = build_adapter(app, &state, &pool);
-    if !state.group_calls.lock().contains_key(&call_id) {
-        let host = state.host.current().ok_or("identity not loaded")?;
-        return host
-            .end_group_ring(&call_id, false)
-            .await
-            .map_err(|error| error.to_string());
-    }
     rekindle_calls::signaling::end_group_call(adapter.as_ref(), &call_id, reason)
         .await
         .map_err(|e| e.to_string())
@@ -297,7 +301,7 @@ pub async fn get_active_call(
 pub async fn group_ring_status(
     window: tauri::WebviewWindow,
     state: State<'_, SharedState>,
-) -> Result<Option<rekindle_types::dto::group_ring::GroupRingStatus>, String> {
+) -> Result<Option<rekindle_types::dto::group_ring::GroupRingSnapshot>, String> {
     let url = window.url().map_err(|_| "group ring view unavailable")?;
     let mut call = None;
     let mut group = None;
@@ -322,7 +326,7 @@ pub async fn group_ring_status(
     }
     let host = state.host.current().ok_or("identity not loaded")?;
     Ok(host
-        .group_ring_status(call.as_deref(), group.as_deref())
+        .group_call_snapshot(call.as_deref(), group.as_deref())
         .await)
 }
 

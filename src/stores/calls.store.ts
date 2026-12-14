@@ -1,6 +1,6 @@
 import { createStore } from "solid-js/store";
 import type { CallParticipant } from "../ipc/channels/chat_events";
-import type { GroupRingStatus } from "../ipc/commands/types";
+import type { GroupRingSnapshot, GroupRingStatus } from "../ipc/commands/types";
 
 /** Plan §Failure 5 — frontend mirror of backend call state. The backend
  *  owns truth (state.active_calls); the store is rebuilt entirely from
@@ -87,6 +87,7 @@ interface CallsState {
   /** Our own group call still ringing its invitees (the Host's
    *  `groupStarted`, GV3): its group's window offers Cancel. */
   outgoingGroupCall: GroupCallEntry | null;
+  groupCall: GroupRingSnapshot | null;
   groupRings: Record<string, GroupRingStatus | undefined>;
 }
 
@@ -99,6 +100,7 @@ const [callsState, setCallsState] = createStore<CallsState>({
   incomingGroupCalls: [],
   activeGroupCall: null,
   outgoingGroupCall: null,
+  groupCall: null,
   groupRings: {},
 });
 

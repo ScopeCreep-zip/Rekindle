@@ -77,7 +77,8 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
       ...subscribeGroupChatEvents(groupId, () => authState.publicKey ?? "", onFocus),
       subscribeCallEvents({ owner: false, groupScope: groupId })
     );
-    void startEventStream(() => {
+    await startEventStream(() => {
+      setCallsState("groupCall", null);
       setCallsState("groupRings", {});
       void hydrateState();
       void loadGroupRingStatus();
@@ -136,12 +137,12 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
   // active (Leave), ringing (Join), else Call, which opens Start Group Call
   // for the group, its other members ticked (GV2).
   const activeCall = (): string | null =>
-    callsState.activeGroupCall?.groupId === groupId ? callsState.activeGroupCall.callId : null;
+    callsState.groupCall?.control === "leave" ? callsState.groupCall.callId : null;
   const ringingCall = (): string | null =>
-    callsState.incomingGroupCalls.find((c) => c.groupId === groupId)?.callId ?? null;
+    callsState.groupCall?.control === "join" ? callsState.groupCall.callId : null;
   // Our own ring for this group (GV3): Cancel ends it.
   const ourRing = (): string | null =>
-    callsState.outgoingGroupCall?.groupId === groupId ? callsState.outgoingGroupCall.callId : null;
+    callsState.groupCall?.control === "cancel" ? callsState.groupCall.callId : null;
   const ringStatus = () =>
     Object.values(callsState.groupRings)
       .filter((ring) => ring?.groupId === groupId)

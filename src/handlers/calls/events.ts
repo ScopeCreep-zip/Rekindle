@@ -105,6 +105,7 @@ export function subscribeCallEvents({
       const self = participants.find((participant) => participant.isSelf);
       if (!self) return;
       if (groupId && (groupId === groupScope || callId === callScope)) {
+        void loadGroupRingStatus();
         setCallsState("groupRings", callId, {
           callId,
           groupId,
@@ -142,6 +143,7 @@ export function subscribeCallEvents({
       if (groupScope && groupId !== groupScope) return;
 
       if (isGroup) {
+        if (groupId && (groupScope || callScope)) void loadGroupRingStatus();
         // Wave 12 W12.9 — incoming group call. Push into the queue;
         // GroupCallPanel reads incomingGroupCalls[0].
         setCallsState("incomingGroupCalls", (prev) => [
@@ -197,6 +199,7 @@ export function subscribeCallEvents({
       asOwner(stopActiveRing);
 
       if (direct == null) {
+        if (groupId && (groupId === groupScope || callId === callScope)) void loadGroupRingStatus();
         // Wave 12 W12.9 — promote a group call to active. A group call
         // has no single peer, which is exactly what `direct: null` says.
         // Our own ring answered (GV3): it becomes the active call.
@@ -379,7 +382,12 @@ export function subscribeCallEvents({
       // the IncomingCallModal stays zombie because head() still
       // returns the entry.
       const { callId, reason } = call.ended;
+      const wasScoped = callsState.groupRings[callId] || callId === callScope;
       setCallsState("groupRings", callId, undefined);
+      if (wasScoped || callsState.groupCall?.callId === callId) {
+        setCallsState("groupCall", null);
+        void loadGroupRingStatus();
+      }
       asOwner(stopActiveRing);
       if (callsState.activeCall?.callId === callId) {
         setCallsState("activeCall", null);
@@ -403,9 +411,14 @@ export function subscribeCallEvents({
   });
 }
 
+let groupSnapshotRequest = 0;
+
 export async function loadGroupRingStatus(): Promise<void> {
-  const status = await commands.groupRingStatus();
-  if (status) setCallsState("groupRings", status.callId, status);
+  const request = ++groupSnapshotRequest;
+  const snapshot = await commands.groupRingStatus();
+  if (request !== groupSnapshotRequest) return;
+  setCallsState("groupCall", snapshot);
+  if (snapshot?.ring) setCallsState("groupRings", snapshot.callId, snapshot.ring);
 }
 
 export async function refreshMissedCalls(): Promise<void> {

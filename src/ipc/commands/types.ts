@@ -497,6 +497,12 @@ export interface SettingsTabRequest {
   revision: number;
 }
 
+export interface GroupRingSnapshot {
+  callId: string;
+  control: "join" | "cancel" | "leave" | null;
+  ring: GroupRingStatus | null;
+}
+
 export interface GroupRingStatus {
   callId: string;
   groupId: string;
