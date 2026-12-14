@@ -72,7 +72,7 @@ async fn offer_received(
     let marker = storage::record(host, binding.clone(), false).await?;
     let id = binding.call_id.as_str();
     match marker {
-        Recorded::Rejected | Recorded::Cancelled => return Ok(()),
+        Recorded::Rejected | Recorded::Cancelled | Recorded::FreshCancel => return Ok(()),
         Recorded::Claimed => {
             if let Some(call) = calls.get_mut(id) {
                 if let Side::Incoming {
@@ -302,7 +302,10 @@ async fn cancel_received(
         return Ok(());
     }
     let mut calls = host.ctx().group_rings.calls.lock().await;
-    if storage::record(host, binding.clone(), true).await? != Recorded::Cancelled {
+    if !matches!(
+        storage::record(host, binding.clone(), true).await?,
+        Recorded::Cancelled | Recorded::FreshCancel
+    ) {
         return Ok(());
     }
     host.ctx().group_rings.wake.notify_one();

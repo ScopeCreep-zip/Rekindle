@@ -19,13 +19,14 @@ pub struct RingReplayClaim<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recorded {
     Fresh,
+    FreshCancel,
     Claimed,
     Cancelled,
     Rejected,
 }
 
 /// Record the claim before publication, or mark it terminal. The caller can
-/// reserve quota in the same transaction before committing a fresh claim.
+/// reserve quota in the same transaction before committing a new marker.
 ///
 /// # Errors
 /// The marker could not be read or written.
@@ -92,7 +93,7 @@ pub fn record(
         ],
     )?;
     Ok(if cancel {
-        Recorded::Cancelled
+        Recorded::FreshCancel
     } else {
         Recorded::Fresh
     })

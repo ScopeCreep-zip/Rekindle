@@ -83,7 +83,7 @@ pub(super) async fn record(
             expires_at: binding.expires_at_ms,
         };
         let result = group_ring::record(&tx, &replay, now, cancel)?;
-        if result == Recorded::Fresh {
+        if matches!(result, Recorded::Fresh | Recorded::FreshCancel) {
             let start = start(owner, &binding);
             let after = now.saturating_sub(quota::GROUP_RING_QUOTA_WINDOW_MS);
             let group = ledger::group_starts(&tx, &start, after)?;

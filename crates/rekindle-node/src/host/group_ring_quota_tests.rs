@@ -2,8 +2,47 @@ use rekindle_db::repo::group_ring::quota::{group_starts, Start};
 
 use super::{
     canonical_roster, fixture, member, pending, rendezvous_mint, DirectBody, FriendHost,
-    HostFriends, HostGroupDm, RingStart,
+    HostFriends, HostGroupDm, RingCancel, RingStart,
 };
+
+#[tokio::test]
+async fn cancel_only_markers_share_the_ring_quota() {
+    let f = fixture().await;
+    let owner = hex::encode(f.owner);
+    let expires = f.offer.binding.expires_at_ms;
+    for nonce in 1u8..=16 {
+        let offer = RingStart {
+            group: f.offer.binding.group_id,
+            initiator: hex::encode(f.friend),
+            nonce: [nonce; 16],
+            expires,
+            kind: f.offer.kind,
+            invitees: vec![owner.clone()],
+            roster: f.offer.roster.clone(),
+        }
+        .offer(0)
+        .unwrap();
+        f.replay(
+            f.friend,
+            u32::from(nonce),
+            DirectBody::RingCancel(RingCancel {
+                terminal_seq: offer.binding.seq + 1,
+                binding: offer.binding,
+            }),
+        )
+        .await;
+    }
+    let markers = f
+        .host
+        .ctx
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| rekindle_db::repo::group_ring::prune(conn, &owner, expires))
+        .await
+        .unwrap();
+    assert_eq!(markers, 2);
+}
 
 #[tokio::test]
 async fn three_concurrent_callers_share_the_receive_group_quota() {
