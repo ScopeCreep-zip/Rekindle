@@ -235,3 +235,91 @@ async fn suppressed_legs_survive_unlock_and_keep_the_shared_deadline() {
         Some(before)
     );
 }
+
+#[tokio::test]
+async fn authored_cancel_uses_the_restored_call_snapshot() {
+    use rekindle_types::dto::skin_action::{Capability, SkinAction};
+    use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun, SkinSelection};
+    use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, SystemEvent};
+
+    let f = fixture().await;
+    let id = f
+        .host
+        .start_group_ring(GROUP, vec!["c".repeat(64)], false)
+        .await
+        .unwrap();
+    let RingFixture {
+        _dir: dir,
+        host,
+        owner,
+        ..
+    } = f;
+    host.shutdown().await.unwrap();
+    drop(host);
+    let host = crate::host::direct_tests::started(&dir).await;
+    let unlock = host
+        .call(
+            Caller::shell(),
+            IpcRequest::Unlock {
+                identity: hex::encode(owner),
+                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
+            },
+        )
+        .await;
+    assert!(matches!(unlock, IpcResponse::Ok { .. }));
+    assert_eq!(
+        host.group_call_snapshot(Some(&id), None)
+            .await
+            .unwrap()
+            .control,
+        Some(GroupCallControl::Cancel)
+    );
+
+    let group_id = hex::encode(GROUP);
+    let window = format!("chat-g{group_id}");
+    let mut events = host.ctx.journal.subscribe(None);
+    host.skin_window_opened(
+        &window,
+        None,
+        Some(SkinSelection::Group {
+            group_id: group_id.clone(),
+        }),
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(StreamFrame::Event(frame)) = events.next().await {
+            if let SubscriptionEvent::System(SystemEvent::SkinSignals { window: label, set }) =
+                frame.event
+            {
+                if label == window {
+                    assert!(set.can.contains(&Capability::CancelVoiceChat));
+                    assert!(set.cannot.contains(&Capability::HostVoiceChat));
+                    return;
+                }
+            }
+        }
+        panic!("the group had no skin capability set");
+    })
+    .await
+    .unwrap();
+
+    let response = host
+        .call(
+            Caller::shell(),
+            IpcRequest::RunSkinAction {
+                window,
+                node: "ChatButtonCancelCall".into(),
+                action: SkinAction::CancelVoiceChat,
+            },
+        )
+        .await;
+    let IpcResponse::Ok { data, .. } = response else {
+        panic!("the authored cancel was refused")
+    };
+    assert_eq!(
+        serde_json::from_value::<SkinRun>(data).unwrap(),
+        SkinRun::Shell(ShellOp::Call(CallOp::LeaveGroup {
+            group_id,
+            call_id: id
+        })),
+    );
+}

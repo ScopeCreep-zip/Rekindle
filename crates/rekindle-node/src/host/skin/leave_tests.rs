@@ -1,10 +1,11 @@
 //! A window's Leave and Cancel end the call that window is in (plan E4.1):
 //! a group window's through `CallOp::LeaveGroup`, a chat window's 1:1
 //! through `CallOp::Leave`; only elsewhere is Leave the community voice
-//! channel's `VoiceLeave`. Each is enabled by the same call registry the
-//! action reads (`signals::Inputs`).
+//! channel's `VoiceLeave`. A group window uses the Host call snapshot
+//! for both capability and action lookup.
 
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_types::dto::group_ring::{GroupCallControl, GroupRingSnapshot};
 use rekindle_types::dto::skin_action::{Capability as C, SkinAction as A};
 use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun, SkinSelection};
 use rekindle_types::subscription_events::{CallEvent, DirectCallInfo, SubscriptionEvent};
@@ -12,7 +13,7 @@ use rekindle_types::subscription_events::{CallEvent, DirectCallInfo, Subscriptio
 use super::actions::{map, Mapped, Selected as Selection};
 use super::call_fixtures::call_participants;
 use super::capability::{allows, Group, Selected, SkinWorld};
-use super::reads::{in_call, InCall, Reads};
+use super::reads::{endable_group_call, in_call, InCall, Reads};
 use super::signals::Inputs;
 
 fn group_world() -> SkinWorld {
@@ -34,14 +35,36 @@ fn group_sel() -> SkinSelection {
     }
 }
 
-/// `in_call` over the registry `inputs`, as `reads::load` builds it.
-fn reads_for(inputs: &Inputs, window: &str, action: &A, sel: Option<SkinSelection>) -> Reads {
+fn set_group_call(world: &mut SkinWorld, id: &str, action: GroupCallControl) {
+    world.group_calls.insert(
+        "g1".into(),
+        GroupRingSnapshot {
+            call_id: id.into(),
+            control: Some(action),
+            ring: None,
+        },
+    );
+}
+
+/// The group snapshot and direct call registry that `reads::load` reads.
+fn reads_for(
+    inputs: &Inputs,
+    world: &SkinWorld,
+    window: &str,
+    action: &A,
+    sel: Option<SkinSelection>,
+) -> Reads {
     Reads {
         in_call: in_call(
             window,
             action,
             sel,
-            |g| inputs.our_group_call(g),
+            |g| {
+                world
+                    .group_calls
+                    .get(g)
+                    .and_then(|call| endable_group_call(call, action))
+            },
             |p| inputs.call_in_with(p),
         ),
         ..Reads::default()
@@ -71,7 +94,7 @@ fn connected(call_id: &str, group: Option<&str>, peer: Option<&str>) -> Subscrip
 #[test]
 fn a_group_windows_leave_leaves_the_group_call_we_are_in() {
     let mut i = Inputs::default();
-    let w = group_world();
+    let mut w = group_world();
     let g1 = Selected::Group { group_id: "g1" };
     i.fold(&SubscriptionEvent::Call(CallEvent::Incoming {
         call_id: "gc1".into(),
@@ -83,17 +106,25 @@ fn a_group_windows_leave_leaves_the_group_call_we_are_in() {
         expires_at_ms: 0,
         group_id: Some("g1".into()),
     }));
+    set_group_call(&mut w, "gc1", GroupCallControl::Join);
     // Ringing here: not ours to leave yet.
     assert!(!allows(C::LeaveVoiceChat, &i, &w, g1));
-    let r = reads_for(&i, "chat-gg1", &A::LeaveGroupVoiceChat, Some(group_sel()));
+    let r = reads_for(
+        &i,
+        &w,
+        "chat-gg1",
+        &A::LeaveGroupVoiceChat,
+        Some(group_sel()),
+    );
     assert!(matches!(
         map(&A::LeaveGroupVoiceChat, Selection::default(), &r),
         Err(IpcResponse::Error { code: 409, .. })
     ));
     i.fold(&connected("gc1", Some("g1"), None));
+    set_group_call(&mut w, "gc1", GroupCallControl::Leave);
     assert!(allows(C::LeaveVoiceChat, &i, &w, g1));
     for action in [A::LeaveGroupVoiceChat, A::LeaveVoiceChat] {
-        let r = reads_for(&i, "chat-gg1", &action, Some(group_sel()));
+        let r = reads_for(&i, &w, "chat-gg1", &action, Some(group_sel()));
         assert_eq!(
             op(map(&action, Selection::default(), &r)),
             Some(CallOp::LeaveGroup {
@@ -123,7 +154,13 @@ fn a_chat_windows_leave_leaves_its_one_to_one_call() {
         friend: Some("bob"),
         ..Selection::default()
     };
-    let r = reads_for(&i, "chat-bob", &A::LeaveVoiceChat, bob.clone());
+    let r = reads_for(
+        &i,
+        &SkinWorld::default(),
+        "chat-bob",
+        &A::LeaveVoiceChat,
+        bob.clone(),
+    );
     assert_eq!(
         r.in_call,
         Some(InCall::Direct {
@@ -137,14 +174,26 @@ fn a_chat_windows_leave_leaves_its_one_to_one_call() {
         })
     );
     // A 1:1 window's Cancel stays the shell's End of its own ring.
-    let r = reads_for(&i, "chat-bob", &A::CancelVoiceChat, bob);
+    let r = reads_for(
+        &i,
+        &SkinWorld::default(),
+        "chat-bob",
+        &A::CancelVoiceChat,
+        bob,
+    );
     assert_eq!(op(map(&A::CancelVoiceChat, sel, &r)), Some(CallOp::End));
 }
 
 #[test]
 fn a_community_voice_windows_leave_stays_voice_leave() {
     let i = Inputs::default();
-    let r = reads_for(&i, "community-c1", &A::LeaveVoiceChat, None);
+    let r = reads_for(
+        &i,
+        &SkinWorld::default(),
+        "community-c1",
+        &A::LeaveVoiceChat,
+        None,
+    );
     assert_eq!(r.in_call, None);
     assert!(matches!(
         map(&A::LeaveVoiceChat, Selection::default(), &r),
@@ -155,7 +204,7 @@ fn a_community_voice_windows_leave_stays_voice_leave() {
 #[test]
 fn cancel_ends_our_own_group_ring() {
     let mut i = Inputs::default();
-    let w = group_world();
+    let mut w = group_world();
     let g1 = Selected::Group { group_id: "g1" };
     assert!(!allows(C::CancelVoiceChat, &i, &w, g1));
     i.fold(&SubscriptionEvent::Call(CallEvent::GroupStarted {
@@ -165,11 +214,12 @@ fn cancel_ends_our_own_group_ring() {
         group_id: Some("g1".into()),
         expires_at_ms: 0,
     }));
+    set_group_call(&mut w, "gc2", GroupCallControl::Cancel);
     assert!(allows(C::CancelVoiceChat, &i, &w, g1));
     assert!(!allows(C::LeaveVoiceChat, &i, &w, g1));
     assert!(!allows(C::HostVoiceChat, &i, &w, g1));
     assert!(!allows(C::VoiceChat, &i, &w, g1));
-    let r = reads_for(&i, "chat-gg1", &A::CancelVoiceChat, Some(group_sel()));
+    let r = reads_for(&i, &w, "chat-gg1", &A::CancelVoiceChat, Some(group_sel()));
     assert_eq!(
         op(map(&A::CancelVoiceChat, Selection::default(), &r)),
         Some(CallOp::LeaveGroup {
@@ -179,6 +229,7 @@ fn cancel_ends_our_own_group_ring() {
     );
     // The first accept: our ring is now a call we are in.
     i.fold(&connected("gc2", Some("g1"), None));
+    set_group_call(&mut w, "gc2", GroupCallControl::Leave);
     assert!(!allows(C::CancelVoiceChat, &i, &w, g1));
     assert!(allows(C::LeaveVoiceChat, &i, &w, g1));
 }

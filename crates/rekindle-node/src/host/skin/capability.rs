@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use rekindle_game_detect::GameDatabase;
+use rekindle_types::dto::group_ring::{GroupCallControl, GroupRingSnapshot};
 use rekindle_types::dto::skin_action::Capability;
 use rekindle_types::dto::skin_run::SkinSelection;
 use rekindle_types::dto::transfer::TransferRow;
@@ -127,6 +128,7 @@ pub(crate) struct SkinWorld {
     /// Our `favourite_servers`, as (game id, `host:port`).
     pub favourites: BTreeSet<(u32, String)>,
     pub groups: BTreeMap<String, Group>,
+    pub group_calls: BTreeMap<String, GroupRingSnapshot>,
     /// The friends whose chat a group was created from (SK2-G §6).
     pub attached: BTreeSet<String>,
     pub communities: usize,
@@ -225,23 +227,19 @@ fn friend_allows(capability: Capability, inputs: &Inputs, selected: Selected<'_>
 /// member, `VoiceChat` joins its call in progress that we are not in,
 /// `LeaveVoiceChat` holds while we are in it, `CancelVoiceChat` while our
 /// own call of it still rings out.
-fn group_call_allows(
-    capability: Capability,
-    inputs: &Inputs,
-    world: &SkinWorld,
-    group_id: &str,
-) -> bool {
+fn group_call_allows(capability: Capability, world: &SkinWorld, group_id: &str) -> bool {
     let joined =
         matches!(world.groups.get(group_id), Some(Group::Joined { others, .. }) if *others >= 1);
     if !joined {
         return false;
     }
-    let call = inputs.group_call(group_id).map(|(_, c)| c);
+    let call = world.group_calls.get(group_id);
+    let control = call.and_then(|snapshot| snapshot.control);
     match capability {
         Capability::HostVoiceChat => call.is_none(),
-        Capability::VoiceChat => call.is_some_and(|c| c.ringing && !c.outgoing),
-        Capability::LeaveVoiceChat => call.is_some_and(|c| !c.ringing),
-        Capability::CancelVoiceChat => call.is_some_and(|c| c.ringing && c.outgoing),
+        Capability::VoiceChat => control == Some(GroupCallControl::Join),
+        Capability::LeaveVoiceChat => control == Some(GroupCallControl::Leave),
+        Capability::CancelVoiceChat => control == Some(GroupCallControl::Cancel),
         _ => false,
     }
 }
@@ -279,7 +277,7 @@ pub(crate) fn allows(
         C::VoiceChat | C::HostVoiceChat | C::LeaveVoiceChat | C::CancelVoiceChat
             if group_id.is_some() =>
         {
-            group_id.is_some_and(|g| group_call_allows(capability, inputs, world, g))
+            group_id.is_some_and(|g| group_call_allows(capability, world, g))
         }
         C::Chat
         | C::Profile

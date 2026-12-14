@@ -83,6 +83,11 @@ pub(crate) async fn load_world(ctx: &DaemonContext) -> SkinWorld {
     match read {
         Ok((favourites, groups, attached, transfers)) => {
             world.favourites = favourites;
+            for group in groups.keys() {
+                if let Some(snapshot) = ctx.group_rings.snapshot(None, Some(group), now).await {
+                    world.group_calls.insert(group.clone(), snapshot);
+                }
+            }
             world.groups = groups;
             world.attached = attached;
             world.transfers = transfers;

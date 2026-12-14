@@ -56,7 +56,7 @@ impl HostCalls {
         ring_status(id, call)
     }
 
-    pub(super) async fn snapshot(
+    pub(crate) async fn snapshot(
         &self,
         call_id: Option<&str>,
         group_id: Option<&str>,
@@ -214,6 +214,7 @@ pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallE
             });
         }
     }
+    host.ctx().skin.signals.poke();
     Ok(())
 }
 
