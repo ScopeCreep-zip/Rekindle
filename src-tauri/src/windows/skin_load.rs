@@ -228,7 +228,7 @@ fn show_timeout_dialog(window: &WebviewWindow, load: &Arc<Load>) {
     let parent = match window.gtk_window() {
         Ok(parent) => parent,
         Err(error) => {
-            tracing::warn!(%error, label = window.label(), "skin error dialog parent unavailable");
+            tracing::warn!(%error, label = crate::windows::diagnostic_label(window.label()), "skin error dialog parent unavailable");
             return;
         }
     };
@@ -342,7 +342,7 @@ fn expose(window: &WebviewWindow, show: Show, staged: bool) {
 
 fn log_window(result: tauri::Result<()>, window: &WebviewWindow, action: &str) {
     if let Err(error) = result {
-        tracing::warn!(%error, window = window.label(), action, "skin window operation failed");
+        tracing::warn!(%error, window = crate::windows::diagnostic_label(window.label()), action, "skin window operation failed");
     }
 }
 
@@ -420,7 +420,7 @@ pub(crate) fn start_apply(
         watch_apply(window, &load, end, stop);
     }
     let attempt = state.begin_apply(serial, skin, href, expired, now);
-    let label = window.label();
+    let label = crate::windows::diagnostic_label(window.label());
     tracing::debug!(label, serial, ?attempt, "start_skin_apply");
     attempt
 }
@@ -456,7 +456,8 @@ pub(crate) fn finish_apply(window: &WebviewWindow, attempt_id: &str, href: Optio
         .state
         .lock()
         .finish_apply(attempt_id, href, Instant::now());
-    let (label, attempt) = (window.label(), attempt_id.parse::<u64>().ok());
+    let label = crate::windows::diagnostic_label(window.label());
+    let attempt = attempt_id.parse::<u64>().ok();
     tracing::debug!(label, ?attempt, committed, "finish_skin_apply");
     if committed && framed(window) {
         enqueue(window, &load);

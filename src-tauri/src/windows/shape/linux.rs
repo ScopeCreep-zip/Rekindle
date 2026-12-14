@@ -136,7 +136,7 @@ pub(super) fn attach(window: &WebviewWindow, shaped: &Arc<Shaped>) {
         state.connect(&widget, &webview);
         sample_now(&state.target, &state.shaped);
     }) {
-        tracing::warn!(%error, label = window.label(), "GTK WebView unavailable");
+        tracing::warn!(%error, label = crate::windows::diagnostic_label(window.label()), "GTK WebView unavailable");
     }
 }
 
@@ -200,7 +200,13 @@ pub(super) fn read_back(
         still = if now == last { still + 1 } else { 0 };
         last = now;
         if (still >= 3 && (now != before || tick >= 10)) || tick >= 30 {
-            super::sizing::report(window.label(), before, now, asked, tiled_wayland);
+            super::sizing::report(
+                crate::windows::diagnostic_label(window.label()),
+                before,
+                now,
+                asked,
+                tiled_wayland,
+            );
             return glib::ControlFlow::Break;
         }
         glib::ControlFlow::Continue

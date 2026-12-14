@@ -229,7 +229,7 @@ impl WebviewRouter {
                     };
                     tracing::debug!(operation, outcome = "send failed");
                 } else {
-                    tracing::debug!(window = %label, %error, replay, "event send failed");
+                    tracing::debug!(window = crate::windows::diagnostic_label(label), %error, replay, "event send failed");
                 }
                 false
             }

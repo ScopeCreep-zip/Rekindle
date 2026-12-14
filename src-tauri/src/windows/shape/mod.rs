@@ -225,7 +225,7 @@ fn region(
     #[cfg(not(target_os = "linux"))]
     let result = native::apply(window, shaped, input.map(|(shape, _)| shape));
     if let Err(error) = result {
-        tracing::warn!(%error, label = window.label(), "skin input region failed");
+        tracing::warn!(%error, label = crate::windows::diagnostic_label(window.label()), "skin input region failed");
     }
 }
 
@@ -315,7 +315,7 @@ fn on_main(
             run(&target, &scoped);
         }
     }) {
-        tracing::warn!(%error, label = window.label(), "skin presentation turn failed");
+        tracing::warn!(%error, label = crate::windows::diagnostic_label(window.label()), "skin presentation turn failed");
     }
 }
 

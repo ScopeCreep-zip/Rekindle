@@ -1,11 +1,12 @@
 use super::{open, Build, Show};
+use crate::window_labels::WindowKind;
 use parking_lot::Mutex;
 use std::sync::Arc;
 
 type Log = Arc<Mutex<Vec<String>>>;
 
 /// A builder and window that record the calls an open makes.
-struct Fake(Log);
+struct Fake(Log, Option<&'static str>);
 
 impl Build for Fake {
     type Window = Self;
@@ -22,6 +23,9 @@ impl Build for Fake {
 impl Show for Fake {
     fn show(&self) -> tauri::Result<()> {
         self.0.lock().push("show".to_owned());
+        if let Some(label) = self.1 {
+            return Err(tauri::Error::WindowLabelAlreadyExists(label.into()));
+        }
         Ok(())
     }
 }
@@ -32,7 +36,7 @@ impl Show for Fake {
 #[test]
 fn a_window_is_built_hidden_then_shown() {
     let log = Log::default();
-    let window = open(Fake(log.clone()), |w| {
+    let window = open(Fake(log.clone(), None), WindowKind::Call, |w| {
         w.0.lock().push("prepare".to_owned());
         true
     });
@@ -43,7 +47,7 @@ fn a_window_is_built_hidden_then_shown() {
 #[test]
 fn a_managed_first_show_leaves_the_window_hidden() {
     let log = Log::default();
-    open(Fake(log.clone()), |w| {
+    open(Fake(log.clone(), None), WindowKind::Call, |w| {
         w.0.lock().push("prepare".to_owned());
         false
     })
@@ -97,4 +101,27 @@ fn late_host_skin_leaves_the_full_reveal_budget_for_the_new_window() {
         gate.poll(applied),
         SkinRevealEffect::Skinned(RevealShow::First)
     );
+}
+
+#[test]
+fn a_failed_call_window_first_show_logs_only_its_kind() {
+    use rekindle_utils::log_capture::CapturedLines;
+
+    let label = "call-f807654321ab";
+    let output = CapturedLines::default();
+    let writer = output.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        open(Fake(Log::default(), Some(label)), WindowKind::Call, |_| {
+            true
+        })
+        .unwrap();
+    });
+    let log = output.text();
+    assert!(log.contains("open: first show failed"));
+    assert!(log.contains("call-*"));
+    assert!(!log.contains("f807654321ab"));
 }

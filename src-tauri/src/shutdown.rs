@@ -45,7 +45,7 @@ pub fn handle_exit(app_handle: &tauri::AppHandle) {
 pub fn exit_after_wipe(app: &tauri::AppHandle) {
     for (label, window) in app.webview_windows() {
         if let Err(e) = window.clear_all_browsing_data() {
-            tracing::error!(window = %label, error = %e, "webview data not cleared");
+            tracing::error!(window = crate::windows::diagnostic_label(&label), error = %e, "webview data not cleared");
         }
     }
     app.exit(0);

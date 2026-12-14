@@ -13,6 +13,7 @@ pub mod popup;
 pub mod popup_place;
 mod rebind;
 mod reveal;
+pub(crate) use reveal::diagnostic_label;
 mod shape;
 pub(crate) mod skin_load;
 mod skin_reveal;
@@ -232,7 +233,7 @@ fn finish_with_focus(
         OpenMode::Foreground => skin_reveal::Show::First,
         OpenMode::Background => skin_reveal::Show::Background,
     };
-    first_show::open(builder, |window| {
+    first_show::open(builder, kind, |window| {
         let frame = frame_of_label(window.label());
         skin_load::prepare(window);
         shape::attach(window, frame);
@@ -500,17 +501,21 @@ pub fn surface_buddy_list(app: &AppHandle) {
 /// the same `<CallController />` (see `main.tsx`) on the `/call` route, and
 /// renders from the same `callsState` as every other window.
 pub fn open_call_window(app: &AppHandle, call: &str, mode: OpenMode) -> Result<(), String> {
-    let call = key_format::call_id(call).map_err(|e| invalid("call id", &e))?;
+    let call = key_format::call_id(call).map_err(|_| "invalid call id".to_owned())?;
     let label = labels::call_label(&call);
     if already_open(app, &label, mode) {
         return Ok(());
     }
-    let builder =
-        base_builder(app, WindowKind::Call, &label, format!("/call?id={call}"))?.title("Call");
-    finish_with_focus(builder, WindowKind::Call, mode).map(drop)
+    let unavailable = |_| "could not open the call window".to_owned();
+    let builder = base_builder(app, WindowKind::Call, &label, format!("/call?id={call}"))
+        .map_err(unavailable)?
+        .title("Call");
+    finish_with_focus(builder, WindowKind::Call, mode)
+        .map(drop)
+        .map_err(unavailable)
 }
 
-/// The 1:1 call is over: destroy its window (plan CL2).
+/// The call is over: destroy its dedicated window (plan CL2).
 ///
 /// `open_call_window` makes one window per call (its label carries the
 /// call id), so a window left open after the call ended was never reused:
@@ -521,8 +526,7 @@ pub fn open_call_window(app: &AppHandle, call: &str, mode: OpenMode) -> Result<(
 /// `hide`: a hidden webview keeps every one of those resources, and
 /// `destroy` skips the `CloseRequested` round trip (tauri 2
 /// `WebviewWindow::destroy`), which for a call window has nothing to
-/// intercept. No window for the call (a group call, or one that never
-/// connected) is a no-op.
+/// intercept. No window for the call is a no-op.
 pub fn retire_call_window(app: &AppHandle, call: &str) {
     let Some(label) = labels::call_label_for(call) else {
         return;

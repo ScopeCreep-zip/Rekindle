@@ -151,11 +151,14 @@ pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size:
         }
     };
     let before = logical(window);
-    let outcome = request(window.label(), imposed(&observed), size, || {
-        window.set_size(tauri::LogicalSize::new(size.0, size.1))
-    });
+    let outcome = request(
+        crate::windows::diagnostic_label(window.label()),
+        imposed(&observed),
+        size,
+        || window.set_size(tauri::LogicalSize::new(size.0, size.1)),
+    );
     tracing::info!(
-        window = window.label(),
+        window = crate::windows::diagnostic_label(window.label()),
         imposed = imposed(&observed),
         state = %observed.detail,
         tiled_wayland = observed.tiled_wayland,
@@ -173,7 +176,7 @@ pub(super) fn apply_switch(window: &tauri::WebviewWindow, shaped: &Shaped, size:
         // macOS and Windows set the frame before `set_size` returns.
         #[cfg(not(target_os = "linux"))]
         report(
-            window.label(),
+            crate::windows::diagnostic_label(window.label()),
             before,
             logical(window).unwrap_or(before),
             size,
