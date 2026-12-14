@@ -51,7 +51,7 @@ pub(in crate::host::intent_select) fn select_channel_post(
 ) -> Result<(), IpcResponse> {
     let target =
         crate::host::adapters::governance::channel_messages::community_of_channel(ctx, channel)
-            .ok_or_else(|| IpcResponse::error(404, format!("channel '{channel}' not found")))?;
+            .ok_or_else(|| IpcResponse::error(404, "channel not found"))?;
     let (id, community_name) = community(ctx, &target)?;
     s.subject = Subject::Channel {
         name: channel_name(ctx, &id, channel),

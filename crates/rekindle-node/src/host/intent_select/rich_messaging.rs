@@ -17,7 +17,7 @@ fn thread_channel(
     community_id: &str,
     thread_id: &str,
 ) -> Result<String, IpcResponse> {
-    let not_found = || IpcResponse::error(404, format!("thread '{thread_id}' not found"));
+    let not_found = || IpcResponse::error(404, "thread not found");
     let id: [u8; 16] = (hex::decode(thread_id).ok())
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or_else(not_found)?;

@@ -56,6 +56,8 @@ mod login_stage;
 mod mek_transfer_tests;
 #[path = "membership_tests.rs"]
 mod membership;
+#[path = "not_found_errors_tests.rs"]
+mod not_found_errors;
 #[path = "onboarding_bounds_tests.rs"]
 mod onboarding_bounds;
 #[path = "op_publications_tests.rs"]

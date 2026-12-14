@@ -262,10 +262,7 @@ async fn channel_delete_escalations(
     let Some((id, hex_id)) =
         crate::daemon::dispatch::channel::resolve_channel(ctx, community_id, channel)
     else {
-        return Err(IpcResponse::error(
-            404,
-            format!("channel '{channel}' not found"),
-        ));
+        return Err(IpcResponse::error(404, "channel not found"));
     };
     let members = roster(ctx, community_id);
     let (owner, db) = (ctx.require_owner()?, ctx.require_db()?);

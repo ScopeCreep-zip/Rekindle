@@ -27,7 +27,7 @@ pub(crate) async fn handle_send(
         Err(e) => return e,
     };
     let Some((_, channel_id)) = resolve_channel(ctx, &membership.anchor, channel) else {
-        return IpcResponse::error(404, format!("channel '{channel}' not found"));
+        return IpcResponse::error(404, "channel not found");
     };
     post(
         ctx,
@@ -84,7 +84,7 @@ async fn post_to_channel(
     let Some(community_id) =
         crate::host::adapters::governance::channel_messages::community_of_channel(ctx, channel)
     else {
-        return IpcResponse::error(404, format!("channel '{channel}' not found"));
+        return IpcResponse::error(404, "channel not found");
     };
     post(ctx, adapter, &community_id, channel, body, reply_to).await
 }
@@ -128,7 +128,7 @@ pub(crate) async fn handle_change(
     let Some(community_id) =
         crate::host::adapters::governance::channel_messages::community_of_channel(ctx, channel)
     else {
-        return IpcResponse::error(404, format!("channel '{channel}' not found"));
+        return IpcResponse::error(404, "channel not found");
     };
     match HostChannel::new(ctx)
         .change_own_message(&community_id, channel, message_id, change)
@@ -204,7 +204,7 @@ pub(crate) async fn handle_read(
                     ctx, &channel,
                 )
             else {
-                return IpcResponse::error(404, format!("channel '{channel}' not found"));
+                return IpcResponse::error(404, "channel not found");
             };
             (community_id, channel, None, limit)
         }

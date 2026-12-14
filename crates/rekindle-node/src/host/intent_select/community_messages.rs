@@ -79,7 +79,7 @@ fn cross_audience(
             .governance_state(community_id)
             .ok_or_else(|| unavailable("the community's governance", "not loaded"))?;
         let (id, _) = resolve_channel(ctx, community_id, channel)
-            .ok_or_else(|| IpcResponse::error(404, format!("channel '{channel}' not found")))?;
+            .ok_or_else(|| IpcResponse::error(404, "channel not found"))?;
         Ok::<_, IpcResponse>((state, id, roster(ctx, community_id)))
     };
     let (from_state, from_channel, from_members) = side(from)?;
