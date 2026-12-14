@@ -24,13 +24,17 @@ function withdrawnFields(w: Withdrawal): NonNullable<Community["withdrawn"]> {
 /**
  * The Host withdrew `community`'s join: keep it apart from the rows, and
  * mark a row this window holds. The row keeps its history; its key wait,
- * catch-up and re-enrol control end with the withdrawal.
+ * catch-up and re-enrol control end with the withdrawal. Whether or not the
+ * window had read the row, its channels and members are the Host's held
+ * view's (one rule for both orders): the Host's view at the withdrawal is
+ * the truth for a withdrawn community.
  */
 export function applyWithdrawal(community: string, w: Withdrawal): void {
   batch(() => {
     setCommunityState("withdrawals", community, w);
     if (communityState.communities[community]) {
       setCommunityState("communities", community, {
+        ...(w.held ? heldLayout(w.held) : {}),
         withdrawn: withdrawnFields(w),
         catchUp: null,
         deviceReEnrol: null,
@@ -38,6 +42,19 @@ export function applyWithdrawal(community: string, w: Withdrawal): void {
       });
     }
   });
+}
+
+/** A held view's channel list and members, as a held row lays them out. */
+function heldLayout(
+  held: NonNullable<Withdrawal["held"]>
+): Pick<Community, "channels" | "categories" | "members" | "membersState"> {
+  const row = transformCommunityDetail(held.view);
+  return {
+    channels: row.channels,
+    categories: row.categories,
+    members: held.members.map(transformMember),
+    membersState: "known",
+  };
 }
 
 /**
@@ -50,8 +67,7 @@ function withdrawnRow(id: string, w: Withdrawal): Community {
   if (w.held) {
     return {
       ...transformCommunityDetail(w.held.view),
-      members: w.held.members.map(transformMember),
-      membersState: "known",
+      ...heldLayout(w.held),
       withdrawn: withdrawnFields(w),
       catchUp: null,
       deviceReEnrol: null,

@@ -85,6 +85,8 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     // for a withdrawn join blanks it).
     const buddy = await browser.getWindowHandle();
     await openCommunity(browser, COMMUNITY);
+    // Record this window's toasts too (a toast already showing is counted).
+    await recordToasts(browser);
     await waitUntil(
       async () =>
         (
@@ -144,6 +146,13 @@ describe("a join the inviter refuses after it returned is withdrawn, in the Host
     await expect(await browser.$("button.community-leave-btn=Leave")).toBeDisabled();
     await expectPostingDisabled("Posting is disabled because the join was refused.");
     expect(kept.held).toBe(true);
+    // The Host answers the withdrawn community's reads from the view it
+    // held (defect 160): no load fails, and the member panel shows the
+    // members it held, never an error or an invented 0.
+    expect((await toasts(browser)).filter((t) => t.startsWith("Failed to load"))).toEqual([]);
+    const membersHeader = await (await browser.$(".member-list-header")).getText();
+    expect(membersHeader).toMatch(/^Members — [1-9]\d*$/i);
+    await expect(await browser.$(".member-list-loading")).not.toExist();
     await browser.switchToWindow(buddy);
     await communitiesTab(browser);
     let seen: string[] = [];

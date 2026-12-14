@@ -181,6 +181,22 @@ pub(crate) async fn handle_read(
     if !state.can_query() {
         return state_error(state, "query");
     }
+    // A withdrawn community's channel reads no history (defect 160): its
+    // window keeps what it already shows, and hears no "not found".
+    let withdrawn = match &request {
+        ChannelMessageRequest::ChannelMessages { channel, .. } => {
+            crate::host::join_withdrawal::holds_channel(ctx, channel)
+        }
+        ChannelMessageRequest::ChannelMessagesBefore { community, .. } => {
+            crate::host::join_withdrawal::held_view(ctx, community).is_some()
+        }
+        _ => false,
+    };
+    if withdrawn {
+        return IpcResponse::ok(&Vec::<
+            rekindle_types::dto::channel_message::ChannelMessageView,
+        >::new());
+    }
     let (community_id, channel, before, limit) = match request {
         ChannelMessageRequest::ChannelMessages { channel, limit } => {
             let Some(community_id) =

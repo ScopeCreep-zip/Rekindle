@@ -189,3 +189,83 @@ async fn a_withdrawal_before_the_list_read_carries_the_community_as_held() {
     );
     host.shutdown().await.unwrap();
 }
+
+/// Defect 160, the early order with selection: the refusal is applied
+/// before the window reads anything, then selecting the community reads
+/// its members and its first channel's messages. While the withdrawal is
+/// held, the Host answers both from the held view: the members as held and
+/// an empty page, never a "not found"; once the window closes, the Host
+/// holds neither.
+#[tokio::test]
+async fn a_held_withdrawal_answers_its_windows_reads_from_the_held_view() {
+    use crate::daemon::dispatch::channel_message::handle_read;
+    use crate::daemon::dispatch::community::handle_members;
+    use crate::daemon::DaemonState;
+    use rekindle_ipc::protocol::{ChannelMessageRequest, IpcResponse};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (host, _) = holding_c1(&dir).await;
+    // c1 holds one text channel, as a joined community does.
+    let general: crate::host::community::state::ChannelInfo = serde_json::from_value(
+        serde_json::json!({ "id": "c0".repeat(16), "name": "general", "channelType": "text" }),
+    )
+    .expect("a channel");
+    (host.ctx.communities.map().write())
+        .get_mut("c1")
+        .expect("c1 held")
+        .channels
+        .push(general);
+    let governance = host.governance();
+    let held = governance.withdrawn_view("c1").await.expect("c1 held");
+    let channel = held
+        .view
+        .channels
+        .first()
+        .expect("c1 has a channel")
+        .id
+        .clone();
+    let members_held = held.members.len();
+    host.ctx.communities.keep_withdrawn("c1", held);
+    withdraw_c1(&host).await;
+
+    let members =
+        super::own_removal::data(handle_members(&host.ctx, DaemonState::Operational, "c1").await);
+    assert_eq!(
+        members.as_array().map(Vec::len),
+        Some(members_held),
+        "the members as held: {members}"
+    );
+    let read = |request| handle_read(&host.ctx, DaemonState::Operational, request);
+    let page = super::own_removal::data(
+        read(ChannelMessageRequest::ChannelMessages {
+            channel: channel.clone(),
+            limit: 50,
+        })
+        .await,
+    );
+    assert_eq!(
+        page,
+        serde_json::json!([]),
+        "an empty page for a held channel"
+    );
+    let older = super::own_removal::data(
+        read(ChannelMessageRequest::ChannelMessagesBefore {
+            community: "c1".into(),
+            channel: channel.clone(),
+            before_timestamp: u64::MAX,
+            limit: 50,
+        })
+        .await,
+    );
+    assert_eq!(older, serde_json::json!([]), "an empty older page");
+
+    host.join_withdrawal_dismissed("c1");
+    assert!(
+        matches!(
+            handle_members(&host.ctx, DaemonState::Operational, "c1").await,
+            IpcResponse::Error { .. }
+        ),
+        "the window closed: the Host holds the community no more"
+    );
+    host.shutdown().await.unwrap();
+}

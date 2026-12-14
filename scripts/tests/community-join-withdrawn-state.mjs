@@ -111,6 +111,35 @@ function withdrawal(community) {
   };
 }
 
+/** A community as the Host held it at the withdrawal: one channel, two members. */
+function heldView(community, channel) {
+  return {
+    view: {
+      id: community,
+      name: "Lan Night",
+      description: null,
+      channels: [{ id: channel, name: "general", channelType: "text", notificationLevel: "all" }],
+      categories: [],
+      roles: [],
+      myRoleIds: [],
+      myPermissions: "0",
+      myChannelPermissions: {},
+      myPseudonymKey: "a".repeat(64),
+      mekGeneration: 1,
+      onboardingComplete: true,
+      weAreCreator: false,
+      deviceStatus: "enrolled",
+      deviceReEnrol: null,
+      myDisplayName: "Ari",
+      denied: {},
+    },
+    members: [
+      { pseudonymKey: "a".repeat(64), displayName: "Ari", fingerprint: "aaaa aaaa", roleIds: [] },
+      { pseudonymKey: "b".repeat(64), displayName: "Bea", fingerprint: "bbbb bbbb", roleIds: [] },
+    ],
+  };
+}
+
 function reset() {
   setCommunityState("communities", {});
   for (const id of Object.keys(communityState.communities)) {
@@ -182,31 +211,7 @@ test("a withdrawal carrying the Host's held view lays the community out as it wa
   const community = "VLD0:anchor-held-before-the-list-read";
   const channel = "c0".repeat(16);
   const event = withdrawal(community);
-  event.membership.joinWithdrawn.held = {
-    view: {
-      id: community,
-      name: "Lan Night",
-      description: null,
-      channels: [{ id: channel, name: "general", channelType: "text", notificationLevel: "all" }],
-      categories: [],
-      roles: [],
-      myRoleIds: [],
-      myPermissions: "0",
-      myChannelPermissions: {},
-      myPseudonymKey: "a".repeat(64),
-      mekGeneration: 1,
-      onboardingComplete: true,
-      weAreCreator: false,
-      deviceStatus: "enrolled",
-      deviceReEnrol: null,
-      myDisplayName: "Ari",
-      denied: {},
-    },
-    members: [
-      { pseudonymKey: "a".repeat(64), displayName: "Ari", fingerprint: "aaaa aaaa", roleIds: [] },
-      { pseudonymKey: "b".repeat(64), displayName: "Bea", fingerprint: "bbbb bbbb", roleIds: [] },
-    ],
-  };
+  event.membership.joinWithdrawn.held = heldView(community, channel);
   // The refusal landed before this window read its community list: the
   // withdrawal reaches the empty store, then the list read finds nothing.
   reduceSubscriptionMembership(event, false, true);
@@ -221,6 +226,34 @@ test("a withdrawal carrying the Host's held view lays the community out as it wa
   assert.equal(row.members.length, 2, "its members as the Host held them");
   assert.equal(row.membersState, "known");
   assert.deepEqual(shown(community).banners, [reasonText], "one banner, in the Host's words");
+  assert.equal(
+    postingDisabledReason(row, row.channels[0], undefined),
+    refusal,
+    "the composer is closed by the withdrawal"
+  );
+});
+
+test("the late order: a row read with no members takes the held channels and members when the withdrawal lands", async () => {
+  reset();
+  const community = "VLD0:anchor-read-before-the-refusal";
+  const channel = "c0".repeat(16);
+  const held = heldView(community, channel);
+  // The window read the community's row before the refusal; its members
+  // were not listed yet.
+  setDetails([{ ...held.view, channels: [] }]);
+  await hydrateState();
+  setDetails([]);
+  assert.equal(communityState.communities[community].members.length, 0);
+  const event = withdrawal(community);
+  event.membership.joinWithdrawn.held = held;
+  reduceSubscriptionMembership(event, false, false);
+  const row = communityState.communities[community];
+  assert.equal(row.members.length, 2, "the members as the Host held them, not 0");
+  assert.deepEqual(
+    row.channels.map((c) => c.id),
+    [channel],
+    "the channels as the Host held them"
+  );
   assert.equal(
     postingDisabledReason(row, row.channels[0], undefined),
     refusal,
