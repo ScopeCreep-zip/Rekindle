@@ -253,7 +253,7 @@ pub(crate) fn session_ended(host: &dyn FriendHost, peer: &str) {
     let reason = "the secure session kept switching between keys and was ended; \
                   your next message opens a new one"
         .to_string();
-    tracing::warn!(peer = %peer, "session archive breaker: the active session was archived");
+    tracing::warn!("session archive breaker: the active session was archived");
     state::update(host, peer, |f| {
         f.handshake_retrying = false;
         f.handshake_error = Some(reason.clone());

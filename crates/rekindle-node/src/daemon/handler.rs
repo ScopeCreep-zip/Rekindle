@@ -177,7 +177,11 @@ impl InboundHandler for DaemonHandler {
         if let Routed::Unported(opened) = direct::receive(&host, datagram).await {
             // The daemon has none of the unported features (calls, relays)
             // yet; their owner steps bring them.
-            debug!(from = %opened.sender_hex, kind = ?opened.type_id, "unported 1:1 kind dropped at the daemon");
+            if opened.type_id.is_group_call_control() {
+                debug!(operation = ?opened.type_id, outcome = "unowned", "group call control");
+            } else {
+                debug!(from = %opened.sender_hex, kind = ?opened.type_id, "unported 1:1 kind dropped at the daemon");
+            }
         }
     }
 

@@ -29,10 +29,7 @@ pub fn pick(friends: &[Friend], given: &str) -> anyhow::Result<String> {
     if let Some(friend) = friends.iter().find(|f| f.public_key == given) {
         return Ok(friend.public_key.clone());
     }
-    let named: Vec<&Friend> = friends
-        .iter()
-        .filter(|f| f.display_name == given || f.nickname.as_deref() == Some(given))
-        .collect();
+    let named = matches_for_name(friends, given);
     match named.as_slice() {
         [one] => Ok(one.public_key.clone()),
         [] => anyhow::bail!(
@@ -50,6 +47,29 @@ pub fn pick(friends: &[Friend], given: &str) -> anyhow::Result<String> {
             )
         }
     }
+}
+
+fn matches_for_name<'a>(friends: &'a [Friend], given: &str) -> Vec<&'a Friend> {
+    friends
+        .iter()
+        .filter(|f| f.display_name == given || f.nickname.as_deref() == Some(given))
+        .collect()
+}
+
+fn pick_for_ring(friends: &[Friend], given: &str) -> anyhow::Result<String> {
+    match matches_for_name(friends, given).as_slice() {
+        [one] => Ok(one.public_key.clone()),
+        [] => anyhow::bail!("no such friend"),
+        _ => anyhow::bail!("more than one match"),
+    }
+}
+
+/// Resolve group ring invitees or a mute target with category-only errors.
+pub async fn resolve_for_ring(
+    client: &DaemonClient,
+    given: &[String],
+) -> anyhow::Result<Vec<String>> {
+    resolve_with(client, given, pick_for_ring).await
 }
 
 /// A matching friend as an ambiguity error lists them: name, nickname and
@@ -88,6 +108,14 @@ pub async fn resolve(client: &DaemonClient, given: &str) -> anyhow::Result<Strin
 /// # Errors
 /// As [`resolve`], for any one of them.
 pub async fn resolve_all(client: &DaemonClient, given: &[String]) -> anyhow::Result<Vec<String>> {
+    resolve_with(client, given, pick).await
+}
+
+async fn resolve_with(
+    client: &DaemonClient,
+    given: &[String],
+    pick: fn(&[Friend], &str) -> anyhow::Result<String>,
+) -> anyhow::Result<Vec<String>> {
     if given.iter().all(|g| is_key(g)) {
         return Ok(given.to_vec());
     }

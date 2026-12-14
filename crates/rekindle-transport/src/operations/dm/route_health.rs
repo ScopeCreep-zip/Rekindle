@@ -44,15 +44,35 @@ pub(crate) fn sent(host: &dyn FriendHost, to: &str, kind: DmTypeId) {
 
 /// An authenticated frame from `peer` arrived (S5).
 pub(crate) fn heard(host: &dyn FriendHost, peer: &str) {
+    heard_with_trace(host, peer, false);
+}
+
+pub(crate) fn heard_group_control(host: &dyn FriendHost, peer: &str) {
+    heard_with_trace(host, peer, true);
+}
+
+fn heard_with_trace(host: &dyn FriendHost, peer: &str, group_control: bool) {
     if let Ok(node) = host.node() {
         if node.liveness().heard(peer) {
-            reachability(host, peer, true);
+            if group_control {
+                tracing::debug!(
+                    operation = "group call control",
+                    outcome = "route reachable"
+                );
+            } else {
+                tracing::info!(peer = %peer, reachable = true, "peer route reachability changed");
+            }
+            publish_reachability(host, peer, true);
         }
     }
 }
 
 fn reachability(host: &dyn FriendHost, peer: &str, reachable: bool) {
     tracing::info!(peer = %peer, reachable, "peer route reachability changed");
+    publish_reachability(host, peer, reachable);
+}
+
+fn publish_reachability(host: &dyn FriendHost, peer: &str, reachable: bool) {
     host.publish(SubscriptionEvent::Friend(FriendEvent::Reachability {
         peer_key: peer.to_string(),
         reachable,

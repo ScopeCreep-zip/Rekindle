@@ -23,7 +23,7 @@ pub async fn dispatch(
             video,
         } => GroupCallRequest::Start {
             group_id: group_id.clone(),
-            invitees: friend_ref::resolve_all(client, members).await?,
+            invitees: friend_ref::resolve_for_ring(client, members).await?,
             video: *video,
         },
         GroupCallCmd::Join { call_id } => GroupCallRequest::Join {
@@ -36,7 +36,9 @@ pub async fn dispatch(
             call_id: call_id.clone(),
         },
         GroupCallCmd::Mute { caller, seconds } => GroupCallRequest::MuteCaller {
-            peer: friend_ref::resolve(client, caller).await?,
+            peer: friend_ref::resolve_for_ring(client, std::slice::from_ref(caller))
+                .await?
+                .remove(0),
             duration_ms: u64::from(*seconds) * 1_000,
         },
         GroupCallCmd::Status { call_id } => {

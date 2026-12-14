@@ -72,3 +72,17 @@ fn only_sixty_four_hex_is_a_key() {
     assert!(!super::is_key(&format!("{}g", "a".repeat(63))));
     assert!(!super::is_key(&"a".repeat(65)));
 }
+
+#[test]
+fn group_ring_resolver_errors_contain_only_a_category() {
+    let friends = list();
+    for (given, category) in [
+        ("missing person", "no such friend"),
+        ("kali", "more than one match"),
+    ] {
+        let error = super::pick_for_ring(&friends, given).unwrap_err();
+        assert_eq!(format!("{error:#}"), category);
+        assert_eq!(format!("{error:?}"), category);
+    }
+    assert_eq!(super::pick_for_ring(&friends, "Al").unwrap(), KEY_ALICE);
+}

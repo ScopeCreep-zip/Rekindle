@@ -219,6 +219,16 @@ impl DmTypeId {
         matches!(self, Self::RingOffer | Self::RingAck | Self::RingCancel)
     }
 
+    /// Whether the kind controls participation in a group call.
+    #[must_use]
+    pub fn is_group_call_control(self) -> bool {
+        matches!(
+            self,
+            Self::GroupCallAccept | Self::GroupCallDecline
+                | Self::GroupCallParticipantJoined | Self::GroupCallParticipantLeft
+        )
+    }
+
     /// The wire typeId.
     #[must_use]
     pub fn as_u16(self) -> u16 {

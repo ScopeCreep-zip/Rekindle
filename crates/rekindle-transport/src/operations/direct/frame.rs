@@ -172,8 +172,7 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
         FrameBody::PreKeyInit(body) => !known_init(host, &sender_hex, body.base_key).await?,
         FrameBody::Ratchet(_) | FrameBody::Sealed(_) => false,
     };
-    // The full key: the log scrubber turns it into a per-process tag (B19).
-    tracing::debug!(from = %sender_hex, ?kind, init, "1:1 frame received");
+    super::call_trace::received(kind, &sender_hex, init);
     let status = admission::unblocked(host, &sender_hex)
         .await
         .map_err(|barred| match barred {
@@ -382,18 +381,26 @@ async fn open_ephemeral(
     {
         Ok(ephemeral) => ephemeral,
         Err(RatchetError::Crypto(CryptoError::DuplicateMessage)) => {
-            tracing::debug!(from = %sender_hex, ?type_id, "dropping duplicate 1:1 message");
+            if type_id.is_group_call_control() {
+                tracing::debug!(operation = ?type_id, outcome = "duplicate", "group call control");
+            } else {
+                tracing::debug!(from = %sender_hex, ?type_id, "dropping duplicate 1:1 message");
+            }
             return Err(Dropped::Duplicate {
                 from: sender_hex.clone(),
                 nonce: None,
             });
         }
         Err(e) => {
-            tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: ratchet step failed");
+            if type_id.is_group_call_control() {
+                tracing::debug!(operation = ?type_id, outcome = "ratchet rejected", "group call control");
+            } else {
+                tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: ratchet step failed");
+            }
             return Err(Dropped::Refused);
         }
     };
-    crate::operations::dm::route_health::heard(host, &sender_hex);
+    super::call_trace::heard(host, &sender_hex, type_id);
     crate::operations::prekeys::acknowledged(host, &sender_hex);
     if ephemeral.ended_session {
         crate::operations::prekeys::session_ended(host, &sender_hex);
@@ -520,8 +527,8 @@ pub(super) fn decode_body(
     match DirectBody::decode(type_id, payload) {
         Ok(body) => Some(body),
         Err(e) => {
-            if type_id.is_ring_transaction() {
-                tracing::debug!(operation = ?type_id, outcome = "invalid body", "group ring");
+            if type_id.is_ring_transaction() || type_id.is_group_call_control() {
+                tracing::debug!(operation = ?type_id, outcome = "invalid body", "group call signaling");
             } else {
                 tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: body does not decode");
             }

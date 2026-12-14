@@ -5,6 +5,7 @@
 //! the daemon, which has none of those features, drops them.
 
 pub(crate) mod admission;
+mod call_trace;
 pub mod frame;
 mod handlers;
 pub mod held;
@@ -267,6 +268,9 @@ async fn apply_first_contact_reply(
 /// peer's log tag, its kind, its seqs and its send time, so a proof can
 /// check the chain evidence rule (no key or name).
 fn opened_debug(host: &dyn FriendHost, opened: &Opened, path: &'static str) {
+    if opened.type_id.is_group_call_control() {
+        return;
+    }
     tracing::debug!(
         peer = %rekindle_utils::log_scrub::tag(&opened.sender_hex),
         path,
@@ -419,8 +423,7 @@ pub async fn receive_call(host: &dyn FriendHost, datagram: &[u8], route: Option<
             handlers::Applied::Refused => Called::Answered(NAK.to_vec()),
             // No handler: judged (review RV5 L1, [`Called::Answered`]).
             handlers::Applied::Unported(opened) => {
-                tracing::debug!(from = %opened.sender_hex, kind = ?opened.type_id,
-                    "unported kind by app_call — dropped");
+                call_trace::unported(&opened, "app call");
                 Called::Answered(NAK.to_vec())
             }
         };
@@ -428,8 +431,7 @@ pub async fn receive_call(host: &dyn FriendHost, datagram: &[u8], route: Option<
     let owned = host.owned();
     host.scope().spawn_or_drop("apply 1:1 call", async move {
         if let Routed::Unported(opened) = handlers::handle(owned.as_ref(), opened).await {
-            tracing::debug!(from = %opened.sender_hex, kind = ?opened.type_id,
-                "unported kind by app_call — dropped");
+            call_trace::unported(&opened, "app call");
         }
     });
     Called::Answered(Vec::new())
@@ -552,8 +554,7 @@ pub async fn replay_unprocessed(host: &dyn FriendHost) {
             }
         }
         if let Routed::Unported(opened) = handlers::handle(host, opened).await {
-            tracing::debug!(from = %opened.sender_hex, kind = ?opened.type_id,
-                "dropping an unported kind on replay");
+            call_trace::unported(&opened, "replay");
         }
     }
 }
