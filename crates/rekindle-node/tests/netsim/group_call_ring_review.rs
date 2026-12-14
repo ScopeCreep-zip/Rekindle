@@ -38,7 +38,7 @@ async fn control(node: &SimNode, id: &str) -> Option<GroupCallControl> {
         .and_then(|snapshot| snapshot.control)
 }
 
-async fn copy_held_roster(nodes: &[SimNode], from: &str, group: [u8; 16]) -> String {
+pub(super) async fn copy_held_roster(nodes: &[SimNode], from: &str, group: [u8; 16]) -> String {
     use rekindle_db::repo::group_dms;
 
     let group = hex::encode(group);
