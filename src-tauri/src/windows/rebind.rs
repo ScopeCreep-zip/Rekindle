@@ -67,6 +67,7 @@ fn peer_key_changed(app: &AppHandle, state: &SharedState, old: &str, new: &str) 
 /// skin change delivers validated content to framed windows (ADR 0024) and
 /// re-places or closes the open pack popups (plan SK2-A5).
 pub fn follow_event(app: &AppHandle, state: &SharedState, event: &SubscriptionEvent) {
+    retire_ended_call(event, |call| super::retire_call_window(app, call));
     match event {
         SubscriptionEvent::IntentPending { .. } => super::surface_buddy_list(app),
         SubscriptionEvent::Call(CallEvent::Incoming {
@@ -97,3 +98,13 @@ pub fn follow_event(app: &AppHandle, state: &SharedState, event: &SubscriptionEv
         _ => {}
     }
 }
+
+fn retire_ended_call(event: &SubscriptionEvent, retire: impl FnOnce(&str)) {
+    if let SubscriptionEvent::Call(CallEvent::Ended { call_id, .. }) = event {
+        retire(call_id);
+    }
+}
+
+#[cfg(test)]
+#[path = "rebind_tests.rs"]
+mod tests;
