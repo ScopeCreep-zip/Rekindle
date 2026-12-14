@@ -57,6 +57,20 @@ async function endCall(browser: Browser, callId: string): Promise<void> {
   }, callId);
 }
 
+const groupCallAction = {
+  start: '[data-skin-action="hostVoiceChat"], [data-skin-action="hostGroupVoiceChat"]',
+  cancel: '[data-skin-action="cancelVoiceChat"], [data-skin-action="endVoiceChat"]',
+} as const;
+
+function groupCallButton(browser: Browser, state: keyof typeof groupCallAction) {
+  return shown(
+    browser,
+    `button[data-chat-call="${state}"]:not([aria-disabled="true"]), ` +
+      `[role="button"]:is(${groupCallAction[state]}):not([aria-disabled="true"])`,
+    NET_WAIT_MS
+  );
+}
+
 type RingCounts = { incoming: number; confirmed: number[]; notReached: number[] };
 
 /** Observe the native channel's messages before the call UI handles them. */
@@ -464,8 +478,7 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     await openGroup(b, group);
     await observeRingEvents(b);
     await Promise.all([setRingStatus(a, "invisible"), setRingStatus(c, "invisible")]);
-    const call = await shown(b, '[data-skin-node="ChatButtonCall"], .group-chat-call', NET_WAIT_MS);
-    await press(b, call);
+    await press(b, await groupCallButton(b, "start"));
     await press(b, await byText(b, ".modal-footer button.form-btn-primary", "Call", NET_WAIT_MS));
     const originWindow = await b.getWindowHandle();
     const pending = await shown(b, ".group-ring-legs", NET_WAIT_MS);
@@ -505,10 +518,10 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     await shot("verified-ring-call-window", ["bob"]);
     await b.switchToWindow(groupWindow);
     await b.refresh();
-    await shown(b, '[data-chat-call="cancel"]', NET_WAIT_MS);
+    const cancel = await groupCallButton(b, "cancel");
     await observeRingEvents(b);
     expect((await nativeRingCounts(b, groupWindow, id)).confirmed).toEqual([0, 1]);
-    await endCall(b, id);
+    await press(b, cancel);
     await waitUntil(
       async () => !(await b.getWindowHandles()).includes(callWindow),
       NET_WAIT_MS,
@@ -539,10 +552,7 @@ describe("a group call names its members as the Host serves them (VN2)", functio
       );
     };
     await mute(60_000);
-    await press(
-      b,
-      await shown(b, '[data-skin-node="ChatButtonCall"], .group-chat-call', NET_WAIT_MS)
-    );
+    await press(b, await groupCallButton(b, "start"));
     await press(b, await byText(b, ".modal-footer button.form-btn-primary", "Call", NET_WAIT_MS));
     await waitUntil(
       async () => (await b.$$('.group-ring-legs [data-ring-state="notReached"]')).length === 1,
