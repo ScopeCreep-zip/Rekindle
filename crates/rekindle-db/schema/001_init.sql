@@ -1617,8 +1617,9 @@ CREATE TABLE IF NOT EXISTS group_ring_suppressed (
     leg INTEGER NOT NULL CHECK (leg BETWEEN 0 AND 6),
     expires_at INTEGER NOT NULL,
     PRIMARY KEY (owner_key, call_id, leg),
-    FOREIGN KEY (owner_key, call_id) REFERENCES group_ring_local_calls (owner_key, call_id)
-        ON DELETE CASCADE
+    FOREIGN KEY (owner_key, call_id) REFERENCES group_ring_local_calls (
+        owner_key, call_id
+    ) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS group_ring_starts (
