@@ -1,6 +1,5 @@
 //! Stream kinds (plan E2.5): each send belongs to one ordered stream
-//! `<kind>:<scope>`, and each kind has its retry policy. `signaling` comes
-//! at E4.1.
+//! `<kind>:<scope>`, and each kind has its retry policy.
 
 use std::time::Duration;
 
@@ -41,6 +40,11 @@ pub const DM_FIRST_REASK: Duration =
 /// (`OutboxDeps::land`, a no-op on a row already landed).
 pub const DM_APPEND_DEADLINE: Duration = DM_RETRY_FLOOR;
 
+/// Initial group ring retry interval when there is no round-trip estimate.
+pub const SIGNALING_T1: Duration = Duration::from_millis(500);
+/// Upper bound on a group ring's retry step.
+pub const SIGNALING_T2: Duration = Duration::from_secs(4);
+
 /// What a stream carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StreamKind {
@@ -80,10 +84,12 @@ pub enum StreamKind {
     /// `delivered`; once one member merged it, its frontier cites the op
     /// and every other member's sweep finds it. Our leave discards it.
     Bootstrap,
+    /// Group ring work on one call-to-recipient leg.
+    Signaling,
 }
 
 impl StreamKind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Dm,
         Self::GroupDm,
         Self::GovernanceOp,
@@ -93,6 +99,7 @@ impl StreamKind {
         Self::MediaKey,
         Self::MekTransfer,
         Self::Bootstrap,
+        Self::Signaling,
     ];
 
     /// The stored form.
@@ -108,6 +115,7 @@ impl StreamKind {
             Self::GovernanceOp => "governance_op",
             Self::MekTransfer => "mek_transfer",
             Self::Bootstrap => "bootstrap",
+            Self::Signaling => "signaling",
         }
     }
 
@@ -131,7 +139,7 @@ impl StreamKind {
     /// the one that waits says so per row ([`crate::AttemptOutcome::Awaiting`]).
     #[must_use]
     pub fn awaits_ack(self) -> bool {
-        matches!(self, Self::Dm | Self::MediaKey)
+        matches!(self, Self::Dm | Self::MediaKey | Self::Signaling)
     }
 
     /// How long a row of this kind that just reached `sent` waits for the
@@ -155,11 +163,13 @@ impl StreamKind {
     /// deterministic timing).
     #[must_use]
     pub fn unanswered_retry(self) -> OutboxRetry {
-        let OutboxRetry::Backoff { base, cap, .. } = self.policy();
-        OutboxRetry::Backoff {
-            base,
-            cap,
-            floor: Duration::ZERO,
+        match self.policy() {
+            OutboxRetry::Backoff { base, cap, .. } => OutboxRetry::Backoff {
+                base,
+                cap,
+                floor: Duration::ZERO,
+            },
+            policy @ OutboxRetry::Transaction { .. } => policy,
         }
     }
 
@@ -185,12 +195,11 @@ impl StreamKind {
             .map(Self::as_str)
     }
 
-    /// Whether the user may Retry a failed row of this kind. A call media
-    /// key may not: the session's end discards it, and a key is never
-    /// given a fresh deadline past the call it keys.
+    /// Whether the user may Retry a failed row of this kind. Call media
+    /// keys and ring transactions have deadlines scoped to their calls.
     #[must_use]
     pub fn user_retryable(self) -> bool {
-        !matches!(self, Self::MediaKey)
+        !matches!(self, Self::MediaKey | Self::Signaling)
     }
 
     /// This kind's default retry policy.
@@ -235,6 +244,7 @@ impl StreamKind {
             }
             // C7.22's 1/2/4/8/15 s: a call key is useless late.
             Self::MediaKey => (1, 15),
+            Self::Signaling => return OutboxRetry::Transaction { t1: SIGNALING_T1 },
         };
         OutboxRetry::Backoff {
             base: Duration::from_secs(base),
@@ -255,13 +265,18 @@ pub enum OutboxRetry {
         cap: Duration,
         floor: Duration,
     },
+    /// Group ring retries with an initial interval set at the start.
+    Transaction { t1: Duration },
 }
 
 impl OutboxRetry {
     /// The wait after the `attempts`-th attempt (1 for the first).
     #[must_use]
     pub fn delay(self, attempts: u32, rng: &dyn RandomSource) -> Duration {
-        let Self::Backoff { base, cap, floor } = self;
+        let (base, cap, floor) = match self {
+            Self::Backoff { base, cap, floor } => (base, cap, floor),
+            Self::Transaction { t1 } => (t1, SIGNALING_T2, Duration::ZERO),
+        };
         let step = base
             .saturating_mul(1u32 << attempts.saturating_sub(1).min(20))
             .min(cap);

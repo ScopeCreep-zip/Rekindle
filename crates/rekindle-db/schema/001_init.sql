@@ -1540,7 +1540,8 @@ CREATE TABLE IF NOT EXISTS outbox (
             'channel_post',
             'media_key',
             'mek_transfer',
-            'bootstrap'
+            'bootstrap',
+            'signaling'
         )
     ),
     payload BLOB NOT NULL,
@@ -1578,6 +1579,36 @@ CREATE TABLE IF NOT EXISTS outbox_streams (
     last_seq INTEGER NOT NULL CHECK (last_seq >= 1),
     PRIMARY KEY (owner_key, stream)
 );
+
+CREATE TABLE IF NOT EXISTS group_ring_replay (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    group_id BLOB NOT NULL CHECK (length(group_id) = 16),
+    call_id TEXT NOT NULL,
+    initiator TEXT NOT NULL,
+    binding BLOB NOT NULL,
+    expires_at INTEGER NOT NULL,
+    cancelled INTEGER NOT NULL CHECK (cancelled IN (0, 1)),
+    PRIMARY KEY (owner_key, group_id, call_id, initiator)
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_ring_replay_expiry
+ON group_ring_replay (owner_key, expires_at);
+
+CREATE TABLE IF NOT EXISTS group_ring_starts (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    group_id BLOB NOT NULL CHECK (length(group_id) = 16),
+    call_id TEXT NOT NULL,
+    initiator TEXT NOT NULL,
+    invitee TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_key, group_id, call_id, initiator, invitee)
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_ring_starts_time
+ON group_ring_starts (owner_key, started_at);
+
+CREATE INDEX IF NOT EXISTS idx_group_ring_starts_pair
+ON group_ring_starts (owner_key, initiator, invitee, started_at);
 
 -- Per-writer stream cursors (plan E2.5, D23): the highest sequence number
 -- of `writer`'s chain on `stream` this identity has applied (or passed as

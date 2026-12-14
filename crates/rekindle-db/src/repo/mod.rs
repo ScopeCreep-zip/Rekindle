@@ -39,6 +39,7 @@ pub mod group_dm_peers;
 pub mod group_dm_rendezvous;
 pub mod group_dms;
 pub mod group_lobby;
+pub mod group_ring;
 pub mod held_threads;
 pub mod hidden_games;
 pub mod history_gap;

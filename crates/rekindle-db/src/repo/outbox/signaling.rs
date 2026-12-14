@@ -1,0 +1,60 @@
+//! Storage operations for ordered, call-scoped signaling work.
+
+use rusqlite::{params, Connection, OptionalExtension as _};
+
+use super::NewRow;
+
+/// Delete one exact signaling row and reclaim its stream cursor if idle.
+///
+/// # Errors
+/// The row and cursor could not be updated atomically.
+pub fn discard(conn: &Connection, owner: &str, client_id: &str) -> rusqlite::Result<bool> {
+    let tx = conn.unchecked_transaction()?;
+    let stream: Option<String> = tx
+        .query_row(
+            "DELETE FROM outbox WHERE owner_key = ?1 AND client_id = ?2 AND kind = 'signaling'
+             RETURNING stream",
+            params![owner, client_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(stream) = &stream {
+        tx.execute(
+            "DELETE FROM outbox_streams WHERE owner_key = ?1 AND stream = ?2
+             AND NOT EXISTS (
+                SELECT 1 FROM outbox WHERE owner_key = ?1 AND stream = ?2
+             )",
+            params![owner, stream],
+        )?;
+    }
+    tx.commit()?;
+    Ok(stream.is_some())
+}
+
+/// Supersede the outstanding work of this exact leg with terminal work.
+/// An already queued terminal row keeps its original attempt schedule.
+///
+/// # Errors
+/// The leg could not be replaced atomically.
+pub fn supersede(conn: &Connection, terminal: &NewRow<'_>) -> rusqlite::Result<()> {
+    if terminal.kind != "signaling" {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM outbox WHERE owner_key = ?1 AND stream = ?2 AND kind = 'signaling'
+         AND client_id <> ?3",
+        params![terminal.owner_key, terminal.stream, terminal.client_id],
+    )?;
+    let queued = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM outbox WHERE owner_key = ?1 AND stream = ?2
+         AND client_id = ?3 AND kind = 'signaling')",
+        params![terminal.owner_key, terminal.stream, terminal.client_id],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !queued {
+        super::append(&tx, terminal, None)?;
+    }
+    tx.commit()
+}
