@@ -198,17 +198,19 @@ impl WebviewRouter {
         audience: &Audience,
         prepare: impl FnOnce() -> Option<OutboundEnvelope>,
         mut before_send: impl FnMut(&str),
-    ) {
+    ) -> usize {
         let subs = self.subs.read();
         let Some(envelope) = prepare() else {
-            return;
+            return 0;
         };
+        let mut sent = 0;
         for (label, channel) in subs.iter() {
             if audience.includes(label) {
                 before_send(label);
-                deliver!(self, label, channel, envelope.clone(), false);
+                sent += usize::from(deliver!(self, label, channel, envelope.clone(), false));
             }
         }
+        sent
     }
 
     pub(crate) fn send(

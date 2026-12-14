@@ -7,17 +7,21 @@ use rekindle_calls::{
     CallError,
 };
 use rekindle_codec::capnp_codec::direct::{
-    CallClosed, DirectBody, GroupCallMember, GroupCallParticipantLeft, GroupId, RingBinding,
+    CallClosed, DirectBody, GroupCallParticipantLeft, GroupId, RingBinding,
 };
 use rekindle_outbox::SIGNALING_T1;
-use rekindle_transport::operations::{direct::rings, dm::ring, friend::FriendHost};
+use rekindle_transport::operations::{direct::rings, friend::FriendHost};
 use rekindle_types::subscription_events::{CallEvent, SubscriptionEvent};
 
+use super::acks::AckState;
 use super::admission::{fresh, held, participants, roster, storage_error};
 use super::lifecycle::{Leg, LegState, LiveCall, Side};
 use super::storage;
 use crate::host::{
-    adapters::{friends::HostFriends, outbox::signaling::Work},
+    adapters::{
+        friends::HostFriends,
+        outbox::signaling::{ControlScope, Work},
+    },
     Host,
 };
 
@@ -177,7 +181,7 @@ pub(crate) async fn join(host: &HostFriends, call_id: &str) -> Result<(), CallEr
     let _membership = ctx.friend_stores.group_membership_gate.lock().await;
     let mut calls = ctx.group_rings.calls.lock().await;
     let call = calls.get_mut(call_id).ok_or_else(gone)?;
-    let Side::Incoming { binding, .. } = &mut call.side else {
+    let Side::Incoming { binding, ack } = &call.side else {
         return Err(gone());
     };
     if call.active
@@ -187,13 +191,11 @@ pub(crate) async fn join(host: &HostFriends, call_id: &str) -> Result<(), CallEr
     {
         return Err(gone());
     }
-    let body = DirectBody::GroupCallAccept(GroupCallMember {
-        transition_seq: super::controls::JOINED,
-        call_id: call_id.to_owned(),
-        pubkey: binding.recipient.clone(),
-    });
-    let work = notice(host, call.expires, &call.initiator, &body)?;
-    storage::transition(host, &binding.recipient, None, vec![work], Some(binding)).await?;
+    let scope = ControlScope {
+        group: call.group,
+        roster: storage::roster_digest(&call.roster),
+    };
+    storage::join(host, binding, scope, *ack == AckState::Unmarked).await?;
     call.active = true;
     publish(host, connected(call_id, call.group));
     Ok(())
@@ -237,7 +239,7 @@ pub(super) async fn finish(
             if call.active {
                 let body = participant_left(call_id, &call.initiator, super::controls::LEFT);
                 for peer in call.transitions.keys() {
-                    notices.push(notice(host, call.expires, peer, &body)?);
+                    notices.push(notice(host, call, peer, &body)?);
                 }
             }
             storage::cancel(
@@ -248,7 +250,6 @@ pub(super) async fn finish(
                 notices,
             )
             .await?;
-            host.ctx().outbox.wake_signaling();
         }
         Side::Incoming { binding, .. } => {
             let body = if decline || !call.active {
@@ -259,8 +260,8 @@ pub(super) async fn finish(
             } else {
                 participant_left(call_id, &binding.recipient, super::controls::LEFT)
             };
-            let work = notice(host, call.expires, &call.initiator, &body)?;
-            storage::transition(host, &binding.recipient, None, vec![work], Some(binding)).await?;
+            let work = notice(host, call, &call.initiator, &body)?;
+            storage::retire(host, &binding.recipient, call_id, vec![work]).await?;
         }
     }
     Ok(())
@@ -277,9 +278,23 @@ pub(super) fn participant_left(call_id: &str, participant: &str, seq: u64) -> Di
 
 pub(super) fn notice(
     host: &HostFriends,
+    call: &LiveCall,
+    peer: &str,
+    body: &DirectBody,
+) -> Result<Work, CallError> {
+    let scope = ControlScope {
+        group: call.group,
+        roster: storage::roster_digest(&call.roster),
+    };
+    notice_in(host, call.expires, peer, body, scope)
+}
+
+pub(super) fn notice_in(
+    host: &HostFriends,
     expires: i64,
     peer: &str,
     body: &DirectBody,
+    scope: ControlScope,
 ) -> Result<Work, CallError> {
     let window = i64::try_from((SIGNALING_T1 * 64).as_millis()).map_err(|_| storage_error())?;
     let deadline = expires.max(host.clock().now_ms_i64().saturating_add(window));
@@ -287,24 +302,7 @@ pub(super) fn notice(
         .ctx()
         .require_owner()
         .map_err(|_| CallError::IdentityNotLoaded)?;
-    Work::control(body, peer, &owner, deadline).ok_or_else(storage_error)
-}
-
-pub(in crate::host::adapters) async fn statement(
-    host: &HostFriends,
-    peer: &str,
-    body: &DirectBody,
-) -> bool {
-    if !rings::admitted(host, peer).await {
-        return false;
-    }
-    let Some(route) = ring::general_route(host, peer).await else {
-        return false;
-    };
-    let Some(bytes) = ring::seal(host, peer, body).await else {
-        return false;
-    };
-    route.statement(bytes).await
+    Work::control(body, peer, &owner, deadline, scope).ok_or_else(storage_error)
 }
 
 pub(super) fn publish(host: &HostFriends, event: CallEvent) {
@@ -330,6 +328,6 @@ pub(super) fn kind_name(kind: u8) -> String {
     if kind == 1 { "video" } else { "audio" }.into()
 }
 
-fn gone() -> CallError {
+pub(super) fn gone() -> CallError {
     CallError::InvalidState("the group call is no longer available".into())
 }

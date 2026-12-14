@@ -369,21 +369,27 @@ pub fn spawn_dispatch_loop(state: &Arc<AppState>) {
 /// logout, or this task fell behind) makes every window reload; the stream
 /// is then taken again, live.
 pub fn spawn_host_stream(app: AppHandle, state: &Arc<AppState>, host: Arc<Host>) {
-    use rekindle_ipc::HostApi as _;
     use rekindle_types::subscription_events::StreamFrame;
     let state = Arc::clone(state);
     tauri::async_runtime::spawn(async move {
         loop {
-            let mut stream = match host.subscribe(None).await {
-                Ok(stream) => stream,
-                Err(e) => {
-                    tracing::error!(error = %e, "the host's event stream did not open");
-                    return;
-                }
-            };
-            while let Some(frame) = stream.next().await {
+            let mut stream = host.desktop_events();
+            while let Some((frame, receipt)) = stream.next().await {
                 match frame {
                     StreamFrame::Event(sequenced) => {
+                        if let Some(receipt) = receipt {
+                            if receipt.deliver(|| {
+                                present_in_windows(
+                                    &state.event_router,
+                                    sequenced.event.clone(),
+                                    sequenced.cursor,
+                                )
+                            }) > 0
+                            {
+                                crate::windows::follow_event(&app, &state, &sequenced.event);
+                            }
+                            continue;
+                        }
                         crate::state_helpers::project_own(&state, &sequenced.event);
                         if let rekindle_types::subscription_events::SubscriptionEvent::Presence(
                             rekindle_types::subscription_events::PresenceEvent::SelfChanged {
@@ -428,6 +434,15 @@ pub fn spawn_host_stream(app: AppHandle, state: &Arc<AppState>, host: Arc<Host>)
             // behind): take it again, live.
         }
     });
+}
+
+pub(crate) fn present_in_windows(
+    router: &crate::event_router::WebviewRouter,
+    subscription: SubscriptionEvent,
+    cursor: Cursor,
+) -> usize {
+    let event = WebviewEvent::Subscription(subscription);
+    router.deliver_with(&event.audience(), || event.envelope(Some(cursor)), |_| ())
 }
 
 fn deliver_host_event(

@@ -139,3 +139,59 @@ fn native_ring_counts_follow_dedicated_windows_and_replay() {
     );
     assert_eq!(counts(call_window)["confirmed"], serde_json::json!([0, 1]));
 }
+
+#[tokio::test]
+async fn incoming_ring_requires_a_successful_send_to_an_eligible_window() {
+    use std::sync::Arc;
+
+    use rekindle_events::SessionJournal;
+    use rekindle_types::subscription_events::{CallEvent, StreamFrame, SubscriptionEvent};
+
+    let journal = SessionJournal::with_rng(Arc::new(rekindle_utils::random::OsRandom));
+    let mut stream = journal.connect_presenting(None);
+    let router = WebviewRouter::default();
+    let event = SubscriptionEvent::Call(CallEvent::Incoming {
+        call_id: "ab".repeat(16),
+        from: "cd".repeat(32),
+        display_name: "Friend".into(),
+        kind: "audio".into(),
+        participants: Vec::new(),
+        is_group: true,
+        expires_at_ms: 42,
+        group_id: Some("ef".repeat(16)),
+    });
+
+    for expected in [0, 0, 0, 1, 2] {
+        let (reported, ()) = tokio::join!(journal.publish_to_live(event.clone()), async {
+            let (StreamFrame::Event(sequenced), Some(receipt)) = stream.next().await.unwrap()
+            else {
+                panic!("the incoming ring has a delivery receipt");
+            };
+            receipt.deliver(|| {
+                crate::event_dispatch::present_in_windows(
+                    &router,
+                    sequenced.event,
+                    sequenced.cursor,
+                )
+            });
+        });
+        assert_eq!(reported, expected);
+        match router.labels().len() {
+            0 => router.register("settings".into(), channel(), Vec::new),
+            1 => router.register(
+                "buddy-list".into(),
+                Channel::new(|_| {
+                    Err(tauri::Error::Io(std::io::Error::from(
+                        std::io::ErrorKind::BrokenPipe,
+                    )))
+                }),
+                Vec::new,
+            ),
+            2 if expected == 0 => {
+                router.register("buddy-list".into(), channel(), Vec::new);
+            }
+            2 => router.register("chat-0123456789abcdef".into(), channel(), Vec::new),
+            _ => {}
+        }
+    }
+}

@@ -68,3 +68,35 @@ pub fn count_unprocessed_offers(
         |row| row.get(0),
     )
 }
+
+/// Fault the durable presentation update on the test connection.
+///
+/// # Errors
+/// The fault could not be installed.
+pub fn reject_presentation(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TEMP TRIGGER reject_ring_presentation
+         BEFORE UPDATE OF presented ON group_ring_replay
+         BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+    )
+}
+
+/// Restore presentation writes on the test connection.
+///
+/// # Errors
+/// The fault could not be removed.
+pub fn restore_presentation(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("DROP TRIGGER reject_ring_presentation")
+}
+
+/// Read the durable presentation mark for a test call.
+///
+/// # Errors
+/// The claim could not be read.
+pub fn is_presented(conn: &Connection, owner: &str, call: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT presented FROM group_ring_replay WHERE owner_key = ?1 AND call_id = ?2",
+        [owner, call],
+        |row| row.get(0),
+    )
+}

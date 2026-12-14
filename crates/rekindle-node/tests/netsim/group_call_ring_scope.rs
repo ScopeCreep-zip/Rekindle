@@ -63,7 +63,7 @@ async fn real_ratchet_ingress_refuses_an_authenticated_off_roster_caller() {
         unreachable!()
     };
     let id = &offer.binding.call_id;
-    let events = receiver.events().await;
+    let events = receiver.frontend_events();
     let sealed = transport::seal(sender.as_ref(), &peer, &body)
         .await
         .unwrap();
@@ -178,7 +178,7 @@ async fn real_start_and_ingress_keep_the_selected_group_and_prefer_the_own_profi
         .await
         .unwrap();
 
-    let (sending, receiving) = (nodes[0].events().await, nodes[1].events().await);
+    let (sending, receiving) = (nodes[0].frontend_events(), nodes[1].frontend_events());
     let call = nodes[0]
         .ok(IpcRequest::GroupCall(GroupCallRequest::Start {
             group_id: selected.clone(),
@@ -245,7 +245,7 @@ async fn starting_on_a_conflicting_roster_cannot_ring_through_real_ingress() {
     );
     let digest = || rekindle_db::ratchet::record_digest(&db, &owner, &peer);
     let before = digest().await.unwrap();
-    let events = nodes[1].events().await;
+    let events = nodes[1].frontend_events();
     let started = nodes[0]
         .ok(IpcRequest::GroupCall(GroupCallRequest::Start {
             group_id: group,

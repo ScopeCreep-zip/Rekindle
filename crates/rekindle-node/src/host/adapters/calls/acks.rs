@@ -1,9 +1,6 @@
 //! Acknowledgement egress for published group rings.
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::{atomic::AtomicBool, Arc};
 use std::time::Duration;
 
 use rekindle_calls::group_ring::canonical_roster;
@@ -16,10 +13,12 @@ use rekindle_transport::operations::{
 
 use super::admission::held;
 use super::lifecycle::Side;
+use super::storage;
 use crate::host::adapters::friends::HostFriends;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum AckState {
+    Unmarked,
     Pending,
     Sending,
     Sent,
@@ -29,7 +28,7 @@ pub(super) fn schedule(host: &HostFriends, binding: RingBinding) {
     let owned = host.clone();
     host.scope()
         .spawn_or_drop("group ring acknowledgement", async move {
-            let Some(permit) = authorize(&owned, &binding).await else {
+            let Some((permit, db)) = authorize(&owned, &binding).await else {
                 return;
             };
             let remaining = binding
@@ -37,7 +36,7 @@ pub(super) fn schedule(host: &HostFriends, binding: RingBinding) {
                 .saturating_sub(owned.clock().now_ms_i64());
             let sent = tokio::time::timeout(
                 Duration::from_millis(remaining.try_into().unwrap_or_default()),
-                send(&owned, &binding, &permit),
+                send(&owned, &binding, &permit, &db),
             )
             .await
             .unwrap_or(false);
@@ -53,7 +52,7 @@ pub(super) fn schedule(host: &HostFriends, binding: RingBinding) {
                         && !call.expired
                         && binding.expires_at_ms > owned.clock().now_ms_i64()
                     {
-                        *ack = if sent && permit.swap(false, Ordering::SeqCst) {
+                        *ack = if sent && db.complete_session_dispatch(&permit) {
                             AckState::Sent
                         } else {
                             AckState::Pending
@@ -64,7 +63,10 @@ pub(super) fn schedule(host: &HostFriends, binding: RingBinding) {
         });
 }
 
-async fn authorize(host: &HostFriends, binding: &RingBinding) -> Option<Arc<AtomicBool>> {
+async fn authorize(
+    host: &HostFriends,
+    binding: &RingBinding,
+) -> Option<(Arc<AtomicBool>, rekindle_db::Db)> {
     let ctx = host.ctx();
     let peer = &binding.initiator;
     let _membership = ctx.friend_stores.group_membership_gate.lock().await;
@@ -77,7 +79,11 @@ async fn authorize(host: &HostFriends, binding: &RingBinding) -> Option<Arc<Atom
     else {
         return None;
     };
-    if current != binding || *ack != AckState::Pending || call.expired || call.active {
+    if current != binding
+        || !matches!(ack, AckState::Unmarked | AckState::Pending)
+        || call.expired
+        || call.active
+    {
         return None;
     }
     let _peer = ParticipantGate::lock(host, peer).await;
@@ -91,11 +97,22 @@ async fn authorize(host: &HostFriends, binding: &RingBinding) -> Option<Arc<Atom
     {
         return None;
     }
+    if *ack == AckState::Unmarked {
+        storage::present(host, binding).await.ok()?;
+    }
+    let db = host.db().ok()?;
+    let permit = ctx.group_rings.ack_permits.issue(binding, &call.roster);
+    db.bind_session_dispatch(peer, &permit);
     *ack = AckState::Sending;
-    Some(ctx.group_rings.ack_permits.issue(binding, &call.roster))
+    Some((permit, db))
 }
 
-async fn send(host: &HostFriends, binding: &RingBinding, permit: &AtomicBool) -> bool {
+async fn send(
+    host: &HostFriends,
+    binding: &RingBinding,
+    permit: &AtomicBool,
+    db: &rekindle_db::Db,
+) -> bool {
     let peer = &binding.initiator;
     let Some(route) = ring::general_route(host, peer).await else {
         return false;
@@ -111,11 +128,14 @@ async fn send(host: &HostFriends, binding: &RingBinding, permit: &AtomicBool) ->
     {
         let hold = host.ctx().group_rings.ack_permits.sealed.lock().take();
         if let Some((sealed, resume)) = hold {
-            let _ = sealed.send(());
+            let _ = sealed.send(bytes.clone());
             let _ = resume.await;
         }
     }
-    binding.expires_at_ms > host.clock().now_ms_i64() && route.acknowledge(bytes, permit).await
+    binding.expires_at_ms > host.clock().now_ms_i64()
+        && route
+            .acknowledge(bytes, || db.session_dispatch_allowed(permit))
+            .await
 }
 
 pub(crate) async fn flush(host: &HostFriends) {
@@ -123,7 +143,7 @@ pub(crate) async fn flush(host: &HostFriends) {
     for call in calls.values() {
         if let Side::Incoming {
             binding,
-            ack: AckState::Pending,
+            ack: AckState::Unmarked | AckState::Pending,
         } = &call.side
         {
             schedule(host, binding.clone());

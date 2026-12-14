@@ -24,9 +24,7 @@ pub(crate) use admission::send_allowed;
 pub(crate) use incoming::receive;
 pub(crate) use lifecycle::HostCalls;
 pub(crate) use lifecycle::{restore, run};
-pub(super) use requests::statement;
 pub(crate) use requests::{end, join, start};
-#[cfg(test)]
 pub(in crate::host) use storage::roster_digest;
 
 pub(crate) async fn mute_caller_temp(ctx: &DaemonContext, peer: String, duration_ms: u64) {

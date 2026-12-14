@@ -45,6 +45,7 @@ pub(super) fn ring_samples(group_id: GroupId) -> [DirectBody; 3] {
 pub(super) fn control_samples() -> [DirectBody; 4] {
     [
         DirectBody::GroupCallAccept(GroupCallMember {
+            joined_at_ms: 123_000,
             transition_seq: 1,
             call_id: "0b".repeat(16),
             pubkey: "cd".repeat(32),
@@ -54,6 +55,7 @@ pub(super) fn control_samples() -> [DirectBody; 4] {
             reason: "no".into(),
         }),
         DirectBody::GroupCallParticipantJoined(GroupCallMember {
+            joined_at_ms: 0,
             transition_seq: 1,
             call_id: "0b".repeat(16),
             pubkey: "ef".repeat(32),

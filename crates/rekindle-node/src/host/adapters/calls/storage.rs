@@ -2,7 +2,9 @@
 
 use rekindle_calls::group_ring::{quota, RingStart};
 use rekindle_calls::CallError;
-use rekindle_codec::capnp_codec::direct::{DirectBody, RingAck, RingBinding, RingRosterMember};
+use rekindle_codec::capnp_codec::direct::{
+    DirectBody, GroupCallMember, RingAck, RingBinding, RingRosterMember,
+};
 use rekindle_db::repo::group_ring::{
     self, quota as ledger, suppressed::SuppressedRing, Recorded, RingReplayClaim,
 };
@@ -12,7 +14,7 @@ use rekindle_transport::operations::friend::FriendHost;
 use super::admission::storage_error;
 use crate::host::adapters::{
     friends::HostFriends,
-    outbox::signaling::{job_id, Work},
+    outbox::signaling::{job_id, ControlScope, Work},
 };
 
 pub(super) async fn enqueue(
@@ -105,6 +107,7 @@ pub(super) async fn record(
             ledger::charge(&tx, &start, &[owner.to_owned()], now)?;
         }
         if matches!(result, Recorded::Cancelled | Recorded::FreshCancel) {
+            signaling::discard_call(&tx, owner, &binding.call_id)?;
             host.ctx().group_rings.ack_permits.revoke_binding(&binding);
         }
         tx.commit()?;
@@ -161,31 +164,101 @@ pub(super) async fn discard(host: &HostFriends, binding: &RingBinding) -> Result
     Ok(removed)
 }
 
+pub(super) async fn join(
+    host: &HostFriends,
+    binding: &RingBinding,
+    scope: ControlScope,
+    unmarked: bool,
+) -> Result<(), CallError> {
+    let bytes = encode_binding(binding)?;
+    let owned = host.clone();
+    let binding = binding.clone();
+    let joined = host
+        .db()
+        .map_err(|_| storage_error())?
+        .call(move |conn| {
+            let tx = conn.transaction()?;
+            let now = owned.clock().now_ms_i64();
+            if now >= binding.expires_at_ms {
+                return Ok(false);
+            }
+            let body = DirectBody::GroupCallAccept(GroupCallMember {
+                transition_seq: super::controls::JOINED,
+                joined_at_ms: now,
+                call_id: binding.call_id.clone(),
+                pubkey: binding.recipient.clone(),
+            });
+            let work = super::requests::notice_in(
+                &owned,
+                binding.expires_at_ms,
+                &binding.initiator,
+                &body,
+                scope,
+            )
+            .map_err(|_| rekindle_db::rusqlite::Error::InvalidQuery)?;
+            if unmarked && !group_ring::present(&tx, &claim(&binding, &bytes))? {
+                return Err(rekindle_db::rusqlite::Error::InvalidQuery);
+            }
+            signaling::supersede(&tx, &work.row(&binding.recipient, now))?;
+            if owned.clock().now_ms_i64() >= binding.expires_at_ms {
+                return Ok(false);
+            }
+            owned.ctx().group_rings.ack_permits.revoke_binding(&binding);
+            tx.commit()?;
+            Ok(true)
+        })
+        .await
+        .map_err(|_| storage_error())?;
+    if !joined {
+        return Err(super::requests::gone());
+    }
+    host.ctx().outbox.wake_signaling();
+    Ok(())
+}
+
 pub(super) async fn transition(
     host: &HostFriends,
     owner: &str,
-    offer: Option<&RingBinding>,
+    offer: &RingBinding,
     work: Vec<Work>,
-    revoke: Option<&RingBinding>,
 ) -> Result<(), CallError> {
     let now = host.clock().now_ms_i64();
     let owner = owner.to_owned();
-    let offer = offer.map(|binding| job_id(binding, false));
-    let revoke = revoke.cloned();
-    let owned = host.clone();
+    let offer = job_id(offer, false);
     host.db()
         .map_err(|_| storage_error())?
         .call(move |conn| {
             let tx = conn.transaction()?;
-            if let Some(id) = offer {
-                signaling::discard_in(&tx, &owner, &id)?;
-            }
+            signaling::discard_in(&tx, &owner, &offer)?;
             for notice in work {
                 signaling::supersede(&tx, &notice.row(&owner, now))?;
             }
-            if let Some(binding) = revoke {
-                owned.ctx().group_rings.ack_permits.revoke_binding(&binding);
+            tx.commit()
+        })
+        .await
+        .map_err(|_| storage_error())?;
+    host.ctx().outbox.wake_signaling();
+    Ok(())
+}
+
+pub(super) async fn retire(
+    host: &HostFriends,
+    owner: &str,
+    call: &str,
+    notices: Vec<Work>,
+) -> Result<(), CallError> {
+    let now = host.clock().now_ms_i64();
+    let (owner, call, owned) = (owner.to_owned(), call.to_owned(), host.clone());
+    host.db()
+        .map_err(|_| storage_error())?
+        .call(move |conn| {
+            let tx = conn.transaction()?;
+            signaling::discard_call(&tx, &owner, &call)?;
+            group_ring::suppressed::discard(&tx, &owner, &call)?;
+            for notice in notices {
+                signaling::supersede(&tx, &notice.row(&owner, now))?;
             }
+            owned.ctx().group_rings.ack_permits.revoke_call(&call);
             tx.commit()
         })
         .await
@@ -203,10 +276,8 @@ pub(super) async fn cancel(
 ) -> Result<(), CallError> {
     let now = host.clock().now_ms_i64();
 
-    let mut expired = Vec::new();
     for binding in bindings {
         if binding.expires_at_ms <= now {
-            expired.push(job_id(&binding, false));
             continue;
         }
         let terminal_seq = binding.seq.saturating_add(1);
@@ -220,22 +291,7 @@ pub(super) async fn cancel(
             .ok_or_else(storage_error)?,
         );
     }
-    host.db()
-        .map_err(|_| storage_error())?
-        .call(move |conn| {
-            let tx = conn.transaction()?;
-            for work in &notices {
-                signaling::supersede(&tx, &work.row(&owner, now))?;
-            }
-            for id in expired {
-                signaling::discard_in(&tx, &owner, &id)?;
-            }
-            group_ring::suppressed::discard(&tx, &owner, &call)?;
-            tx.commit()
-        })
-        .await
-        .map_err(|_| storage_error())?;
-    Ok(())
+    retire(host, &owner, &call, notices).await
 }
 
 pub(super) async fn clear_suppressed(

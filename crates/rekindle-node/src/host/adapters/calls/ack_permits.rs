@@ -17,7 +17,7 @@ pub(crate) struct AckPermits {
 
 #[cfg(feature = "netsim-entry")]
 type SealedAck = (
-    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Sender<Vec<u8>>,
     tokio::sync::oneshot::Receiver<()>,
 );
 
@@ -84,7 +84,7 @@ impl crate::host::Host {
     pub fn hold_sealed_ring_ack(
         &self,
     ) -> (
-        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Receiver<Vec<u8>>,
         tokio::sync::oneshot::Sender<()>,
     ) {
         let (sealed, observed) = tokio::sync::oneshot::channel();

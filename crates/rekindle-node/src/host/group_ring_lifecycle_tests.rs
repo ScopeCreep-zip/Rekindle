@@ -64,7 +64,7 @@ async fn a_ring_requires_a_live_consumer() {
 #[tokio::test]
 async fn a_mute_beats_publication_during_the_claim() {
     let f = fixture().await;
-    let _events = f.host.ctx.journal.subscribe(None);
+    let _events = f.host.ctx.journal.subscribe_frontend();
     let cursor = f.cursor();
     let peer = hex::encode(f.friend);
     let gate = ParticipantGate::lock(&HostFriends::of(&f.host.ctx), &peer).await;
@@ -102,7 +102,7 @@ async fn a_mute_beats_publication_during_the_claim() {
 #[tokio::test]
 async fn the_expiry_cap_uses_the_persisted_arrival_time() {
     let f = fixture().await;
-    let _events = f.host.ctx.journal.subscribe(None);
+    let _events = f.host.ctx.journal.subscribe_frontend();
     let cursor = f.cursor();
     let body = DirectBody::RingOffer(f.offer.clone());
     use super::super::direct_tests::pending_at;
@@ -277,7 +277,7 @@ async fn authored_cancel_uses_the_restored_call_snapshot() {
 
     let group_id = hex::encode(GROUP);
     let window = format!("chat-g{group_id}");
-    let mut events = host.ctx.journal.subscribe(None);
+    let mut events = host.ctx.journal.subscribe_frontend();
     host.skin_window_opened(
         &window,
         None,

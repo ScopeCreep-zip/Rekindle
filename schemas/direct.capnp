@@ -489,6 +489,8 @@ struct GroupCallMember {
   callId @0 :Text;
   pubkey @1 :Text;
   transitionSeq @2 :UInt64;
+  # The join transaction time of a verified call accept.
+  joinedAtMs @3 :Int64;
 }
 
 # 0x0214.

@@ -25,6 +25,7 @@ pub mod registry;
 pub mod repo;
 pub mod reset;
 pub mod row;
+mod session_permits;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 

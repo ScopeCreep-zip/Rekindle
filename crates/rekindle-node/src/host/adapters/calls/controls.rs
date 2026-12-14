@@ -2,10 +2,7 @@
 
 use rekindle_calls::{group_ring::canonical_roster, CallError};
 use rekindle_codec::capnp_codec::direct::{DirectBody, GroupCallMember};
-use rekindle_transport::operations::{
-    direct::rings::{self, Disposition},
-    friend::FriendHost,
-};
+use rekindle_transport::operations::direct::rings::{self, Disposition};
 use rekindle_types::subscription_events::CallEvent;
 
 use super::admission::held;
@@ -19,7 +16,7 @@ pub(super) const LEFT: u64 = 2;
 
 #[derive(Clone, Copy)]
 enum Signal<'a> {
-    Accept(&'a str, u64),
+    Accept(&'a GroupCallMember),
     Decline,
     Joined(&'a str, u64),
     Left(&'a str, u64),
@@ -32,10 +29,7 @@ pub(super) async fn receive(
     body: &DirectBody,
 ) -> Disposition {
     let (id, signal) = match body {
-        DirectBody::GroupCallAccept(member) => (
-            &member.call_id,
-            Signal::Accept(&member.pubkey, member.transition_seq),
-        ),
+        DirectBody::GroupCallAccept(member) => (&member.call_id, Signal::Accept(member)),
         DirectBody::GroupCallDecline(closed) => (&closed.call_id, Signal::Decline),
         DirectBody::GroupCallParticipantJoined(member) => (
             &member.call_id,
@@ -62,7 +56,11 @@ pub(super) async fn receive(
 
     let outcome = if call.initiator == owner {
         match signal {
-            Signal::Accept(member, JOINED) if member == sender => {
+            Signal::Accept(member)
+                if member.transition_seq == JOINED
+                    && member.pubkey == sender
+                    && (1..call.expires).contains(&member.joined_at_ms) =>
+            {
                 transition(host, id, call, sender, JOINED).await
             }
             Signal::Left(member, LEFT) if member == sender => {
@@ -78,10 +76,13 @@ pub(super) async fn receive(
                 Ok(())
             }
             Signal::Left(member, LEFT) if member == sender => {
-                host.ctx().group_rings.ack_permits.revoke_call(id);
-                calls.remove(id);
-                publish(host, ended(id));
-                Ok(())
+                if let Err(error) = storage::retire(host, owner, id, Vec::new()).await {
+                    Err(error)
+                } else {
+                    calls.remove(id);
+                    publish(host, ended(id));
+                    Ok(())
+                }
             }
             Signal::Left(member, LEFT) => {
                 apply_relay(host, id, call, owner, member, LEFT);
@@ -106,17 +107,20 @@ async fn transition(
     member: &str,
     seq: u64,
 ) -> Result<(), CallError> {
-    if !is_newer(call, member, seq) || (seq == JOINED && call.expires <= host.clock().now_ms_i64())
-    {
+    if !is_newer(call, member, seq) {
         return Ok(());
     }
-    let Side::Outgoing(legs) = &mut call.side else {
+    let Side::Outgoing(legs) = &call.side else {
         return Ok(());
     };
-    let Some(leg) = legs.iter_mut().find(|leg| {
+    let Some(index) = legs.iter().position(|leg| {
         leg.eligible
             && leg.binding.recipient == member
-            && (seq == LEFT || matches!(leg.state, LegState::Pending | LegState::Confirmed))
+            && (seq == LEFT
+                || matches!(
+                    leg.state,
+                    LegState::Pending | LegState::Confirmed | LegState::NotReached
+                ))
     }) else {
         return Ok(());
     };
@@ -128,20 +132,19 @@ async fn transition(
     };
     let mut notices = Vec::new();
     for peer in call.joined.iter().filter(|peer| *peer != member) {
-        notices.push(notice(host, call.expires, peer, &body)?);
+        notices.push(notice(host, call, peer, &body)?);
         if seq == JOINED {
-            notices.push(notice(
-                host,
-                call.expires,
-                member,
-                &joined_statement(id, peer),
-            )?);
+            notices.push(notice(host, call, member, &joined_statement(id, peer))?);
         }
     }
-    storage::transition(host, &call.initiator, Some(&leg.binding), notices, None).await?;
+    storage::transition(host, &call.initiator, &legs[index].binding, notices).await?;
+    let Side::Outgoing(legs) = &mut call.side else {
+        unreachable!("the outgoing side is unchanged");
+    };
+    let leg = &mut legs[index];
 
     if seq == JOINED {
-        if leg.state == LegState::Pending {
+        if leg.state != LegState::Confirmed {
             confirm(host, leg);
         }
         if !call.active {
@@ -220,6 +223,7 @@ pub(super) fn confirm(host: &HostFriends, leg: &mut Leg) {
 
 fn joined_statement(id: &str, peer: &str) -> DirectBody {
     DirectBody::GroupCallParticipantJoined(GroupCallMember {
+        joined_at_ms: 0,
         call_id: id.to_owned(),
         pubkey: peer.to_owned(),
         transition_seq: JOINED,

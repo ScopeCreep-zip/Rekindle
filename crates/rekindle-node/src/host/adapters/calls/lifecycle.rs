@@ -316,15 +316,17 @@ async fn expire_due(host: &HostFriends) -> Option<i64> {
             call.expired = true;
         }
     }
-    for id in remove {
-        ctx.group_rings.ack_permits.revoke_call(&id);
-        if let Some(call) = calls.remove(&id) {
-            if let Side::Outgoing(legs) = call.side {
-                let _ = storage::clear_suppressed(host, &call.initiator, &id).await;
-                for leg in legs {
-                    let _ = storage::discard(host, &leg.binding).await;
-                }
+    if let Ok(owner) = ctx.require_owner() {
+        for id in remove {
+            if storage::retire(host, &owner, &id, Vec::new())
+                .await
+                .is_err()
+            {
+                let retry = now.saturating_add(1_000);
+                next = Some(next.map_or(retry, |previous| previous.min(retry)));
+                continue;
             }
+            calls.remove(&id);
             publish(host, ended(&id));
         }
     }

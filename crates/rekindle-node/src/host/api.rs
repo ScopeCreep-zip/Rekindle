@@ -12,6 +12,19 @@ use rekindle_types::subscription_events::{Cursor, SubscriptionEvent};
 use super::gate::IntentOwner;
 
 impl super::Host {
+    /// Open the desktop stream with final window delivery accounting.
+    #[must_use]
+    pub fn desktop_events(&self) -> rekindle_events::journal::PresentingStream {
+        self.ctx.journal.subscribe_presenting()
+    }
+
+    /// Open the simulator's direct frontend, which accepts every event.
+    #[cfg(feature = "netsim-entry")]
+    #[must_use]
+    pub fn simulated_frontend_events(&self) -> rekindle_events::EventStream {
+        self.ctx.journal.subscribe_frontend()
+    }
+
     /// Where the unlocked identity's own-records stage is (plan E2.5 FC3),
     /// for a window's first read; changes follow as
     /// `NetworkEvent::OwnRecordsChanged`.

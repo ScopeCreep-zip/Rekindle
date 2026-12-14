@@ -30,6 +30,35 @@ where
     .await?
 }
 
+/// Serialize the active session change and its dispatch revocations.
+pub(super) async fn binding_transaction<T, F>(
+    db: &Db,
+    owner: [u8; 32],
+    peer: super::PeerAddress,
+    step: F,
+) -> Result<T, RatchetError>
+where
+    T: Send + 'static,
+    F: FnOnce(&Connection) -> Result<T, RatchetError> + Send + 'static,
+{
+    let permits = db.session_permits.clone();
+    let key = crate::repo::identity_text(&peer.identity);
+    db.call(move |conn| {
+        Ok(permits.change(&key, |watched| {
+            let tx = conn.transaction()?;
+            let active_key = || -> Result<_, RatchetError> {
+                Ok(super::load(&tx, &owner, &peer)?.active_base_key().copied())
+            };
+            let before = if watched { active_key()? } else { None };
+            let result = step(&tx)?;
+            let changed = watched && before != active_key()?;
+            tx.commit()?;
+            Ok((result, changed))
+        }))
+    })
+    .await?
+}
+
 /// Whether a step from `before` to `after` tripped the archive's breaker:
 /// only it leaves a record with no active session after a decrypt.
 pub(super) fn ended(before: &SessionRecord, after: &SessionRecord) -> bool {

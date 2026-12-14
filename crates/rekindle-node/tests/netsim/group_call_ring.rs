@@ -13,6 +13,13 @@ use crate::harness::{eventually, start_with, Events, SimNode};
 use crate::pair::{befriend, key, LIMIT};
 use crate::shell_node::SimMode;
 
+impl SimNode {
+    /// The direct frontend accepts every handoff, including incoming rings.
+    pub fn frontend_events(&self) -> Events {
+        crate::harness::collect_events(self.host.simulated_frontend_events())
+    }
+}
+
 async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
     let (sim, mut nodes) = start_with(3, seed, &|index| {
         (
@@ -116,8 +123,8 @@ async fn retries_recover_first_offer_first_ack_and_both_after_import_eviction() 
         (15613, true, true, true),
     ] {
         let (sim, nodes, group) = held_group(seed).await;
-        let bea = nodes[1].events().await;
-        let cat = nodes[2].events().await;
+        let bea = nodes[1].frontend_events();
+        let cat = nodes[2].frontend_events();
         if evict {
             crate::pair::talk(&sim, &nodes[0], &nodes[1], "warm the route").await;
             let blob = nodes[1].routes.own_blob(RouteClass::General).unwrap();
@@ -197,8 +204,8 @@ async fn retries_recover_first_offer_first_ack_and_both_after_import_eviction() 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_unanswered_leg_does_not_delay_the_other_or_present_twice() {
     let (sim, nodes, group) = held_group(15601).await;
-    let bea = nodes[1].events().await;
-    let cat = nodes[2].events().await;
+    let bea = nodes[1].frontend_events();
+    let cat = nodes[2].frontend_events();
     sim.fault(Fault::DropFrom {
         node: 1,
         per_mille: 1000,
@@ -246,8 +253,8 @@ async fn an_unanswered_leg_does_not_delay_the_other_or_present_twice() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn timeout_only_on_budget_and_join_is_closed_at_expiry() {
     let (sim, nodes, group) = held_group(15602).await;
-    let caller = nodes[0].events().await;
-    let bea = nodes[1].events().await;
+    let caller = nodes[0].frontend_events();
+    let bea = nodes[1].frontend_events();
     sim.fault(Fault::DropFrom {
         node: 1,
         per_mille: 1000,
@@ -313,7 +320,7 @@ async fn a_group_ring_transport_reply_cannot_confirm_a_leg() {
         matches: is_offer,
         reply: wire,
     });
-    let caller = nodes[0].events().await;
+    let caller = nodes[0].frontend_events();
     let id = ring(&nodes, &group).await;
     assert!(
         eventually(&sim, Duration::from_secs(12), || async {
@@ -344,9 +351,9 @@ async fn a_group_ring_transport_reply_cannot_confirm_a_leg() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn locally_suppressed_group_ring_uses_the_shared_deadline() {
     let (sim, nodes, group) = held_group(15609).await;
-    let caller = nodes[0].events().await;
-    let suppressed = nodes[1].events().await;
-    let _cat = nodes[2].events().await;
+    let caller = nodes[0].frontend_events();
+    let suppressed = nodes[1].frontend_events();
+    let _cat = nodes[2].frontend_events();
     nodes[0]
         .ok(IpcRequest::FriendRemove {
             public_key: key(&nodes[1]),
@@ -379,8 +386,8 @@ async fn locally_suppressed_group_ring_uses_the_shared_deadline() {
 async fn ack_only_after_incoming_and_only_while_the_ring_is_live() {
     use rekindle_types::presence::SessionStatus;
     let (sim, nodes, group) = held_group(15603).await;
-    let bea = nodes[1].events().await;
-    let cat = nodes[2].events().await;
+    let bea = nodes[1].frontend_events();
+    let cat = nodes[2].frontend_events();
     nodes[1]
         .ok(IpcRequest::PresenceSet {
             status: SessionStatus::Invisible,
@@ -422,8 +429,8 @@ async fn ack_only_after_incoming_and_only_while_the_ring_is_live() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn ingress_gate_parity_for_muted_group_rings() {
     let (sim, nodes, group) = held_group(15604).await;
-    let bea = nodes[1].events().await;
-    let cat = nodes[2].events().await;
+    let bea = nodes[1].frontend_events();
+    let cat = nodes[2].frontend_events();
     for node in &nodes[1..] {
         node.ok(IpcRequest::GroupCall(GroupCallRequest::MuteCaller {
             peer: key(&nodes[0]),
@@ -449,8 +456,8 @@ async fn ingress_gate_parity_for_muted_group_rings() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn simultaneous_group_ring_converges_on_the_larger_handle() {
     let (sim, nodes, group) = held_group(15605).await;
-    let _first = nodes[0].events().await;
-    let _second = nodes[1].events().await;
+    let _first = nodes[0].frontend_events();
+    let _second = nodes[1].frontend_events();
     befriend(&sim, &nodes[1], &nodes[2]).await;
     let start = |index: usize, invitees: Vec<String>| {
         nodes[index].ok(IpcRequest::GroupCall(GroupCallRequest::Start {
@@ -495,7 +502,7 @@ async fn reoffer_is_not_route_death_evidence() {
     use rekindle_records::port::RouteClass;
     use rekindle_transport::operations::dm::ring::seal;
     let (sim, nodes, group) = held_group(15606).await;
-    let bea = nodes[1].events().await;
+    let bea = nodes[1].frontend_events();
     sim.fault(Fault::DropFrom {
         node: 1,
         per_mille: 1000,
@@ -552,3 +559,6 @@ mod transitions;
 
 #[path = "group_call_ring_scope.rs"]
 mod scope;
+
+#[path = "group_call_ring_binding.rs"]
+mod binding;

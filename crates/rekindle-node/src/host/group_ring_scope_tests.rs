@@ -145,7 +145,7 @@ async fn host_scoped_ring_preserves_group_and_receiver_names() {
     }
     let send_from = alice.ctx.journal.head();
     let receive_from = bob.ctx.journal.head();
-    let _receiving = bob.ctx.journal.subscribe(None);
+    let _receiving = bob.ctx.journal.subscribe_frontend();
     let id = alice
         .start_group_ring([2; 16], vec![bk.clone()], false)
         .await
@@ -268,7 +268,7 @@ async fn host_scoped_ingress_refuses_an_authenticated_off_roster_caller() {
         vec![member("a1".repeat(32), 'a'), member_b],
     )
     .await;
-    let _events = callee.ctx.journal.subscribe(None);
+    let _events = callee.ctx.journal.subscribe_frontend();
     let cursor = callee.ctx.journal.head();
     let id = forger
         .start_group_ring(group, vec![hex::encode(recipient)], false)

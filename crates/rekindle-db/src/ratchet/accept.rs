@@ -6,8 +6,8 @@ use rekindle_crypto::CryptoError;
 use rusqlite::Connection;
 
 use super::{
-    admitted, ended, in_transaction, load, record_inbound, store, Accepted, Admit, InboundMetadata,
-    LocalParty, PeerAddress, RatchetError, Verdict,
+    admitted, ended, load, record_inbound, store, Accepted, Admit, InboundMetadata, LocalParty,
+    PeerAddress, RatchetError, Verdict,
 };
 use crate::prekeys;
 use crate::repo::{identity_text, signal_identities};
@@ -74,7 +74,7 @@ pub async fn accept_init(
     admit: Option<Admit>,
 ) -> Result<Accepted, RatchetError> {
     let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    super::tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let owner = local.owner();
         let record = load(conn, &owner, &peer)?;
         if init.identity_key != peer.identity {

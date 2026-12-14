@@ -139,8 +139,9 @@ async fn offer_received(
         }
         if matches!(&call.side, Side::Outgoing(_)) {
             finish(host, &other, call, false).await?;
+        } else {
+            storage::retire(host, owner, &other, Vec::new()).await?;
         }
-        ctx.group_rings.ack_permits.revoke_call(&other);
         if calls.remove(&other).is_some() {
             publish(host, ended(&other));
         }
@@ -172,7 +173,7 @@ async fn offer_received(
         kind: offer.kind,
         side: Side::Incoming {
             binding: binding.clone(),
-            ack: AckState::Pending,
+            ack: AckState::Unmarked,
         },
         joined: HashSet::new(),
         transitions: HashMap::new(),
@@ -201,11 +202,23 @@ async fn offer_received(
         expires_at_ms: *expires_at_ms,
         is_group: true,
     };
-    if !ctx.journal.publish_to_live(SubscriptionEvent::Call(event)) {
+    if ctx
+        .journal
+        .publish_to_live(SubscriptionEvent::Call(event))
+        .await
+        == 0
+    {
         return Ok(());
     }
-    calls.insert(binding.call_id.clone(), call);
+    let mut call = call;
     let presented = storage::present(host, binding).await;
+    if presented.is_ok() {
+        call.side = Side::Incoming {
+            binding: binding.clone(),
+            ack: AckState::Pending,
+        };
+    }
+    calls.insert(binding.call_id.clone(), call);
     host.publish(SubscriptionEvent::Notification(notice));
     ctx.group_rings.wake.notify_one();
     presented?;

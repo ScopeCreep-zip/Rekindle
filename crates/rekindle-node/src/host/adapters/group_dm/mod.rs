@@ -23,6 +23,7 @@ use rekindle_transport::operations::friend::{relationship_name, FriendError, Fri
 use rekindle_types::subscription_events::{GroupDmEvent, SubscriptionEvent};
 
 use super::friends::HostFriends;
+use super::outbox::signaling::invalidate_controls;
 
 /// The group-DM owner's Host for the identity unlocked when it was opened.
 pub struct HostGroupDm {
@@ -229,6 +230,8 @@ impl GroupDmDeps for HostGroupDm {
             let updated = group_dms::update_roster_epoch(&tx, o, &id, &members, epoch)?;
             if updated {
                 let canonical = rekindle_calls::group_ring::canonical_roster(&members);
+                let digest = super::calls::roster_digest(&canonical);
+                invalidate_controls(&tx, o, group, Some(digest))?;
                 host.ctx()
                     .group_rings
                     .ack_permits
@@ -254,11 +257,15 @@ impl GroupDmDeps for HostGroupDm {
         let host = self.host.clone();
         let group = *group_id;
         let failed = db!(self, "delete group", |c, o| {
+            let tx = c.transaction()?;
+            let failed = group_dms::end(&tx, o, &id)?;
+            invalidate_controls(&tx, o, group, None)?;
             host.ctx()
                 .group_rings
                 .ack_permits
                 .revoke_roster(&group, &[]);
-            group_dms::end(c, o, &id)
+            tx.commit()?;
+            Ok(failed)
         })
         .await?;
         self.host.ctx().group_rings.wake.notify_one();

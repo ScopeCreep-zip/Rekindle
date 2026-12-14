@@ -44,6 +44,21 @@ pub fn discard_in(
     Ok(stream.is_some())
 }
 
+/// Discard all signaling streams for one call before adding terminal work.
+///
+/// # Errors
+/// A row or its stream cursor could not be deleted.
+pub fn discard_call(
+    tx: &rusqlite::Transaction<'_>,
+    owner: &str,
+    call: &str,
+) -> rusqlite::Result<()> {
+    for row in super::prefix_rows(tx, owner, &format!("signaling:{call}:"))? {
+        discard_in(tx, owner, &row.client_id)?;
+    }
+    Ok(())
+}
+
 /// Supersede the outstanding work of this exact leg with terminal work.
 /// An already queued terminal row keeps its original attempt schedule.
 ///

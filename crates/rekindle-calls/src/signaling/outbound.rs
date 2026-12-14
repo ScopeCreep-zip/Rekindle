@@ -364,6 +364,7 @@ pub(super) async fn accept_group_call_untraced<D: CallSignalingDeps + ?Sized>(
 
     let our_ed_pubkey = deps.owner_key()?;
     let payload = DirectBody::GroupCallAccept(GroupCallMember {
+        joined_at_ms: 0,
         transition_seq: 1,
         call_id: call_id.to_string(),
         pubkey: our_ed_pubkey,

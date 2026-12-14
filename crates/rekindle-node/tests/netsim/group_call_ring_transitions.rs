@@ -52,6 +52,7 @@ async fn seal_join(
     let host = from.host.friend_host();
     let peer = key(to);
     let body = GroupCallMember {
+        joined_at_ms: if relay { 0 } else { host.clock().now_ms_i64() },
         call_id: id.to_owned(),
         pubkey: participant,
         transition_seq: 1,
@@ -71,9 +72,9 @@ async fn seal_join(
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn authenticated_leave_before_accept_keeps_the_leg_left() {
     let (sim, nodes, group) = held_group(15642).await;
-    let caller = nodes[0].events().await;
-    let bea = nodes[1].events().await;
-    let cat = nodes[2].events().await;
+    let caller = nodes[0].frontend_events();
+    let bea = nodes[1].frontend_events();
+    let cat = nodes[2].frontend_events();
     let id = ring(&nodes, &group).await;
     assert!(
         eventually(&sim, Duration::from_secs(8), || async {
@@ -134,9 +135,9 @@ async fn authenticated_leave_before_accept_keeps_the_leg_left() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn lost_participant_join_and_leave_notices_are_retried() {
     let (sim, nodes, group) = held_group(15643).await;
-    let caller = nodes[0].events().await;
-    let bea = nodes[1].events().await;
-    let cat = nodes[2].events().await;
+    let caller = nodes[0].frontend_events();
+    let bea = nodes[1].frontend_events();
+    let cat = nodes[2].frontend_events();
     let id = ring(&nodes, &group).await;
     assert!(
         eventually(&sim, Duration::from_secs(8), || async {
@@ -231,4 +232,183 @@ async fn unlock_sweeps_suppressed_legs_that_expired_while_locked() {
         })
         .await
     );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_accept_retried_after_expiry_honors_only_a_join_committed_in_time() {
+    use rekindle_types::presence::SessionStatus;
+
+    let (sim, nodes, group) = held_group(15648).await;
+    let caller = nodes[0].frontend_events();
+    let bea = nodes[1].frontend_events();
+    let cat = nodes[2].frontend_events();
+    for node in &nodes[1..] {
+        node.ok(IpcRequest::PresenceSet {
+            status: SessionStatus::Invisible,
+        })
+        .await;
+    }
+    let id = ring(&nodes, &group).await;
+    assert!(
+        eventually(&sim, Duration::from_secs(8), || async {
+            presentations(&bea, &id) == 1 && presentations(&cat, &id) == 1
+        })
+        .await
+    );
+    let expiry = status(&nodes[0], &id).await.expires_at_ms;
+    let clock = nodes[0].host.friend_host();
+    tokio::time::sleep(Duration::from_millis(
+        (expiry - clock.clock().now_ms_i64() - 3_000)
+            .try_into()
+            .unwrap(),
+    ))
+    .await;
+    sim.fault(Fault::MessageDelays {
+        node: 0,
+        extra: Some(Duration::from_secs(7)),
+    });
+    join(&nodes[1], &id).await;
+    assert!(
+        eventually(&sim, Duration::from_secs(3), || async {
+            caller.any(|event| {
+                matches!(event, SubscriptionEvent::Call(CallEvent::GroupRingNotReached {
+            call_id, leg_ordinal: 0, ..
+        }) if call_id == &id)
+            })
+        })
+        .await
+    );
+    assert!(nodes[2]
+        .call(IpcRequest::GroupCall(GroupCallRequest::Join {
+            call_id: id.clone(),
+        }))
+        .await
+        .is_err());
+
+    sim.fault(Fault::MessageDelays {
+        node: 0,
+        extra: None,
+    });
+    let (route, bytes) = seal_join(&nodes[2], &nodes[0], &id, key(&nodes[2]), false).await;
+    assert!(route.statement(bytes).await);
+    assert!(
+        eventually(&sim, Duration::from_secs(22), || async {
+            joined(&caller, &id, &key(&nodes[1])) == 1
+        })
+        .await
+    );
+    assert_eq!(joined(&caller, &id, &key(&nodes[2])), 0);
+    let leg_states = status(&nodes[0], &id).await.legs;
+    assert_eq!(leg_states[0].state, GroupRingLegState::Confirmed);
+    assert_eq!(leg_states[1].state, GroupRingLegState::NotReached);
+
+    nodes[0]
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
+            call_id: id.clone(),
+        }))
+        .await;
+    assert!(
+        eventually(&sim, Duration::from_secs(8), || async {
+            bea.any(|event| {
+                matches!(event, SubscriptionEvent::Call(CallEvent::Ended {
+            call_id, ..
+        }) if call_id == &id)
+            })
+        })
+        .await
+    );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn ending_or_invalidating_a_call_retires_all_pending_participant_controls() {
+    use rekindle_ipc::protocol::GroupDmRequest;
+
+    for invalidate in [false, true] {
+        let (sim, nodes, group) = held_group(15649 + u64::from(invalidate)).await;
+        let caller = nodes[0].frontend_events();
+        let bea = nodes[1].frontend_events();
+        let cat = nodes[2].frontend_events();
+        let id = ring(&nodes, &group).await;
+        assert!(
+            eventually(&sim, Duration::from_secs(8), || async {
+                presentations(&bea, &id) == 1 && presentations(&cat, &id) == 1
+            })
+            .await
+        );
+        for node in &nodes[1..] {
+            join(node, &id).await;
+        }
+        assert!(
+            eventually(&sim, Duration::from_secs(8), || async {
+                joined(&caller, &id, &key(&nodes[1])) == 1
+                    && joined(&caller, &id, &key(&nodes[2])) == 1
+            })
+            .await
+        );
+        let controls = || {
+            let (db, owner, scope) = (
+                nodes[0].db.current().unwrap(),
+                key(&nodes[0]),
+                format!("signaling:{id}:"),
+            );
+            async move {
+                db.call(move |conn| rekindle_db::repo::outbox::prefix_rows(conn, &owner, &scope))
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .filter_map(|row| {
+                        row.client_id
+                            .starts_with("ring:control:")
+                            .then_some(row.client_id)
+                    })
+                    .collect::<Vec<_>>()
+            }
+        };
+        let pending = controls().await;
+        assert_eq!(pending.len(), 2);
+        assert!(pending.iter().all(|row| row.ends_with(":1")));
+        if invalidate {
+            nodes[1]
+                .ok(IpcRequest::GroupDm(GroupDmRequest::Leave {
+                    group_id: group.clone(),
+                }))
+                .await;
+            assert!(
+                eventually(&sim, Duration::from_secs(12), || async {
+                    crate::group_dm::view(&nodes[0], &group)
+                        .await
+                        .is_some_and(|view| {
+                            !view
+                                .members
+                                .iter()
+                                .any(|member| member.key == key(&nodes[1]))
+                        })
+                })
+                .await
+            );
+            assert_eq!(controls().await.len(), 0);
+        } else {
+            nodes[0]
+                .ok(IpcRequest::GroupCall(GroupCallRequest::End {
+                    call_id: id.clone(),
+                }))
+                .await;
+            let terminal = controls().await;
+            assert_eq!(terminal.len(), 2);
+            assert!(terminal.iter().all(|row| row.ends_with(":2")));
+        }
+        let before = sim.trace().entries().len();
+        for peer in [1, 2] {
+            sim.hold_next_app_message(0, peer, |bytes| {
+                has_kind(bytes, DmTypeId::GroupCallParticipantJoined)
+            });
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        sim.quiesce().await;
+        assert!(!sim.trace().entries()[before..].iter().any(|(node, line)| {
+            *node == 0
+                && (line == "selected AppMessage held to 1"
+                    || line == "selected AppMessage held to 2")
+        }));
+    }
 }

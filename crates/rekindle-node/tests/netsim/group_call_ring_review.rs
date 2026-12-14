@@ -63,9 +63,9 @@ pub(super) async fn copy_held_roster(nodes: &[SimNode], from: &str, group: [u8; 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn stalled_ack_egress_does_not_hold_ingress_or_deadlines() {
     let (sim, nodes, first_group) = held_group(15612).await;
-    let initiator = nodes[0].events().await;
-    let bea = nodes[1].events().await;
-    let cat = nodes[2].events().await;
+    let initiator = nodes[0].frontend_events();
+    let bea = nodes[1].frontend_events();
+    let cat = nodes[2].frontend_events();
     let second_group = copy_held_roster(&nodes, &first_group, [8; 16]).await;
     let own_group = copy_held_roster(&nodes, &first_group, [9; 16]).await;
 
@@ -130,8 +130,8 @@ async fn stalled_ack_egress_does_not_hold_ingress_or_deadlines() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn no_ring_subscriber_leaves_the_callers_leg_unconfirmed() {
     let (sim, nodes, group) = held_group(15613).await;
-    let caller = nodes[0].events().await;
-    let _cat = nodes[2].events().await;
+    let caller = nodes[0].frontend_events();
+    let _cat = nodes[2].frontend_events();
     let id = ring(&nodes, &group).await;
     assert!(
         eventually(&sim, Duration::from_secs(35), || async {
@@ -149,7 +149,7 @@ async fn no_ring_subscriber_leaves_the_callers_leg_unconfirmed() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_reoffer_presents_and_acknowledges_after_a_subscriber_attaches() {
     let (sim, nodes, group) = held_group(15617).await;
-    let caller = nodes[0].events().await;
+    let caller = nodes[0].frontend_events();
     let id = ring(&nodes, &group).await;
     assert!(
         eventually(&sim, Duration::from_secs(8), || async {
@@ -171,7 +171,7 @@ async fn a_reoffer_presents_and_acknowledges_after_a_subscriber_attaches() {
         GroupRingLegState::Pending
     );
 
-    let callee = nodes[1].events().await;
+    let callee = nodes[1].frontend_events();
     assert!(
         eventually(&sim, Duration::from_secs(20), || async {
             status(&nodes[0], &id).await.legs[0].state == GroupRingLegState::Confirmed
@@ -197,7 +197,7 @@ async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
     let id = ring(&nodes, &group).await;
     let expires = status(&nodes[0], &id).await.expires_at_ms;
     nodes[0].ok(IpcRequest::Lock).await;
-    let caller = nodes[0].events().await;
+    let caller = nodes[0].frontend_events();
     nodes[0]
         .ok(IpcRequest::Unlock {
             identity: key(&nodes[0]),
@@ -241,9 +241,9 @@ async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn deliberate_join_confirms_and_announces_both_ways_and_leave_is_relayed() {
     let (sim, nodes, group) = held_group(15615).await;
-    let caller = nodes[0].events().await;
-    let bea = nodes[1].events().await;
-    let cat = nodes[2].events().await;
+    let caller = nodes[0].frontend_events();
+    let bea = nodes[1].frontend_events();
+    let cat = nodes[2].frontend_events();
     nodes[1]
         .ok(IpcRequest::PresenceSet {
             status: SessionStatus::Invisible,
@@ -338,9 +338,9 @@ async fn deliberate_join_confirms_and_announces_both_ways_and_leave_is_relayed()
 async fn decline_updates_the_leg_strip_and_a_forged_end_does_not_close_a_ring() {
     let (sim, nodes, group) = held_group(15616).await;
     befriend(&sim, &nodes[2], &nodes[1]).await;
-    let caller = nodes[0].events().await;
-    let bea = nodes[1].events().await;
-    let _cat = nodes[2].events().await;
+    let caller = nodes[0].frontend_events();
+    let bea = nodes[1].frontend_events();
+    let _cat = nodes[2].frontend_events();
     let id = ring(&nodes, &group).await;
     assert!(
         eventually(&sim, Duration::from_secs(10), || async {
@@ -395,7 +395,7 @@ async fn committed_revocations_stop_a_sealed_ack_before_dispatch() {
         .enumerate()
     {
         let (sim, nodes, group) = held_group(15630 + seed as u64).await;
-        let callee = nodes[1].events().await;
+        let callee = nodes[1].frontend_events();
         let (mut sealed, release) = nodes[1].host.hold_sealed_ring_ack();
         let id = ring(&nodes, &group).await;
         assert!(
@@ -483,4 +483,62 @@ async fn committed_revocations_stop_a_sealed_ack_before_dispatch() {
             "{change}: the revoked ack reached dispatch"
         );
     }
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn visibility_flush_cannot_dispatch_before_the_presentation_commit() {
+    use rekindle_db::test_support::group_ring::{
+        is_presented, reject_presentation, restore_presentation,
+    };
+
+    let (sim, nodes, group) = held_group(15646).await;
+    let callee = nodes[1].frontend_events();
+    let db = nodes[1].db.current().unwrap();
+    db.call(|conn| reject_presentation(conn)).await.unwrap();
+    nodes[1]
+        .ok(IpcRequest::PresenceSet {
+            status: SessionStatus::Invisible,
+        })
+        .await;
+    let id = ring(&nodes, &group).await;
+    assert!(
+        eventually(&sim, Duration::from_secs(8), || async {
+            presentations(&callee, &id) == 1 && nodes[1].host.owns_group_ring(&id).await
+        })
+        .await
+    );
+
+    let (mut sealed, release) = nodes[1].host.hold_sealed_ring_ack();
+    nodes[1]
+        .ok(IpcRequest::PresenceSet {
+            status: SessionStatus::Online,
+        })
+        .await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    sim.quiesce().await;
+    assert!(matches!(
+        sealed.try_recv(),
+        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+    ));
+
+    db.call(|conn| restore_presentation(conn)).await.unwrap();
+    assert!(
+        eventually(&sim, Duration::from_secs(15), || std::future::ready(
+            sealed.try_recv().is_ok()
+        ))
+        .await
+    );
+    let (owner, call) = (key(&nodes[1]), id.clone());
+    assert!(db
+        .call(move |conn| is_presented(conn, &owner, &call))
+        .await
+        .unwrap());
+    release.send(()).unwrap();
+    assert!(
+        eventually(&sim, Duration::from_secs(8), || async {
+            status(&nodes[0], &id).await.legs[0].state == GroupRingLegState::Confirmed
+        })
+        .await
+    );
+    assert_eq!(presentations(&callee, &id), 1);
 }

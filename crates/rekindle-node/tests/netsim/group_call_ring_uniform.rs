@@ -14,7 +14,7 @@ async fn uniform_offer_reply_bytes() {
     use rekindle_transport::operations::dm::{unwire, wire};
     use rekindle_types::presence::SessionStatus;
     let (sim, nodes, group) = held_group(15607).await;
-    let receiver = nodes[1].events().await;
+    let receiver = nodes[1].frontend_events();
     let caller_key = key(&nodes[0]);
     let callee_key = key(&nodes[1]);
     let group_id = hex::decode(&group).unwrap().try_into().unwrap();
@@ -147,7 +147,7 @@ async fn uniform_offer_reply_bytes() {
     assert_eq!(presentations(&receiver, &id), 0);
 
     let blocked_peer = key(&nodes[2]);
-    let blocked_events = nodes[2].events().await;
+    let blocked_events = nodes[2].frontend_events();
     let blocked_target = node
         .import_route(&nodes[2].routes.own_blob(RouteClass::General).unwrap())
         .unwrap();

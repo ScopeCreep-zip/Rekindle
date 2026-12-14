@@ -1,6 +1,8 @@
 //! `Db`: the handle every query goes through.
 
-use std::sync::Arc;
+use std::sync::{atomic::AtomicBool, Arc};
+
+use crate::session_permits::SessionPermits;
 
 use rekindle_asql::Connection;
 
@@ -11,6 +13,7 @@ use rekindle_asql::Connection;
 pub struct Db {
     conn: Connection,
     live: Arc<()>,
+    pub(crate) session_permits: Arc<SessionPermits>,
 }
 
 impl std::fmt::Debug for Db {
@@ -26,6 +29,7 @@ impl From<Connection> for Db {
         Self {
             conn,
             live: Arc::new(()),
+            session_permits: Arc::default(),
         }
     }
 }
@@ -97,6 +101,44 @@ impl Db {
                 "fire-and-forget DB operation dropped: database closed"
             );
         }
+    }
+
+    /// Associate a pending dispatch with the peer's current session.
+    pub fn bind_session_dispatch(&self, peer: &str, permit: &Arc<AtomicBool>) {
+        self.session_permits.register(peer, permit);
+    }
+
+    /// Check dispatch permission at the serialization point for binding changes.
+    #[must_use]
+    pub fn session_dispatch_allowed(&self, permit: &AtomicBool) -> bool {
+        self.session_permits.allowed(permit)
+    }
+
+    /// Consume a dispatch permit only if its binding is still current.
+    #[must_use]
+    pub fn complete_session_dispatch(&self, permit: &AtomicBool) -> bool {
+        self.session_permits.complete(permit)
+    }
+
+    /// Move a friend's identity and revoke dispatches for their old binding.
+    ///
+    /// # Errors
+    /// The identity move could not be committed.
+    pub async fn rotate_friend_identity(
+        &self,
+        owner: [u8; 32],
+        old: [u8; 32],
+        new: [u8; 32],
+        now: i64,
+    ) -> rekindle_asql::Result<bool> {
+        let permits = Arc::clone(&self.session_permits);
+        self.call(move |conn| {
+            permits.change(&crate::repo::identity_text(&old), |_| {
+                let moved = crate::repo::peer_rekey::rotate_peer(conn, &owner, &old, &new, now)?;
+                Ok((moved, moved))
+            })
+        })
+        .await
     }
 
     /// Close the connection: queued calls finish, later calls on any other

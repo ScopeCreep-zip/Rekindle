@@ -196,7 +196,7 @@ pub async fn initiate_and_record_outbound(
 ) -> Result<PreKeyInit, RatchetError> {
     let (local, peer) = (local.clone(), peer.clone());
     let (plaintext, ad_extra) = (first_plaintext.to_vec(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let record = load(conn, &local.owner(), &peer)?;
         initiate_in(conn, &local, &peer, &record, &bundle, &plaintext, &ad_extra)
     })
@@ -360,7 +360,7 @@ pub async fn decrypt_and_record_inbound(
     admit: Option<Admit>,
 ) -> Result<Inbound, RatchetError> {
     let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let owner = local.owner();
         let record = load(conn, &owner, &peer)?;
         let (next, plaintext) =
@@ -390,7 +390,7 @@ pub async fn decrypt_ephemeral(
     ad_extra: &[u8],
 ) -> Result<Ephemeral, RatchetError> {
     let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let owner = local.owner();
         let record = load(conn, &owner, &peer)?;
         let (next, plaintext) =
@@ -421,7 +421,7 @@ pub async fn discard_pending_init(
     now_ms: i64,
 ) -> Result<bool, RatchetError> {
     let (owner, peer) = (*owner, peer.clone());
-    in_transaction(db, move |conn| {
+    tx::binding_transaction(db, owner, peer.clone(), move |conn| {
         let record = load(conn, &owner, &peer)?;
         let Some(base_key) = record.pending_init().copied() else {
             return Ok(false);

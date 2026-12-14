@@ -1,9 +1,6 @@
 //! One routed attempt of an authenticated group ring transaction.
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
 use rekindle_codec::capnp_codec::direct::DirectBody;
 use rekindle_records::port::PeerTarget;
@@ -85,9 +82,9 @@ impl RingRoute {
     }
 
     /// Dispatch a sealed acknowledgement only while its binding permits it.
-    pub async fn acknowledge(self, datagram: Vec<u8>, permit: &AtomicBool) -> bool {
+    pub async fn acknowledge(self, datagram: Vec<u8>, is_permitted: impl FnOnce() -> bool) -> bool {
         let sender = self.node.sender();
-        permit.load(Ordering::SeqCst)
+        is_permitted()
             && self.statement_result(&sender.send_direct_recorded(&self.target, datagram).await)
     }
 

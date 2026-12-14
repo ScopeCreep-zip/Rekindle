@@ -248,3 +248,54 @@ async fn the_bound_keeps_a_session_anything_shared_still_needs() {
         "the mark goes with them"
     );
 }
+
+#[tokio::test]
+async fn explicit_session_retirement_revokes_only_the_matching_dispatch_binding() {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    for operation in ["archive", "drop_init", "forget", "forget_opened_by"] {
+        let (alice, bob) = (Party::new(1), Party::new(2));
+        let init = accepted(&alice, &bob).await;
+        let (local, remote) = if operation == "drop_init" {
+            (&alice, &bob)
+        } else {
+            (&bob, &alice)
+        };
+        let peer = remote.address();
+        let permit = Arc::new(AtomicBool::new(true));
+        let unrelated = Arc::new(AtomicBool::new(true));
+        local
+            .db
+            .bind_session_dispatch(&hex::encode(peer.identity), &permit);
+        local.db.bind_session_dispatch(&"a7".repeat(32), &unrelated);
+        assert!(local.db.session_dispatch_allowed(&permit));
+        match operation {
+            "archive" => assert!(archive_previous_admission(&local.db, &local.local, &peer)
+                .await
+                .unwrap()),
+            "drop_init" => assert!(super::super::discard_pending_init(
+                &local.db,
+                &local.local.owner(),
+                &peer,
+                rekindle_crypto::signal::prekey_record::base_key_hash(&init.base_key),
+                local.local.now_ms,
+            )
+            .await
+            .unwrap()),
+            "forget" => forget(&local.db, &local.local.owner(), &peer.identity)
+                .await
+                .unwrap(),
+            "forget_opened_by" => {
+                assert!(
+                    forget_opened_by(&local.db, &local.local, &peer, init.base_key)
+                        .await
+                        .unwrap()
+                );
+            }
+            _ => unreachable!(),
+        }
+        assert!(!local.db.session_dispatch_allowed(&permit), "{operation}");
+        assert!(local.db.session_dispatch_allowed(&unrelated), "{operation}");
+    }
+}

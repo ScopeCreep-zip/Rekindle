@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use rekindle_types::subscription_events::{Cursor, StreamFrame};
+use rekindle_types::subscription_events::StreamFrame;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -20,21 +20,13 @@ use crate::framing::encode_frame;
 use crate::message::{Message, SecurityLevel, Timestamp, WIRE_VERSION};
 use crate::protocol::BusPayload;
 
-/// Start `conn_id`'s stream from `from`, replacing any stream it had.
-/// Nothing starts before the host has handed the server its journal (the
-/// `Subscribe` was refused then).
+/// Start forwarding the stream after queuing the subscription reply.
 pub(super) fn start(
     state: &Arc<ServerState>,
     conn_id: u64,
     tx: mpsc::Sender<Vec<u8>>,
-    from: Option<Cursor>,
+    stream: rekindle_events::journal::PresentingStream,
 ) {
-    let Some(journal) = state.journal.get() else {
-        return;
-    };
-    // A connection with no cursor is handed the session's standing events
-    // first (a security alert an unlock raised before it connected).
-    let stream = journal.connect(from);
     let task = state
         .tasks
         .spawn(run(Arc::clone(state), conn_id, tx, stream));
@@ -54,7 +46,7 @@ async fn run(
     state: Arc<ServerState>,
     conn_id: u64,
     tx: mpsc::Sender<Vec<u8>>,
-    mut stream: rekindle_events::EventStream,
+    mut stream: rekindle_events::journal::PresentingStream,
 ) {
     loop {
         // Biased, stopping first: a stopping server sends no more frames,
@@ -64,7 +56,7 @@ async fn run(
             () = state.stopping.cancelled() => return,
             frame = stream.next() => frame,
         };
-        let Some(frame) = frame else {
+        let Some((frame, receipt)) = frame else {
             return;
         };
         if let StreamFrame::Event(sequenced) = &frame {
@@ -79,7 +71,16 @@ async fn run(
         let Some(bytes) = encode(&state, &frame) else {
             continue;
         };
-        if tx.send(bytes).await.is_err() {
+        if let Some(receipt) = receipt {
+            receipt.deliver(|| {
+                let router = state.event_router.read();
+                usize::from(
+                    matches!(&frame, StreamFrame::Event(event)
+                    if router.matches(conn_id, &event.event))
+                        && tx.try_send(bytes).is_ok(),
+                )
+            });
+        } else if tx.send(bytes).await.is_err() {
             return;
         }
     }

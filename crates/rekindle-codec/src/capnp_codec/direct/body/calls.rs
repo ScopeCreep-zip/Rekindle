@@ -221,6 +221,7 @@ pub struct GroupCallMember {
     pub call_id: String,
     pub pubkey: String,
     pub transition_seq: u64,
+    pub joined_at_ms: i64,
 }
 
 impl GroupCallMember {
@@ -228,6 +229,7 @@ impl GroupCallMember {
         b.set_call_id(&self.call_id);
         b.set_pubkey(&self.pubkey);
         b.set_transition_seq(self.transition_seq);
+        b.set_joined_at_ms(self.joined_at_ms);
     }
 
     pub(super) fn read(r: group_call_member::Reader<'_>) -> Result<Self, CodecError> {
@@ -235,6 +237,7 @@ impl GroupCallMember {
             call_id: text(r.get_call_id())?,
             pubkey: text(r.get_pubkey())?,
             transition_seq: r.get_transition_seq(),
+            joined_at_ms: r.get_joined_at_ms(),
         })
     }
 }
