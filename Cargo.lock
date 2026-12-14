@@ -7366,6 +7366,7 @@ dependencies = [
  "parking_lot",
  "rand 0.8.8",
  "rekindle-audit",
+ "rekindle-calls",
  "rekindle-channel",
  "rekindle-codec",
  "rekindle-crypto",

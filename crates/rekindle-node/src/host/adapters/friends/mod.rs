@@ -158,6 +158,13 @@ impl HostFriends {
 
 #[async_trait::async_trait]
 impl FriendHost for HostFriends {
+    async fn on_group_ring(
+        &self,
+        opened: &rekindle_transport::operations::direct::Opened,
+    ) -> rekindle_transport::operations::direct::rings::Disposition {
+        super::calls::receive(self, opened).await
+    }
+
     fn owned(&self) -> Arc<dyn FriendHost> {
         Arc::new(self.clone())
     }

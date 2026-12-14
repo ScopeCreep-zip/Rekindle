@@ -46,7 +46,12 @@ const GroupCallIncomingBanner: Component = () => {
   return (
     <Show when={head()}>
       {(entry) => (
-        <div class="group-call-incoming-banner" role="alertdialog" aria-live="polite">
+        <div
+          class="group-call-incoming-banner"
+          data-call-id={entry().callId}
+          role="alertdialog"
+          aria-live="polite"
+        >
           <div class="group-call-banner-text">
             <div class="group-call-banner-title">
               {entry().displayName} is starting a group {entry().kind} call

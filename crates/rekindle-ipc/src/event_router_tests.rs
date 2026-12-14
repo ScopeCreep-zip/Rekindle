@@ -54,6 +54,25 @@ fn category_filter_matches_its_category_only() {
 }
 
 #[test]
+fn group_ring_outcomes_follow_the_watched_call() {
+    use rekindle_types::subscription_events::CallEvent;
+    let mut router = EventRouter::new();
+    router
+        .subscribe(1, &[SubscriptionFilter::call("call-a".into())], make_tx())
+        .unwrap();
+    let event = |id: &str| {
+        SubscriptionEvent::Call(CallEvent::GroupRingConfirmed {
+            call_id: id.into(),
+            group_id: "group".into(),
+            leg_ordinal: 1,
+        })
+    };
+    assert!(router.matches(1, &event("call-a")));
+    assert!(!router.matches(1, &event("call-b")));
+    assert!(!router.matches(1, &friend()));
+}
+
+#[test]
 fn community_scope_restricts_matching() {
     let mut router = EventRouter::new();
     router

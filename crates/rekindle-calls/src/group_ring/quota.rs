@@ -1,7 +1,7 @@
 //! Fresh-start limits on each Host observing a group ring.
 
 /// Rolling window for both group and directional start limits.
-pub const WINDOW_MS: i64 = 60_000;
+pub const GROUP_RING_QUOTA_WINDOW_MS: i64 = 60_000;
 /// Starts allowed during one window, per group and per directional pair.
 pub const MAX_STARTS: u32 = 2;
 

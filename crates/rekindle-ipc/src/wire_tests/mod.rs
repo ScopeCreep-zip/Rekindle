@@ -191,6 +191,17 @@ fn every_response_crosses_the_bus() {
         },
         IpcResponse::IntentRequired(review),
         IpcResponse::error_with_remediation(403, "unlock required", "unlock"),
+        IpcResponse::ok(&rekindle_types::dto::group_ring::GroupRingStatus {
+            call_id: "03".repeat(16),
+            group_id: "01".repeat(16),
+            kind: "audio".into(),
+            expires_at_ms: 32_000,
+            legs: vec![rekindle_types::dto::group_ring::GroupRingLeg {
+                ordinal: 0,
+                display_name: "Ada".into(),
+                state: rekindle_types::dto::group_ring::GroupRingLegState::Confirmed,
+            }],
+        }),
     ] {
         let expected = serde_json::to_value(&response).unwrap();
         let bytes = serde_json::to_vec(&response).unwrap();

@@ -229,6 +229,7 @@ async fn watch_channel(
     let filter = SubscriptionFilter {
         categories: Some(vec![EventCategory::ChannelMessage]),
         community_scope: Some(anchor),
+        call_scope: None,
     };
     let body = |text: &Option<String>| {
         text.as_deref().map_or_else(

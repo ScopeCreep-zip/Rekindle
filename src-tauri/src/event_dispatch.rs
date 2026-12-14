@@ -32,6 +32,9 @@ use rekindle_types::subscription_events::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc;
+pub(crate) mod group_ring;
+#[cfg(test)]
+mod group_ring_tests;
 
 use crate::channels::CommunityEvent;
 use crate::event_router::{Audience, OutboundEnvelope};
@@ -216,6 +219,14 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         // and every chat window show our mute control (lead decision 58).
         SubscriptionEvent::Call(CallEvent::SelfMuteChanged { .. }) => {
             buddy_list().with_kinds(&[WindowKind::Call, WindowKind::Chat])
+        }
+        SubscriptionEvent::Call(
+            CallEvent::GroupRingConfirmed { call_id, group_id, .. }
+            | CallEvent::GroupRingNotReached { call_id, group_id, .. },
+        ) => {
+            Audience::default()
+                .with_labels(labels::call_label_for(call_id))
+                .with_labels(labels::conversation_label(group_id))
         }
         // The call's own window, the buddy list, and the chat windows
         // (each shows the call with its peer).
@@ -442,9 +453,10 @@ fn deliver_host_event(
         })) => Some((skin, app.webview_windows())),
         _ => None,
     };
+    let audience = group_ring::live(app, &event).unwrap_or_else(|| event.audience());
     state
         .event_router
-        .deliver_with(&event.audience(), prepare, |label| {
+        .deliver_with(&audience, prepare, |label| {
             if let Some((skin, windows)) = &skin_delivery {
                 if let Some(window) = windows.get(label) {
                     crate::windows::skin_load::delivered(window, skin);

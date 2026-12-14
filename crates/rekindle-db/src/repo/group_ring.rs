@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension as _};
 pub mod quota;
 
 /// The storage key and canonical binding of an authenticated ring.
-pub struct Replay<'a> {
+pub struct RingReplayClaim<'a> {
     pub owner: &'a str,
     pub group_id: &'a [u8; 16],
     pub call_id: &'a str,
@@ -31,7 +31,7 @@ pub enum Recorded {
 /// The marker could not be read or written.
 pub fn record(
     tx: &rusqlite::Transaction<'_>,
-    replay: &Replay<'_>,
+    replay: &RingReplayClaim<'_>,
     now: i64,
     cancel: bool,
 ) -> rusqlite::Result<Recorded> {
@@ -106,5 +106,21 @@ pub fn prune(conn: &Connection, owner: &str, now: i64) -> rusqlite::Result<usize
     conn.execute(
         "DELETE FROM group_ring_replay WHERE owner_key = ?1 AND expires_at <= ?2",
         params![owner, now],
+    )
+}
+
+/// The next stored ring or quota deadline.
+///
+/// # Errors
+/// The deadline could not be read.
+pub fn next_prune(conn: &Connection, owner: &str, window: i64) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "SELECT MIN(at) FROM (
+            SELECT MIN(expires_at) at FROM group_ring_replay WHERE owner_key = ?1
+            UNION ALL
+            SELECT MIN(started_at) + ?2 FROM group_ring_starts WHERE owner_key = ?1
+        )",
+        params![owner, window],
+        |row| row.get(0),
     )
 }

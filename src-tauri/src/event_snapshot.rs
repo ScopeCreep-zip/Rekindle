@@ -16,11 +16,25 @@ use crate::event_router::OutboundEnvelope;
 /// audience leaves framed skin delivery to the presentation controller.
 #[must_use]
 pub fn replay_for(host: &Host, label: &str, from: Cursor) -> Vec<OutboundEnvelope> {
+    replay_window(host, label, from, None)
+}
+
+fn replay_window(
+    host: &Host,
+    label: &str,
+    from: Cursor,
+    call: Option<&str>,
+) -> Vec<OutboundEnvelope> {
     host.replay(from)
         .into_iter()
         .filter_map(|frame| match frame {
             StreamFrame::Event(sequenced) => {
                 let event = WebviewEvent::Subscription(sequenced.event);
+                if let Some((call_id, _)) = crate::event_dispatch::group_ring::scope(&event) {
+                    if label.starts_with("call-") && call != Some(call_id) {
+                        return None;
+                    }
+                }
                 event
                     .audience()
                     .includes(label)
@@ -65,6 +79,20 @@ pub fn standing_for(host: &Host, label: &str) -> Vec<OutboundEnvelope> {
 #[must_use]
 pub fn resume_for(host: &Host, label: &str, from: Cursor) -> Vec<OutboundEnvelope> {
     let mut envelopes = replay_for(host, label, from);
+    envelopes.extend(standing_for(host, label));
+    envelopes
+}
+
+pub fn resume_window(
+    host: &Host,
+    label: &str,
+    from: Cursor,
+    call_id: Option<&str>,
+) -> Vec<OutboundEnvelope> {
+    if call_id.is_none() {
+        return resume_for(host, label, from);
+    }
+    let mut envelopes = replay_window(host, label, from, call_id);
     envelopes.extend(standing_for(host, label));
     envelopes
 }

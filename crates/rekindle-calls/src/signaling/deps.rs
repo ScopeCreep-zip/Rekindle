@@ -242,7 +242,11 @@ pub fn friend_shown_name(
     call_shown_name(public_key, friend_name)
 }
 
-fn call_shown_name(
+/// Pick the first usable name from local display sources for a participant.
+///
+/// # Errors
+/// The participant's public key is malformed.
+pub fn call_shown_name(
     public_key: &str,
     names: impl IntoIterator<Item = String>,
 ) -> Result<String, CallError> {

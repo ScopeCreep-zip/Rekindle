@@ -145,6 +145,7 @@ const REKINDLE_ISOLATION_COMMANDS = Object.freeze([
   "group_dm_rename",
   "group_dm_send",
   "group_dm_typing",
+  "group_ring_status",
   "hide_game",
   "import_skin",
   "import_skin_region",

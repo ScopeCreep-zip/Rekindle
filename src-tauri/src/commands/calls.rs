@@ -18,8 +18,8 @@
 //! * [`send_call_reaction`]    — Wave 12 W12.11 emoji reaction.
 //! * [`mute_caller_temp`]      — Wave 12 W12.12 silence-this-caller.
 //!
-//! Group commands flip the same way; per-recipient X25519 wrap stays
-//! intact (W12.9). See [`start_group_call`].
+//! Held-group commands use the Host's verified ring. Buddy-list group
+//! calls use the ad hoc call adapter.
 
 use tauri::State;
 
@@ -181,11 +181,7 @@ pub async fn mute_caller_temp(
 
 // ── Group calls (W12.9 + W13.13) ────────────────────────────────────────
 
-/// W13.13 — start a group call. Generates call_key, inserts
-/// GroupCallState=Outgoing, fires per-recipient `GroupCallOffer`
-/// envelopes via app_message (each carrying that invitee's wrapped
-/// call_key). Returns the call_id immediately; replies arrive
-/// asynchronously as ChatEvent::GroupCall* events.
+/// Start a held-group ring or a buddy-list group call.
 #[tauri::command]
 pub async fn start_group_call(
     participant_pubkeys: Vec<String>,
@@ -198,20 +194,27 @@ pub async fn start_group_call(
     if participant_pubkeys.is_empty() {
         return Err("group call requires at least one invitee".into());
     }
+    if let Some(group_id) = group_id {
+        let group = hex::decode(&group_id)
+            .ok()
+            .and_then(|bytes| <[u8; 16]>::try_from(bytes).ok())
+            .filter(|group| hex::encode(group) == group_id)
+            .ok_or("invalid group")?;
+        let host = state.host.current().ok_or("identity not loaded")?;
+        return host
+            .start_group_ring(group, participant_pubkeys, video)
+            .await
+            .map_err(|error| error.to_string());
+    }
     let kind = if video {
         CallKind::Video
     } else {
         CallKind::Audio
     };
     let adapter = build_adapter(app, &state, &pool);
-    rekindle_calls::signaling::start_group_call(
-        adapter.as_ref(),
-        participant_pubkeys,
-        kind,
-        group_id,
-    )
-    .await
-    .map_err(|e| e.to_string())
+    rekindle_calls::signaling::start_group_call(adapter.as_ref(), participant_pubkeys, kind)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// W13.13 — receiver accepts a group call. Fires GroupCallAccept
@@ -225,6 +228,13 @@ pub async fn accept_group_call(
 ) -> Result<(), String> {
     let pool = state.db.current()?;
     let adapter = build_adapter(app, &state, &pool);
+    if !state.group_calls.lock().contains_key(&call_id) {
+        let host = state.host.current().ok_or("identity not loaded")?;
+        return host
+            .join_group_ring(&call_id)
+            .await
+            .map_err(|error| error.to_string());
+    }
     rekindle_calls::signaling::accept_group_call(adapter.as_ref(), &call_id)
         .await
         .map_err(|e| e.to_string())
@@ -239,6 +249,13 @@ pub async fn decline_group_call(
 ) -> Result<(), String> {
     let pool = state.db.current()?;
     let adapter = build_adapter(app, &state, &pool);
+    if !state.group_calls.lock().contains_key(&call_id) {
+        let host = state.host.current().ok_or("identity not loaded")?;
+        return host
+            .end_group_ring(&call_id, true)
+            .await
+            .map_err(|error| error.to_string());
+    }
     rekindle_calls::signaling::decline_group_call(adapter.as_ref(), &call_id, reason)
         .await
         .map_err(|e| e.to_string())
@@ -253,6 +270,13 @@ pub async fn end_group_call(
 ) -> Result<(), String> {
     let pool = state.db.current()?;
     let adapter = build_adapter(app, &state, &pool);
+    if !state.group_calls.lock().contains_key(&call_id) {
+        let host = state.host.current().ok_or("identity not loaded")?;
+        return host
+            .end_group_ring(&call_id, false)
+            .await
+            .map_err(|error| error.to_string());
+    }
     rekindle_calls::signaling::end_group_call(adapter.as_ref(), &call_id, reason)
         .await
         .map_err(|e| e.to_string())
@@ -266,6 +290,40 @@ pub async fn get_active_call(
     state: State<'_, SharedState>,
 ) -> Result<Option<crate::services::call_runtime::ActiveCallDto>, String> {
     crate::services::call_runtime::get_active_call_inner(state.inner(), &call_id)
+}
+
+/// The caller's group ring for the window that displays it.
+#[tauri::command]
+pub async fn group_ring_status(
+    window: tauri::WebviewWindow,
+    state: State<'_, SharedState>,
+) -> Result<Option<rekindle_types::dto::group_ring::GroupRingStatus>, String> {
+    let url = window.url().map_err(|_| "group ring view unavailable")?;
+    let mut call = None;
+    let mut group = None;
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "id" if crate::window_labels::call_label_for(&value).as_deref()
+                == Some(window.label()) =>
+            {
+                call = Some(value.into_owned());
+            }
+            "group"
+                if crate::window_labels::conversation_label(&value).as_deref()
+                    == Some(window.label()) =>
+            {
+                group = Some(value.into_owned());
+            }
+            _ => {}
+        }
+    }
+    if call.is_none() && group.is_none() {
+        return Ok(None);
+    }
+    let host = state.host.current().ok_or("identity not loaded")?;
+    Ok(host
+        .group_ring_status(call.as_deref(), group.as_deref())
+        .await)
 }
 
 #[tauri::command]

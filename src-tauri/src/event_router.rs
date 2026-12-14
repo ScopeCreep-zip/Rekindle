@@ -142,8 +142,13 @@ impl WebviewRouter {
     ) {
         let mut subs = self.subs.write();
         for envelope in snapshot() {
+            let call = envelope.payload.get("call").is_some();
             if let Err(e) = channel.send(envelope) {
-                tracing::debug!(window = %label, error = %e, "event replay send failed");
+                if call {
+                    tracing::debug!(operation = "call event replay", outcome = "send failed");
+                } else {
+                    tracing::debug!(window = %label, error = %e, "event replay send failed");
+                }
             }
         }
         subs.insert(label, channel);
@@ -195,10 +200,15 @@ impl WebviewRouter {
     }
 
     fn send(label: &str, channel: &Channel<OutboundEnvelope>, envelope: OutboundEnvelope) -> bool {
+        let call = envelope.payload.get("call").is_some();
         match channel.send(envelope) {
             Ok(()) => true,
             Err(error) => {
-                tracing::debug!(window = %label, %error, "event send failed");
+                if call {
+                    tracing::debug!(operation = "call event", outcome = "send failed");
+                } else {
+                    tracing::debug!(window = %label, %error, "event send failed");
+                }
                 false
             }
         }

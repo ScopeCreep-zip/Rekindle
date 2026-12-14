@@ -214,14 +214,21 @@ impl FakeMessages {
             tokio::time::sleep(stall).await;
         }
         let (tx, rx) = oneshot::channel();
-        let call_id = {
+        let (call_id, replacement) = {
             let mut inner = self.net.inner.lock();
             inner.next_call += 1;
             let id = inner.next_call;
             if !inner.faults.unanswered.contains(&to) {
                 inner.calls.insert(id, (target.as_str().to_owned(), tx));
             }
-            id
+            let replacements = &mut inner.faults.replace_next_app_reply;
+            let replacement = replacements
+                .iter()
+                .position(|entry| {
+                    entry.from == self.node && entry.to == to && (entry.matches)(&message)
+                })
+                .map(|index| replacements.remove(index).reply);
+            (id, replacement)
         };
         self.net.select_pool_reply(self.node, profile);
         let leg = || self.net.latency.draw(self.node, latency::MESSAGE);
@@ -259,6 +266,13 @@ impl FakeMessages {
         if let Ok(Ok(reply)) = answered.await {
             self.net.answered(self.node);
             self.net.remote_route_answered(self.node, target.as_str());
+            if let Some(replacement) = replacement {
+                self.net.inner.lock().trace.push(
+                    self.node,
+                    format!("selected AppCall reply replaced from {to}"),
+                );
+                return Ok(replacement);
+            }
             Ok(reply)
         } else {
             self.net.inner.lock().calls.remove(&call_id);

@@ -4,6 +4,18 @@ use rusqlite::{params, Connection, OptionalExtension as _};
 
 use super::NewRow;
 
+/// Count signaling stream cursors held for an owner.
+///
+/// # Errors
+/// The cursor count could not be read.
+pub fn count_cursors(conn: &Connection, owner: &str) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM outbox_streams WHERE owner_key = ?1 AND stream LIKE 'signaling:%'",
+        [owner],
+        |row| row.get(0),
+    )
+}
+
 /// Delete one exact signaling row and reclaim its stream cursor if idle.
 ///
 /// # Errors

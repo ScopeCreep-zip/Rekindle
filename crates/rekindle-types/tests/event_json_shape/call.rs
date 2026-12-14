@@ -23,6 +23,8 @@ pub const NAMES: &[&str] = &[
     "participantJoined",
     "participantLeft",
     "selfMuteChanged",
+    "groupRingConfirmed",
+    "groupRingNotReached",
 ];
 
 pub fn variant_name(e: &CallEvent) -> &'static str {
@@ -41,6 +43,8 @@ pub fn variant_name(e: &CallEvent) -> &'static str {
         CallEvent::ParticipantJoined { .. } => "participantJoined",
         CallEvent::ParticipantLeft { .. } => "participantLeft",
         CallEvent::SelfMuteChanged { .. } => "selfMuteChanged",
+        CallEvent::GroupRingConfirmed { .. } => "groupRingConfirmed",
+        CallEvent::GroupRingNotReached { .. } => "groupRingNotReached",
     }
 }
 
@@ -200,6 +204,22 @@ fn in_call() -> Vec<Sample> {
             CallEvent::SelfMuteChanged {
                 muted: true,
                 timestamp_ms: 1_760_000_042_000,
+            },
+        ),
+        ev(
+            "groupRingConfirmed",
+            CallEvent::GroupRingConfirmed {
+                call_id: call_id(),
+                group_id: group_dm_id(),
+                leg_ordinal: 0,
+            },
+        ),
+        ev(
+            "groupRingNotReached",
+            CallEvent::GroupRingNotReached {
+                call_id: call_id(),
+                group_id: group_dm_id(),
+                leg_ordinal: 1,
             },
         ),
     ]

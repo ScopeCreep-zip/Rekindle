@@ -148,6 +148,9 @@ impl<T, E> OrRefused<T> for Result<T, E> {
 /// # Errors
 /// [`Dropped`]: a duplicate of a frame that opened, or refused.
 pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped> {
+    if DmFrame::declared_ring_kind(bytes).is_some() {
+        return Err(Dropped::Refused);
+    }
     let frame = match DmFrame::decode(bytes) {
         Ok(frame) => frame,
         Err(e) => {
@@ -317,7 +320,7 @@ fn settle(host: &dyn FriendHost, opened: &Opened) {
 }
 
 /// A ratchet message under our session with the sender.
-async fn open_ratchet(
+pub(super) async fn open_ratchet(
     host: &dyn FriendHost,
     sender: [u8; 32],
     sender_hex: String,
@@ -340,6 +343,7 @@ async fn open_ratchet(
     )
     .await;
     match &inbound {
+        _ if type_id.is_ring_transaction() => {}
         // They answered under the session: our first contact landed.
         Ok(_) => {
             crate::operations::prekeys::acknowledged(host, &sender_hex);
@@ -516,7 +520,11 @@ pub(super) fn decode_body(
     match DirectBody::decode(type_id, payload) {
         Ok(body) => Some(body),
         Err(e) => {
-            tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: body does not decode");
+            if type_id.is_ring_transaction() {
+                tracing::debug!(operation = ?type_id, outcome = "invalid body", "group ring");
+            } else {
+                tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: body does not decode");
+            }
             None
         }
     }
@@ -533,6 +541,7 @@ pub(crate) fn replayed(row: &rekindle_db::repo::unprocessed::Unprocessed) -> Opt
     };
     let content = match DmContent::decode(&row.plaintext) {
         Ok(content) => content,
+        Err(_) if type_id.is_ring_transaction() => return None,
         Err(e) => {
             tracing::warn!(from = %sender_hex, error = %e, "unprocessed row does not decode");
             return None;

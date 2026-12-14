@@ -11,6 +11,7 @@ pub mod held;
 mod recorded;
 pub mod replay;
 pub mod retry_requests;
+pub mod rings;
 mod sealed_open;
 
 pub use frame::{Dropped, Opened};
@@ -115,6 +116,12 @@ async fn receive_from(
         tracing::warn!(len = datagram.len(), "dropping untagged 1:1 message");
         return Routed::Handled;
     };
+    if let Some(kind) = DmFrame::declared_ring_kind(bytes) {
+        if !reply && member.is_none() && kind == DmTypeId::RingAck {
+            rings::submit(host, bytes, kind);
+        }
+        return Routed::Handled;
+    }
     let digest = dm::ack::digest(bytes);
     let opened = match frame::open(host, bytes).await {
         Ok(opened) => opened,
@@ -293,6 +300,9 @@ pub async fn receive_entry(host: &dyn FriendHost, writer: &str, datagram: &[u8])
         tracing::warn!(from = %writer, "dropping an untagged chain entry");
         return EntryFate::Held;
     };
+    if DmFrame::declared_ring_kind(bytes).is_some() {
+        return EntryFate::Held;
+    }
     let digest = dm::ack::digest(bytes);
     let opened = match frame::open(host, bytes).await {
         Ok(opened) => opened,
@@ -347,6 +357,9 @@ pub async fn receive_entry(host: &dyn FriendHost, writer: &str, datagram: &[u8])
 /// General route `route`, is evidence our receipt was lost on it (plan
 /// RV2, [`re_sent`]).
 pub async fn receive_call(host: &dyn FriendHost, datagram: &[u8], route: Option<&str>) -> Called {
+    if let Some(answer) = rings::answer(host, datagram) {
+        return answer;
+    }
     let Some(bytes) = dm::unwire(datagram) else {
         tracing::warn!(len = datagram.len(), "dropping untagged 1:1 call");
         return Called::Answered(NAK.to_vec());
@@ -430,6 +443,9 @@ pub async fn receive_call(host: &dyn FriendHost, datagram: &[u8], route: Option<
 /// retry is judged on that. Each host answers its 1:1 `app_call`s through
 /// this.
 pub async fn answer_call(host: &dyn FriendHost, datagram: &[u8], route: Option<&str>) -> Called {
+    if let Some(answer) = rings::answer(host, datagram) {
+        return answer;
+    }
     let (answer, answered) = tokio::sync::oneshot::channel();
     let (owned, datagram) = (host.owned(), datagram.to_vec());
     let route = route.map(str::to_owned);
@@ -518,6 +534,10 @@ pub async fn replay_unprocessed(host: &dyn FriendHost) {
             frame::delete_unprocessed(host, row.key);
             continue;
         };
+        if opened.type_id.is_ring_transaction() {
+            rings::apply(host, &opened).await;
+            continue;
+        }
         // Judged again: the sender may have been blocked or removed since,
         // or still be one we asked (held again, plan E2.5i R2-2).
         match held::judge_replay(host, &opened).await {

@@ -10,6 +10,15 @@ use tokio::time::Instant;
 use super::Liveness;
 
 impl Liveness {
+    /// Claim the shared per-peer re-read interval for a group ring.
+    pub(crate) fn claim_ring_refetch(&self, peer: &str) -> bool {
+        self.peers
+            .lock()
+            .entry(peer.to_owned())
+            .or_default()
+            .claim_refetch(Instant::now())
+    }
+
     /// A send to `peer` that expects an answer went out (S1).
     pub fn sent(&self, peer: &str) {
         self.peers

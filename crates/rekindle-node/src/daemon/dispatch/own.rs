@@ -111,13 +111,17 @@ async fn handle_status(
         return state_error(state, "query");
     }
     let was_invisible = ctx.own_presence.status() == SessionStatus::Invisible;
-    ctx.own_presence.set_status(status).await;
+    {
+        let _membership = ctx.friend_stores.group_membership_gate.lock().await;
+        ctx.own_presence.set_status(status).await;
+    }
     if was_invisible && status != SessionStatus::Invisible {
         // The receipts held while Invisible go now (plan E2.5).
         let host = crate::host::adapters::friends::HostFriends::of(ctx);
         ctx.unlock_scope_or_closed()
             .spawn_or_drop("held dm acks", async move {
                 rekindle_transport::operations::dm::ack::flush_held(&host).await;
+                crate::host::adapters::calls::flush(&host).await;
             });
     }
     IpcResponse::ok(&ctx.own_presence.view())

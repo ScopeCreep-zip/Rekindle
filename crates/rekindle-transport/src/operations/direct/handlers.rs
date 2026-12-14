@@ -254,6 +254,28 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
                 crate::operations::friend::creator_round::on_frame(host, sender, &opened.body)
                     .await;
         }
+        DirectBody::RingOffer(_) | DirectBody::RingAck(_) | DirectBody::RingCancel(_) => {
+            processed(host, &opened);
+            return Applied::Refused;
+        }
+        DirectBody::GroupCallOffer(offer) if offer.group_id.is_some() => {
+            processed(host, &opened);
+            return Applied::Refused;
+        }
+        DirectBody::GroupCallAccept(_)
+        | DirectBody::GroupCallDecline(_)
+        | DirectBody::GroupCallParticipantJoined(_)
+        | DirectBody::GroupCallParticipantLeft(_) => match host.on_group_ring(&opened).await {
+            super::rings::Disposition::Applied => {
+                processed(host, &opened);
+                return Applied::Done(true);
+            }
+            super::rings::Disposition::Retry => return Applied::Done(false),
+            super::rings::Disposition::Unowned => {
+                processed(host, &opened);
+                return Applied::Unported(Box::new(opened));
+            }
+        },
         DirectBody::RelayEnvelope(_)
         | DirectBody::RelayOffer(_)
         | DirectBody::RelayWithdraw(_)
@@ -267,11 +289,7 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
         | DirectBody::CallEnd(_)
         | DirectBody::CallMediaState(_)
         | DirectBody::CallReaction(_)
-        | DirectBody::GroupCallOffer(_)
-        | DirectBody::GroupCallAccept(_)
-        | DirectBody::GroupCallDecline(_)
-        | DirectBody::GroupCallParticipantJoined(_)
-        | DirectBody::GroupCallParticipantLeft(_) => {
+        | DirectBody::GroupCallOffer(_) => {
             processed(host, &opened);
             return Applied::Unported(Box::new(opened));
         }

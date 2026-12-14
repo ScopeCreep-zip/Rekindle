@@ -19,9 +19,6 @@ use rekindle_codec::capnp_codec::direct::{
 };
 use x25519_dalek::StaticSecret;
 
-use rekindle_types::group_dm::{GroupCallRoster, GroupDmRosterMember};
-
-use crate::error::CallError;
 use crate::group::unwrap_call_key;
 use crate::group_state::{GroupCallState, GroupCallStatus};
 use crate::signaling::deps::{group_call_shown_name, named_participants, CallSignalingDeps};
@@ -159,44 +156,6 @@ pub struct GroupInvite<'a> {
     pub group_id: Option<String>,
 }
 
-/// Refuse a group-scoped call unless every key in `members` is in the
-/// roster of our group DM `group_id`.
-///
-/// # Errors
-/// [`CallError::NotInGroup`] for an unknown group or a non-member.
-pub async fn check_group_scope<'a, D: CallSignalingDeps + ?Sized>(
-    deps: &D,
-    group_id: &str,
-    members: impl IntoIterator<Item = &'a str>,
-) -> Result<Vec<GroupDmRosterMember>, CallError> {
-    let GroupCallRoster::Held(roster) = deps.group_roster(group_id).await? else {
-        return Err(CallError::NotInGroup(format!("no group {group_id}")));
-    };
-    check_members(&roster, group_id, members)?;
-    Ok(roster)
-}
-
-/// Refuse unless every key in `members` is in `roster`, the roster of
-/// our group DM `group_id`.
-///
-/// # Errors
-/// [`CallError::NotInGroup`] naming the first non-member.
-pub fn check_members<'a>(
-    roster: &[GroupDmRosterMember],
-    group_id: &str,
-    members: impl IntoIterator<Item = &'a str>,
-) -> Result<(), CallError> {
-    match members
-        .into_iter()
-        .find(|m| !roster.iter().any(|member| &member.identity == m))
-    {
-        Some(outsider) => Err(CallError::NotInGroup(format!(
-            "{outsider} is not in group {group_id}"
-        ))),
-        None => Ok(()),
-    }
-}
-
 /// Receiver-side entry into a group call. Mirrors the 1:1
 /// `handle_incoming_invite` shape but with the per-recipient X25519
 /// unwrap.
@@ -215,24 +174,9 @@ pub async fn handle_incoming_group_invite<D: CallSignalingDeps + ?Sized>(
         expires_at_ms,
         group_id,
     } = invite;
-    // A scoped offer may ring only when every claimed key is a member.
-    let roster = if let Some(group) = group_id.as_deref() {
-        let claimed = std::iter::once(sender_hex)
-            .chain(std::iter::once(initiator_pubkey))
-            .chain(participants.iter().map(String::as_str));
-        match check_group_scope(deps, group, claimed).await {
-            Ok(roster) => roster,
-            Err(e) => {
-                tracing::warn!(call_id = %call_id, sender = %sender_hex,
-                    claimed_group = %group, error = %e,
-                    "GroupCallOffer group id refused; offer dropped");
-                trace::incoming("offer", call_id, sender_hex, "refused: not the group's");
-                return;
-            }
-        }
-    } else {
-        Vec::new()
-    };
+    if group_id.is_some() {
+        return;
+    }
     trace::incoming("offer", call_id, sender_hex, "received");
 
     // `offer_kind` is the wire-format u8 (0=audio, 1=video). The
@@ -280,8 +224,8 @@ pub async fn handle_incoming_group_invite<D: CallSignalingDeps + ?Sized>(
     };
 
     let (Ok(display_name), Ok(named)) = (
-        group_call_shown_name(deps, sender_hex, &our_ed_pubkey, &roster),
-        named_participants(deps, &participants, &our_ed_pubkey, &roster),
+        group_call_shown_name(deps, sender_hex, &our_ed_pubkey, &[]),
+        named_participants(deps, &participants, &our_ed_pubkey, &[]),
     ) else {
         tracing::warn!(call_id = %call_id, "GroupCallOffer participant names unavailable");
         return;

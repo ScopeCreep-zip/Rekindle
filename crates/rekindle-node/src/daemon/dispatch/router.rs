@@ -44,6 +44,7 @@ async fn route(
     acknowledged: Acknowledged,
 ) -> IpcResponse {
     match request {
+        IpcRequest::GroupCall(request) => super::group_calls::route(ctx, state, request).await,
         // ── Lifecycle (any state) ────────────────────────────────
         IpcRequest::Status => status::handle_status(ctx, state).await,
         IpcRequest::Unlock {

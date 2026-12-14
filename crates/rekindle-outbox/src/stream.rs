@@ -169,7 +169,6 @@ impl StreamKind {
                 cap,
                 floor: Duration::ZERO,
             },
-            policy @ OutboxRetry::Transaction { .. } => policy,
         }
     }
 
@@ -244,7 +243,7 @@ impl StreamKind {
             }
             // C7.22's 1/2/4/8/15 s: a call key is useless late.
             Self::MediaKey => (1, 15),
-            Self::Signaling => return OutboxRetry::Transaction { t1: SIGNALING_T1 },
+            Self::Signaling => return OutboxRetry::transaction(SIGNALING_T1),
         };
         OutboxRetry::Backoff {
             base: Duration::from_secs(base),
@@ -265,18 +264,22 @@ pub enum OutboxRetry {
         cap: Duration,
         floor: Duration,
     },
-    /// Group ring retries with an initial interval set at the start.
-    Transaction { t1: Duration },
 }
 
 impl OutboxRetry {
+    /// Group ring retries with an initial interval set at the start.
+    #[must_use]
+    pub fn transaction(t1: Duration) -> Self {
+        Self::Backoff {
+            base: t1,
+            cap: SIGNALING_T2,
+            floor: Duration::ZERO,
+        }
+    }
     /// The wait after the `attempts`-th attempt (1 for the first).
     #[must_use]
     pub fn delay(self, attempts: u32, rng: &dyn RandomSource) -> Duration {
-        let (base, cap, floor) = match self {
-            Self::Backoff { base, cap, floor } => (base, cap, floor),
-            Self::Transaction { t1 } => (t1, SIGNALING_T2, Duration::ZERO),
-        };
+        let Self::Backoff { base, cap, floor } = self;
         let step = base
             .saturating_mul(1u32 << attempts.saturating_sub(1).min(20))
             .min(cap);

@@ -20,6 +20,7 @@ mod join_inbox;
 mod media_key;
 pub(crate) mod mek_transfer;
 mod senders;
+pub(super) mod signaling;
 mod stored;
 #[cfg(test)]
 mod tests;
@@ -491,6 +492,9 @@ impl OutboxDeps for HostOutbox {
         let id = client_id.to_owned();
         let changes = self.changes.clone();
         db.call(move |c| {
+            if id.starts_with("ring:") && repo::signaling::discard(c, &owner, &id)? {
+                return Ok(None);
+            }
             let Some((write, moved)) = repo::stored_state(c, &owner, &id)?
                 .map(|row| apply(stored_of(row), state, Step::Settle))
             else {

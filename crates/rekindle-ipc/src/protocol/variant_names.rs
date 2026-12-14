@@ -82,6 +82,7 @@ fn every_leaf_name_has_a_command_table_row() {
         variants::<super::ServersRequest>(),
         variants::<super::LobbyRequest>(),
         variants::<super::GroupDmRequest>(),
+        variants::<super::GroupCallRequest>(),
     ]
     .concat();
     assert!(top.contains(&"Community"), "{top:?}");
@@ -93,7 +94,7 @@ fn every_leaf_name_has_a_command_table_row() {
         .filter(|name| {
             !matches!(
                 *name,
-                "Community" | "Transfer" | "Servers" | "Lobby" | "GroupDm"
+                "Community" | "Transfer" | "Servers" | "Lobby" | "GroupDm" | "GroupCall"
             )
         })
         .filter(|name| rekindle_types::intent::kind_of(name).is_none())

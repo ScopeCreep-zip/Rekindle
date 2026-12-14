@@ -83,6 +83,7 @@ impl std::fmt::Debug for IpcRequest {
                 .finish(),
             Self::IntentListHeld => f.write_str("IntentListHeld"),
             Self::GroupDm(request) => std::fmt::Debug::fmt(request, f),
+            Self::GroupCall(request) => std::fmt::Debug::fmt(request, f),
             Self::DisappearingSet {
                 conversation,
                 seconds,

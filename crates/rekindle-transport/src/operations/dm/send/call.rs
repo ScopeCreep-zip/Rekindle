@@ -94,7 +94,7 @@ pub(in crate::operations::dm) async fn call_datagram_with_profile(
 
 /// How one `app_call`'s reply answered: the classification alone, with no
 /// route refresh and no resend.
-fn answer_of(reply: Vec<u8>) -> CallAnswer {
+pub(in crate::operations::dm) fn answer_of(reply: Vec<u8>) -> CallAnswer {
     if reply.is_empty() {
         CallAnswer::Receipt
     } else if reply == crate::operations::direct::NAK {

@@ -39,6 +39,7 @@
     "allow-end-dm-call",
     "allow-accept-dm-call",
     "allow-start-group-call",
+    "allow-group-ring-status",
     "allow-accept-group-call",
     "allow-end-group-call",
     "allow-get-safety-number",

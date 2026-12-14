@@ -116,6 +116,31 @@ pub struct SealedContent {
 }
 
 impl DmFrame {
+    /// Identify a ring transaction before checking the body or carrier.
+    /// This classification is only for routing and does not authenticate
+    /// the declared kind or the sender.
+    #[must_use]
+    pub fn declared_ring_kind(bytes: &[u8]) -> Option<DmTypeId> {
+        if bytes.len() >= MAX_APP_MESSAGE_LEN {
+            return None;
+        }
+        decode_root::<dm_frame::Owned, _>(bytes, |root| {
+            let outer = DmTypeId::from_u16(root.get_type_id());
+            if outer.is_some_and(DmTypeId::is_ring_transaction) {
+                return Ok(outer);
+            }
+            let body = root.get_body().which().map_err(not_in_schema)?;
+            let dm_frame::body::PreKeyInit(init) = body else {
+                return Ok(None);
+            };
+            let init = init.map_err(|error| capnp_err(&error))?;
+            Ok(DmTypeId::from_u16(init.get_first_type_id())
+                .filter(|kind| kind.is_ring_transaction()))
+        })
+        .ok()
+        .flatten()
+    }
+
     /// Packed Cap'n Proto bytes.
         pub fn encode(&self) -> Result<Vec<u8>, CodecError> {
         encode_root::<dm_frame::Owned>(|mut root| {

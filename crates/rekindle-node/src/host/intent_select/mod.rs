@@ -48,6 +48,15 @@ pub(crate) async fn select(
         notifies: Notifies::Nobody,
     };
     match request {
+        IpcRequest::GroupCall(request) => {
+            use rekindle_ipc::protocol::GroupCallRequest;
+            s.subject = Subject::Named {
+                name: "Group call".into(),
+            };
+            if let GroupCallRequest::Start { invitees, .. } = request {
+                s.notifies = Notifies::Members(u32::try_from(invitees.len()).unwrap_or(u32::MAX));
+            }
+        }
         IpcRequest::Unlock { identity, .. } | IpcRequest::IdentityDelete { identity } => {
             s.subject = own_identity(ctx, identity)?;
         }

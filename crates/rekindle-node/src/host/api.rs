@@ -72,9 +72,7 @@ impl super::Host {
 
     /// Mute `peer`'s calls for `duration_ms` (`mute_caller_temp`).
     pub fn mute_caller_temp(&self, peer: String, duration_ms: u64) {
-        self.ctx
-            .call_mutes
-            .mute(peer, self.ctx.clock.now_ms(), duration_ms);
+        super::adapters::calls::mute_caller_temp(&self.ctx, peer, duration_ms);
     }
 
     /// Whether `peer`'s calls are muted now.

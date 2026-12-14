@@ -4,7 +4,7 @@
 //! their label, route and event audience name the key the Host now uses.
 
 use rekindle_types::key_format;
-use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent, SystemEvent};
+use rekindle_types::subscription_events::{CallEvent, FriendEvent, SubscriptionEvent, SystemEvent};
 use tauri::{AppHandle, Manager};
 
 use super::OpenMode;
@@ -69,6 +69,24 @@ fn peer_key_changed(app: &AppHandle, state: &SharedState, old: &str, new: &str) 
 pub fn follow_event(app: &AppHandle, state: &SharedState, event: &SubscriptionEvent) {
     match event {
         SubscriptionEvent::IntentPending { .. } => super::surface_buddy_list(app),
+        SubscriptionEvent::Call(CallEvent::Incoming {
+            group_id: Some(_), ..
+        }) => {
+            super::surface_buddy_list(app);
+        }
+        SubscriptionEvent::Call(CallEvent::GroupStarted {
+            call_id,
+            group_id: Some(_),
+            ..
+        }) => {
+            if super::open_call_window(app, call_id, OpenMode::Background).is_err() {
+                tracing::debug!(
+                    operation = "call window",
+                    outcome = "open failed",
+                    "group ring"
+                );
+            }
+        }
         SubscriptionEvent::Friend(FriendEvent::KeyChanged { peer_key, new_key }) => {
             peer_key_changed(app, state, peer_key, new_key);
         }

@@ -113,27 +113,45 @@ enum Reread {
 /// The re-read half of a suspect round: begin the round, read the peer's
 /// route record once and install a strictly newer route. Never probes.
 async fn reread(host: &dyn FriendHost, node: &TransportNode, to: &str) -> Reread {
+    reread_for(host, node, to, false).await
+}
+
+pub(super) async fn reread_for_ring(host: &dyn FriendHost, node: &TransportNode, to: &str) {
+    if node.liveness().claim_ring_refetch(to) {
+        reread_for(host, node, to, true).await;
+    }
+}
+
+async fn reread_for(host: &dyn FriendHost, node: &TransportNode, to: &str, ring: bool) -> Reread {
     let live = node.liveness();
     // The generation is read with the held route, before the profile read
     // awaits: a route the watch installs during the read moves it, so a
     // late answer of a probe cannot replace that route.
     let (held, generation) = route::cached_at(node, to);
-    if live.begin_round(to, held.clone()) {
+    if !ring && live.begin_round(to, held.clone()) {
         reachability(host, to, false);
     }
     let Some((_, blob, seq)) = route::read_profile_route(host, to).await else {
-        tracing::debug!(peer_tag = %tag(to), "suspect route: no route record to re-read");
+        if !ring {
+            tracing::debug!(peer_tag = %tag(to), "suspect route: no route record to re-read");
+        }
         return Reread::Nothing;
     };
     let fetched = live.observe(to, seq);
     let same = held.as_deref() == Some(blob.as_slice());
     if fetched == Fetched::Stale {
-        tracing::debug!(peer_tag = %tag(to), seq, "suspect route: stale record ignored");
+        if !ring {
+            tracing::debug!(peer_tag = %tag(to), seq, "suspect route: stale record ignored");
+        }
         return Reread::Nothing;
     }
-    if fetched == Fetched::Newer && !same {
-        tracing::info!(peer_tag = %tag(to), seq, "suspect route: the peer republished; using it");
-        route::cache(node, to, blob);
+    if (fetched == Fetched::Newer || ring && held.is_none()) && !same {
+        if ring {
+            route::cache_if_unchanged(node, to, blob, generation);
+        } else {
+            tracing::info!(peer_tag = %tag(to), seq, "suspect route: the peer republished; using it");
+            route::cache(node, to, blob);
+        }
         return Reread::Installed { seq };
     }
     if same {

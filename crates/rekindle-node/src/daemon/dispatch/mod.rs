@@ -214,6 +214,7 @@ pub struct DaemonContext {
     pub read_markers: crate::host::read_markers::PendingMarkers,
     /// Callers muted for a while (`host::adapters::calls`), cleared at the lock.
     pub call_mutes: crate::host::adapters::calls::CallMutes,
+    pub(crate) group_rings: crate::host::adapters::calls::HostCalls,
     /// Departure-triggered MEK rotations, queued for the worker that
     /// owns the daemon's `Arc<DaemonContext>`.
     ///
@@ -370,6 +371,16 @@ impl DaemonContext {
     /// Journal one `SubscriptionEvent` for every subscriber (plan D3.2),
     /// through the Host's one journal entry (`host::journal_entry`).
     pub fn publish_event(&self, event: rekindle_types::subscription_events::SubscriptionEvent) {
+        use rekindle_types::subscription_events::{FriendEvent, GroupDmEvent, SubscriptionEvent};
+        if matches!(
+            &event,
+            SubscriptionEvent::Friend(FriendEvent::Removed { .. } | FriendEvent::KeyChanged { .. })
+                | SubscriptionEvent::GroupDm(
+                    GroupDmEvent::Joined { .. } | GroupDmEvent::Left { .. }
+                )
+        ) {
+            self.group_rings.wake.notify_one();
+        }
         crate::host::journal_entry::publish(&self.journal, event);
     }
 
@@ -395,3 +406,4 @@ pub(crate) async fn quick_wipe_on_duress(
 ) -> rekindle_ipc::protocol::IpcResponse {
     quick_wipe::on_duress(ctx).await
 }
+mod group_calls;

@@ -1,0 +1,248 @@
+//! The in-memory state of verified group calls.
+
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+use rekindle_calls::{group_ring::canonical_roster, CallError};
+use rekindle_codec::capnp_codec::direct::{DirectBody, GroupId, RingBinding, RingRosterMember};
+use rekindle_db::repo::{group_ring, outbox};
+use rekindle_transport::operations::{direct::rings, friend::FriendHost};
+use rekindle_types::dto::group_ring::{GroupRingLeg, GroupRingStatus};
+use rekindle_types::subscription_events::{CallEvent, CallParticipant};
+use tokio::sync::{Mutex, Notify};
+use tokio_util::sync::CancellationToken;
+
+use super::admission::{held, participants, storage_error};
+use super::requests::{ended, kind_name, publish};
+use super::storage;
+use crate::host::adapters::{friends::HostFriends, outbox::signaling::decode};
+
+#[derive(Default)]
+pub(crate) struct HostCalls {
+    pub(super) calls: Mutex<HashMap<String, LiveCall>>,
+    pub(crate) wake: Notify,
+}
+
+impl HostCalls {
+    pub(crate) async fn clear(&self) {
+        self.calls.lock().await.clear();
+    }
+
+    pub(crate) async fn status(
+        &self,
+        call_id: Option<&str>,
+        group_id: Option<&str>,
+    ) -> Option<GroupRingStatus> {
+        let calls = self.calls.lock().await;
+        let (id, call) = calls
+            .iter()
+            .filter(|(id, call)| {
+                call_id.is_none_or(|wanted| *id == wanted)
+                    && group_id.is_none_or(|wanted| hex::encode(call.group) == wanted)
+                    && matches!(&call.side, Side::Outgoing(_))
+            })
+            .max_by_key(|(_, call)| call.expires)?;
+        let Side::Outgoing(legs) = &call.side else {
+            return None;
+        };
+        let mut legs: Vec<_> = legs
+            .iter()
+            .filter_map(|leg| {
+                let ordinal = leg_ordinal(&leg.binding);
+                let participant = call.participants.get(usize::from(ordinal) + 1)?;
+                Some(GroupRingLeg {
+                    ordinal,
+                    display_name: participant.display_name.clone(),
+                    state: leg.state,
+                })
+            })
+            .collect();
+        legs.sort_unstable_by_key(|leg| leg.ordinal);
+        Some(GroupRingStatus {
+            call_id: id.clone(),
+            group_id: hex::encode(call.group),
+            kind: kind_name(call.kind),
+            expires_at_ms: call.expires,
+            legs,
+        })
+    }
+}
+
+pub(super) struct LiveCall {
+    pub(super) group: GroupId,
+    pub(super) initiator: String,
+    pub(super) expires: i64,
+    pub(super) kind: u8,
+    pub(super) roster: Vec<RingRosterMember>,
+    pub(super) participants: Vec<CallParticipant>,
+    pub(super) side: Side,
+    pub(super) joined: HashSet<String>,
+    pub(super) active: bool,
+    pub(super) expired: bool,
+}
+
+pub(super) enum Side {
+    Outgoing(Vec<Leg>),
+    Incoming {
+        binding: RingBinding,
+        ack_pending: bool,
+    },
+}
+
+pub(super) struct Leg {
+    pub(super) binding: RingBinding,
+    pub(super) eligible: bool,
+    pub(super) state: LegState,
+}
+
+pub(super) use rekindle_types::dto::group_ring::GroupRingLegState as LegState;
+
+pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallError> {
+    let db = host.db().map_err(|_| storage_error())?;
+    let local = owner.to_owned();
+    let now = host.clock().now_ms_i64();
+    let rows = db
+        .call(move |conn| outbox::prefix_rows(conn, &local, "signaling:"))
+        .await
+        .map_err(|_| storage_error())?;
+    let mut calls = host.ctx().group_rings.calls.lock().await;
+    for row in rows.into_iter().filter(|row| row.deadline > now) {
+        let Some(DirectBody::RingOffer(offer)) = decode(&row.payload) else {
+            continue;
+        };
+        let binding = offer.binding;
+        if binding.initiator != owner || binding.expires_at_ms != row.deadline {
+            continue;
+        }
+        let roster = match held(host, binding.group_id).await {
+            Ok(roster) if canonical_roster(&roster) == offer.roster => roster,
+            _ => continue,
+        };
+        let call_id = binding.call_id.clone();
+        let named = participants(host, owner, owner, &offer.invitees, &roster)?;
+        let call = calls.entry(call_id).or_insert_with(|| LiveCall {
+            group: binding.group_id,
+            initiator: owner.to_owned(),
+            expires: binding.expires_at_ms,
+            kind: offer.kind,
+            roster: offer.roster,
+            participants: named,
+            side: Side::Outgoing(Vec::new()),
+            joined: HashSet::new(),
+            active: false,
+            expired: false,
+        });
+        if let Side::Outgoing(legs) = &mut call.side {
+            legs.push(Leg {
+                binding,
+                eligible: true,
+                state: LegState::Pending,
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn run(host: HostFriends, stop: CancellationToken) {
+    loop {
+        let wake = host.ctx().group_rings.wake.notified();
+        let next = expire_due(&host).await;
+        let delay = async {
+            if let Some(next) = next {
+                let ms = next.saturating_sub(host.clock().now_ms_i64()).max(0);
+                tokio::time::sleep(Duration::from_millis(ms.try_into().unwrap_or_default())).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => return,
+            () = wake => {}
+            () = delay => {}
+        }
+    }
+}
+
+async fn expire_due(host: &HostFriends) -> Option<i64> {
+    let ctx = host.ctx();
+    let _membership = ctx.friend_stores.group_membership_gate.lock().await;
+    let mut calls = ctx.group_rings.calls.lock().await;
+    let now = host.clock().now_ms_i64();
+    let mut remove = Vec::new();
+    let mut next = None::<i64>;
+    for (id, call) in &mut *calls {
+        let current = held(host, call.group).await;
+        let changed = match current {
+            Ok(roster) => canonical_roster(&roster) != call.roster,
+            Err(CallError::NotInGroup(_)) => true,
+            Err(_) => false,
+        };
+        if changed {
+            remove.push(id.clone());
+            continue;
+        }
+        if let Side::Incoming { binding, .. } = &call.side {
+            if !rings::admitted(host, &binding.initiator).await
+                || (!call.active && call.expires <= now)
+            {
+                remove.push(id.clone());
+                continue;
+            }
+        }
+        if call.expires > now {
+            next = Some(next.map_or(call.expires, |old| old.min(call.expires)));
+        } else if !call.expired {
+            if let Side::Outgoing(legs) = &mut call.side {
+                for leg in legs.iter_mut().filter(|leg| leg.state == LegState::Pending) {
+                    let _ = storage::discard(host, &leg.binding).await;
+                    leg.state = LegState::NotReached;
+                    publish(
+                        host,
+                        CallEvent::GroupRingNotReached {
+                            call_id: id.clone(),
+                            group_id: hex::encode(call.group),
+                            leg_ordinal: leg_ordinal(&leg.binding),
+                        },
+                    );
+                }
+            }
+            call.expired = true;
+        }
+    }
+    for id in remove {
+        if let Some(call) = calls.remove(&id) {
+            if let Side::Outgoing(legs) = call.side {
+                for leg in legs {
+                    let _ = storage::discard(host, &leg.binding).await;
+                }
+            }
+            publish(host, ended(&id));
+        }
+    }
+    let (Ok(db), Ok(owner)) = (host.db(), ctx.require_owner()) else {
+        return next;
+    };
+    let stored = db
+        .call(move |conn| {
+            group_ring::prune(conn, &owner, now)?;
+            group_ring::quota::prune(
+                conn,
+                &owner,
+                now.saturating_sub(rekindle_calls::group_ring::quota::GROUP_RING_QUOTA_WINDOW_MS),
+            )?;
+            group_ring::next_prune(
+                conn,
+                &owner,
+                rekindle_calls::group_ring::quota::GROUP_RING_QUOTA_WINDOW_MS,
+            )
+        })
+        .await
+        .ok()
+        .flatten();
+    next.into_iter().chain(stored).min()
+}
+
+pub(super) fn leg_ordinal(binding: &RingBinding) -> u8 {
+    u8::try_from(binding.seq.saturating_sub(1)).unwrap_or_default()
+}

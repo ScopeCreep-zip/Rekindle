@@ -45,6 +45,15 @@ impl IpcRequest {
         use Lane::{Exclusive, Query, Write};
         use SecurityLevel::{Admin, Authenticated, Open};
         match self {
+            Self::GroupCall(request) => (
+                request.name(),
+                if matches!(request, super::GroupCallRequest::Status { .. }) {
+                    Query
+                } else {
+                    Write
+                },
+                Authenticated,
+            ),
             Self::Unlock { .. } => ("Unlock", Exclusive, Open),
             Self::Lock => ("Lock", Exclusive, Open),
             Self::Logout => ("Logout", Exclusive, Open),

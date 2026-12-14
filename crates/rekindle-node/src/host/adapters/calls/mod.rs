@@ -6,6 +6,24 @@ use std::collections::HashMap;
 
 use parking_lot::Mutex;
 
+use crate::daemon::dispatch::DaemonContext;
+
+mod admission;
+mod incoming;
+mod lifecycle;
+mod requests;
+mod storage;
+
+pub(crate) use admission::send_allowed;
+pub(crate) use incoming::{flush, receive};
+pub(crate) use lifecycle::HostCalls;
+pub(crate) use lifecycle::{restore, run};
+pub(crate) use requests::{end, join, start};
+
+pub(crate) fn mute_caller_temp(ctx: &DaemonContext, peer: String, duration_ms: u64) {
+    ctx.call_mutes.mute(peer, ctx.clock.now_ms(), duration_ms);
+}
+
 /// Callers the user muted for a while (`mute_caller_temp`): the peer's key
 /// and the end of its mute, in ms. In memory only and cleared at the lock,
 /// so a later session never inherits a mute.

@@ -17,7 +17,8 @@ use rekindle_types::subscription_events::{Cursor, SubscriptionFilter};
 
 use crate::message::AgentType;
 use crate::protocol::{
-    GroupDmRequest, InfoviewSubject, IpcRequest, LobbyRequest, ServersRequest, TransferRequest,
+    GroupCallRequest, GroupDmRequest, InfoviewSubject, IpcRequest, LobbyRequest, ServersRequest,
+    TransferRequest,
 };
 
 use super::community::community_request_samples;
@@ -160,6 +161,7 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
         OutboxRetry { client_id: "client-id".into() },
         OutboxDiscard { client_id: "client-id".into() },
         GroupDm => group_dm_request_samples,
+        GroupCall => group_call_request_samples,
         Lobby => lobby_request_samples,
         DisappearingSet {
             conversation: "conversation".into(),
@@ -302,6 +304,17 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
         WebdriverHoldGovernanceOps { community: "community".into() },
         #[cfg(all(feature = "webdriver-test", debug_assertions))]
         WebdriverReleaseGovernanceOps { community: "community".into() },
+    })
+}
+
+fn group_call_request_samples() -> Vec<GroupCallRequest> {
+    samples!(GroupCallRequest {
+        Start { group_id: "01".repeat(16), invitees: vec!["02".repeat(32)], video: true },
+        Join { call_id: "03".repeat(16) },
+        Decline { call_id: "03".repeat(16) },
+        End { call_id: "03".repeat(16) },
+        MuteCaller { peer: "02".repeat(32), duration_ms: 60_000 },
+        Status { call_id: "03".repeat(16) },
     })
 }
 

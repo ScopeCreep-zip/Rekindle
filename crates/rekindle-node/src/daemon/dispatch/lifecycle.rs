@@ -137,7 +137,6 @@ pub(crate) async fn daemon_teardown(ctx: &DaemonContext) {
     if let Some(session) = ctx.own_voice.leave() {
         tracing::info!(community = %session.community_id, "voice session ended at the lock");
     }
-    ctx.call_mutes.clear();
     let subscriptions = ctx.subscriptions.write().take();
     if let Some(subscriptions) = subscriptions {
         subscriptions.shutdown().await;

@@ -58,10 +58,7 @@ export async function handleEndDmCall(callId: string, reason?: string): Promise<
   }
 }
 
-/// Wave 12 W12.9 — start a group call. Backend fans out a per-recipient
-/// wrapped call_key to every invitee and returns the call_id once
-/// offers are dispatched. Replies arrive asynchronously as
-/// chat-event::groupCallParticipantJoined / Left.
+/// Start a group call. The Host returns its call ID and publishes call events separately.
 export async function handleStartGroupCall(
   participantPubkeys: string[],
   video: boolean,

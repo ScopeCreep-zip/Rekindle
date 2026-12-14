@@ -118,7 +118,7 @@ impl CallStateMachine {
         state.status = CallStatus::Connecting;
         let kind = state.kind;
         let peer = state.peer_pubkey.clone();
-        let now = rekindle_utils::timestamp_ms();
+        let now = self.clock.now_ms();
 
         vec![
             Effect::CancelTimer {

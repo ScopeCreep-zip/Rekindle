@@ -31,6 +31,7 @@ mod dm;
 mod friend_ref;
 mod friends;
 mod governance;
+mod group_calls;
 mod group_dm;
 mod identity;
 mod infoview;

@@ -38,6 +38,10 @@ pub enum CallError {
     /// view serves it.
     #[error("{0}")]
     GroupCallRefused(String),
+    #[error("a group ring can invite up to three members")]
+    GroupRingCapacity,
+    #[error("wait before starting another group ring")]
+    GroupRingQuota,
     #[error("glare resolution: peer {0}")]
     GlareResolved(String),
     #[error("peer temp-muted")]

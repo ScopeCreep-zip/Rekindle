@@ -18,5 +18,6 @@ pub const SHELL_LOCAL: &[&str] = &[
     "open_skin_popup",
     "open_profile_window",
     "open_call_window",
+    "group_ring_status",
     "get_game_name",
 ];

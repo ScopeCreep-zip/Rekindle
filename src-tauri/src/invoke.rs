@@ -317,6 +317,7 @@ macro_rules! calls_commands {
         commands::calls::decline_group_call,
         commands::calls::end_group_call,
         commands::calls::get_active_call,
+        commands::calls::group_ring_status,
         commands::calls::get_missed_calls,
         commands::calls::dm_peer_video_decode_codecs,
     ] $($rest)*) };

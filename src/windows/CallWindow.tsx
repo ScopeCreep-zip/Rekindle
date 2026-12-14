@@ -2,6 +2,8 @@ import { type Component, createMemo, onCleanup, onMount, Show } from "solid-js";
 import { initVoiceEventListener } from "../actions/voice.actions";
 import Titlebar from "../components/titlebar/Titlebar";
 import ActiveCallPanel from "../components/voice/ActiveCallPanel";
+import GroupRingLegs from "../components/voice/GroupRingLegs";
+import { loadGroupRingStatus } from "../handlers/calls/events";
 import { subscribeCallEvents } from "../handlers/calls.handlers";
 import { startEventStream, type UnlistenFn } from "../ipc/channels";
 import { commands } from "../ipc/commands";
@@ -48,13 +50,17 @@ const CallWindow: Component = () => {
   }
 
   onMount(async () => {
-    unlisteners.push(subscribeCallEvents({ owner: false }));
+    unlisteners.push(subscribeCallEvents({ owner: false, callScope: callId }));
     // The backend sends a DM call's voice events (mute, speaking,
     // connection quality) to its call window too; without this the
     // panel's peer state never moved (plan C7.28).
     unlisteners.push(initVoiceEventListener());
-    void startEventStream(() => void load());
-    await load();
+    void startEventStream(() => {
+      setCallsState("groupRings", {});
+      void load();
+      void loadGroupRingStatus();
+    });
+    await Promise.all([load(), loadGroupRingStatus()]);
   });
 
   onCleanup(() => {
@@ -73,13 +79,16 @@ const CallWindow: Component = () => {
   return (
     <div class="app-frame call-window-frame">
       <Titlebar title="Call" />
+      <GroupRingLegs status={callsState.groupRings[callId]} />
       <Show
         when={call()}
         fallback={
-          <div class="empty-placeholder">
-            <div class="empty-placeholder-title">Call ended</div>
-            <div class="empty-placeholder-subtitle">You can close this window.</div>
-          </div>
+          <Show when={!callsState.groupRings[callId]}>
+            <div class="empty-placeholder">
+              <div class="empty-placeholder-title">Call ended</div>
+              <div class="empty-placeholder-subtitle">You can close this window.</div>
+            </div>
+          </Show>
         }
       >
         {(c) => <ActiveCallPanel call={c()} mode="popout" />}

@@ -59,6 +59,8 @@ mod group_lobby_tests;
 mod group_rendezvous_tests;
 #[cfg(test)]
 mod group_reply_tests;
+#[cfg(test)]
+mod group_ring_tests;
 pub mod hardening;
 #[cfg(test)]
 mod held_reviews_tests;

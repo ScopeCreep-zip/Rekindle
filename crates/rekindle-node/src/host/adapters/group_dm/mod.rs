@@ -227,6 +227,7 @@ impl GroupDmDeps for HostGroupDm {
         })
         .await?;
         if held {
+            self.host.ctx().group_rings.wake.notify_one();
             Ok(())
         } else {
             Err(DmError::UnknownGroup(group_id_hex(group_id)))
@@ -239,6 +240,7 @@ impl GroupDmDeps for HostGroupDm {
         // attempted into the group we left, and none holds back our stream
         // to it when we are added again.
         let failed = db!(self, "delete group", |c, o| group_dms::end(c, o, &id)).await?;
+        self.host.ctx().group_rings.wake.notify_one();
         if !failed.is_empty() {
             tracing::info!(
                 rows = failed.len(),

@@ -80,7 +80,6 @@ impl Sender {
     /// # Errors
     /// The send failed; an unusable route is forgotten first.
     pub async fn send_direct(&self, target: &PeerTarget, message: Vec<u8>) -> Result<()> {
-        let profile = self.config.safety.for_class(MessageClass::Text);
         // The route id is scrubbed to a per-run tag at the log sink
         // (`rekindle_utils::log_scrub`).
         debug!(
@@ -89,6 +88,15 @@ impl Sender {
             len = message.len(),
             "1:1 app_message sent"
         );
+        self.send_direct_recorded(target, message).await
+    }
+
+    pub(crate) async fn send_direct_recorded(
+        &self,
+        target: &PeerTarget,
+        message: Vec<u8>,
+    ) -> Result<()> {
+        let profile = self.config.safety.for_class(MessageClass::Text);
         self.messages
             .send(target, profile, message)
             .await
@@ -174,13 +182,21 @@ impl AppCaller {
     /// # Errors
     /// The call failed or timed out; an unusable route is forgotten first.
     pub async fn call_direct(&self, target: &PeerTarget, message: Vec<u8>) -> Result<Vec<u8>> {
-        let profile = self.config.safety.for_class(MessageClass::Text);
         debug!(
             route = target.as_str(),
             hops = rekindle_types::config::SAFETY_ROUTE_HOP_COUNT,
             len = message.len(),
             "1:1 app_call sent"
         );
+        self.call_direct_recorded(target, message).await
+    }
+
+    pub(crate) async fn call_direct_recorded(
+        &self,
+        target: &PeerTarget,
+        message: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        let profile = self.config.safety.for_class(MessageClass::Text);
         self.messages
             .call(target, profile, message)
             .await

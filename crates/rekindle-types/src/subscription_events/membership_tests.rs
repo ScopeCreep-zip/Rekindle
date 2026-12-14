@@ -27,6 +27,7 @@ fn a_forget_reaches_every_community_filter() {
     let other = SubscriptionFilter {
         categories: Some(vec![crate::subscription_events::EventCategory::Membership]),
         community_scope: Some("other".into()),
+        call_scope: None,
     };
     assert!(
         other.matches(&event),

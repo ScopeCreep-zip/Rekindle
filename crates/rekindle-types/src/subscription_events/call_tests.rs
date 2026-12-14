@@ -167,5 +167,15 @@ fn sample_events() -> Vec<CallEvent> {
             muted: true,
             timestamp_ms: 1,
         },
+        CallEvent::GroupRingConfirmed {
+            call_id: "c".into(),
+            group_id: "0c".repeat(16),
+            leg_ordinal: 0,
+        },
+        CallEvent::GroupRingNotReached {
+            call_id: "c".into(),
+            group_id: "0c".repeat(16),
+            leg_ordinal: 1,
+        },
     ]
 }

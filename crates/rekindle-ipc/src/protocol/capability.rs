@@ -160,6 +160,7 @@ impl IpcRequest {
             Self::Servers(request) => request.agent_capability(),
             Self::Lobby(request) => Some(request.agent_capability()),
             Self::GroupDm(request) => Some(request.agent_capability()),
+            Self::GroupCall(_) => Some(C::VoiceWrite),
             Self::DmInbox { .. }
             | Self::DmHistory { .. }
             | Self::DisappearingGet { .. } => Some(C::ImHistory),

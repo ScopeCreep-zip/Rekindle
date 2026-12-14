@@ -1,0 +1,135 @@
+//! Ring claims, fresh-start reservations and outgoing work.
+
+use rekindle_calls::group_ring::quota;
+use rekindle_calls::CallError;
+use rekindle_codec::capnp_codec::direct::{DirectBody, RingAck, RingBinding};
+use rekindle_db::repo::group_ring::{self, quota as ledger, Recorded, RingReplayClaim};
+use rekindle_db::repo::{outbox, outbox::signaling};
+use rekindle_transport::operations::friend::FriendHost;
+
+use super::admission::storage_error;
+use crate::host::adapters::{
+    friends::HostFriends,
+    outbox::signaling::{job_id, Work},
+};
+
+pub(super) async fn enqueue(
+    host: &HostFriends,
+    binding: RingBinding,
+    invitees: Vec<String>,
+    work: Vec<Work>,
+) -> Result<(), CallError> {
+    let db = host.db().map_err(|_| storage_error())?;
+    let now = host.clock().now_ms_i64();
+    let stored = db
+        .call(move |conn| {
+            let tx = conn.transaction()?;
+            let start = start(&binding.initiator, &binding);
+            let after = now.saturating_sub(quota::GROUP_RING_QUOTA_WINDOW_MS);
+            let group = ledger::group_starts(&tx, &start, after)?;
+            for invitee in &invitees {
+                if !quota::admits(group, ledger::pair_starts(&tx, &start, invitee, after)?) {
+                    return Ok(false);
+                }
+            }
+            ledger::prune(&tx, start.owner, after)?;
+            ledger::charge(&tx, &start, &invitees, now)?;
+            for job in &work {
+                outbox::append(&tx, &job.row(start.owner, now), None)?;
+            }
+            tx.commit()?;
+            Ok(true)
+        })
+        .await
+        .map_err(|_| storage_error())?;
+    if !stored {
+        return Err(CallError::GroupRingQuota);
+    }
+    host.ctx().outbox.wake_signaling();
+    Ok(())
+}
+
+fn start<'a>(owner: &'a str, binding: &'a RingBinding) -> ledger::Start<'a> {
+    ledger::Start {
+        owner,
+        group_id: &binding.group_id,
+        call_id: &binding.call_id,
+        initiator: &binding.initiator,
+    }
+}
+
+pub(super) async fn record(
+    host: &HostFriends,
+    binding: RingBinding,
+    cancel: bool,
+) -> Result<Recorded, CallError> {
+    let bytes = DirectBody::RingAck(RingAck {
+        offer_seq: binding.seq,
+        binding: binding.clone(),
+    })
+    .encode()
+    .map_err(|_| CallError::invalid("invalid ring binding"))?;
+    let db = host.db().map_err(|_| storage_error())?;
+    let now = host.clock().now_ms_i64();
+    db.call(move |conn| {
+        let tx = conn.transaction()?;
+        let owner = binding.recipient.as_str();
+        let replay = RingReplayClaim {
+            owner,
+            group_id: &binding.group_id,
+            call_id: &binding.call_id,
+            initiator: &binding.initiator,
+            binding: &bytes,
+            expires_at: binding.expires_at_ms,
+        };
+        let result = group_ring::record(&tx, &replay, now, cancel)?;
+        if result == Recorded::Fresh {
+            let start = start(owner, &binding);
+            let after = now.saturating_sub(quota::GROUP_RING_QUOTA_WINDOW_MS);
+            let group = ledger::group_starts(&tx, &start, after)?;
+            if !quota::admits(group, ledger::pair_starts(&tx, &start, owner, after)?) {
+                return Ok(Recorded::Rejected);
+            }
+            ledger::prune(&tx, owner, after)?;
+            ledger::charge(&tx, &start, &[owner.to_owned()], now)?;
+        }
+        tx.commit()?;
+        Ok(result)
+    })
+    .await
+    .map_err(|_| storage_error())
+}
+
+pub(super) async fn discard(host: &HostFriends, binding: &RingBinding) -> Result<(), CallError> {
+    let db = host.db().map_err(|_| storage_error())?;
+    let owner = binding.initiator.clone();
+    let id = job_id(binding, false);
+    db.call(move |conn| signaling::discard(conn, &owner, &id))
+        .await
+        .map_err(|_| storage_error())?;
+    host.ctx().outbox.wake_signaling();
+    Ok(())
+}
+
+pub(super) async fn cancel(host: &HostFriends, binding: RingBinding) -> Result<(), CallError> {
+    let now = host.clock().now_ms_i64();
+    if binding.expires_at_ms <= now {
+        return discard(host, &binding).await;
+    }
+    let owner = binding.initiator.clone();
+    let terminal_seq = binding.seq.saturating_add(1);
+    let work = Work::new(&DirectBody::RingCancel(
+        rekindle_codec::capnp_codec::direct::RingCancel {
+            binding,
+            terminal_seq,
+        },
+    ))
+    .ok_or_else(storage_error)?;
+    host.db()
+        .map_err(|_| storage_error())?
+        .call(move |conn| signaling::supersede(conn, &work.row(&owner, now)))
+        .await
+        .map_err(|_| storage_error())?;
+    host.ctx().outbox.wake_signaling();
+    Ok(())
+}

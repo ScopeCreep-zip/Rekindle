@@ -42,6 +42,8 @@ pub type CreatorAnswer = Option<([u8; 32], [u8; 64])>;
 /// identity, cleared at lock.
 #[derive(Default)]
 pub struct FriendStores {
+    /// Bounded work submitted by the direct ring carriers.
+    pub(crate) ring_ingress: crate::operations::direct::rings::RingIngressQueue,
     /// Serializes local group-DM membership and key changes.
     pub group_membership_gate: tokio::sync::Mutex<()>,
     /// The co-creators' answers to our reserved creations (plan E3.2
@@ -186,6 +188,12 @@ impl FriendStores {
 /// The Host, as the friend and 1:1 operations see it.
 #[async_trait::async_trait]
 pub trait FriendHost: Send + Sync {
+    /// Apply an authenticated ring or a control for a call the Host owns.
+    async fn on_group_ring(
+        &self,
+        opened: &crate::operations::direct::Opened,
+    ) -> crate::operations::direct::rings::Disposition;
+
     /// An owned handle to this Host, for work that outlives the call (a
     /// background send in the unlock scope).
     fn owned(&self) -> Arc<dyn FriendHost>;
