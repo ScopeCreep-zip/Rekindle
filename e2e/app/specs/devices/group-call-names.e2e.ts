@@ -561,6 +561,9 @@ describe("a group call names its members as the Host serves them (VN2)", functio
       missed.notReached
     );
     expect(
+      (await nativeRingCounts(b, `call-${missedId.slice(0, 12)}`, missedId)).confirmed
+    ).toEqual(missed.confirmed);
+    expect(
       (await nativeRingCounts(b, `call-${missedId.slice(0, 12)}`, missedId)).notReached
     ).toEqual(missed.notReached);
     expect(
