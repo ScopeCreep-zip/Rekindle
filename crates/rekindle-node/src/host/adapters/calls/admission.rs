@@ -109,7 +109,13 @@ pub(crate) async fn send_allowed(host: &HostFriends, body: &DirectBody) -> bool 
                         && leg.binding == *binding))
             })
         }
-        DirectBody::RingCancel(_) => current_binding(binding, &held),
+        DirectBody::RingCancel(_) => {
+            let calls = host.ctx().group_rings.calls.lock().await;
+            current_binding(binding, &held)
+                && !calls
+                    .get(&binding.call_id)
+                    .is_some_and(|call| matches!(call.side, super::lifecycle::Side::Outgoing(_)))
+        }
         _ => false,
     }
 }

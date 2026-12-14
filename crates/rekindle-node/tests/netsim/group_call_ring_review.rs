@@ -7,7 +7,7 @@ use rekindle_types::dto::group_ring::GroupRingLegState;
 use rekindle_types::subscription_events::{CallEvent, SubscriptionEvent};
 
 use super::{held_group, is_ack, presentations, ring, status};
-use crate::harness::{eventually, Events, SimNode};
+use crate::harness::{eventually, Events, SimNode, PASSPHRASE};
 use crate::pair::key;
 
 fn ended(events: &Events, id: &str) -> bool {
@@ -127,6 +127,40 @@ async fn no_ring_subscriber_leaves_the_callers_leg_unconfirmed() {
         .await
     );
     assert!(!nodes[1].host.owns_group_ring(&id).await);
+    assert_eq!(
+        status(&nodes[0], &id).await.legs[0].state,
+        GroupRingLegState::NotReached
+    );
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
+    let (sim, nodes, group) = held_group(15614).await;
+    nodes[0]
+        .ok(IpcRequest::FriendRemove {
+            public_key: key(&nodes[1]),
+        })
+        .await;
+    let id = ring(&nodes, &group).await;
+    let expires = status(&nodes[0], &id).await.expires_at_ms;
+    nodes[0].ok(IpcRequest::Lock).await;
+    let caller = nodes[0].events().await;
+    nodes[0]
+        .ok(IpcRequest::Unlock {
+            identity: key(&nodes[0]),
+            passphrase: PASSPHRASE.into(),
+        })
+        .await;
+    let recovered = status(&nodes[0], &id).await;
+    assert_eq!(recovered.expires_at_ms, expires);
+    assert_eq!(recovered.legs.len(), 2);
+    assert_eq!(recovered.legs[0].state, GroupRingLegState::Pending);
+    assert!(
+        eventually(&sim, Duration::from_secs(35), || async {
+            missed(&caller, &id, 0) == 1
+        })
+        .await
+    );
     assert_eq!(
         status(&nodes[0], &id).await.legs[0].state,
         GroupRingLegState::NotReached

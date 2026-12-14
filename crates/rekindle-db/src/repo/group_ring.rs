@@ -3,6 +3,7 @@
 use rusqlite::{params, Connection, OptionalExtension as _};
 
 pub mod quota;
+pub mod suppressed;
 
 /// The storage key and canonical binding of an authenticated ring.
 pub struct RingReplayClaim<'a> {

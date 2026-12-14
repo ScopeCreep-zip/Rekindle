@@ -544,3 +544,10 @@ async fn retention_at_expiry_preserves_the_terminal_marker_until_its_deadline() 
         .unwrap();
     assert_eq!((early, due), (0, 1));
 }
+
+fn decode_work(payload: &[u8]) -> DirectBody {
+    let (_, data) = rekindle_outbox::unpack_signaling(payload).unwrap();
+    let (prefix, body) = data.split_first_chunk::<2>().unwrap();
+    let kind = DmTypeId::from_u16(u16::from_be_bytes(*prefix)).unwrap();
+    DirectBody::decode(kind, body).unwrap()
+}

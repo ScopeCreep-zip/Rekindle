@@ -290,7 +290,8 @@ pub const SCHEMA: &str = include_str!("../schema/001_init.sql");
 /// 172 (stock Veilid): retire persisted receive routes from before the
 /// app reserved three hops and Veilid's pool moved to two and four.
 /// 178: durable group ring transactions, replay claims and fresh-start accounting.
-pub const SCHEMA_VERSION: i64 = 178;
+/// 179: locally suppressed outgoing group ring legs.
+pub const SCHEMA_VERSION: i64 = 179;
 
 /// Opening the database failed.
 #[derive(Debug, thiserror::Error)]

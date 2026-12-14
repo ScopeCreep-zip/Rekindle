@@ -18,7 +18,7 @@ use rekindle_types::subscription_events::{CallEvent, NotificationEvent, Subscrip
 use super::acks::{self, AckState};
 use super::admission::{fresh, held, participants};
 use super::lifecycle::{leg_ordinal, LegState, LiveCall, Side};
-use super::requests::{connected, ended, finish, kind_name, publish, statement};
+use super::requests::{announce_end, connected, ended, finish, kind_name, publish, statement};
 use super::storage;
 use crate::host::adapters::friends::HostFriends;
 
@@ -131,10 +131,14 @@ async fn offer_received(
             return Ok(());
         }
         if matches!(&call.side, Side::Outgoing(_)) {
-            finish(host, &other, call, false).await?;
+            finish(host, &other, call).await?;
         }
-        calls.remove(&other);
-        publish(host, ended(&other));
+        if let Some(previous) = calls.remove(&other) {
+            publish(host, ended(&other));
+            if matches!(&previous.side, Side::Outgoing(_)) {
+                announce_end(host, other, previous, false);
+            }
+        }
         if decision == Glare::CloseBoth {
             return Ok(());
         }
@@ -232,7 +236,9 @@ async fn ack_received(
     if canonical_roster(&held(host, call.group).await?) != call.roster {
         return Ok(());
     }
-    storage::discard(host, binding).await?;
+    if !storage::discard(host, binding).await? {
+        return Ok(());
+    }
     leg.state = LegState::Confirmed;
     let leg_ordinal = leg_ordinal(binding);
     tracing::debug!(

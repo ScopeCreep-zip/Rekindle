@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use rekindle_calls::{group_ring::canonical_roster, CallError};
-use rekindle_codec::capnp_codec::direct::{DirectBody, GroupId, RingBinding, RingRosterMember};
+use rekindle_codec::capnp_codec::direct::{
+    DirectBody, DmTypeId, GroupId, RingBinding, RingRosterMember,
+};
 use rekindle_db::repo::{group_ring, outbox};
 use rekindle_transport::operations::{direct::rings, friend::FriendHost};
 use rekindle_types::dto::group_ring::{GroupRingLeg, GroupRingStatus};
@@ -99,22 +101,55 @@ pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallE
     let db = host.db().map_err(|_| storage_error())?;
     let local = owner.to_owned();
     let now = host.clock().now_ms_i64();
-    let rows = db
-        .call(move |conn| outbox::prefix_rows(conn, &local, "signaling:"))
+    let (rows, suppressed) = db
+        .call(move |conn| {
+            Ok((
+                outbox::prefix_rows(conn, &local, "signaling:")?,
+                group_ring::suppressed::load(conn, &local)?,
+            ))
+        })
         .await
         .map_err(|_| storage_error())?;
     let mut calls = host.ctx().group_rings.calls.lock().await;
+    let mut closed = HashSet::new();
+    let mut sending = Vec::new();
     for row in rows.into_iter().filter(|row| row.deadline > now) {
-        let Some(DirectBody::RingOffer(offer)) = decode(&row.payload) else {
+        match decode(&row.payload) {
+            Some(DirectBody::RingCancel(cancel)) => {
+                closed.insert(cancel.binding.call_id);
+            }
+            Some(offer @ DirectBody::RingOffer(_)) => {
+                sending.push((Some(offer), row.deadline, true));
+            }
+            _ => {}
+        }
+    }
+    let local_only = suppressed.into_iter().map(|(leg, deadline)| {
+        (
+            DirectBody::decode(DmTypeId::RingOffer, &leg).ok(),
+            deadline,
+            false,
+        )
+    });
+    for (body, deadline, eligible) in sending.into_iter().chain(local_only) {
+        let Some(DirectBody::RingOffer(offer)) = body else {
             continue;
         };
         let binding = offer.binding;
-        if binding.initiator != owner || binding.expires_at_ms != row.deadline {
+        if binding.initiator != owner || binding.expires_at_ms != deadline {
+            continue;
+        }
+        if closed.contains(&binding.call_id) {
+            storage::clear_suppressed(host, owner, &binding.call_id).await?;
             continue;
         }
         let roster = match held(host, binding.group_id).await {
             Ok(roster) if canonical_roster(&roster) == offer.roster => roster,
-            _ => continue,
+            Ok(_) | Err(CallError::NotInGroup(_)) => {
+                storage::clear_suppressed(host, owner, &binding.call_id).await?;
+                continue;
+            }
+            Err(error) => return Err(error),
         };
         let call_id = binding.call_id.clone();
         let named = participants(host, owner, owner, &offer.invitees, &roster)?;
@@ -133,7 +168,7 @@ pub(crate) async fn restore(host: &HostFriends, owner: &str) -> Result<(), CallE
         if let Side::Outgoing(legs) = &mut call.side {
             legs.push(Leg {
                 binding,
-                eligible: true,
+                eligible,
                 state: LegState::Pending,
             });
         }
@@ -192,6 +227,14 @@ async fn expire_due(host: &HostFriends) -> Option<i64> {
             next = Some(next.map_or(call.expires, |old| old.min(call.expires)));
         } else if !call.expired {
             if let Side::Outgoing(legs) = &mut call.side {
+                if storage::clear_suppressed(host, &call.initiator, id)
+                    .await
+                    .is_err()
+                {
+                    let retry = now.saturating_add(1_000);
+                    next = Some(next.map_or(retry, |old| old.min(retry)));
+                    continue;
+                }
                 for leg in legs.iter_mut().filter(|leg| leg.state == LegState::Pending) {
                     let _ = storage::discard(host, &leg.binding).await;
                     leg.state = LegState::NotReached;
@@ -211,6 +254,7 @@ async fn expire_due(host: &HostFriends) -> Option<i64> {
     for id in remove {
         if let Some(call) = calls.remove(&id) {
             if let Side::Outgoing(legs) = call.side {
+                let _ = storage::clear_suppressed(host, &call.initiator, &id).await;
                 for leg in legs {
                     let _ = storage::discard(host, &leg.binding).await;
                 }

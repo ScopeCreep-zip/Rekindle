@@ -22,6 +22,20 @@ pub fn count_cursors(conn: &Connection, owner: &str) -> rusqlite::Result<u32> {
 /// The row and cursor could not be updated atomically.
 pub fn discard(conn: &Connection, owner: &str, client_id: &str) -> rusqlite::Result<bool> {
     let tx = conn.unchecked_transaction()?;
+    let removed = discard_in(&tx, owner, client_id)?;
+    tx.commit()?;
+    Ok(removed)
+}
+
+/// Discard signaling work in the transaction that updates its call.
+///
+/// # Errors
+/// The row or cursor could not be deleted.
+pub fn discard_in(
+    tx: &rusqlite::Transaction<'_>,
+    owner: &str,
+    client_id: &str,
+) -> rusqlite::Result<bool> {
     let stream: Option<String> = tx
         .query_row(
             "DELETE FROM outbox WHERE owner_key = ?1 AND client_id = ?2 AND kind = 'signaling'
@@ -39,7 +53,6 @@ pub fn discard(conn: &Connection, owner: &str, client_id: &str) -> rusqlite::Res
             params![owner, stream],
         )?;
     }
-    tx.commit()?;
     Ok(stream.is_some())
 }
 
@@ -48,12 +61,11 @@ pub fn discard(conn: &Connection, owner: &str, client_id: &str) -> rusqlite::Res
 ///
 /// # Errors
 /// The leg could not be replaced atomically.
-pub fn supersede(conn: &Connection, terminal: &NewRow<'_>) -> rusqlite::Result<()> {
+pub fn supersede(tx: &rusqlite::Transaction<'_>, terminal: &NewRow<'_>) -> rusqlite::Result<()> {
     if terminal.kind != "signaling" {
         return Err(rusqlite::Error::InvalidQuery);
     }
 
-    let tx = conn.unchecked_transaction()?;
     tx.execute(
         "DELETE FROM outbox WHERE owner_key = ?1 AND stream = ?2 AND kind = 'signaling'
          AND client_id <> ?3",
@@ -66,7 +78,7 @@ pub fn supersede(conn: &Connection, terminal: &NewRow<'_>) -> rusqlite::Result<(
         |row| row.get::<_, bool>(0),
     )?;
     if !queued {
-        super::append(&tx, terminal, None)?;
+        super::append(tx, terminal, None)?;
     }
-    tx.commit()
+    Ok(())
 }

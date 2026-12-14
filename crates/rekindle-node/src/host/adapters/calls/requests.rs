@@ -111,13 +111,16 @@ pub(crate) async fn start(
     };
     let mut legs = Vec::new();
     let mut work = Vec::new();
+    let mut suppressed = Vec::new();
     for (index, recipient) in invitees.iter().enumerate() {
         let offer = start.offer(index)?;
         let binding = offer.binding.clone();
         let eligible = rings::admitted(host, recipient).await;
+        let body = DirectBody::RingOffer(offer);
         if eligible {
-            let body = DirectBody::RingOffer(offer);
             work.push(Work::new(&body).ok_or_else(storage_error)?);
+        } else {
+            suppressed.push(body.encode().map_err(|_| storage_error())?);
         }
         legs.push(Leg {
             binding,
@@ -126,7 +129,7 @@ pub(crate) async fn start(
         });
     }
     let first = legs.first().ok_or_else(storage_error)?.binding.clone();
-    storage::enqueue(host, first, invitees, work).await?;
+    storage::enqueue(host, first, invitees, work, suppressed).await?;
     calls.insert(
         call_id.clone(),
         LiveCall {
@@ -186,13 +189,25 @@ pub(crate) async fn join(host: &HostFriends, call_id: &str) -> Result<(), CallEr
 }
 
 pub(crate) async fn end(host: &HostFriends, call_id: &str, decline: bool) -> Result<(), CallError> {
+    let (reply, outcome) = tokio::sync::oneshot::channel();
+    let owned = host.clone();
+    let call_id = call_id.to_owned();
+    host.scope().spawn_or_drop("end group call", async move {
+        let _ = reply.send(end_owned(&owned, &call_id, decline).await);
+    });
+    outcome.await.map_err(|_| gone())?
+}
+
+async fn end_owned(host: &HostFriends, call_id: &str, decline: bool) -> Result<(), CallError> {
     let ctx = host.ctx();
     let _membership = ctx.friend_stores.group_membership_gate.lock().await;
     let mut calls = ctx.group_rings.calls.lock().await;
     let call = calls.get(call_id).ok_or_else(gone)?;
-    finish(host, call_id, call, decline).await?;
-    calls.remove(call_id);
-    publish(host, ended(call_id));
+    finish(host, call_id, call).await?;
+    if let Some(call) = calls.remove(call_id) {
+        publish(host, ended(call_id));
+        announce_end(host, call_id.to_owned(), call, decline);
+    }
     Ok(())
 }
 
@@ -200,37 +215,46 @@ pub(super) async fn finish(
     host: &HostFriends,
     call_id: &str,
     call: &LiveCall,
-    decline: bool,
 ) -> Result<(), CallError> {
-    match &call.side {
-        Side::Outgoing(legs) => {
-            for leg in legs
-                .iter()
-                .filter(|leg| leg.eligible && leg.state != LegState::Withdrawn)
-            {
-                storage::cancel(host, leg.binding.clone()).await?;
-                if call.active {
-                    let body = participant_left(call_id, &call.initiator);
-                    statement(host, &leg.binding.recipient, &body).await;
-                }
-            }
-        }
-        Side::Incoming { binding, .. } => {
-            let body = if decline || !call.active {
-                DirectBody::GroupCallDecline(CallClosed {
-                    call_id: call_id.to_owned(),
-                    reason: String::new(),
-                })
-            } else {
-                participant_left(call_id, &binding.recipient)
-            };
-            statement(host, &call.initiator, &body).await;
-        }
+    if let Side::Outgoing(legs) = &call.side {
+        let bindings = legs
+            .iter()
+            .filter(|leg| leg.eligible)
+            .map(|leg| leg.binding.clone())
+            .collect();
+        storage::cancel(host, call.initiator.clone(), call_id.to_owned(), bindings).await?;
     }
     Ok(())
 }
 
-fn participant_left(call_id: &str, participant: &str) -> DirectBody {
+pub(super) fn announce_end(host: &HostFriends, call_id: String, call: LiveCall, decline: bool) {
+    host.ctx().outbox.wake_signaling();
+    let host = host.clone();
+    host.scope().spawn_or_drop("group call end", async move {
+        match call.side {
+            Side::Outgoing(_) if call.active => {
+                let body = participant_left(&call_id, &call.initiator);
+                for peer in call.joined {
+                    statement(&host, &peer, &body).await;
+                }
+            }
+            Side::Incoming { binding, .. } => {
+                let body = if decline || !call.active {
+                    DirectBody::GroupCallDecline(CallClosed {
+                        call_id,
+                        reason: String::new(),
+                    })
+                } else {
+                    participant_left(&call_id, &binding.recipient)
+                };
+                statement(&host, &call.initiator, &body).await;
+            }
+            Side::Outgoing(_) => {}
+        }
+    });
+}
+
+pub(super) fn participant_left(call_id: &str, participant: &str) -> DirectBody {
     DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
         call_id: call_id.to_owned(),
         participant_pubkey: participant.to_owned(),

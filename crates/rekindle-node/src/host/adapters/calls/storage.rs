@@ -18,6 +18,7 @@ pub(super) async fn enqueue(
     binding: RingBinding,
     invitees: Vec<String>,
     work: Vec<Work>,
+    suppressed: Vec<Vec<u8>>,
 ) -> Result<(), CallError> {
     let db = host.db().map_err(|_| storage_error())?;
     let now = host.clock().now_ms_i64();
@@ -36,6 +37,15 @@ pub(super) async fn enqueue(
             ledger::charge(&tx, &start, &invitees, now)?;
             for job in &work {
                 outbox::append(&tx, &job.row(start.owner, now), None)?;
+            }
+            for leg in &suppressed {
+                group_ring::suppressed::insert(
+                    &tx,
+                    start.owner,
+                    start.call_id,
+                    leg,
+                    binding.expires_at_ms,
+                )?;
             }
             tx.commit()?;
             Ok(true)
@@ -100,36 +110,71 @@ pub(super) async fn record(
     .map_err(|_| storage_error())
 }
 
-pub(super) async fn discard(host: &HostFriends, binding: &RingBinding) -> Result<(), CallError> {
+pub(super) async fn discard(host: &HostFriends, binding: &RingBinding) -> Result<bool, CallError> {
     let db = host.db().map_err(|_| storage_error())?;
     let owner = binding.initiator.clone();
     let id = job_id(binding, false);
-    db.call(move |conn| signaling::discard(conn, &owner, &id))
+    let removed = db
+        .call(move |conn| signaling::discard(conn, &owner, &id))
         .await
         .map_err(|_| storage_error())?;
     host.ctx().outbox.wake_signaling();
+    Ok(removed)
+}
+
+pub(super) async fn cancel(
+    host: &HostFriends,
+    owner: String,
+    call: String,
+    bindings: Vec<RingBinding>,
+) -> Result<(), CallError> {
+    let now = host.clock().now_ms_i64();
+    let mut terminal = Vec::new();
+    let mut expired = Vec::new();
+    for binding in bindings {
+        if binding.expires_at_ms <= now {
+            expired.push(job_id(&binding, false));
+            continue;
+        }
+        let terminal_seq = binding.seq.saturating_add(1);
+        terminal.push(
+            Work::new(&DirectBody::RingCancel(
+                rekindle_codec::capnp_codec::direct::RingCancel {
+                    binding,
+                    terminal_seq,
+                },
+            ))
+            .ok_or_else(storage_error)?,
+        );
+    }
+    host.db()
+        .map_err(|_| storage_error())?
+        .call(move |conn| {
+            let tx = conn.transaction()?;
+            for work in &terminal {
+                signaling::supersede(&tx, &work.row(&owner, now))?;
+            }
+            for id in expired {
+                signaling::discard_in(&tx, &owner, &id)?;
+            }
+            group_ring::suppressed::discard(&tx, &owner, &call)?;
+            tx.commit()
+        })
+        .await
+        .map_err(|_| storage_error())?;
     Ok(())
 }
 
-pub(super) async fn cancel(host: &HostFriends, binding: RingBinding) -> Result<(), CallError> {
-    let now = host.clock().now_ms_i64();
-    if binding.expires_at_ms <= now {
-        return discard(host, &binding).await;
-    }
-    let owner = binding.initiator.clone();
-    let terminal_seq = binding.seq.saturating_add(1);
-    let work = Work::new(&DirectBody::RingCancel(
-        rekindle_codec::capnp_codec::direct::RingCancel {
-            binding,
-            terminal_seq,
-        },
-    ))
-    .ok_or_else(storage_error)?;
+pub(super) async fn clear_suppressed(
+    host: &HostFriends,
+    owner: &str,
+    call: &str,
+) -> Result<(), CallError> {
+    let owner = owner.to_owned();
+    let call = call.to_owned();
     host.db()
         .map_err(|_| storage_error())?
-        .call(move |conn| signaling::supersede(conn, &work.row(&owner, now)))
+        .call(move |conn| group_ring::suppressed::discard(conn, &owner, &call))
         .await
-        .map_err(|_| storage_error())?;
-    host.ctx().outbox.wake_signaling();
-    Ok(())
+        .map_err(|_| storage_error())
 }

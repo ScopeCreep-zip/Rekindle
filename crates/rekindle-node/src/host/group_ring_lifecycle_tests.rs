@@ -1,8 +1,52 @@
 use std::time::Duration;
 
+use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::{Caller, HostApi};
 use rekindle_transport::operations::friend::ParticipantGate;
+use rekindle_types::intent::IntentProof;
 
-use super::{fixture, DirectBody, HostFriends};
+use super::{fixture, DirectBody, HostFriends, RingFixture, GROUP};
+
+pub(super) async fn restart(host: &super::Host, owner: [u8; 32]) {
+    for request in [
+        IpcRequest::Lock,
+        IpcRequest::Unlock {
+            identity: hex::encode(owner),
+            passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
+        },
+    ] {
+        let response = match host.call(Caller::shell(), request).await {
+            IpcResponse::IntentRequired(review) => {
+                host.call(
+                    Caller::shell(),
+                    IpcRequest::IntentCommit {
+                        intent_id: review.intent_id,
+                        proof: IntentProof::Commit,
+                    },
+                )
+                .await
+            }
+            response => response,
+        };
+        assert!(matches!(response, IpcResponse::Ok { .. }), "{response:?}");
+    }
+}
+
+pub(super) async fn work(f: &RingFixture) -> Vec<DirectBody> {
+    let owner = hex::encode(f.owner);
+    let rows = f
+        .host
+        .ctx
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| rekindle_db::repo::outbox::prefix_rows(conn, &owner, "signaling:"))
+        .await
+        .unwrap();
+    rows.into_iter()
+        .map(|row| super::decode_work(&row.payload))
+        .collect()
+}
 
 #[tokio::test]
 async fn a_ring_requires_a_live_consumer() {
@@ -69,4 +113,113 @@ async fn the_expiry_cap_uses_the_persisted_arrival_time() {
     pending_at(&f.host, f.owner, f.friend, 96, &body, arrival + 1).await;
     super::direct::replay_unprocessed(&host).await;
     assert_eq!(f.incoming_since(cursor), 1);
+}
+
+#[tokio::test]
+async fn held_end_rolls_back_every_leg_and_never_restores_an_ended_call() {
+    let f = fixture().await;
+    let other: [u8; 32] = hex::decode("c".repeat(64)).unwrap().try_into().unwrap();
+    super::befriend(&f.host, f.owner, other).await;
+    let id = f
+        .host
+        .start_group_ring(
+            GROUP,
+            vec![hex::encode(f.friend), hex::encode(other)],
+            false,
+        )
+        .await
+        .unwrap();
+    let original = work(&f).await;
+    assert_eq!(original.len(), 2);
+    assert!(original
+        .iter()
+        .all(|body| matches!(body, DirectBody::RingOffer(_))));
+    let db = f.host.ctx.db.current().unwrap();
+    db.call(|conn| rekindle_db::test_support::group_ring::reject_second_cancel(conn))
+        .await
+        .unwrap();
+
+    assert!(f.host.end_group_ring(&id, false).await.is_err());
+    assert_eq!(work(&f).await, original);
+    assert!(f.host.owns_group_ring(&id).await);
+
+    db.call(|conn| rekindle_db::test_support::group_ring::clear_cancel_rejection(conn))
+        .await
+        .unwrap();
+    drop(db);
+    f.host.end_group_ring(&id, false).await.unwrap();
+    assert!(!f.host.owns_group_ring(&id).await);
+    let cancel_recipients: std::collections::HashSet<_> = work(&f)
+        .await
+        .into_iter()
+        .map(|body| match body {
+            DirectBody::RingCancel(cancel) => cancel.binding.recipient,
+            _ => panic!("End must remove all ring offers"),
+        })
+        .collect();
+    assert_eq!(
+        cancel_recipients,
+        [hex::encode(f.friend), hex::encode(other)].into()
+    );
+    let DirectBody::RingOffer(offer) = &original[0] else {
+        unreachable!()
+    };
+    let sender = hex::decode(&offer.binding.recipient)
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let cursor = f.cursor();
+    f.replay(
+        sender,
+        94,
+        DirectBody::RingAck(super::RingAck {
+            offer_seq: offer.binding.seq,
+            binding: offer.binding.clone(),
+        }),
+    )
+    .await;
+    assert!(!f.host.replay(cursor).into_iter().any(|frame| matches!(
+        frame, super::StreamFrame::Event(e) if matches!(e.event, super::SubscriptionEvent::Call(super::CallEvent::GroupRingConfirmed { .. }))
+    )));
+
+    // Simulate a stale leg beside the committed cancellation work.
+    let owner = hex::encode(f.owner);
+    let stale = original[0].encode().unwrap();
+    let call = id.clone();
+    let deadline = offer.binding.expires_at_ms;
+    f.host
+        .ctx
+        .db
+        .current()
+        .unwrap()
+        .call(move |conn| {
+            let tx = conn.transaction()?;
+            rekindle_db::repo::group_ring::suppressed::insert(
+                &tx, &owner, &call, &stale, deadline,
+            )?;
+            tx.commit()
+        })
+        .await
+        .unwrap();
+
+    restart(&f.host, f.owner).await;
+    assert!(!f.host.owns_group_ring(&id).await);
+}
+
+#[tokio::test]
+async fn suppressed_legs_survive_unlock_and_keep_the_shared_deadline() {
+    let f = fixture().await;
+    let other = "c".repeat(64);
+    let id = f
+        .host
+        .start_group_ring(GROUP, vec![other], false)
+        .await
+        .unwrap();
+    let before = f.host.group_ring_status(Some(&id), None).await.unwrap();
+    assert_eq!(work(&f).await.len(), 0);
+    restart(&f.host, f.owner).await;
+    assert_eq!(
+        f.host.group_ring_status(Some(&id), None).await,
+        Some(before)
+    );
 }

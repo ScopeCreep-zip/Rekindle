@@ -3,6 +3,7 @@
 //! prekey record the way an initiator assembles it (plan E2.4).
 
 pub mod forum_posts;
+pub mod group_ring;
 
 use std::sync::Arc;
 

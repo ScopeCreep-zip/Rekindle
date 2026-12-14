@@ -1594,6 +1594,15 @@ CREATE TABLE IF NOT EXISTS group_ring_replay (
 CREATE INDEX IF NOT EXISTS idx_group_ring_replay_expiry
 ON group_ring_replay (owner_key, expires_at);
 
+-- Membership in this table is the suppressed state. There are no delivery outcomes.
+CREATE TABLE IF NOT EXISTS group_ring_suppressed (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    call_id TEXT NOT NULL,
+    leg BLOB NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_key, call_id, leg)
+);
+
 CREATE TABLE IF NOT EXISTS group_ring_starts (
     owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
     group_id BLOB NOT NULL CHECK (length(group_id) = 16),
