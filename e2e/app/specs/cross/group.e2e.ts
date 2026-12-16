@@ -10,14 +10,23 @@ import {
   byText,
   gone,
   NET_WAIT_MS,
+  press,
   resolveIntent,
   shown,
+  switchTo,
   typeAndSend,
   waitUntil,
 } from "../../../walk/helpers.ts";
-import { inBuddy } from "../../../walk/nav.ts";
-import { isAlice, peer, step, user } from "../../cross.ts";
-import { DEADLINE_MS, PEER_PACE_MS, seeStamped, stamped } from "../../cross-latency.ts";
+import { BUDDY, inBuddy } from "../../../walk/nav.ts";
+import { isAlice, peer, sendSignal, step, user, waitForSignal } from "../../cross.ts";
+import {
+  DEADLINE_MS,
+  judgeLocal,
+  mark,
+  PEER_PACE_MS,
+  seeStamped,
+  stamped,
+} from "../../cross-latency.ts";
 import {
   type Peer,
   peerAcceptGroup,
@@ -26,6 +35,7 @@ import {
   startFleet,
   stopFleet,
 } from "../../fleet.ts";
+import { groupCallButton, nativeRingCounts } from "../../group_ring.ts";
 import { appRoster, inviteGroupMember } from "../../group-journeys.ts";
 import { createGroup, friendRow, friendsView, openGroup } from "../../journeys.ts";
 import { befriendFleet } from "../../social.ts";
@@ -39,6 +49,17 @@ const DEPARTURE_SEEN = "Bob saw Cara leave the cross-device group";
 const CARA_REJOINED = "Cara after rejoining the cross-device group";
 const BOB_REPLY = "Bob to Cara after she rejoined";
 const REPLY_SEEN = "Alice confirmed Cara received Bob's reply";
+
+// A held group ring's life (`RING_DURATION_MS`, rekindle-calls
+// signaling/outbound.rs): a leg confirms inside it or ends Not reached, and
+// the caller's re-offers run only inside it, so it is the confirmation's
+// deadline.
+const RING_MS = 30_000;
+const banner = ".group-call-incoming-banner";
+const legs = ".group-ring-legs";
+const legIn = (state: "confirmed" | "notReached"): string => `${legs} [data-ring-state="${state}"]`;
+const RING_SETTLED = "the cross-device group ring settled";
+const RING_ENDED = "the cross-device group ring ended";
 
 const inviteCard = `article[aria-label="Invite to ${GROUP}"]`;
 const composer = `[role="combobox"][aria-label="Message ${GROUP}"]`;
@@ -70,6 +91,8 @@ describe("cross-device group DM of three", function () {
   this.timeout(1_800_000);
   let fleet: Peer[] = [];
   let groupId = "";
+  let callId = "";
+  let ringStarted = 0;
 
   after(async () => {
     await stopFleet(fleet);
@@ -98,6 +121,64 @@ describe("cross-device group DM of three", function () {
       const cara = await see(FROM_CARA);
       return `${peer} and Cara received Alice's post; Alice and Cara received ${peer}'s (${bob}); Alice saw Cara's (${cara})`;
     });
+    // A held group call across the machines (defect 156, ADR 0026): Bob's
+    // leg is confirmed once his app shows the ring. Cara is a daemon with no
+    // window, and only a desktop's stream can show a ring (rekindle-node
+    // host/api.rs `desktop_events`), so her leg ends Not reached.
+    step("group-call-rings", async () => {
+      await openGroup(browser, GROUP);
+      await press(browser, await groupCallButton(browser, "start"));
+      await press(
+        browser,
+        await byText(browser, ".modal-footer button.form-btn-primary", "Call", NET_WAIT_MS)
+      );
+      ringStarted = Date.now();
+      mark("group-ring-start");
+      const ring = await shown(browser, legs, NET_WAIT_MS);
+      callId = (await ring.getAttribute("data-call-id")) ?? "";
+      expect(callId).toMatch(/^[a-f0-9]{32}$/);
+      return `started a group call to ${peer} and Cara`;
+    });
+    step("group-call-confirmed", async () => {
+      const groupWindow = await browser.getWindowHandle();
+      await waitUntil(
+        async () => (await browser.$$(legIn("confirmed"))).length === 1,
+        RING_MS,
+        `${peer}'s leg confirmed inside the ring`
+      );
+      const confirmed = judgeLocal("group ring confirmed", ringStarted, RING_MS);
+      await waitUntil(
+        async () => (await browser.$$(legIn("notReached"))).length === 1,
+        NET_WAIT_MS,
+        "Cara's leg reached its deadline"
+      );
+      expect(await (await browser.$(legIn("notReached"))).getText()).toContain("Not reached");
+      const counts = await nativeRingCounts(browser, groupWindow, callId);
+      expect(counts.confirmed).toHaveLength(1);
+      expect(counts.notReached).toHaveLength(1);
+      expect(counts.confirmed[0]).not.toEqual(counts.notReached[0]);
+      const callWindow = `call-${callId.slice(0, 12)}`;
+      await switchTo(browser, callWindow, NET_WAIT_MS);
+      await shown(browser, legIn("confirmed"), NET_WAIT_MS);
+      const inCall = await nativeRingCounts(browser, callWindow, callId);
+      expect(inCall.confirmed).toEqual(counts.confirmed);
+      expect(inCall.notReached).toEqual(counts.notReached);
+      await sendSignal(`${RING_SETTLED} ${callId}`);
+      await browser.switchToWindow(groupWindow);
+      return `${peer}'s leg confirmed (${confirmed}) and Cara's ended Not reached, in both windows`;
+    });
+    step("group-call-ends", async () => {
+      const callWindow = `call-${callId.slice(0, 12)}`;
+      await openGroup(browser, GROUP);
+      await press(browser, await groupCallButton(browser, "cancel"));
+      await waitUntil(
+        async () => !(await browser.getWindowHandles()).includes(callWindow),
+        NET_WAIT_MS,
+        "ending the ring closes its call window"
+      );
+      await sendSignal(RING_ENDED);
+      return "ended the ring and saw its call window close";
+    });
   } else {
     step("group-create", async () => {
       await inBuddy(browser);
@@ -116,6 +197,28 @@ describe("cross-device group DM of three", function () {
       await send(FROM_BOB);
       const cara = await see(FROM_CARA);
       return `saw ${peer}'s post (${alice}), posted, and saw Cara's (${cara})`;
+    });
+    step("group-call-rings", async () => {
+      await switchTo(browser, BUDDY, NET_WAIT_MS);
+      const ring = await shown(browser, banner, NET_WAIT_MS);
+      mark("group-ring-banner");
+      callId = (await ring.getAttribute("data-call-id")) ?? "";
+      expect(callId).toMatch(/^[a-f0-9]{32}$/);
+      return `saw ${peer}'s group call ring`;
+    });
+    step("group-call-confirmed", async () => {
+      // Alice names her call id: it is the one this banner shows.
+      await waitForSignal(`${RING_SETTLED} ${callId}`);
+      await switchTo(browser, BUDDY, NET_WAIT_MS);
+      expect((await nativeRingCounts(browser, BUDDY, callId)).incoming).toEqual(1);
+      return `the ring was shown once while ${peer}'s legs settled`;
+    });
+    step("group-call-ends", async () => {
+      await waitForSignal(RING_ENDED);
+      await switchTo(browser, BUDDY, NET_WAIT_MS);
+      await gone(browser, banner, NET_WAIT_MS);
+      expect((await nativeRingCounts(browser, BUDDY, callId)).incoming).toEqual(1);
+      return `saw ${peer}'s ended ring leave the buddy list`;
     });
   }
 
