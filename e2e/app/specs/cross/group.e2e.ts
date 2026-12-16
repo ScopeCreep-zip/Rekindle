@@ -92,6 +92,7 @@ describe("cross-device group DM of three", function () {
   let fleet: Peer[] = [];
   let groupId = "";
   let callId = "";
+  let bobGroupWindow = "";
   let ringStarted = 0;
 
   after(async () => {
@@ -126,7 +127,7 @@ describe("cross-device group DM of three", function () {
     // window, and only a desktop's stream can show a ring (rekindle-node
     // host/api.rs `desktop_events`), so her leg ends Not reached.
     step("group-call-rings", async () => {
-      await openGroup(browser, GROUP);
+      await switchTo(browser, `chat-g${groupId}`, NET_WAIT_MS);
       await press(browser, await groupCallButton(browser, "start"));
       await press(
         browser,
@@ -140,7 +141,8 @@ describe("cross-device group DM of three", function () {
       return `started a group call to ${peer} and Cara`;
     });
     step("group-call-confirmed", async () => {
-      const groupWindow = await browser.getWindowHandle();
+      const groupWindow = `chat-g${groupId}`;
+      await switchTo(browser, groupWindow, NET_WAIT_MS);
       await waitUntil(
         async () => (await browser.$$(legIn("confirmed"))).length === 1,
         RING_MS,
@@ -169,7 +171,7 @@ describe("cross-device group DM of three", function () {
     });
     step("group-call-ends", async () => {
       const callWindow = `call-${callId.slice(0, 12)}`;
-      await openGroup(browser, GROUP);
+      await switchTo(browser, `chat-g${groupId}`, NET_WAIT_MS);
       await press(browser, await groupCallButton(browser, "cancel"));
       await waitUntil(
         async () => !(await browser.getWindowHandles()).includes(callWindow),
@@ -177,6 +179,8 @@ describe("cross-device group DM of three", function () {
         "ending the ring closes its call window"
       );
       await sendSignal(RING_ENDED);
+      // The steps after this one post and read in the group's window.
+      await switchTo(browser, `chat-g${groupId}`, NET_WAIT_MS);
       return "ended the ring and saw its call window close";
     });
   } else {
@@ -199,6 +203,8 @@ describe("cross-device group DM of three", function () {
       return `saw ${peer}'s post (${alice}), posted, and saw Cara's (${cara})`;
     });
     step("group-call-rings", async () => {
+      bobGroupWindow = await browser.getWindowHandle();
+      expect(bobGroupWindow).toMatch(/^chat-g[a-f0-9]+$/);
       await switchTo(browser, BUDDY, NET_WAIT_MS);
       const ring = await shown(browser, banner, NET_WAIT_MS);
       mark("group-ring-banner");
@@ -218,6 +224,8 @@ describe("cross-device group DM of three", function () {
       await switchTo(browser, BUDDY, NET_WAIT_MS);
       await gone(browser, banner, NET_WAIT_MS);
       expect((await nativeRingCounts(browser, BUDDY, callId)).incoming).toEqual(1);
+      // The steps after this one post and read in the group's window.
+      await browser.switchToWindow(bobGroupWindow);
       return `saw ${peer}'s ended ring leave the buddy list`;
     });
   }
