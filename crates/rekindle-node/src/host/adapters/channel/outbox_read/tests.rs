@@ -141,6 +141,7 @@ async fn an_entry_before_the_first_key_is_held_and_a_re_read_applies_it() {
         backfill: true,
         standing: Standing::Member,
         port: &*port,
+        own_local: false,
         last: parking_lot::Mutex::new(None),
     };
     let stream = outbox_stream("c1");
@@ -457,6 +458,7 @@ async fn a_post_read_before_its_channel_merged_is_shown_once_the_channel_merges(
         backfill: true,
         standing: Standing::Member,
         port: &*port,
+        own_local: false,
         last: parking_lot::Mutex::new(None),
     };
     let stream = outbox_stream("c1");

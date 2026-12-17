@@ -144,7 +144,7 @@ pub(crate) async fn lists(
     .await
 }
 
-async fn enrol(community: &Community, i: usize) {
+pub(crate) async fn enrol(community: &Community, i: usize) {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
             LifecycleRequest::CommunityDeviceEnrol {

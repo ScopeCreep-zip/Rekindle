@@ -4,7 +4,7 @@
 //! slot heads are (`own_head_at` reads our own head the same way), so a
 //! round trip never lets ops arriving meanwhile into its causal past.
 
-use super::{page, ChainEntry, ChainError, ChainHead, PagePointer};
+use super::{page, read_unretired, ChainEntry, ChainError, ChainHead, ChainRead, PagePointer};
 use crate::lease::LeaseId;
 use crate::port::{OpenIntent, PortError, RecordPort, RecordValue, ReportScope};
 
@@ -37,6 +37,59 @@ pub async fn local_newest_entry(
         seq: pointer.last_seq,
         ciphertext,
     }))
+}
+
+/// The entries of the newest page of our own log whose head is
+/// `record`/`head_subkey`, in sequence order; empty when our copy holds no
+/// head. The head is our local copy, never the network ([`own_head_at`]):
+/// the writer's next append chains onto it, and that append's `HEAD` write
+/// is the check against a newer one ([`super::append_exact`]). The page is
+/// sealed and never rewritten, so any copy of it is the page: ours when we
+/// hold it, otherwise the network's (a page another device of ours wrote,
+/// whose head a superseded write stored as our copy).
+///
+/// # Errors
+/// A read failed, the page is missing, or a value is malformed.
+pub async fn own_newest_page(
+    port: &dyn RecordPort,
+    record: &str,
+    head_subkey: u32,
+) -> Result<Vec<ChainEntry>, ChainError> {
+    let Some(head) = own_head_at(port, record, head_subkey).await? else {
+        return Ok(Vec::new());
+    };
+    let pointer = head.newest;
+    let value = port
+        .read_once(&pointer.page_key, 0, false)
+        .await?
+        .ok_or_else(|| ChainError::PageMissing {
+            page_key: pointer.page_key.clone(),
+        })?;
+    let page = page::decode_page(&value.data, &pointer)?;
+    Ok((page.first_seq..)
+        .zip(page.entries)
+        .map(|(seq, ciphertext)| ChainEntry { seq, ciphertext })
+        .collect())
+}
+
+/// [`super::read_log_after`] of our own log, from our local copy of its
+/// head, never the network ([`own_head_at`]): for a log this device is the
+/// only writer of, whose local head is its newest (163). The pages below it
+/// are sealed, so any copy is the page; ours are held here. A log with no
+/// local head reads as empty.
+///
+/// # Errors
+/// A read failed, a page is missing, or a value is malformed.
+pub async fn read_own_log_after(
+    port: &dyn RecordPort,
+    record: &str,
+    head_subkey: u32,
+    cursor: u64,
+) -> Result<ChainRead, ChainError> {
+    let newest = own_head_at(port, record, head_subkey)
+        .await?
+        .map(|head| head.newest);
+    read_unretired(port, newest, cursor).await
 }
 
 /// The pages of the log whose head is `record`/`head_subkey` holding an

@@ -41,6 +41,7 @@ pub mod overwrite;
 pub mod permissions;
 pub mod power;
 pub mod raid_detection;
+mod sole_writer;
 pub mod state;
 pub mod successor;
 pub mod validate;

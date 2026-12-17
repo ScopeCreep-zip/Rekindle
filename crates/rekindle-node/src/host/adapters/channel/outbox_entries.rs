@@ -13,7 +13,7 @@ use rekindle_channel::outbox_seal::stream_of_tag;
 use rekindle_channel::ChannelMessagingDeps as _;
 use rekindle_codec::community::channel_record::ChannelRecordEntry;
 use rekindle_codec::member_record::{decode_outbox_entry, ChainPosition};
-use rekindle_records::chain::read_log_after;
+use rekindle_records::chain::{read_log_after, read_own_log_after};
 use rekindle_types::channel_keys::KeyScope;
 use rekindle_types::dht_layout::member_record::OUTBOX;
 use rekindle_types::id::{ChannelId, PseudonymKey, ThreadId};
@@ -68,7 +68,14 @@ impl HostChannel {
                 u64::MAX
             };
             let author_blocked = blocked.contains(&hex::encode(author.0));
-            match read_log_after(&*port, &record, OUTBOX, 0).await {
+            // Our own outbox, which only this device has ever written, is
+            // read from our own copy (163, `reads_outbox_locally`).
+            let read = if self.gov.reads_outbox_locally(community_id, &record) {
+                read_own_log_after(&*port, &record, OUTBOX, 0).await
+            } else {
+                read_log_after(&*port, &record, OUTBOX, 0).await
+            };
+            match read {
                 Ok(read) => {
                     for entry in read.entries.iter().filter(|entry| entry.seq <= through) {
                         if let Some(item) = self

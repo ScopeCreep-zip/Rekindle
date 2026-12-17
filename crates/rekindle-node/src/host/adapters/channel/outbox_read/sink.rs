@@ -31,6 +31,9 @@ pub(super) struct OutboxSink<'a> {
     pub(super) standing: Standing,
     /// The chain the entries are read from (the link check's reads).
     pub(super) port: &'a dyn rekindle_records::port::RecordPort,
+    /// Whether the chain is our own outbox, which this device alone has
+    /// ever written (`reads_outbox_locally`): read from our own copy.
+    pub(super) own_local: bool,
     /// The seq and stored-bytes hash of the entry this diff applied last.
     pub(super) last: parking_lot::Mutex<Option<(u64, [u8; 32])>>,
 }
@@ -110,14 +113,24 @@ impl OutboxSink<'_> {
                 return Before::Known(Some(hash));
             }
         }
-        let read = rekindle_records::chain::read_log_reaching(
-            self.port,
-            self.member_record,
-            OUTBOX,
-            wanted.saturating_sub(1),
-            wanted,
-        )
-        .await;
+        let read = if self.own_local {
+            rekindle_records::chain::read_own_log_after(
+                self.port,
+                self.member_record,
+                OUTBOX,
+                wanted.saturating_sub(1),
+            )
+            .await
+        } else {
+            rekindle_records::chain::read_log_reaching(
+                self.port,
+                self.member_record,
+                OUTBOX,
+                wanted.saturating_sub(1),
+                wanted,
+            )
+            .await
+        };
         (read.ok())
             .and_then(|read| read.entries.into_iter().find(|e| e.seq == wanted))
             .map_or(Before::Unread, |e| {

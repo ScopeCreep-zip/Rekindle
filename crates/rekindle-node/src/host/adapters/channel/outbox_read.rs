@@ -111,6 +111,7 @@ impl HostChannel {
             .standing(&*port, community_id, author, member_record)
             .await;
         let known_head = self.known_head(community_id, author, member_record);
+        let own_local = self.gov.reads_outbox_locally(community_id, member_record);
         let sink = OutboxSink {
             channel: self,
             community_id,
@@ -119,19 +120,30 @@ impl HostChannel {
             backfill,
             standing,
             port: &*port,
+            own_local,
             last: parking_lot::Mutex::new(None),
         };
         let stream = outbox_stream(community_id);
         let writer = format!("{}:{member_record}", hex::encode(author.0));
-        let diffed = engine
-            .diff_log(
-                &*port,
-                &sink,
-                (&stream, &writer),
-                member_record,
-                (OUTBOX, known_head),
-            )
-            .await;
+        // Our own outbox, which no other device of ours has ever written, is
+        // read from our own copy: a network read of a head with no value yet
+        // holds Veilid's subkey lock through the get's fanout, and our next
+        // post's head write waits behind it (163).
+        let diffed = if own_local {
+            engine
+                .diff_own_log(&*port, &sink, (&stream, &writer), member_record, OUTBOX)
+                .await
+        } else {
+            engine
+                .diff_log(
+                    &*port,
+                    &sink,
+                    (&stream, &writer),
+                    member_record,
+                    (OUTBOX, known_head),
+                )
+                .await
+        };
         // A held entry leaves the read short of the head.
         let waiting = diffed.as_ref().is_ok_and(|d| d.pending.is_some());
         let applied = diffed.as_ref().map_or(0, |d| d.applied);
