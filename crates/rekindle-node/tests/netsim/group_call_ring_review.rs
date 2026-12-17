@@ -91,7 +91,7 @@ async fn stalled_ack_egress_does_not_hold_ingress_or_deadlines() {
                     .trace()
                     .entries()
                     .iter()
-                    .any(|(node, entry)| *node == 1 && entry == "selected AppMessage held to 0")
+                    .any(|(node, entry)| *node == 1 && entry == "selected AppCall held to 0")
         })
         .await
     );
@@ -479,7 +479,7 @@ async fn committed_revocations_stop_a_sealed_ack_before_dispatch() {
             !sim.trace()
                 .entries()
                 .iter()
-                .any(|(node, entry)| { *node == 1 && entry == "selected AppMessage held to 0" }),
+                .any(|(node, entry)| { *node == 1 && entry == "selected AppCall held to 0" }),
             "{change}: the revoked ack reached dispatch"
         );
     }

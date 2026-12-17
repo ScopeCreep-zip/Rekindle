@@ -138,8 +138,9 @@ async fn offer_received(
                     .skip(1)
                     .map(|p| &p.public_key)
                     .eq(&offer.invitees)
-                && *ack != AckState::Sending
             {
+                // A copy of the offer: the caller has not had our
+                // acknowledgement, even one its node received.
                 if marker != Recorded::Presented {
                     storage::present(host, binding).await?;
                 }
@@ -147,11 +148,7 @@ async fn offer_received(
                 acks::schedule(host, binding.clone());
                 skip!("ack rescheduled");
             }
-            skip!(if *ack == AckState::Sending {
-                "ack in flight"
-            } else {
-                "call differs"
-            });
+            skip!("call differs");
         }
     }
     if marker == Recorded::Presented {

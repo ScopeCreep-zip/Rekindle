@@ -84,6 +84,26 @@ pub trait AppMessagePort: Send + Sync {
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError>;
 
+    /// Call only if the check still permits it: `None` if withdrawn. Ports
+    /// that retry or await route selection run the check at dispatch, as
+    /// [`Self::send_if`] does.
+    ///
+    /// # Errors
+    /// The permission check or the call failed; `RouteUnusable` as for
+    /// `send`.
+    async fn call_if(
+        &self,
+        target: &PeerTarget,
+        profile: &rekindle_types::config::SafetyProfile,
+        message: Vec<u8>,
+        check: &DispatchCheck<'_>,
+    ) -> Result<Option<Vec<u8>>, PortError> {
+        if !check().await? {
+            return Ok(None);
+        }
+        self.call(target, profile, message).await.map(Some)
+    }
+
     /// Answer the inbound call `call_id`.
     ///
     /// # Errors

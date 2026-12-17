@@ -56,7 +56,7 @@ async fn assert_revoked(sim: &Netsim, release: tokio::sync::oneshot::Sender<()>)
         .trace()
         .entries()
         .iter()
-        .any(|(node, entry)| { *node == 1 && entry == "selected AppMessage held to 0" }));
+        .any(|(node, entry)| { *node == 1 && entry == "selected AppCall held to 0" }));
 }
 
 async fn active_binding(node: &SimNode, friend: &SimNode) -> [u8; 32] {

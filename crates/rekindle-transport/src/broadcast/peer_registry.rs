@@ -24,6 +24,9 @@ struct CachedRoute {
     /// the peer's profile has not been read since: the blob is no cache
     /// hit until a read names it again ([`PeerRegistry::peers_with_blobs`]).
     revalidate: bool,
+    /// A group ring re-read the profile for this eviction
+    /// ([`PeerRegistry::claim_eviction_read`]).
+    ring_read: bool,
 }
 
 /// Per-peer failure tracking for circuit breaking.
@@ -99,6 +102,7 @@ impl PeerRegistry {
                 imported_at: Instant::now(),
                 import_traced,
                 revalidate: false,
+                ring_read: false,
             },
         );
         if changed {
@@ -183,9 +187,28 @@ impl PeerRegistry {
             .map(|(key, cached)| {
                 cached.import_traced = false;
                 cached.revalidate = true;
+                cached.ring_read = false;
                 key.clone()
             })
             .collect()
+    }
+
+    /// Whether a group ring may read `peer_key`'s profile for the eviction
+    /// of the blob it holds, taking that read: one per eviction. With the
+    /// import evicted, a read is the only way the ring can send at all, so
+    /// it is not charged to the per-peer re-read budget that bounds reads
+    /// of a route still held.
+    pub fn claim_eviction_read(&mut self, peer_key: &str) -> bool {
+        let ttl = self.route_ttl_secs;
+        let Some(cached) = self.routes.get_mut(peer_key) else {
+            return false;
+        };
+        let claimed =
+            cached.revalidate && !cached.ring_read && cached.imported_at.elapsed().as_secs() <= ttl;
+        if claimed {
+            cached.ring_read = true;
+        }
+        claimed
     }
 
     /// Whether an import of `peer_key`'s route `blob` is the first since

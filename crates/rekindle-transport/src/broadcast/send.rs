@@ -206,6 +206,21 @@ impl AppCaller {
             .map_err(|e| send_failure(self.routes.as_ref(), target, e))
     }
 
+    /// [`Self::call_direct_recorded`] only while `check` permits it, read
+    /// before every routed attempt: `None` when withdrawn.
+    pub(crate) async fn call_direct_if(
+        &self,
+        target: &PeerTarget,
+        message: Vec<u8>,
+        check: &DispatchCheck<'_>,
+    ) -> Result<Option<Vec<u8>>> {
+        let profile = self.config.safety.for_class(MessageClass::Text);
+        self.messages
+            .call_if(target, profile, message, check)
+            .await
+            .map_err(|e| send_failure(self.routes.as_ref(), target, e))
+    }
+
     /// `app_call` a bare, unframed Cap'n Proto `CommunityEnvelope`.
     ///
     /// This is the one send path that deliberately skips

@@ -137,7 +137,16 @@ async fn reread(host: &dyn FriendHost, node: &TransportNode, to: &str) -> Reread
 }
 
 pub(super) async fn reread_for_ring(host: &dyn FriendHost, node: &TransportNode, to: &str) {
-    if node.liveness().claim_ring_refetch(to) {
+    // An eviction's read is taken even when the budget is spent, and
+    // takes the budget when it is free: a ring still reads at most once
+    // per budget window unless Veilid evicts the import again.
+    let evicted = node.peers().write().claim_eviction_read(to);
+    let budget = node.liveness().claim_ring_refetch(to);
+    if evicted || budget {
+        tracing::debug!(
+            operation = "ring route",
+            reread = if evicted { "eviction" } else { "budget" }
+        );
         reread_for(host, node, to, true).await;
     }
 }

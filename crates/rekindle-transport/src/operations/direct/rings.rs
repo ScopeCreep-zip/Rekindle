@@ -44,7 +44,10 @@ pub fn recognized(datagram: &[u8]) -> bool {
 pub(super) fn answer(host: &dyn FriendHost, datagram: &[u8]) -> Option<Called> {
     let bytes = dm::unwire(datagram)?;
     let kind = DmFrame::declared_ring_kind(bytes)?;
-    if matches!(kind, DmTypeId::RingOffer | DmTypeId::RingCancel) {
+    if matches!(
+        kind,
+        DmTypeId::RingOffer | DmTypeId::RingCancel | DmTypeId::RingAck
+    ) {
         submit(host, bytes, kind);
     }
     Some(Called::Answered(Vec::new()))

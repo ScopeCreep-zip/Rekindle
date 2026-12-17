@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId, GroupId, RingBinding};
+use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId, GroupId, RingAck, RingBinding};
 use rekindle_db::repo::outbox::{self, signaling, NewRow};
 use rekindle_db::rusqlite::{self, Transaction};
 use rekindle_outbox::{
@@ -61,6 +61,23 @@ impl Work {
             binding.expires_at_ms,
             None,
         )
+    }
+
+    /// A presented ring's acknowledgement to its caller, resent until the
+    /// caller's receipt or the ring's deadline. Its stream ends with the
+    /// caller, as every signaling stream ends with the peer it addresses.
+    pub(in crate::host::adapters) fn ack(binding: &RingBinding) -> Option<Self> {
+        let body = DirectBody::RingAck(RingAck {
+            offer_seq: binding.seq,
+            binding: binding.clone(),
+        });
+        let stream =
+            StreamKind::Signaling.stream(&format!("{}:ack:{}", binding.call_id, binding.initiator));
+        Self::encode(&body, stream, ack_id(binding), binding.expires_at_ms, None)
+    }
+
+    pub(in crate::host::adapters) fn id(&self) -> &str {
+        &self.id
     }
 
     pub(in crate::host::adapters) fn control(
@@ -153,6 +170,11 @@ pub(in crate::host::adapters) fn job_id(binding: &RingBinding, terminal: bool) -
     format!("ring:{op}:{}:{}", binding.call_id, binding.recipient)
 }
 
+/// The acknowledgement work of a presented ring ([`Work::ack`]).
+pub(in crate::host::adapters) fn ack_id(binding: &RingBinding) -> String {
+    format!("ring:ack:{}:{}", binding.call_id, binding.initiator)
+}
+
 pub(in crate::host::adapters) fn decode(body: &[u8]) -> Option<DirectBody> {
     decode_envelope(body).map(|(body, _)| body)
 }
@@ -175,7 +197,10 @@ fn decode_envelope(payload: &[u8]) -> Option<(DirectBody, Option<ControlHeader>)
                 },
             }),
         )
-    } else if matches!(kind, DmTypeId::RingOffer | DmTypeId::RingCancel) {
+    } else if matches!(
+        kind,
+        DmTypeId::RingOffer | DmTypeId::RingCancel | DmTypeId::RingAck
+    ) {
         (bytes, None)
     } else {
         return None;
@@ -199,6 +224,9 @@ impl StreamSender for SignalingSender {
         };
         if let Some(header) = deadline {
             return send_control(host, stream, &body, header, payload).await;
+        }
+        if let DirectBody::RingAck(ack) = &body {
+            return super::super::calls::ack_attempt(host, &ack.binding).await;
         }
         let binding = match &body {
             DirectBody::RingOffer(offer) => &offer.binding,
