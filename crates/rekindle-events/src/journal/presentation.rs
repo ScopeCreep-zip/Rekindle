@@ -70,9 +70,11 @@ impl FrontendReceipt {
     pub fn deliver(self, send: impl FnOnce() -> usize) -> usize {
         let mut state = self.0.state.lock();
         if state.closed {
+            tracing::debug!(operation = "live presentation", outcome = "handoff late");
             return 0;
         }
         let count = send();
+        tracing::debug!(operation = "live presentation", windows = count, "handoff");
         state.delivered += count;
         count
     }

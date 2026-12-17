@@ -239,17 +239,42 @@ impl SessionJournal {
             };
             let _ = self.internal.send(observed.clone());
             let _ = self.live.send(observed);
+            let (mut handed, mut full) = (0_usize, 0_usize);
             ring.presenters.retain(|tx| {
                 match tx.try_send((frame.clone(), Some(delivery.receipt()))) {
-                    Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => true,
+                    Ok(()) => {
+                        handed += 1;
+                        true
+                    }
+                    Err(mpsc::error::TrySendError::Full(_)) => {
+                        full += 1;
+                        true
+                    }
                     Err(mpsc::error::TrySendError::Closed(_)) => false,
                 }
             });
+            tracing::debug!(
+                operation = "live presentation",
+                handed,
+                full,
+                "presenters offered"
+            );
             cursor
         };
         let count = delivery.count().await;
         let mut ring = self.ring.write();
         let current = count > 0 && cursor.epoch == ring.epoch;
+        tracing::debug!(
+            operation = "live presentation",
+            presented = count,
+            outcome = if current {
+                "presented"
+            } else if count > 0 {
+                "epoch changed"
+            } else {
+                "not presented"
+            }
+        );
         if current {
             ring.unpresented.remove(&cursor.seq);
         }
