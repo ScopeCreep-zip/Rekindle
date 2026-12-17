@@ -56,20 +56,43 @@ fn matches_for_name<'a>(friends: &'a [Friend], given: &str) -> Vec<&'a Friend> {
         .collect()
 }
 
-fn pick_for_ring(friends: &[Friend], given: &str) -> anyhow::Result<String> {
+fn pick_for_ring(friends: &[Friend], given: &str) -> Result<String, RingPick> {
     match matches_for_name(friends, given).as_slice() {
         [one] => Ok(one.public_key.clone()),
-        [] => anyhow::bail!("no such friend"),
-        _ => anyhow::bail!("more than one match"),
+        [] => Err(RingPick::NoSuchFriend),
+        _ => Err(RingPick::MoreThanOneMatch),
     }
 }
+
+/// Why a group ring invitee or mute target was not resolved: a category
+/// only, never the name given or the friends it matched. A typed error, so
+/// its `Debug` is the bare variant and carries no captured backtrace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RingPick {
+    NoSuchFriend,
+    MoreThanOneMatch,
+}
+
+impl std::fmt::Display for RingPick {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NoSuchFriend => "no such friend",
+            Self::MoreThanOneMatch => "more than one match",
+        })
+    }
+}
+
+impl std::error::Error for RingPick {}
 
 /// Resolve group ring invitees or a mute target with category-only errors.
 pub async fn resolve_for_ring(
     client: &DaemonClient,
     given: &[String],
 ) -> anyhow::Result<Vec<String>> {
-    resolve_with(client, given, pick_for_ring).await
+    resolve_with(client, given, |friends, given| {
+        pick_for_ring(friends, given).map_err(anyhow::Error::from)
+    })
+    .await
 }
 
 /// A matching friend as an ambiguity error lists them: name, nickname and

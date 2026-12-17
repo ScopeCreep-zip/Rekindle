@@ -76,13 +76,15 @@ fn only_sixty_four_hex_is_a_key() {
 #[test]
 fn group_ring_resolver_errors_contain_only_a_category() {
     let friends = list();
-    for (given, category) in [
-        ("missing person", "no such friend"),
-        ("kali", "more than one match"),
+    for (given, category, debug) in [
+        ("missing person", "no such friend", "NoSuchFriend"),
+        ("kali", "more than one match", "MoreThanOneMatch"),
     ] {
         let error = super::pick_for_ring(&friends, given).unwrap_err();
         assert_eq!(format!("{error:#}"), category);
-        assert_eq!(format!("{error:?}"), category);
+        assert_eq!(format!("{error:?}"), debug);
+        let reported = anyhow::Error::from(error);
+        assert_eq!(format!("{reported:#}"), category);
     }
     assert_eq!(super::pick_for_ring(&friends, "Al").unwrap(), KEY_ALICE);
 }
