@@ -484,6 +484,13 @@ impl PeerLiveness {
             .is_some_and(|(failed, at)| failed == blob && now.duration_since(*at) < FAILURE_CACHE)
     }
 
+    /// A probe of `blob` went unanswered at `now`: it is failure-cached for
+    /// [`FAILURE_CACHE`], so it is re-probed only by a suspect round
+    /// ([`Self::begin_round`]), never in a tight loop.
+    pub fn probe_unanswered(&mut self, now: Instant, blob: Vec<u8>) {
+        self.failed = Some((blob, now));
+    }
+
     /// A probe of the suspected route answered: it is usable again.
     pub fn clear_failure(&mut self) {
         self.failed = None;

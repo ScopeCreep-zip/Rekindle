@@ -27,6 +27,9 @@ struct CachedRoute {
     /// A group ring re-read the profile for this eviction
     /// ([`PeerRegistry::claim_eviction_read`]).
     ring_read: bool,
+    /// A send's read named this evicted blob again and probed it
+    /// ([`PeerRegistry::claim_eviction_probe`]): one probe per eviction.
+    probe_claimed: bool,
 }
 
 /// Per-peer failure tracking for circuit breaking.
@@ -93,6 +96,13 @@ impl PeerRegistry {
             .routes
             .get(peer_key)
             .filter(|cached| cached.blob == blob);
+        // An evicted blob named again is no proof its route delivers
+        // (#134 pair run 3b: a re-read re-admitted it and the frames sent
+        // on it were lost): only an answer over it re-admits it
+        // ([`Self::readmit`]).
+        if held.is_some_and(|cached| cached.revalidate) {
+            return;
+        }
         let changed = held.is_none();
         let import_traced = held.is_some_and(|cached| cached.import_traced);
         self.routes.insert(
@@ -103,6 +113,7 @@ impl PeerRegistry {
                 import_traced,
                 revalidate: false,
                 ring_read: false,
+                probe_claimed: false,
             },
         );
         if changed {
@@ -188,6 +199,7 @@ impl PeerRegistry {
                 cached.import_traced = false;
                 cached.revalidate = true;
                 cached.ring_read = false;
+                cached.probe_claimed = false;
                 key.clone()
             })
             .collect()
@@ -209,6 +221,56 @@ impl PeerRegistry {
             cached.ring_read = true;
         }
         claimed
+    }
+
+    /// Whether `blob` is `peer_key`'s held route and Veilid evicted its
+    /// import: suspect until an answer over it re-admits it.
+    #[must_use]
+    pub fn evicted(&self, peer_key: &str, blob: &[u8]) -> bool {
+        self.routes
+            .get(peer_key)
+            .is_some_and(|cached| cached.revalidate && cached.blob == blob && !self.expired(cached))
+    }
+
+    /// Whether a send may probe `peer_key`'s evicted blob, taking that
+    /// probe: one per eviction. A probe that goes unanswered leaves the
+    /// blob failure-cached, and the suspect rounds re-probe it at their
+    /// own pace.
+    pub fn claim_eviction_probe(&mut self, peer_key: &str) -> bool {
+        let ttl = self.route_ttl_secs;
+        let Some(cached) = self.routes.get_mut(peer_key) else {
+            return false;
+        };
+        let claimed = cached.revalidate
+            && !cached.probe_claimed
+            && cached.imported_at.elapsed().as_secs() <= ttl;
+        if claimed {
+            cached.probe_claimed = true;
+        }
+        claimed
+    }
+
+    /// An answer over `blob` (a probe's, a ring call's) proved its route
+    /// delivers: it is `peer_key`'s cached route again, an evicted import
+    /// re-admitted, and the change is published so the rows waiting for a
+    /// route go now.
+    pub fn readmit(&mut self, peer_key: &str, blob: Vec<u8>) {
+        let evicted = self
+            .routes
+            .get(peer_key)
+            .is_some_and(|cached| cached.revalidate && cached.blob == blob);
+        if !evicted {
+            self.cache_route(peer_key, blob);
+            return;
+        }
+        if let Some(cached) = self.routes.get_mut(peer_key) {
+            cached.revalidate = false;
+            cached.ring_read = false;
+            cached.probe_claimed = false;
+            cached.imported_at = Instant::now();
+        }
+        self.route_changed(peer_key);
+        let _ = self.updates.send(peer_key.to_string());
     }
 
     /// Whether an import of `peer_key`'s route `blob` is the first since

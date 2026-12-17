@@ -62,6 +62,27 @@ pub fn cache_if_unchanged(
     unchanged
 }
 
+/// An answer over `blob` (a probe's, a ring call's) decided at route
+/// `generation` proved it delivers: it is the peer's cached route again,
+/// an evicted import re-admitted ([`PeerRegistry::readmit`]), only while
+/// the route is unchanged since; whether it was.
+///
+/// [`PeerRegistry::readmit`]: crate::broadcast::peer_registry::PeerRegistry::readmit
+pub fn readmit_if_unchanged(
+    node: &TransportNode,
+    peer: &str,
+    blob: Vec<u8>,
+    generation: u64,
+) -> bool {
+    let peers = node.peers();
+    let mut registry = peers.write();
+    let unchanged = registry.route_generation(peer) == generation;
+    if unchanged {
+        registry.readmit(peer, blob);
+    }
+    unchanged
+}
+
 /// Forget a peer's cached route blob.
 pub fn invalidate(node: &TransportNode, peer: &str) {
     node.peers().write().invalidate_route(peer);
@@ -120,7 +141,22 @@ async fn fetch_profile(
     retained_profile: Option<&str>,
 ) -> Option<Vec<u8>> {
     let node = host.node().ok()?;
+    let (_, generation) = cached_at(&node, peer);
     let (_, blob, seq) = read_profile_route_using(host, &node, peer, retained_profile).await?;
+    if node.peers().read().evicted(peer, &blob) {
+        // Veilid evicted this import and the peer still publishes it: the
+        // route may be alive, but nothing unconfirmed goes on it until an
+        // answer over it re-admits it (#134 pair run 3b: frames sent on a
+        // re-read evicted blob were lost). One probe per eviction, beside
+        // this send; its answer brings the waiting rows forward.
+        if node.peers().write().claim_eviction_probe(peer) {
+            tracing::debug!(peer_tag = %tag(peer), "profile names the evicted route; probing it");
+            super::route_health::probe_beside(host, peer, blob, generation);
+        } else {
+            tracing::debug!(peer_tag = %tag(peer), "profile names the evicted route; its probe is out");
+        }
+        return None;
+    }
     if node.liveness().failure_cached(peer, &blob) {
         tracing::debug!(peer_tag = %tag(peer), "profile route is the one we suspect; not using it");
         return None;
