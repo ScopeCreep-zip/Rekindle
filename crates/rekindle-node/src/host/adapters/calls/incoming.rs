@@ -13,6 +13,7 @@ use rekindle_transport::operations::direct::{
     Opened,
 };
 use rekindle_transport::operations::friend::{FriendHost, ParticipantGate};
+use rekindle_types::group_dm::GroupDmRosterMember;
 use rekindle_types::subscription_events::{CallEvent, NotificationEvent, SubscriptionEvent};
 
 use super::acks::{self, AckState};
@@ -22,6 +23,23 @@ use super::lifecycle::{leg_ordinal, LegState, LiveCall, Side};
 use super::requests::{ended, finish, kind_name, publish};
 use super::storage;
 use crate::host::adapters::friends::HostFriends;
+
+/// Log why an offer ended here, then return from the handler.
+macro_rules! skip {
+    ($outcome:expr) => {{
+        let outcome: &'static str = $outcome;
+        tracing::debug!(operation = "ring offer", outcome);
+        return Ok(());
+    }};
+}
+
+/// Log why an acknowledgement was not applied, then return from the handler.
+macro_rules! drop_ack {
+    ($outcome:expr) => {{
+        tracing::debug!(operation = "ring ack received", outcome = $outcome);
+        return Ok(());
+    }};
+}
 
 pub(crate) async fn receive(host: &HostFriends, opened: &Opened, received_at: i64) -> Disposition {
     let ctx = host.ctx();
@@ -55,49 +73,55 @@ async fn offer_received(
     received_at: i64,
 ) -> Result<(), CallError> {
     if !rings::admitted(host, sender).await {
-        return Ok(());
+        skip!("not admitted");
     }
     let binding = &offer.binding;
     let roster = match held(host, binding.group_id).await {
         Ok(roster) => roster,
-        Err(CallError::NotInGroup(_)) => return Ok(()),
+        Err(CallError::NotInGroup(_)) => skip!("not in group"),
         Err(error) => return Err(error),
     };
     let ctx = host.ctx();
     let scope = check_offer(offer, &roster, sender, owner, received_at);
-    if scope != OfferCheck::Current || ctx.call_mutes.is_muted(sender, host.clock().now_ms()) {
-        return Ok(());
+    if scope != OfferCheck::Current {
+        skip!(scope_label(offer, &roster, sender, owner, &scope));
+    }
+    if ctx.call_mutes.is_muted(sender, host.clock().now_ms()) {
+        skip!("muted");
     }
     let mut calls = ctx.group_rings.calls.lock().await;
     let marker = storage::record(host, binding.clone(), false).await?;
-    if matches!(
-        marker,
-        Recorded::Rejected | Recorded::Cancelled | Recorded::FreshCancel
-    ) {
-        return Ok(());
+    if let Some(outcome) = terminal(&marker) {
+        skip!(outcome);
     }
     let _peer = ParticipantGate::lock(host, sender).await;
-    if ctx.unlock_scope_or_closed().is_closed()
-        || binding.expires_at_ms <= host.clock().now_ms_i64()
-        || ctx.call_mutes.is_muted(sender, host.clock().now_ms())
-        || !rings::admitted(host, sender).await
-    {
-        return Ok(());
+    let recheck = if ctx.unlock_scope_or_closed().is_closed() {
+        Some("locked")
+    } else if binding.expires_at_ms <= host.clock().now_ms_i64() {
+        Some("deadline passed")
+    } else if ctx.call_mutes.is_muted(sender, host.clock().now_ms()) {
+        Some("muted")
+    } else if !rings::admitted(host, sender).await {
+        Some("not admitted")
+    } else {
+        None
+    };
+    if let Some(outcome) = recheck {
+        skip!(outcome);
     }
     let roster = match held(host, binding.group_id).await {
-        Ok(roster)
-            if check_offer(offer, &roster, sender, owner, received_at) == OfferCheck::Current =>
-        {
+        Ok(roster) => {
+            let scope = check_offer(offer, &roster, sender, owner, received_at);
+            if scope != OfferCheck::Current {
+                skip!(scope_label(offer, &roster, sender, owner, &scope));
+            }
             roster
         }
-        Ok(_) | Err(CallError::NotInGroup(_)) => return Ok(()),
+        Err(CallError::NotInGroup(_)) => skip!("not in group"),
         Err(error) => return Err(error),
     };
-    if matches!(
-        marker,
-        Recorded::Rejected | Recorded::Cancelled | Recorded::FreshCancel
-    ) {
-        return Ok(());
+    if let Some(outcome) = terminal(&marker) {
+        skip!(outcome);
     }
     let id = binding.call_id.as_str();
     if let Some(call) = calls.get_mut(id) {
@@ -121,12 +145,17 @@ async fn offer_received(
                 }
                 *ack = AckState::Pending;
                 acks::schedule(host, binding.clone());
+                skip!("ack rescheduled");
             }
-            return Ok(());
+            skip!(if *ack == AckState::Sending {
+                "ack in flight"
+            } else {
+                "call differs"
+            });
         }
     }
     if marker == Recorded::Presented {
-        return Ok(());
+        skip!("already presented");
     }
     let glare = calls
         .iter()
@@ -135,7 +164,7 @@ async fn offer_received(
         let other = other.clone();
         let decision = compete(&other, id);
         if decision == Glare::Keep {
-            return Ok(());
+            skip!("glare keep");
         }
         if matches!(&call.side, Side::Outgoing(_)) {
             finish(host, &other, call, false).await?;
@@ -146,7 +175,7 @@ async fn offer_received(
             publish(host, ended(&other));
         }
         if decision == Glare::CloseBoth {
-            return Ok(());
+            skip!("glare close both");
         }
     }
     let named = participants(host, owner, sender, &offer.invitees, &roster)?;
@@ -180,10 +209,11 @@ async fn offer_received(
         active: false,
         expired: false,
     };
-    if ctx.unlock_scope_or_closed().is_closed()
-        || binding.expires_at_ms <= host.clock().now_ms_i64()
-    {
-        return Ok(());
+    if ctx.unlock_scope_or_closed().is_closed() {
+        skip!("locked");
+    }
+    if binding.expires_at_ms <= host.clock().now_ms_i64() {
+        skip!("deadline passed");
     }
     let CallEvent::Incoming {
         display_name,
@@ -208,7 +238,7 @@ async fn offer_received(
         .await
         == 0
     {
-        return Ok(());
+        skip!("no live frontend");
     }
     let mut call = call;
     let presented = storage::present(host, binding).await;
@@ -223,7 +253,55 @@ async fn offer_received(
     ctx.group_rings.wake.notify_one();
     presented?;
     acks::schedule(host, binding.clone());
-    Ok(())
+    skip!("presented")
+}
+
+fn terminal(marker: &Recorded) -> Option<&'static str> {
+    match marker {
+        Recorded::Rejected => Some("rejected"),
+        Recorded::Cancelled | Recorded::FreshCancel => Some("cancelled"),
+        _ => None,
+    }
+}
+
+/// Which part of the offer's scope differs from the held roster.
+fn scope_label(
+    offer: &RingOffer,
+    roster: &[GroupDmRosterMember],
+    sender: &str,
+    owner: &str,
+    scope: &OfferCheck,
+) -> &'static str {
+    let binding = &offer.binding;
+    let generation = |identity: &str| {
+        roster
+            .iter()
+            .find(|row| row.identity == identity)
+            .map(|row| row.membership_generation)
+    };
+    let held = canonical_roster(roster);
+    if *scope == OfferCheck::Expired {
+        "outside window"
+    } else if sender != binding.initiator || owner != binding.recipient {
+        "roles differ"
+    } else if generation(&binding.initiator) != Some(binding.initiator_generation) {
+        "initiator generation differs"
+    } else if generation(&binding.recipient) != Some(binding.recipient_generation) {
+        "recipient generation differs"
+    } else if offer.roster.len() > held.len() {
+        "caller roster larger"
+    } else if offer.roster.len() < held.len() {
+        "callee roster larger"
+    } else if offer
+        .roster
+        .iter()
+        .map(|m| &m.identity)
+        .ne(held.iter().map(|m| &m.identity))
+    {
+        "roster members differ"
+    } else {
+        "roster generations differ"
+    }
 }
 
 async fn ack_received(
@@ -233,32 +311,36 @@ async fn ack_received(
     ack: &RingAck,
 ) -> Result<(), CallError> {
     let binding = &ack.binding;
-    if owner != binding.initiator
-        || sender != binding.recipient
-        || ack.offer_seq != binding.seq
-        || !fresh(binding, host.clock().now_ms_i64())
-        || !rings::admitted(host, sender).await
-    {
-        return Ok(());
+    if owner != binding.initiator || sender != binding.recipient {
+        drop_ack!("roles differ");
+    }
+    if ack.offer_seq != binding.seq {
+        drop_ack!("seq differs");
+    }
+    if !fresh(binding, host.clock().now_ms_i64()) {
+        drop_ack!("not fresh");
+    }
+    if !rings::admitted(host, sender).await {
+        drop_ack!("not admitted");
     }
     let mut calls = host.ctx().group_rings.calls.lock().await;
     let Some(call) = calls.get_mut(&binding.call_id) else {
-        return Ok(());
+        drop_ack!("no call");
     };
     let Side::Outgoing(legs) = &mut call.side else {
-        return Ok(());
+        drop_ack!("not outgoing");
     };
     let Some(leg) = legs
         .iter_mut()
         .find(|leg| leg.eligible && leg.state == LegState::Pending && leg.binding == *binding)
     else {
-        return Ok(());
+        drop_ack!("no pending leg");
     };
     if canonical_roster(&held(host, call.group).await?) != call.roster {
-        return Ok(());
+        drop_ack!("roster changed");
     }
     if !storage::discard(host, binding).await? {
-        return Ok(());
+        drop_ack!("leg work gone");
     }
     tracing::debug!(
         operation = "ring settlement",

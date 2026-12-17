@@ -23,10 +23,16 @@ pub async fn general_route(host: &dyn FriendHost, peer: &str) -> Option<RingRout
     let node = host.node().ok()?;
     let cached = import(&node, peer);
     let (blob, target) = if let Some(cached) = cached {
+        tracing::debug!(operation = "ring route", route = "cached");
         cached
     } else {
         route_health::reread_for_ring(host, &node, peer).await;
-        import(&node, peer)?
+        let reread = import(&node, peer);
+        tracing::debug!(
+            operation = "ring route",
+            route = if reread.is_some() { "reread" } else { "none" }
+        );
+        reread?
     };
     Some(RingRoute {
         node,

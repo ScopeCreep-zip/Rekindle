@@ -45,36 +45,42 @@ impl AckPermits {
     }
 
     pub(crate) fn revoke_all(&self) {
-        self.revoke(|_| true);
+        self.revoke("all", |_| true);
     }
 
     pub(crate) fn revoke_peer(&self, peer: &str) {
-        self.revoke(|entry| entry.binding.initiator == peer);
+        self.revoke("peer", |entry| entry.binding.initiator == peer);
     }
 
     pub(crate) fn revoke_roster(&self, group: &GroupId, roster: &[RingRosterMember]) {
-        self.revoke(|entry| entry.binding.group_id == *group && entry.roster != roster);
+        self.revoke("roster", |entry| {
+            entry.binding.group_id == *group && entry.roster != roster
+        });
     }
 
     pub(super) fn revoke_call(&self, call: &str) {
-        self.revoke(|entry| entry.binding.call_id == call);
+        self.revoke("call", |entry| entry.binding.call_id == call);
     }
 
     pub(super) fn revoke_binding(&self, binding: &RingBinding) {
-        self.revoke(|entry| entry.binding == *binding);
+        self.revoke("binding", |entry| entry.binding == *binding);
     }
 
-    fn revoke(&self, matches: impl Fn(&Pending) -> bool) {
+    fn revoke(&self, source: &'static str, matches: impl Fn(&Pending) -> bool) {
+        let mut revoked = 0_usize;
         self.pending.lock().retain(|entry| {
             let Some(permitted) = entry.permitted.upgrade() else {
                 return false;
             };
             if matches(entry) {
-                permitted.store(false, Ordering::SeqCst);
+                revoked += usize::from(permitted.swap(false, Ordering::SeqCst));
                 return false;
             }
             true
         });
+        if revoked > 0 {
+            tracing::debug!(operation = "dispatch permit revoked", source, revoked);
+        }
     }
 }
 

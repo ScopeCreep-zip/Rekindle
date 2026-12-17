@@ -34,12 +34,19 @@ pub(super) fn schedule(host: &HostFriends, binding: RingBinding) {
             let remaining = binding
                 .expires_at_ms
                 .saturating_sub(owned.clock().now_ms_i64());
-            let sent = tokio::time::timeout(
+            let outcome = tokio::time::timeout(
                 Duration::from_millis(remaining.try_into().unwrap_or_default()),
                 send(&owned, &binding, &permit, &db),
             )
             .await
-            .unwrap_or(false);
+            .unwrap_or("timed out");
+            let outcome = if outcome == "withheld" && !db.session_dispatch_allowed(&permit) {
+                "permit revoked"
+            } else {
+                outcome
+            };
+            tracing::debug!(operation = "ring ack", outcome);
+            let sent = outcome == "sent";
             let mut calls = owned.ctx().group_rings.calls.lock().await;
             if let Some(call) = calls.get_mut(&binding.call_id) {
                 if let Side::Incoming {
@@ -71,36 +78,56 @@ async fn authorize(
     let peer = &binding.initiator;
     let _membership = ctx.friend_stores.group_membership_gate.lock().await;
     let mut calls = ctx.group_rings.calls.lock().await;
-    let call = calls.get_mut(&binding.call_id)?;
+    let Some(call) = calls.get_mut(&binding.call_id) else {
+        return refused("no call");
+    };
     let Side::Incoming {
         binding: current,
         ack,
     } = &mut call.side
     else {
-        return None;
+        return refused("not incoming");
     };
-    if current != binding
-        || !matches!(ack, AckState::Unmarked | AckState::Pending)
-        || call.expired
-        || call.active
-    {
-        return None;
+    let state = if current != binding {
+        Some("binding replaced")
+    } else if !matches!(ack, AckState::Unmarked | AckState::Pending) {
+        Some("already sending")
+    } else if call.expired {
+        Some("expired")
+    } else if call.active {
+        Some("active")
+    } else {
+        None
+    };
+    if let Some(outcome) = state {
+        return refused(outcome);
     }
     let _peer = ParticipantGate::lock(host, peer).await;
-    if host.invisible()
-        || !rings::admitted(host, peer).await
-        || !held(host, binding.group_id)
-            .await
-            .is_ok_and(|roster| canonical_roster(&roster) == call.roster)
-        || ctx.call_mutes.is_muted(peer, host.clock().now_ms())
-        || binding.expires_at_ms <= host.clock().now_ms_i64()
+    let check = if host.invisible() {
+        Some("invisible")
+    } else if !rings::admitted(host, peer).await {
+        Some("not admitted")
+    } else if !held(host, binding.group_id)
+        .await
+        .is_ok_and(|roster| canonical_roster(&roster) == call.roster)
     {
-        return None;
+        Some("roster changed")
+    } else if ctx.call_mutes.is_muted(peer, host.clock().now_ms()) {
+        Some("muted")
+    } else if binding.expires_at_ms <= host.clock().now_ms_i64() {
+        Some("deadline passed")
+    } else {
+        None
+    };
+    if let Some(outcome) = check {
+        return refused(outcome);
     }
-    if *ack == AckState::Unmarked {
-        storage::present(host, binding).await.ok()?;
+    if *ack == AckState::Unmarked && storage::present(host, binding).await.is_err() {
+        return refused("present failed");
     }
-    let db = host.db().ok()?;
+    let Ok(db) = host.db() else {
+        return refused("locked");
+    };
     let permit = ctx.group_rings.ack_permits.issue(binding, &call.roster);
     db.bind_session_dispatch(peer, &permit);
     *ack = AckState::Sending;
@@ -112,17 +139,17 @@ async fn send(
     binding: &RingBinding,
     permit: &AtomicBool,
     db: &rekindle_db::Db,
-) -> bool {
+) -> &'static str {
     let peer = &binding.initiator;
     let Some(route) = ring::general_route(host, peer).await else {
-        return false;
+        return "no route";
     };
     let body = DirectBody::RingAck(RingAck {
         offer_seq: binding.seq,
         binding: binding.clone(),
     });
     let Some(bytes) = ring::seal(host, peer, &body).await else {
-        return false;
+        return "seal failed";
     };
     #[cfg(feature = "netsim-entry")]
     {
@@ -132,7 +159,7 @@ async fn send(
             let _ = resume.await;
         }
     }
-    route
+    match route
         .statement_if(
             bytes,
             Some(&|| {
@@ -142,7 +169,16 @@ async fn send(
             }),
         )
         .await
-        .unwrap_or(false)
+    {
+        Ok(true) => "sent",
+        Ok(false) => "withheld",
+        Err(_) => "send failed",
+    }
+}
+
+fn refused<T>(outcome: &'static str) -> Option<T> {
+    tracing::debug!(operation = "ring ack", outcome);
+    None
 }
 
 pub(crate) async fn flush(host: &HostFriends) {

@@ -120,6 +120,8 @@ async fn receive_from(
     if let Some(kind) = DmFrame::declared_ring_kind(bytes) {
         if !reply && member.is_none() && kind == DmTypeId::RingAck {
             rings::submit(host, bytes, kind);
+        } else {
+            tracing::debug!(operation = ?kind, outcome = "wrong carrier", "group ring ingress dropped");
         }
         return Routed::Handled;
     }
