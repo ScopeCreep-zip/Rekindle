@@ -121,6 +121,7 @@ impl HostChannel {
             owner: &own.owner,
             anchor: &community,
             author: &own.author,
+            sole_writer: own.sole_writer,
         };
         // Held from the tip read to the head write: another channel's drain
         // on this chain reads the head this one wrote.

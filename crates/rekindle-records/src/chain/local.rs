@@ -4,7 +4,7 @@
 //! slot heads are (`own_head_at` reads our own head the same way), so a
 //! round trip never lets ops arriving meanwhile into its causal past.
 
-use super::{page, ChainEntry, ChainError, ChainHead, PagePointer};
+use super::{page, read_unretired, ChainEntry, ChainError, ChainHead, ChainRead, PagePointer};
 use crate::lease::LeaseId;
 use crate::port::{OpenIntent, PortError, RecordPort, RecordValue, ReportScope};
 
@@ -70,6 +70,26 @@ pub async fn own_newest_page(
         .zip(page.entries)
         .map(|(seq, ciphertext)| ChainEntry { seq, ciphertext })
         .collect())
+}
+
+/// [`super::read_log_after`] of our own log, from our local copy of its
+/// head, never the network ([`own_head_at`]): for a log this device is the
+/// only writer of, whose local head is its newest (163). The pages below it
+/// are sealed, so any copy is the page; ours are held here. A log with no
+/// local head reads as empty.
+///
+/// # Errors
+/// A read failed, a page is missing, or a value is malformed.
+pub async fn read_own_log_after(
+    port: &dyn RecordPort,
+    record: &str,
+    head_subkey: u32,
+    cursor: u64,
+) -> Result<ChainRead, ChainError> {
+    let newest = own_head_at(port, record, head_subkey)
+        .await?
+        .map(|head| head.newest);
+    read_unretired(port, newest, cursor).await
 }
 
 /// The pages of the log whose head is `record`/`head_subkey` holding an

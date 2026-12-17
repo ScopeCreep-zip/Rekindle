@@ -7,8 +7,8 @@ use rekindle_codec::capnp_codec::chain::{
 use rekindle_types::dht_layout::dm_participant;
 
 use super::{
-    append, head, local_pages_after, own_newest_page, read_after, retire_through, ChainError,
-    PagePointer,
+    append, head, local_pages_after, own_newest_page, read_after, read_own_log_after,
+    retire_through, ChainError, PagePointer,
 };
 use crate::port::{PortError, RecordPort};
 use crate::schema;
@@ -433,6 +433,33 @@ async fn a_writers_newest_page_is_read_from_its_own_head() {
             (3, entries(3..=3)[0].clone())
         ]
     );
+    assert_eq!(port.network_reads(), reads);
+}
+
+/// 163: a log only this device writes is read after a cursor from our own
+/// copy of its head and pages, never asked of the network: an unwritten log
+/// reads as empty at once, a written one returns every entry above the
+/// cursor.
+#[tokio::test]
+async fn a_sole_writers_log_is_read_from_its_own_copy() {
+    let (port, key, owner) = participant().await;
+    port.stall_network(true);
+    let empty = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        read_own_log_after(&port, &key, dm_participant::HEAD, 0),
+    )
+    .await
+    .expect("an unwritten log is not asked of the network")
+    .unwrap();
+    assert_eq!((seqs(&empty), empty.last_seq), (Vec::new(), 0));
+    append(&port, &key, &owner, &entries(1..=2)).await.unwrap();
+    append(&port, &key, &owner, &entries(3..=4)).await.unwrap();
+    let reads = port.network_reads();
+    let read = read_own_log_after(&port, &key, dm_participant::HEAD, 1)
+        .await
+        .unwrap();
+    assert_eq!((seqs(&read), read.last_seq), (vec![2, 3, 4], 4));
+    assert_eq!(read.entries[2].ciphertext, entries(4..=4)[0]);
     assert_eq!(port.network_reads(), reads);
 }
 

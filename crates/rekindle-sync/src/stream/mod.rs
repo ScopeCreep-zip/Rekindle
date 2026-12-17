@@ -144,6 +144,9 @@ enum Chain {
     /// A never-retired log whose head is `head_subkey`, known to reach
     /// `at_least` (0: no head known).
     Log { head_subkey: u32, at_least: u64 },
+    /// A log this device is the only writer of, read from our own copy of
+    /// its head ([`chain::read_own_log_after`]).
+    OwnLog { head_subkey: u32 },
 }
 
 /// The diffs in flight, one per stream: whether a trigger landed during it.
@@ -156,7 +159,7 @@ impl Chain {
     /// The head a log is known to reach (0: none known).
     fn at_least(self) -> u64 {
         match self {
-            Self::Participant => 0,
+            Self::Participant | Self::OwnLog { .. } => 0,
             Self::Log { at_least, .. } => at_least,
         }
     }
@@ -243,6 +246,30 @@ impl StreamEngine {
         .await
     }
 
+    /// [`Self::diff_log`] of a log this device is the only writer of: its
+    /// head is our own local copy, never the network (163), and no
+    /// recorded head is waited for.
+    ///
+    /// # Errors
+    /// As [`Self::diff_log`].
+    pub async fn diff_own_log(
+        &self,
+        port: &dyn RecordPort,
+        sink: &dyn StreamSink,
+        (stream, writer): (&str, &str),
+        record: &str,
+        head_subkey: u32,
+    ) -> Result<Diffed, StreamError> {
+        self.diff_chain(
+            port,
+            sink,
+            (stream, writer),
+            record,
+            Chain::OwnLog { head_subkey },
+        )
+        .await
+    }
+
     async fn diff_chain(
         &self,
         port: &dyn RecordPort,
@@ -317,6 +344,9 @@ impl StreamEngine {
                 head_subkey,
                 at_least,
             } => chain::read_log_reaching(port, record, head_subkey, cursor, at_least).await?,
+            Chain::OwnLog { head_subkey } => {
+                chain::read_own_log_after(port, record, head_subkey, cursor).await?
+            }
         };
         let unreached = (read.last_seq < source.at_least()).then(|| source.at_least());
         let mut gap_through = None;

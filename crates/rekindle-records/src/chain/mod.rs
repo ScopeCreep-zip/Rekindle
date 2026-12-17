@@ -38,7 +38,7 @@ mod tests;
 
 pub use create::{create_participant, publish_participant};
 use local::own_head_at;
-pub use local::{local_newest_entry, local_pages_after, own_newest_page};
+pub use local::{local_newest_entry, local_pages_after, own_newest_page, read_own_log_after};
 pub use reaching::{read_log_reaching, read_log_reaching_traced, ReachingRead, GAP_READS};
 pub use rekindle_codec::capnp_codec::chain::PagePointer;
 use rekindle_codec::capnp_codec::chain::{ChainHead, ChainPage};

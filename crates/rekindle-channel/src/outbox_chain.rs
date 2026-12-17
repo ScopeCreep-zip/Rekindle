@@ -11,7 +11,7 @@
 use rekindle_codec::community::channel_record::ChannelRecordEntry;
 use rekindle_codec::member_record::outbox_entry::CHANNEL_TAG_LEN;
 use rekindle_codec::member_record::{decode_outbox_entry, entry_hash, ChainPosition, OutboxEntry};
-use rekindle_records::chain::{self, ChainError};
+use rekindle_records::chain::{self, ChainEntry, ChainError};
 use rekindle_records::port::RecordPort;
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::dht_layout::member_record::OUTBOX;
@@ -44,6 +44,10 @@ pub struct OutboxWriter<'a> {
     pub owner: &'a str,
     pub anchor: &'a str,
     pub author: &'a SigningKey,
+    /// Whether this device is the outbox's only writer ever (the Host's
+    /// device set says so): the newest page is then read from our own copy
+    /// of the head, otherwise from the network.
+    pub sole_writer: bool,
 }
 
 /// What an append did with each pending entry, in order.
@@ -122,23 +126,47 @@ pub fn seal_batch(
 }
 
 impl OutboxWriter<'_> {
-    /// Our chain's newest page, decoded: its tip and the `(tag,
-    /// streamSeq)` of each entry on it, with its chain seq. Read from our
-    /// own copy of the head, never the network (163, as the append reads it,
-    /// E2.5i): our first post's head has no value to reach consensus on, and
-    /// a network read of it waited out the fanout before anything was
-    /// appended. A stale copy (another device of ours appended) is caught by
-    /// the append's head write: it is refused with `SeqMoved` and the drain
-    /// is retried on the head that won.
-    async fn newest_page(&self) -> Result<(Option<ChainTip>, Vec<(EntryKey, u64)>), ChannelError> {
-        tracing::debug!("channel outbox drain: reading our own newest page locally");
-        let entries = chain::own_newest_page(self.port, self.member_record, OUTBOX)
+    /// Our chain's newest page's entries. While this
+    /// device is the only writer the outbox has ever had, the head is our own
+    /// copy, never the network (163, as the append reads it, E2.5i): our
+    /// first post's head has no value to reach consensus on, and a network
+    /// read of it ran the get's fanout to its timeout under Veilid's subkey
+    /// lock before anything was appended. With another device of ours ever
+    /// endorsed, the head is read from the network, so our append chains onto
+    /// that device's entries rather than learning of them by a `SeqMoved`.
+    async fn newest_page(&self) -> Result<Vec<ChainEntry>, ChannelError> {
+        if self.sole_writer {
+            tracing::debug!("channel outbox drain: reading our own newest page locally");
+            let entries = chain::own_newest_page(self.port, self.member_record, OUTBOX)
+                .await
+                .map_err(|e| storage(&e))?;
+            tracing::debug!(
+                entries = entries.len(),
+                "channel outbox drain: own newest page read"
+            );
+            return Ok(entries);
+        }
+        let head = chain::head_at(self.port, self.member_record, OUTBOX)
             .await
             .map_err(|e| storage(&e))?;
-        tracing::debug!(
-            entries = entries.len(),
-            "channel outbox drain: own newest page read"
-        );
+        let Some(head) = head else {
+            return Ok(Vec::new());
+        };
+        let read = chain::read_log_after(
+            self.port,
+            self.member_record,
+            OUTBOX,
+            head.first_seq.saturating_sub(1),
+        )
+        .await
+        .map_err(|e| storage(&e))?;
+        Ok(read.entries)
+    }
+
+    /// [`Self::newest_page`], decoded: its tip and the `(tag, streamSeq)`
+    /// of each entry on it, with its chain seq.
+    async fn newest_keys(&self) -> Result<(Option<ChainTip>, Vec<(EntryKey, u64)>), ChannelError> {
+        let entries = self.newest_page().await?;
         let public = self.author.verifying_key().to_bytes();
         let mut keys = Vec::with_capacity(entries.len());
         for e in &entries {
@@ -163,7 +191,7 @@ impl OutboxWriter<'_> {
     /// Entries already on the newest page (a retried drain) are reported
     /// [`OutboxCommit::Already`] and not appended again.
     pub async fn append(&self, pending: &[PendingEntry], committed_at: u64) -> AppendReport {
-        let (tip, on_page) = match self.newest_page().await {
+        let (tip, on_page) = match self.newest_keys().await {
             Ok(found) => found,
             Err(error) => {
                 return AppendReport {

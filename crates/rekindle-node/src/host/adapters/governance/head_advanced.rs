@@ -266,6 +266,14 @@ impl HostGovernance {
                 .await;
             return;
         }
+        // Our own outbox, which only this device has ever written (a hint
+        // of ours a member relayed back): nothing is on the network that our
+        // own copy lacks, so it is diffed from that copy, never read forced
+        // (163, `reads_outbox_locally`).
+        if hint.subkey == OUTBOX && self.reads_outbox_locally(community_id, record) {
+            self.read_channel_outbox(community_id, record).await;
+            return;
+        }
         let Ok(lease) = self.acquire_record(record, None, OpenIntent::Check).await else {
             return;
         };
