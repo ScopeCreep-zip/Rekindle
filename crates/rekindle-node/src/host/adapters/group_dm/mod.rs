@@ -23,6 +23,7 @@ use rekindle_transport::operations::friend::{relationship_name, FriendError, Fri
 use rekindle_types::subscription_events::{GroupDmEvent, SubscriptionEvent};
 
 use super::friends::HostFriends;
+use super::outbox::signaling::invalidate_controls;
 
 /// The group-DM owner's Host for the identity unlocked when it was opened.
 pub struct HostGroupDm {
@@ -222,11 +223,26 @@ impl GroupDmDeps for HostGroupDm {
         epoch: u32,
     ) -> Result<(), DmError> {
         let (id, members) = (group_id_hex(group_id), roster.members().to_vec());
+        let host = self.host.clone();
+        let group = *group_id;
         let held = db!(self, "update group", |c, o| {
-            group_dms::update_roster_epoch(c, o, &id, &members, epoch)
+            let tx = c.transaction()?;
+            let updated = group_dms::update_roster_epoch(&tx, o, &id, &members, epoch)?;
+            if updated {
+                let canonical = rekindle_calls::group_ring::canonical_roster(&members);
+                let digest = super::calls::roster_digest(&canonical);
+                invalidate_controls(&tx, o, group, Some(digest))?;
+                host.ctx()
+                    .group_rings
+                    .ack_permits
+                    .revoke_roster(&group, &canonical);
+            }
+            tx.commit()?;
+            Ok(updated)
         })
         .await?;
         if held {
+            self.host.ctx().group_rings.wake.notify_one();
             Ok(())
         } else {
             Err(DmError::UnknownGroup(group_id_hex(group_id)))
@@ -238,7 +254,21 @@ impl GroupDmDeps for HostGroupDm {
         // Our queued posts to it go in the same commit (defect 57): none is
         // attempted into the group we left, and none holds back our stream
         // to it when we are added again.
-        let failed = db!(self, "delete group", |c, o| group_dms::end(c, o, &id)).await?;
+        let host = self.host.clone();
+        let group = *group_id;
+        let failed = db!(self, "delete group", |c, o| {
+            let tx = c.transaction()?;
+            let failed = group_dms::end(&tx, o, &id)?;
+            invalidate_controls(&tx, o, group, None)?;
+            host.ctx()
+                .group_rings
+                .ack_permits
+                .revoke_roster(&group, &[]);
+            tx.commit()?;
+            Ok(failed)
+        })
+        .await?;
+        self.host.ctx().group_rings.wake.notify_one();
         if !failed.is_empty() {
             tracing::info!(
                 rows = failed.len(),

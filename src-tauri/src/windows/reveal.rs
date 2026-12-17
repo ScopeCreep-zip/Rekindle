@@ -12,6 +12,13 @@
 //! show itself maps the window, which is what makes it visible again.
 
 use super::skin_reveal::Show;
+pub(super) use diagnostic_label as label;
+
+/// Categorical label for window diagnostics.
+pub(crate) fn diagnostic_label(label: &str) -> &'static str {
+    crate::window_labels::WindowKind::of_label(label)
+        .map_or("unknown", crate::window_labels::WindowKind::pattern)
+}
 
 /// The native operations a reveal takes (a seam for the tests).
 pub(super) trait Revealable {
@@ -33,8 +40,8 @@ impl<R: tauri::Runtime> Revealable for tauri::WebviewWindow<R> {
     fn show_in_background(&self) -> tauri::Result<()> {
         let window = self.clone();
         self.run_on_main_thread(move || {
-            if let Err(error) = show_in_background(&window) {
-                tracing::warn!(%error, label = label(window.label()), "background show failed");
+            if show_in_background(&window).is_err() {
+                tracing::warn!(label = label(window.label()), "background show failed");
             }
         })
     }
@@ -50,15 +57,16 @@ impl<R: tauri::Runtime> Revealable for tauri::WebviewWindow<R> {
 /// Show, restore and focus `window` (see the module docs). Failures are
 /// logged and never abort the caller.
 pub(super) fn reveal(window: &impl Revealable) {
-    tracing::debug!(label = window.label(), "reveal window");
-    if let Err(e) = window.show() {
-        tracing::warn!(error = %e, "reveal: show failed");
+    let label = label(window.label());
+    tracing::debug!(label, "reveal window");
+    if window.show().is_err() {
+        tracing::warn!(label, "reveal: show failed");
     }
-    if let Err(e) = window.unminimize() {
-        tracing::trace!(error = %e, "reveal: unminimize failed");
+    if window.unminimize().is_err() {
+        tracing::trace!(label, "reveal: unminimize failed");
     }
-    if let Err(e) = window.set_focus() {
-        tracing::warn!(error = %e, "reveal: set_focus failed");
+    if window.set_focus().is_err() {
+        tracing::warn!(label, "reveal: set_focus failed");
     }
 }
 
@@ -83,14 +91,11 @@ fn show_in_background<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> ta
     shown.and(restored)
 }
 
-pub(super) fn label(label: &str) -> &'static str {
-    crate::window_labels::WindowKind::of_label(label)
-        .map_or("unknown", crate::window_labels::WindowKind::pattern)
-}
-
 pub(super) fn show_skinned(window: &impl Revealable, show: Show, staged: bool) {
     match show {
-        Show::InPlace => tracing::debug!(label = window.label(), "keep skin window in place"),
+        Show::InPlace => {
+            tracing::debug!(label = label(window.label()), "keep skin window in place");
+        }
         Show::First | Show::Background => {
             let label = label(window.label());
             tracing::debug!(
@@ -110,8 +115,8 @@ pub(super) fn show_skinned(window: &impl Revealable, show: Show, staged: bool) {
             } else {
                 window.show()
             };
-            if let Err(error) = result {
-                tracing::warn!(%error, label, "first show failed");
+            if result.is_err() {
+                tracing::warn!(label, "first show failed");
             }
         }
         Show::Raise => reveal(window),

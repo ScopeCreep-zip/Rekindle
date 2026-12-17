@@ -166,6 +166,27 @@ pub enum CallEvent {
     /// Host's skin signals fold it into `MuteSelf`/`UnmuteSelf` (lead
     /// decision 58).
     SelfMuteChanged { muted: bool, timestamp_ms: u64 },
+
+    /// A selected invitee acknowledged its group ring or joined the call.
+    GroupRingConfirmed {
+        call_id: String,
+        group_id: String,
+        leg_ordinal: u8,
+    },
+
+    /// A selected invitee closed its group ring.
+    GroupRingWithdrawn {
+        call_id: String,
+        group_id: String,
+        leg_ordinal: u8,
+    },
+
+    /// The group ring's deadline passed without a confirmation for this invitee.
+    GroupRingNotReached {
+        call_id: String,
+        group_id: String,
+        leg_ordinal: u8,
+    },
 }
 
 impl CallEvent {
@@ -186,7 +207,10 @@ impl CallEvent {
             | Self::MediaStateChanged { call_id, .. }
             | Self::ReactionReceived { call_id, .. }
             | Self::ParticipantJoined { call_id, .. }
-            | Self::ParticipantLeft { call_id, .. } => call_id,
+            | Self::ParticipantLeft { call_id, .. }
+            | Self::GroupRingConfirmed { call_id, .. }
+            | Self::GroupRingWithdrawn { call_id, .. }
+            | Self::GroupRingNotReached { call_id, .. } => call_id,
             Self::SelfMuteChanged { .. } => return None,
         };
         Some(id)

@@ -191,6 +191,12 @@ type_ids! {
     GroupCallParticipantJoined = 0x0213 => Ratchet,
     /// Obsolete at E4.2.
     GroupCallParticipantLeft = 0x0214 => Ratchet,
+    /// A verified held-group ring offer or re-offer.
+    RingOffer = 0x0215 => Ratchet,
+    /// Confirmation that an authenticated ring was published.
+    RingAck = 0x0216 => Ratchet,
+    /// Cancel an authenticated ring.
+    RingCancel = 0x0217 => Ratchet,
     /// DM video, until E4.3.8 moves it onto the media plane (D12).
     DmVideoFragment = 0x0220 => Ratchet,
     /// Register with a push relay, addressed to its identity.
@@ -207,6 +213,22 @@ type_ids! {
 }
 
 impl DmTypeId {
+    /// Whether the kind belongs to a verified held-group ring transaction.
+    #[must_use]
+    pub fn is_ring_transaction(self) -> bool {
+        matches!(self, Self::RingOffer | Self::RingAck | Self::RingCancel)
+    }
+
+    /// Whether the kind controls participation in a group call.
+    #[must_use]
+    pub fn is_group_call_control(self) -> bool {
+        matches!(
+            self,
+            Self::GroupCallAccept | Self::GroupCallDecline
+                | Self::GroupCallParticipantJoined | Self::GroupCallParticipantLeft
+        )
+    }
+
     /// The wire typeId.
     #[must_use]
     pub fn as_u16(self) -> u16 {

@@ -246,9 +246,9 @@ async fn route_message(
                         let conns = state.connections.read().await;
                         conns.get(&sender_conn_id).map(|c| c.tx.clone())
                     };
-                    let response = if state.journal.get().is_none() {
-                        crate::protocol::IpcResponse::error(503, "host starting — retry shortly")
-                    } else if let Some(tx) = sender_tx {
+                    let response = if let (Some(journal), Some(tx)) =
+                        (state.journal.get(), sender_tx)
+                    {
                         let subscribed = state.event_router.write().subscribe(
                             sender_conn_id,
                             filters,
@@ -263,12 +263,16 @@ async fn route_message(
                                     crate::protocol::IpcResponse::ok(&serde_json::json!({
                                         "subscribed": true, "filter_count": count,
                                     }));
+                                super::stream::stop(state, sender_conn_id);
+                                let stream = journal.connect_presenting(*from);
                                 reply_direct(state, sender_conn_id, &msg, &response).await;
-                                super::stream::start(state, sender_conn_id, tx, *from);
+                                super::stream::start(state, sender_conn_id, tx, stream);
                                 return;
                             }
                             Err(reason) => crate::protocol::IpcResponse::error(400, reason),
                         }
+                    } else if state.journal.get().is_none() {
+                        crate::protocol::IpcResponse::error(503, "host starting — retry shortly")
                     } else {
                         crate::protocol::IpcResponse::error(500, "connection state not found")
                     };

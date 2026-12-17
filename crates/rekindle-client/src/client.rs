@@ -15,7 +15,9 @@ use uuid::Uuid;
 use rekindle_ipc::client::BusClient;
 use rekindle_ipc::message::SecurityLevel;
 use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
-use rekindle_ipc::protocol::{CommunityRequest, GroupDmRequest, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{
+    CommunityRequest, GroupCallRequest, GroupDmRequest, IpcRequest, IpcResponse,
+};
 use rekindle_ipc::IpcError;
 use rekindle_types::intent::{IntentId, IntentProof, Reversibility};
 use rekindle_types::subscription_events::{Cursor, StreamFrame, SubscriptionFilter};
@@ -250,6 +252,11 @@ fn request_timeout(request: &IpcRequest) -> Duration {
             GroupDmRequest::Create { .. }
             | GroupDmRequest::Accept { .. }
             | GroupDmRequest::Send { .. },
+        )
+        | IpcRequest::GroupCall(
+            GroupCallRequest::Join { .. }
+            | GroupCallRequest::Decline { .. }
+            | GroupCallRequest::End { .. },
         )
         | IpcRequest::DmInbox { .. } => LONG_TIMEOUT,
         IpcRequest::Community(request) if !community_local_read(request) => LONG_TIMEOUT,

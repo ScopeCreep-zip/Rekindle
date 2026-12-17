@@ -53,7 +53,7 @@ pub trait CallSignalingDeps: Send + Sync + 'static {
 
     // --- Mute policy ---
 
-    /// Returns `true` if the peer is temp-muted (W12.12 — `temp_call_muted`
+    /// Returns `true` if the peer is temp-muted (W12.12 — the Host's `CallMutes`
     /// map). Signaling drops their CallInvite payloads silently in that
     /// case (the adapter looks up the map; this trait method abstracts).
     fn is_peer_temp_muted(&self, peer_pubkey_hex: &str) -> bool;
@@ -242,7 +242,11 @@ pub fn friend_shown_name(
     call_shown_name(public_key, friend_name)
 }
 
-fn call_shown_name(
+/// Pick the first usable name from local display sources for a participant.
+///
+/// # Errors
+/// The participant's public key is malformed.
+pub fn call_shown_name(
     public_key: &str,
     names: impl IntoIterator<Item = String>,
 ) -> Result<String, CallError> {

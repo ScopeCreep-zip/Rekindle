@@ -176,17 +176,7 @@ impl SimNode {
     /// The events this host publishes from now on, as a frontend
     /// subscribed to its journal sees them (`HostApi::subscribe`).
     pub async fn events(&self) -> Events {
-        let mut stream = self.host.subscribe(None).await.expect("the event stream");
-        let seen = Events::default();
-        let sink = Arc::clone(&seen.0);
-        tokio::spawn(async move {
-            while let Some(frame) = stream.next().await {
-                if let StreamFrame::Event(sequenced) = frame {
-                    sink.lock().push(sequenced.event);
-                }
-            }
-        });
-        seen
+        collect_events(self.host.subscribe(None).await.expect("the event stream"))
     }
 
     /// Whether any event seen so far satisfies `pred`.
@@ -248,6 +238,19 @@ impl SimNode {
             .iter()
             .all(|field| shown[field].as_str().is_some_and(|key| !key.is_empty()))
     }
+}
+
+pub(super) fn collect_events(mut stream: rekindle_events::EventStream) -> Events {
+    let seen = Events::default();
+    let sink = Arc::clone(&seen.0);
+    tokio::spawn(async move {
+        while let Some(frame) = stream.next().await {
+            if let StreamFrame::Event(sequenced) = frame {
+                sink.lock().push(sequenced.event);
+            }
+        }
+    });
+    seen
 }
 
 /// What a host published since [`SimNode::events`] subscribed.

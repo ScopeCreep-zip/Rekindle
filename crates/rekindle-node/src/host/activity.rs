@@ -146,7 +146,7 @@ type Seen = HashMap<String, SeenFriend>;
 /// `InvalidSession` opens it, before the session is installed), never
 /// rebuilt from friend rows a change may already have updated.
 pub(crate) async fn run_worker(ctx: Arc<DaemonContext>) {
-    let mut stream = ctx.journal.subscribe(None);
+    let mut stream = ctx.journal.subscribe_internal();
     let mut seen: Option<Seen> = None;
     loop {
         let frame = tokio::select! {

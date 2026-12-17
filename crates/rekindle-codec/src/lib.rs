@@ -84,6 +84,7 @@ capnp_module!(friend_capnp);
 capnp_module!(voice_capnp);
 capnp_module!(voice_packet_capnp);
 capnp_module!(media_feedback_capnp);
+capnp_module!(media_session_capnp);
 capnp_module!(account_capnp);
 
 // Typed community-envelope schemas.

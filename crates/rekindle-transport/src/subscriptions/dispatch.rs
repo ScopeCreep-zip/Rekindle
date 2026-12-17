@@ -124,7 +124,9 @@ async fn dispatch_event<H: InboundHandler>(
         PortEvent::AppMessage { message, route } => {
             // Arrival over our route proves its inbound path (RH1r-c O1):
             // Veilid names the route that decrypted it.
-            routes.liveness.heard_over(route.as_deref());
+            if !crate::operations::direct::rings::recognized(&message) {
+                routes.liveness.heard_over(route.as_deref());
+            }
             dispatch_app_message(handler, dedup, &message).await;
         }
         PortEvent::AppCall {
@@ -132,6 +134,16 @@ async fn dispatch_event<H: InboundHandler>(
             message,
             route,
         } => {
+            if crate::operations::direct::rings::recognized(&message) {
+                let reply = handler
+                    .on_direct_call(&message, None)
+                    .await
+                    .unwrap_or_default();
+                if messages.reply(call_id, reply).await.is_err() {
+                    debug!(operation = "reply", outcome = "send failed", "group ring");
+                }
+                return;
+            }
             match crate::liveness::answer_probe(&message) {
                 ProbeAnswer::NotProbe => {}
                 // A peer's probe (its suspect round, plan LF6): the NAK

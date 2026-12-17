@@ -37,6 +37,7 @@ filename is `NNNN-short-title.md`.
 | [0023](0023-mobile-in-process-host.md) | Mobile keeps the Host in-process permanently | Accepted (amends 0010 for mobile; Q9, decided from research 2026-10-24) |
 | [0024](0024-size-dynamic-skin-presentation.md) | Present skins at the actual window size | Accepted 2026-11-28 (supersedes SK4 live size gating) |
 | [0025](0025-public-veilid.md) | Use stock veilid-core 0.5.8 at exact lock parity | Proposed |
+| [0026](0026-group-dm-rings-require-friendship.md) | Group DM rings and receipts require accepted friendship | Accepted |
 
 ## How to write a new ADR
 

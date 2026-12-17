@@ -438,6 +438,17 @@ fn joined_group(others: usize) -> Group {
     }
 }
 
+fn group_call_snapshot(
+    call_id: &str,
+    control: rekindle_types::dto::group_ring::GroupCallControl,
+) -> rekindle_types::dto::group_ring::GroupRingSnapshot {
+    rekindle_types::dto::group_ring::GroupRingSnapshot {
+        call_id: call_id.into(),
+        control: Some(control),
+        ring: None,
+    }
+}
+
 /// A group window pages its call tab by `HostVoiceChat`, `VoiceChat` and
 /// `LeaveVoiceChat` (`TabbedGCCall`, Symbiosis
 /// `Components/GroupChatWindow.xml:112-118`): Host starts the group's
@@ -462,6 +473,13 @@ fn a_group_window_hosts_joins_and_leaves_its_group_call() {
 
     // The group's call in progress that we are not in: Join, not Host.
     i.fold(&group_incoming("gc1", "g1", "a", &["me", "b"]));
+    w.group_calls.insert(
+        "g1".into(),
+        group_call_snapshot(
+            "gc1",
+            rekindle_types::dto::group_ring::GroupCallControl::Join,
+        ),
+    );
     assert!(can(C::VoiceChat, &i, &w, g));
     assert!(!can(C::HostVoiceChat, &i, &w, g));
     assert!(!can(C::LeaveVoiceChat, &i, &w, g));
@@ -474,6 +492,13 @@ fn a_group_window_hosts_joins_and_leaves_its_group_call() {
         group_id: Some("g1".into()),
         direct: None,
     }));
+    w.group_calls.insert(
+        "g1".into(),
+        group_call_snapshot(
+            "gc1",
+            rekindle_types::dto::group_ring::GroupCallControl::Leave,
+        ),
+    );
     assert!(can(C::LeaveVoiceChat, &i, &w, g));
     assert!(!can(C::VoiceChat, &i, &w, g));
     assert!(!can(C::HostVoiceChat, &i, &w, g));
@@ -495,6 +520,13 @@ fn two_groups_with_the_same_members_each_match_only_their_own_call() {
     w.groups.insert("g2".into(), joined_group(2));
     let mut i = Inputs::default();
     i.fold(&group_incoming("gc2", "g2", "a", &["me", "b"]));
+    w.group_calls.insert(
+        "g2".into(),
+        group_call_snapshot(
+            "gc2",
+            rekindle_types::dto::group_ring::GroupCallControl::Join,
+        ),
+    );
     let (g1, g2) = (
         Selected::Group { group_id: "g1" },
         Selected::Group { group_id: "g2" },
@@ -519,74 +551,5 @@ fn two_groups_with_the_same_members_each_match_only_their_own_call() {
     assert!(can(C::HostVoiceChat, &i, &w, g1));
 }
 
-/// `GroupVoiceChat` (and a group window's `VoiceChat`) joins the group's
-/// call in progress; a group window's `HostGroupVoiceChat` opens the
-/// Start Group Call panel scoped to the group and prefilled with its
-/// roster, the buddy list's opens the plain panel.
-#[test]
-fn group_voice_chat_joins_the_group_call_and_host_starts_one() {
-    use super::reads::GroupCall;
-    use rekindle_types::dto::skin_run::{GroupCallInvitee, ShellPanel};
-    let roster = vec![
-        GroupCallInvitee {
-            pubkey: "b".into(),
-            display_name: "Bea".into(),
-        },
-        GroupCallInvitee {
-            pubkey: "c".into(),
-            display_name: "Cy".into(),
-        },
-    ];
-    let reads = |call_id: Option<&str>| Reads {
-        group_call: Some(GroupCall {
-            group_id: "g1".into(),
-            group_name: "Raid".into(),
-            members: roster.clone(),
-            call_id: call_id.map(str::to_owned),
-        }),
-        ..Reads::default()
-    };
-    for action in [A::GroupVoiceChat, A::VoiceChat] {
-        assert!(matches!(
-            map(&action, Selection::default(), &reads(Some("gc1"))),
-            Ok(Mapped::Run(SkinRun::Shell(ShellOp::Call(CallOp::JoinGroup { ref group_id, ref call_id }))))
-                if group_id == "g1" && call_id == "gc1"
-        ));
-        assert!(matches!(
-            map(&action, Selection::default(), &reads(None)),
-            Err(IpcResponse::Error { code: 409, .. })
-        ));
-    }
-    assert!(matches!(
-        map(&A::GroupVoiceChat, Selection::default(), &Reads::default()),
-        Err(IpcResponse::Error { code: 409, .. })
-    ));
-    // Symbiosis's group window draws `hostVoiceChat` on its Host button
-    // (`ChatButtonCall`): it starts the group's call, never a 1:1 call.
-    for action in [A::HostGroupVoiceChat, A::HostVoiceChat] {
-        assert!(matches!(
-            map(&action, Selection::default(), &reads(None)),
-            Ok(Mapped::Run(SkinRun::Shell(ShellOp::StartGroupCall { ref group_id, ref group_name, ref members })))
-                if group_id == "g1" && group_name == "Raid" && *members == roster
-        ));
-    }
-    // A 1:1 window (no group read) keeps the 1:1 call.
-    let bob = Selection {
-        friend: Some("bob"),
-        ..Selection::default()
-    };
-    assert!(matches!(
-        map(&A::HostVoiceChat, bob, &Reads::default()),
-        Ok(Mapped::Run(SkinRun::Shell(ShellOp::Call(CallOp::Voice { ref friend })))) if friend == "bob"
-    ));
-    assert!(matches!(
-        map(
-            &A::HostGroupVoiceChat,
-            Selection::default(),
-            &Reads::default()
-        ),
-        Ok(Mapped::Run(SkinRun::Shell(ShellOp::OpenPanel(
-            ShellPanel::StartGroupCall
-        ))))
-    ));
-}
+#[path = "group_call_action_tests.rs"]
+mod group_call_actions;

@@ -2,6 +2,7 @@
 //! unlocked identity's vault and database (plan D1), and the friend and 1:1
 //! operations' Host (plan E2.1).
 
+pub mod calls;
 pub mod channel;
 pub mod files;
 pub mod friends;

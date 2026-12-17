@@ -420,13 +420,26 @@ impl PeerLiveness {
         if !self.suspect(now) {
             return Suspicion::None;
         }
-        if self
-            .last_refetch
-            .is_some_and(|at| now.duration_since(at) < REFETCH_GAP)
-        {
+        if !self.refetch_due(now) {
             return Suspicion::None;
         }
         Suspicion::Refetch
+    }
+
+    /// Whether a known unusable route can be re-read within the shared budget.
+    #[must_use]
+    pub fn refetch_due(&self, now: Instant) -> bool {
+        self.last_refetch
+            .is_none_or(|at| now.duration_since(at) >= REFETCH_GAP)
+    }
+
+    /// Claim a bounded route re-read without starting a probe round.
+    pub fn claim_refetch(&mut self, now: Instant) -> bool {
+        if !self.refetch_due(now) {
+            return false;
+        }
+        self.last_refetch = Some(now);
+        true
     }
 
     /// A suspect round began at `now` against the route `blob` we held:

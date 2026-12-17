@@ -5,6 +5,9 @@ use clap::Subcommand;
 /// Group DMs: 3-8 members, no governance.
 #[derive(Subcommand)]
 pub enum GroupDmCmd {
+    /// Start, answer or follow a verified group call.
+    #[command(subcommand)]
+    Call(GroupCallCmd),
     /// Create a group of you and 2-7 friends.
     Create {
         /// The group's name.
@@ -73,6 +76,34 @@ pub enum GroupDmCmd {
         #[arg(long)]
         before: Option<i64>,
     },
+}
+
+#[derive(Subcommand)]
+pub enum GroupCallCmd {
+    /// Ring selected members of a held group.
+    Start {
+        group_id: String,
+        #[arg(long = "member", short = 'm', required = true)]
+        members: Vec<String>,
+        #[arg(long)]
+        video: bool,
+    },
+    /// Join an incoming group call.
+    Join { call_id: String },
+    /// Decline an incoming group call.
+    Decline { call_id: String },
+    /// End or leave a group call.
+    End { call_id: String },
+    /// Temporarily mute a caller.
+    Mute {
+        caller: String,
+        #[arg(long, default_value = "300")]
+        seconds: u32,
+    },
+    /// Show the caller's group ring status.
+    Status { call_id: String },
+    /// Follow a group call until interrupted.
+    Watch { call_id: String },
 }
 
 /// A message's client id, checked as the Host checks it

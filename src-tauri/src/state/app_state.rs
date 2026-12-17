@@ -174,9 +174,6 @@ pub struct AppState {
     pub notification_throttle: crate::services::community::notifications::NotificationThrottle,
     /// Phase 14.q — 1:1 call registry, wrapped behind `CallRegistry` trait.
     pub active_calls: Arc<dyn rekindle_calls::signaling::CallRegistry>,
-    /// Wave 12 W12.12 — temporarily muted peers (peer_pubkey_hex →
-    /// expires_at_ms). In-memory only.
-    pub temp_call_muted: Arc<Mutex<HashMap<String, u64>>>,
     /// Wave 14 W14.4 — observability counter for dropped voice packets.
     pub voice_pkt_drops: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Wave 14 W14.1 — pre-staged voice packet receiver.
@@ -298,7 +295,6 @@ impl Default for AppState {
             active_calls: Arc::new(crate::services::calls_adapter::ActiveCallRegistry::new(
                 Arc::new(Mutex::new(HashMap::new())),
             )),
-            temp_call_muted: Arc::new(Mutex::new(HashMap::new())),
             voice_pkt_drops: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             voice_packet_rx_staged: parking_lot::Mutex::new(None),
             group_calls: Arc::new(Mutex::new(HashMap::new())),

@@ -21,7 +21,7 @@
 //! later ([`SessionJournal::connect`], [`SessionJournal::standing`]) is
 //! handed them first, as a snapshot, then the live stream.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
 use parking_lot::RwLock;
@@ -29,7 +29,11 @@ use rekindle_types::subscription_events::{
     Cursor, NotificationEvent, Sequenced, StopReason, StreamFrame, SubscriptionEvent,
 };
 use rekindle_utils::RandomSource;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc, watch};
+
+mod presentation;
+pub use presentation::{FrontendReceipt, PresentingStream};
+use presentation::{LivePresentation, PresentingFrame};
 
 /// How many events a reconnecting subscriber can catch up on.
 pub const RING_CAPACITY: usize = 10_000;
@@ -45,6 +49,8 @@ struct Ring {
     /// This session's standing events, oldest first, with their cursors.
     standing: Vec<Standing>,
     unread_alert: bool,
+    unpresented: HashSet<u64>,
+    presenters: Vec<mpsc::Sender<PresentingFrame>>,
 }
 
 /// One standing event. A keyed one is a piece of the session's current
@@ -65,7 +71,9 @@ impl Ring {
         };
         self.next += 1;
         if self.events.len() >= capacity {
-            self.events.pop_front();
+            if let Some(oldest) = self.events.pop_front() {
+                self.unpresented.remove(&oldest.cursor.seq);
+            }
         }
         let sequenced = Sequenced { cursor, event };
         self.events.push_back(sequenced.clone());
@@ -73,10 +81,28 @@ impl Ring {
     }
 }
 
+#[derive(Clone)]
+struct Observation {
+    frame: StreamFrame,
+    presented: Option<watch::Receiver<Option<bool>>>,
+}
+
+impl Observation {
+    fn ordinary(frame: StreamFrame) -> Self {
+        Self {
+            frame,
+            presented: None,
+        }
+    }
+}
+
 /// The host's journal. One per host; its epoch changes with each unlock.
 pub struct SessionJournal {
     ring: RwLock<Ring>,
-    live: broadcast::Sender<StreamFrame>,
+    live: broadcast::Sender<Observation>,
+    internal: broadcast::Sender<Observation>,
+    direct: broadcast::Sender<Observation>,
+    live_capacity: usize,
     capacity: usize,
     /// The host's RNG (plan C9.2): each epoch is drawn from it.
     rng: Arc<dyn RandomSource>,
@@ -111,8 +137,13 @@ impl SessionJournal {
                 events: VecDeque::with_capacity(capacity.min(1024)),
                 standing: Vec::new(),
                 unread_alert: false,
+                unpresented: HashSet::new(),
+                presenters: Vec::new(),
             }),
             live: broadcast::channel(live_capacity).0,
+            internal: broadcast::channel(live_capacity).0,
+            direct: broadcast::channel(live_capacity).0,
+            live_capacity,
             capacity,
             rng,
             closed: std::sync::atomic::AtomicBool::new(false),
@@ -127,7 +158,7 @@ impl SessionJournal {
             return;
         }
         // No subscriber is not an error.
-        let _ = self.live.send(StreamFrame::HostStopping { reason });
+        self.broadcast(&mut self.ring.write(), StreamFrame::HostStopping { reason });
     }
 
     /// Begin a new session (unlock and lock): a new epoch, the ring and the
@@ -139,7 +170,7 @@ impl SessionJournal {
         ring.unread_alert = false;
         Self::new_epoch_in(&mut ring, self.rng.as_ref());
         // No subscriber is not an error.
-        let _ = self.live.send(StreamFrame::InvalidSession);
+        self.broadcast(&mut ring, StreamFrame::InvalidSession);
     }
 
     /// Events were lost before the journal saw them (the transport's
@@ -158,13 +189,14 @@ impl SessionJournal {
             });
         }
         // No subscriber is not an error.
-        let _ = self.live.send(StreamFrame::InvalidSession);
+        self.broadcast(&mut ring, StreamFrame::InvalidSession);
     }
 
     fn new_epoch_in(ring: &mut Ring, rng: &dyn RandomSource) {
         ring.epoch = new_epoch(rng);
         ring.next = 1;
         ring.events.clear();
+        ring.unpresented.clear();
     }
 
     /// Journal `event` and send it to the live subscribers.
@@ -172,8 +204,86 @@ impl SessionJournal {
         let mut ring = self.ring.write();
         let sequenced = self.append_live(&mut ring, event);
         let cursor = sequenced.cursor;
-        let _ = self.live.send(StreamFrame::Event(Box::new(sequenced)));
+        self.broadcast(&mut ring, StreamFrame::Event(Box::new(sequenced)));
         cursor
+    }
+
+    fn broadcast(&self, ring: &mut Ring, frame: StreamFrame) {
+        let observed = Observation::ordinary(frame);
+        ring.presenters
+            .retain(|tx| tx.try_send((observed.frame.clone(), None)).is_ok());
+        let _ = self.internal.send(observed.clone());
+        let _ = self.live.send(observed.clone());
+        let _ = self.direct.send(observed);
+    }
+
+    /// Publish a live event and count the eligible frontends it reached.
+    /// Replay serves it only after a successful handoff.
+    pub async fn publish_to_live(&self, event: SubscriptionEvent) -> usize {
+        let delivery = LivePresentation::default();
+        let (presented, observe) = watch::channel(None);
+        let cursor = {
+            let mut ring = self.ring.write();
+            let sequenced = self.append_live(&mut ring, event);
+            let cursor = sequenced.cursor;
+            ring.unpresented.insert(cursor.seq);
+            let frame = StreamFrame::Event(Box::new(sequenced));
+            delivery.start(
+                self.direct
+                    .send(Observation::ordinary(frame.clone()))
+                    .unwrap_or_default(),
+            );
+            let observed = Observation {
+                frame: frame.clone(),
+                presented: Some(observe),
+            };
+            let _ = self.internal.send(observed.clone());
+            let _ = self.live.send(observed);
+            let (mut handed, mut full) = (0_usize, 0_usize);
+            ring.presenters.retain(|tx| {
+                match tx.try_send((frame.clone(), Some(delivery.receipt()))) {
+                    Ok(()) => {
+                        handed += 1;
+                        true
+                    }
+                    Err(mpsc::error::TrySendError::Full(_)) => {
+                        full += 1;
+                        true
+                    }
+                    Err(mpsc::error::TrySendError::Closed(_)) => false,
+                }
+            });
+            tracing::debug!(
+                operation = "live presentation",
+                handed,
+                full,
+                "presenters offered"
+            );
+            cursor
+        };
+        let count = delivery.count().await;
+        let mut ring = self.ring.write();
+        let current = count > 0 && cursor.epoch == ring.epoch;
+        tracing::debug!(
+            operation = "live presentation",
+            presented = count,
+            outcome = if current {
+                "presented"
+            } else if count > 0 {
+                "epoch changed"
+            } else {
+                "not presented"
+            }
+        );
+        if current {
+            ring.unpresented.remove(&cursor.seq);
+        }
+        let _ = presented.send(Some(current));
+        if current {
+            count
+        } else {
+            0
+        }
     }
 
     /// Journal `event` as one of the session's standing events: sent live
@@ -188,7 +298,7 @@ impl SessionJournal {
             key: None,
             sequenced: sequenced.clone(),
         });
-        let _ = self.live.send(StreamFrame::Event(Box::new(sequenced)));
+        self.broadcast(&mut ring, StreamFrame::Event(Box::new(sequenced)));
         cursor
     }
 
@@ -206,7 +316,7 @@ impl SessionJournal {
             key: Some(key.to_owned()),
             sequenced: sequenced.clone(),
         });
-        let _ = self.live.send(StreamFrame::Event(Box::new(sequenced)));
+        self.broadcast(&mut ring, StreamFrame::Event(Box::new(sequenced)));
         cursor
     }
 
@@ -274,6 +384,20 @@ impl SessionJournal {
             source: Source::Journal {
                 first: first.into(),
                 live: Some(live),
+                observing: None,
+            },
+        }
+    }
+
+    /// Subscribe a Host worker that observes events without presenting them.
+    #[must_use]
+    pub fn subscribe_internal(&self) -> EventStream {
+        let _ring = self.ring.read();
+        EventStream {
+            source: Source::Journal {
+                first: VecDeque::new(),
+                live: Some(self.internal.subscribe()),
+                observing: None,
             },
         }
     }
@@ -290,21 +414,48 @@ impl SessionJournal {
     pub fn connect(&self, from: Option<Cursor>) -> EventStream {
         let ring = self.ring.read();
         let live = self.live.subscribe();
-        let replay = from.map(|from| replay_from(&ring, from));
-        let served = replay
-            .as_ref()
-            .is_none_or(|frames| !matches!(frames.as_slice(), [StreamFrame::InvalidSession]));
-        let mut first: VecDeque<StreamFrame> = ring
-            .standing
-            .iter()
-            .filter(|s| served && from.is_none_or(|from| s.sequenced.cursor.seq <= from.seq))
-            .map(|s| StreamFrame::Event(Box::new(s.sequenced.clone())))
-            .collect();
-        first.extend(replay.unwrap_or_default());
+        let first = connect_frames(&ring, from);
         EventStream {
             source: Source::Journal {
                 first,
                 live: Some(live),
+                observing: None,
+            },
+        }
+    }
+
+    /// Connect a frontend whose stream has a separate filter or final channel.
+    #[must_use]
+    pub fn connect_presenting(&self, from: Option<Cursor>) -> PresentingStream {
+        self.presenter(|ring| connect_frames(ring, from))
+    }
+
+    /// A desktop process receives frames live and resumes per window.
+    #[must_use]
+    pub fn subscribe_presenting(&self) -> PresentingStream {
+        self.presenter(|_| VecDeque::new())
+    }
+
+    fn presenter(&self, first: impl FnOnce(&Ring) -> VecDeque<StreamFrame>) -> PresentingStream {
+        let mut ring = self.ring.write();
+        let (tx, rx) = mpsc::channel(self.live_capacity);
+        ring.presenters.retain(|presenter| !presenter.is_closed());
+        ring.presenters.push(tx);
+        PresentingStream {
+            first: first(&ring),
+            live: Some(rx),
+        }
+    }
+
+    /// Connect an in-process frontend that accepts every event directly.
+    #[must_use]
+    pub fn subscribe_frontend(&self) -> EventStream {
+        let _ring = self.ring.read();
+        EventStream {
+            source: Source::Journal {
+                first: VecDeque::new(),
+                live: Some(self.direct.subscribe()),
+                observing: None,
             },
         }
     }
@@ -319,6 +470,21 @@ impl SessionJournal {
     }
 }
 
+fn connect_frames(ring: &Ring, from: Option<Cursor>) -> VecDeque<StreamFrame> {
+    let replay = from.map(|from| replay_from(ring, from));
+    let served = replay
+        .as_ref()
+        .is_none_or(|frames| !matches!(frames.as_slice(), [StreamFrame::InvalidSession]));
+    let mut first: VecDeque<StreamFrame> = ring
+        .standing
+        .iter()
+        .filter(|s| served && from.is_none_or(|from| s.sequenced.cursor.seq <= from.seq))
+        .map(|s| StreamFrame::Event(Box::new(s.sequenced.clone())))
+        .collect();
+    first.extend(replay.unwrap_or_default());
+    first
+}
+
 fn replay_from(ring: &Ring, from: Cursor) -> Vec<StreamFrame> {
     let head = ring.next - 1;
     let oldest = ring.events.front().map_or(ring.next, |e| e.cursor.seq);
@@ -328,7 +494,7 @@ fn replay_from(ring: &Ring, from: Cursor) -> Vec<StreamFrame> {
         let mut frames: Vec<StreamFrame> = ring
             .events
             .iter()
-            .filter(|e| e.cursor.seq > from.seq)
+            .filter(|e| e.cursor.seq > from.seq && !ring.unpresented.contains(&e.cursor.seq))
             .cloned()
             .map(|s| StreamFrame::Event(Box::new(s)))
             .collect();
@@ -352,7 +518,8 @@ pub struct EventStream {
 enum Source {
     Journal {
         first: VecDeque<StreamFrame>,
-        live: Option<broadcast::Receiver<StreamFrame>>,
+        live: Option<broadcast::Receiver<Observation>>,
+        observing: Option<Observation>,
     },
     Channel(tokio::sync::mpsc::Receiver<StreamFrame>),
 }
@@ -373,21 +540,39 @@ impl EventStream {
     pub async fn next(&mut self) -> Option<StreamFrame> {
         match &mut self.source {
             Source::Channel(frames) => frames.recv().await,
-            Source::Journal { first, live } => {
+            Source::Journal {
+                first,
+                live,
+                observing,
+            } => {
                 if let Some(frame) = first.pop_front() {
                     return Some(frame);
                 }
-                let receiver = live.as_mut()?;
-                match receiver.recv().await {
-                    Ok(frame) => Some(frame),
-                    Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                        tracing::warn!(skipped, "event subscriber fell behind; it reloads");
-                        *live = None;
-                        Some(StreamFrame::InvalidSession)
+                loop {
+                    if observing.is_none() {
+                        *observing = match live.as_mut()?.recv().await {
+                            Ok(observation) => Some(observation),
+                            Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                                tracing::warn!(skipped, "event subscriber fell behind; it reloads");
+                                *live = None;
+                                return Some(StreamFrame::InvalidSession);
+                            }
+                            Err(broadcast::error::RecvError::Closed) => {
+                                *live = None;
+                                return None;
+                            }
+                        };
                     }
-                    Err(broadcast::error::RecvError::Closed) => {
-                        *live = None;
-                        None
+                    let accepted = match observing.as_mut()?.presented.as_mut() {
+                        Some(presented) => presented
+                            .wait_for(Option::is_some)
+                            .await
+                            .is_ok_and(|decision| *decision == Some(true)),
+                        None => true,
+                    };
+                    let frame = observing.take()?.frame;
+                    if accepted {
+                        return Some(frame);
                     }
                 }
             }

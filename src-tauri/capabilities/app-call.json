@@ -19,6 +19,7 @@
     "allow-set-deafen",
     "allow-set-mute",
     "allow-get-active-call",
+    "allow-group-ring-status",
     "allow-end-dm-call",
     "allow-send-call-media-state",
     "allow-set-media-device",

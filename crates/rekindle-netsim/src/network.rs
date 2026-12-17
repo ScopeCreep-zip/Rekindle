@@ -329,6 +329,23 @@ impl Network {
         delay: Duration,
     ) -> bool {
         let mut inner = self.inner.lock();
+        if droppable {
+            if let PortEvent::AppMessage { message, .. } | PortEvent::AppCall { message, .. } =
+                &event
+            {
+                if let Some(index) =
+                    inner.faults.drop_next_app.iter().position(|rule| {
+                        rule.from == from && rule.to == to && (rule.matches)(message)
+                    })
+                {
+                    inner.faults.drop_next_app.remove(index);
+                    inner
+                        .trace
+                        .push(from, format!("selected {label} lost to {to}"));
+                    return false;
+                }
+            }
+        }
         if droppable && self.lost_in_transit(&inner, from, to) {
             return false;
         }

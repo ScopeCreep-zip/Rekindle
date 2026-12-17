@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rekindle_records::port::{AppMessagePort, PeerTarget, PortError, RoutePort};
+use rekindle_records::port::{AppMessagePort, DispatchCheck, PeerTarget, PortError, RoutePort};
 use rekindle_types::message::MessageClass;
 use tracing::debug;
 
@@ -80,7 +80,6 @@ impl Sender {
     /// # Errors
     /// The send failed; an unusable route is forgotten first.
     pub async fn send_direct(&self, target: &PeerTarget, message: Vec<u8>) -> Result<()> {
-        let profile = self.config.safety.for_class(MessageClass::Text);
         // The route id is scrubbed to a per-run tag at the log sink
         // (`rekindle_utils::log_scrub`).
         debug!(
@@ -89,8 +88,20 @@ impl Sender {
             len = message.len(),
             "1:1 app_message sent"
         );
+        self.send_direct_recorded(target, message, None)
+            .await
+            .map(drop)
+    }
+
+    pub(crate) async fn send_direct_recorded(
+        &self,
+        target: &PeerTarget,
+        message: Vec<u8>,
+        check: Option<&DispatchCheck<'_>>,
+    ) -> Result<bool> {
+        let profile = self.config.safety.for_class(MessageClass::Text);
         self.messages
-            .send(target, profile, message)
+            .send_if(target, profile, message, check)
             .await
             .map_err(|e| send_failure(self.routes.as_ref(), target, e))
     }
@@ -174,15 +185,38 @@ impl AppCaller {
     /// # Errors
     /// The call failed or timed out; an unusable route is forgotten first.
     pub async fn call_direct(&self, target: &PeerTarget, message: Vec<u8>) -> Result<Vec<u8>> {
-        let profile = self.config.safety.for_class(MessageClass::Text);
         debug!(
             route = target.as_str(),
             hops = rekindle_types::config::SAFETY_ROUTE_HOP_COUNT,
             len = message.len(),
             "1:1 app_call sent"
         );
+        self.call_direct_recorded(target, message).await
+    }
+
+    pub(crate) async fn call_direct_recorded(
+        &self,
+        target: &PeerTarget,
+        message: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        let profile = self.config.safety.for_class(MessageClass::Text);
         self.messages
             .call(target, profile, message)
+            .await
+            .map_err(|e| send_failure(self.routes.as_ref(), target, e))
+    }
+
+    /// [`Self::call_direct_recorded`] only while `check` permits it, read
+    /// before every routed attempt: `None` when withdrawn.
+    pub(crate) async fn call_direct_if(
+        &self,
+        target: &PeerTarget,
+        message: Vec<u8>,
+        check: &DispatchCheck<'_>,
+    ) -> Result<Option<Vec<u8>>> {
+        let profile = self.config.safety.for_class(MessageClass::Text);
+        self.messages
+            .call_if(target, profile, message, check)
             .await
             .map_err(|e| send_failure(self.routes.as_ref(), target, e))
     }

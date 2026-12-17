@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use rekindle_records::port::RouteClass;
 
 use super::{pair, toggle, Netsim, PortEvent};
-use crate::fault_state::LaggingGets;
+use crate::fault_state::{AppMatch, LaggingGets};
 use crate::records::GET_COUNT;
 
 pub use crate::write_faults::{Records, Writes};
@@ -57,6 +57,19 @@ pub enum Fault {
     Heal,
     /// This fraction (per mille) of app messages and calls is dropped.
     DropMessages { per_mille: u32 },
+    /// Drop the next matching app datagram sent in one direction.
+    DropNextApp {
+        from: usize,
+        to: usize,
+        matches: fn(&[u8]) -> bool,
+    },
+    /// Replace the reply to the next matching app call after it is answered.
+    ReplaceNextAppReply {
+        from: usize,
+        to: usize,
+        matches: fn(&[u8]) -> bool,
+        reply: Vec<u8>,
+    },
     /// This fraction (per mille) of the app messages and calls the node
     /// sends, and of the answers to calls it receives, is dropped, while
     /// what is sent to it still arrives: a one-direction loss (plan C9.4,
@@ -355,6 +368,29 @@ impl Netsim {
             Fault::Heal => self.heal(),
             Fault::DropMessages { per_mille } => {
                 self.net.inner.lock().faults.drop_per_mille = per_mille.min(1000);
+            }
+            Fault::DropNextApp { from, to, matches } => {
+                self.net
+                    .inner
+                    .lock()
+                    .faults
+                    .drop_next_app
+                    .push(AppMatch { from, to, matches });
+            }
+            Fault::ReplaceNextAppReply {
+                from,
+                to,
+                matches,
+                reply,
+            } => {
+                self.net.inner.lock().faults.replace_next_app_reply.push(
+                    crate::fault_state::AppReplyReplacement {
+                        from,
+                        to,
+                        matches,
+                        reply,
+                    },
+                );
             }
             Fault::DropFrom { node, per_mille } => {
                 let drop_from = &mut self.net.inner.lock().faults.drop_from;

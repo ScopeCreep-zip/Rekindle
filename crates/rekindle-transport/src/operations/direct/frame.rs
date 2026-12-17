@@ -148,14 +148,12 @@ impl<T, E> OrRefused<T> for Result<T, E> {
 /// # Errors
 /// [`Dropped`]: a duplicate of a frame that opened, or refused.
 pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped> {
-    let frame = match DmFrame::decode(bytes) {
-        Ok(frame) => frame,
-        Err(e) => {
-            // Before admission, so the only trace of a frame lost here
-            // (live A/B finding 28).
-            tracing::warn!(len = bytes.len(), error = %e, "dropping a 1:1 frame that does not parse");
-            return Err(Dropped::Refused);
-        }
+    if DmFrame::declared_ring_kind(bytes).is_some() {
+        return Err(Dropped::Refused);
+    }
+    let Ok(frame) = DmFrame::decode(bytes) else {
+        tracing::warn!("dropping a 1:1 frame that does not parse");
+        return Err(Dropped::Refused);
     };
     let sender_hex = hex::encode(frame.sender);
     let kind = match &frame.body {
@@ -169,8 +167,7 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
         FrameBody::PreKeyInit(body) => !known_init(host, &sender_hex, body.base_key).await?,
         FrameBody::Ratchet(_) | FrameBody::Sealed(_) => false,
     };
-    // The full key: the log scrubber turns it into a per-process tag (B19).
-    tracing::debug!(from = %sender_hex, ?kind, init, "1:1 frame received");
+    super::call_trace::received(kind, init);
     let status = admission::unblocked(host, &sender_hex)
         .await
         .map_err(|barred| match barred {
@@ -194,7 +191,7 @@ pub async fn open(host: &dyn FriendHost, bytes: &[u8]) -> Result<Opened, Dropped
             open_sealed(host, frame.sender, sender_hex, frame.type_id, &sealed)
         }
         FrameBody::Ratchet(body) => {
-            open_ratchet(host, frame.sender, sender_hex, frame.type_id, &body).await
+            open_ratchet(host, frame.sender, sender_hex, frame.type_id, &body, None).await
         }
         FrameBody::PreKeyInit(init) => {
             open_init(host, frame.sender, sender_hex, &init, status).await
@@ -317,12 +314,13 @@ fn settle(host: &dyn FriendHost, opened: &Opened) {
 }
 
 /// A ratchet message under our session with the sender.
-async fn open_ratchet(
+pub(super) async fn open_ratchet(
     host: &dyn FriendHost,
     sender: [u8; 32],
     sender_hex: String,
     type_id: DmTypeId,
     body: &RatchetBody,
+    received_at: Option<i64>,
 ) -> Result<Opened, Dropped> {
     let local = host.local_party().or_failed()?;
     if type_id.is_ephemeral() {
@@ -335,11 +333,15 @@ async fn open_ratchet(
         &peer_address(&sender_hex).or_refused()?,
         ratchet_message(body),
         &ad_extra(type_id),
-        type_id.as_u16(),
+        ratchet::InboundMetadata {
+            type_id: type_id.as_u16(),
+            received_at: received_at.unwrap_or(local.now_ms),
+        },
         admit,
     )
     .await;
     match &inbound {
+        _ if type_id.is_ring_transaction() => {}
         // They answered under the session: our first contact landed.
         Ok(_) => {
             crate::operations::prekeys::acknowledged(host, &sender_hex);
@@ -378,18 +380,26 @@ async fn open_ephemeral(
     {
         Ok(ephemeral) => ephemeral,
         Err(RatchetError::Crypto(CryptoError::DuplicateMessage)) => {
-            tracing::debug!(from = %sender_hex, ?type_id, "dropping duplicate 1:1 message");
+            if type_id.is_group_call_control() {
+                tracing::debug!(operation = ?type_id, outcome = "duplicate", "group call control");
+            } else {
+                tracing::debug!(from = %sender_hex, ?type_id, "dropping duplicate 1:1 message");
+            }
             return Err(Dropped::Duplicate {
                 from: sender_hex.clone(),
                 nonce: None,
             });
         }
         Err(e) => {
-            tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: ratchet step failed");
+            if type_id.is_group_call_control() {
+                tracing::debug!(operation = ?type_id, outcome = "ratchet rejected", "group call control");
+            } else {
+                tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: ratchet step failed");
+            }
             return Err(Dropped::Refused);
         }
     };
-    crate::operations::dm::route_health::heard(host, &sender_hex);
+    super::call_trace::heard(host, &sender_hex, type_id);
     crate::operations::prekeys::acknowledged(host, &sender_hex);
     if ephemeral.ended_session {
         crate::operations::prekeys::session_ended(host, &sender_hex);
@@ -516,7 +526,11 @@ pub(super) fn decode_body(
     match DirectBody::decode(type_id, payload) {
         Ok(body) => Some(body),
         Err(e) => {
-            tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: body does not decode");
+            if type_id.is_ring_transaction() || type_id.is_group_call_control() {
+                tracing::debug!(operation = ?type_id, outcome = "invalid body", "group call signaling");
+            } else {
+                tracing::warn!(from = %sender_hex, ?type_id, error = %e, "dropping 1:1 message: body does not decode");
+            }
             None
         }
     }
@@ -533,6 +547,7 @@ pub(crate) fn replayed(row: &rekindle_db::repo::unprocessed::Unprocessed) -> Opt
     };
     let content = match DmContent::decode(&row.plaintext) {
         Ok(content) => content,
+        Err(_) if type_id.is_ring_transaction() => return None,
         Err(e) => {
             tracing::warn!(from = %sender_hex, error = %e, "unprocessed row does not decode");
             return None;

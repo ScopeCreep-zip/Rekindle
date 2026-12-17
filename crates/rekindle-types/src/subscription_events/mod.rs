@@ -339,6 +339,9 @@ pub struct SubscriptionFilter {
     /// Community scope (anchor key). None = all communities + global events.
     /// Some(key) = only events for that community + global events.
     pub community_scope: Option<String>,
+    /// Match one local call.
+    #[serde(default)]
+    pub call_scope: Option<String>,
 }
 
 /// Maximum filters per connection.
@@ -350,6 +353,7 @@ impl SubscriptionFilter {
         Self {
             categories: None,
             community_scope: None,
+            call_scope: None,
         }
     }
 
@@ -358,6 +362,7 @@ impl SubscriptionFilter {
         Self {
             categories: None,
             community_scope: Some(gov_key),
+            call_scope: None,
         }
     }
 
@@ -366,11 +371,27 @@ impl SubscriptionFilter {
         Self {
             categories: Some(cats),
             community_scope: None,
+            call_scope: None,
+        }
+    }
+
+    /// Match events from one call.
+    pub fn call(call_id: String) -> Self {
+        Self {
+            categories: Some(vec![EventCategory::Call]),
+            community_scope: None,
+            call_scope: Some(call_id),
         }
     }
 
     /// Check if this filter matches an event.
     pub fn matches(&self, event: &SubscriptionEvent) -> bool {
+        if let Some(id) = &self.call_scope {
+            if !matches!(event, SubscriptionEvent::Call(call) if call.call_id() == Some(id.as_str()))
+            {
+                return false;
+            }
+        }
         // Category check
         if let Some(ref cats) = self.categories {
             if !cats.contains(&event.category()) {

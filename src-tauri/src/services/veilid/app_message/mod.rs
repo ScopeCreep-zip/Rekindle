@@ -18,6 +18,14 @@ use rekindle_codec::ingress::{classify, Ingress};
 // an app_message again.
 pub fn handle(state: &Arc<AppState>, msg: &veilid_core::VeilidAppMessage) {
     let message = msg.message().to_vec();
+    if rekindle_transport::operations::direct::rings::recognized(&message) {
+        state
+            .gossip_ingress
+            .push(crate::services::veilid::ingress_queue::IngressItem::Direct(
+                message,
+            ));
+        return;
+    }
     // Arrival over our route proves its inbound path (plan RH1r-c O1).
     if let Some(live) = super::network::route_liveness(state) {
         live.heard_over(msg.route_id().map(ToString::to_string).as_deref());

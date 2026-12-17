@@ -497,6 +497,24 @@ export interface SettingsTabRequest {
   revision: number;
 }
 
+export interface GroupRingSnapshot {
+  callId: string;
+  control: "join" | "cancel" | "leave" | null;
+  ring: GroupRingStatus | null;
+}
+
+export interface GroupRingStatus {
+  callId: string;
+  groupId: string;
+  kind: "audio" | "video";
+  expiresAtMs: number;
+  legs: {
+    ordinal: number;
+    displayName: string;
+    state: "pending" | "confirmed" | "withdrawn" | "notReached";
+  }[];
+}
+
 /// A live 1:1 call (`get_active_call`).
 export interface ActiveCall {
   callId: string;

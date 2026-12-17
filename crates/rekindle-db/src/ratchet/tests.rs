@@ -51,7 +51,10 @@ pub(super) async fn receive(
         &from.address(),
         message,
         AD_EXTRA,
-        DM,
+        InboundMetadata {
+            type_id: DM,
+            received_at: at.local.now_ms,
+        },
         None,
     )
     .await
@@ -284,7 +287,19 @@ async fn concurrent_first_messages_one_session() {
     for message in messages {
         let (db, local, peer) = (bob.db.clone(), bob.local.clone(), alice.address());
         decrypts.spawn(async move {
-            decrypt_and_record_inbound(&db, &local, &peer, message, AD_EXTRA, DM, None).await
+            decrypt_and_record_inbound(
+                &db,
+                &local,
+                &peer,
+                message,
+                AD_EXTRA,
+                InboundMetadata {
+                    type_id: DM,
+                    received_at: local.now_ms,
+                },
+                None,
+            )
+            .await
         });
     }
     for result in decrypts.join_all().await {

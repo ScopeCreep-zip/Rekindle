@@ -360,6 +360,7 @@ fn own(request: &IpcRequest) -> Checked {
 /// 400; nothing past this point sees malformed input.
 pub fn validate_request(request: &IpcRequest) -> Checked {
     match request {
+        IpcRequest::GroupCall(request) => group_calls::check(request),
         // A passphrase is opaque: any bytes may be one (a new identity's
         // may not be empty, below).
         IpcRequest::Lock
@@ -569,6 +570,7 @@ mod community_onboarding;
 mod community_profile;
 mod expressions;
 mod friends;
+mod group_calls;
 mod group_dm;
 mod local_search;
 #[cfg(test)]

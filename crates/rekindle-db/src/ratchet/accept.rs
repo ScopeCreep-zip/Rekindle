@@ -6,7 +6,7 @@ use rekindle_crypto::CryptoError;
 use rusqlite::Connection;
 
 use super::{
-    admitted, ended, in_transaction, load, record_inbound, store, Accepted, Admit, LocalParty,
+    admitted, ended, load, record_inbound, store, Accepted, Admit, InboundMetadata, LocalParty,
     PeerAddress, RatchetError, Verdict,
 };
 use crate::prekeys;
@@ -74,7 +74,7 @@ pub async fn accept_init(
     admit: Option<Admit>,
 ) -> Result<Accepted, RatchetError> {
     let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    super::tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let owner = local.owner();
         let record = load(conn, &owner, &peer)?;
         if init.identity_key != peer.identity {
@@ -88,8 +88,17 @@ pub async fn accept_init(
                 record.receive_known_init(&init, &ad_extra, local.now_ms, local.rng.as_ref())?;
             admitted(admit.as_ref(), &plaintext, true)?;
             store(conn, &owner, &peer, &next, local.now_ms)?;
-            let mut inbound =
-                record_inbound(conn, &local, &peer, &init.message, type_id, plaintext)?;
+            let mut inbound = record_inbound(
+                conn,
+                &local,
+                &peer,
+                &init.message,
+                InboundMetadata {
+                    type_id,
+                    received_at: local.now_ms,
+                },
+                plaintext,
+            )?;
             inbound.ended_session = ended(&record, &next);
             return Ok(Accepted {
                 inbound,
@@ -141,7 +150,17 @@ pub async fn accept_init(
             .into_iter()
             .map(|subkey| prekeys::fill_slot(conn, &owner_text, &local, subkey))
             .collect::<Result<_, _>>()?;
-        let mut inbound = record_inbound(conn, &local, &peer, &init.message, type_id, plaintext)?;
+        let mut inbound = record_inbound(
+            conn,
+            &local,
+            &peer,
+            &init.message,
+            InboundMetadata {
+                type_id,
+                received_at: local.now_ms,
+            },
+            plaintext,
+        )?;
         inbound.ended_session = ended(&record, &next);
         Ok(Accepted { inbound, refills })
     })

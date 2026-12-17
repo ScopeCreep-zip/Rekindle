@@ -9,6 +9,7 @@ pub use super::community::{
     ExpressionRequest, LifecycleRequest, MemberRequest, PinRequest, RichRequest, SettingsRequest,
     UnreadRequest,
 };
+pub use super::group_calls::GroupCallRequest;
 pub use super::group_dm::GroupDmRequest;
 pub use super::lane::Lane;
 pub use super::lobby::LobbyRequest;

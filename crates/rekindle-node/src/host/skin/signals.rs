@@ -35,9 +35,7 @@ use crate::daemon::dispatch::DaemonContext;
 pub(crate) struct Call {
     /// The 1:1 peer; `None` for a group call.
     peer: Option<String>,
-    /// The group DM a group call belongs to, from the `groupId` on
-    /// `CallEvent::Incoming`/`Connected` (`GroupCallOffer.group_id`,
-    /// roster-checked by `rekindle_calls::signaling::check_group_scope`).
+    #[cfg(test)]
     group: Option<String>,
     pub(crate) ringing: bool,
     pub(crate) outgoing: bool,
@@ -159,12 +157,14 @@ impl Inputs {
                 call_id,
                 from,
                 is_group,
+                #[cfg(test)]
                 group_id,
                 ..
             } => {
                 let peer = (!is_group).then(|| from.clone());
                 let call = Call {
                     peer,
+                    #[cfg(test)]
                     group: group_id.clone(),
                     ringing: true,
                     outgoing: false,
@@ -176,6 +176,7 @@ impl Inputs {
             } => {
                 let call = Call {
                     peer: Some(peer_key.clone()),
+                    #[cfg(test)]
                     group: None,
                     ringing: true,
                     outgoing: true,
@@ -183,10 +184,14 @@ impl Inputs {
                 self.calls.insert(call_id.clone(), call);
             }
             CallEvent::GroupStarted {
-                call_id, group_id, ..
+                call_id,
+                #[cfg(test)]
+                group_id,
+                ..
             } => {
                 let call = Call {
                     peer: None,
+                    #[cfg(test)]
                     group: group_id.clone(),
                     ringing: true,
                     outgoing: true,
@@ -196,15 +201,19 @@ impl Inputs {
             CallEvent::Connected {
                 call_id,
                 direct,
+                #[cfg(test)]
                 group_id,
+                ..
             } => {
                 let call = self.calls.entry(call_id.clone()).or_insert(Call {
                     peer: None,
+                    #[cfg(test)]
                     group: None,
                     ringing: false,
                     outgoing: false,
                 });
                 call.ringing = false;
+                #[cfg(test)]
                 if group_id.is_some() {
                     call.group.clone_from(group_id);
                 }
@@ -273,7 +282,8 @@ impl Inputs {
     /// The call of the group DM `group_id`: the one whose signaling
     /// carries that group id (never matched by members, so two groups of
     /// the same people each see only their own call).
-    pub(crate) fn group_call(&self, group_id: &str) -> Option<(&String, &Call)> {
+    #[cfg(test)]
+    fn group_call(&self, group_id: &str) -> Option<(&String, &Call)> {
         self.calls
             .iter()
             .find(|(_, c)| c.peer.is_none() && c.group.as_deref() == Some(group_id))
@@ -281,18 +291,10 @@ impl Inputs {
 
     /// The id of the group's call in progress that we are not in (it is
     /// ringing here), the call Xfire's group `AppGroupVoiceChat` joins.
+    #[cfg(test)]
     pub(crate) fn joinable_group_call(&self, group_id: &str) -> Option<String> {
         self.group_call(group_id)
             .filter(|(_, c)| c.ringing && !c.outgoing)
-            .map(|(call_id, _)| call_id.clone())
-    }
-
-    /// The id of the group's call that is ours to leave: one we are in,
-    /// or our own that still rings out (its cancel), the call Xfire's
-    /// group `AppLeaveGroupVoiceChat` leaves.
-    pub(crate) fn our_group_call(&self, group_id: &str) -> Option<String> {
-        self.group_call(group_id)
-            .filter(|(_, c)| !c.ringing || c.outgoing)
             .map(|(call_id, _)| call_id.clone())
     }
 
@@ -441,17 +443,6 @@ impl SignalState {
         self.inputs.lock().ringing_from(peer)
     }
 
-    /// A group window's `GroupVoiceChat` call
-    /// ([`Inputs::joinable_group_call`]).
-    pub(crate) fn joinable_group_call(&self, group_id: &str) -> Option<String> {
-        self.inputs.lock().joinable_group_call(group_id)
-    }
-
-    /// A group window's leave or cancel ([`Inputs::our_group_call`]).
-    pub(crate) fn our_group_call(&self, group_id: &str) -> Option<String> {
-        self.inputs.lock().our_group_call(group_id)
-    }
-
     /// A chat window's leave ([`Inputs::call_in_with`]).
     pub(crate) fn call_in_with(&self, peer: &str) -> Option<String> {
         self.inputs.lock().call_in_with(peer)
@@ -497,7 +488,7 @@ async fn publish_changes(ctx: &DaemonContext) {
 
 /// The worker: fold the Host's stream and the pokes until shutdown.
 pub(crate) async fn run_worker(ctx: Arc<DaemonContext>) {
-    let mut stream = ctx.journal.subscribe(None);
+    let mut stream = ctx.journal.subscribe_internal();
     publish_changes(&ctx).await;
     loop {
         tokio::select! {

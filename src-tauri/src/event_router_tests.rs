@@ -101,3 +101,97 @@ fn a_resolved_backend_review_cannot_follow_the_new_windows_empty_snapshot() {
     let envelope: serde_json::Value = serde_json::from_str(&received[1]).unwrap();
     assert_eq!(envelope["payload"]["intentPending"]["holdId"], "queued");
 }
+
+#[cfg(feature = "webdriver-test")]
+#[test]
+fn native_ring_counts_follow_dedicated_windows_and_replay() {
+    let router = WebviewRouter::default();
+    let call = "call";
+    let group_window = "chat-group";
+    let call_window = "call-window";
+    let notice = |leg| OutboundEnvelope {
+        cursor: None,
+        channel: "chat-event",
+        payload: serde_json::json!({
+            "call": { "groupRingConfirmed": { "callId": call, "legOrdinal": leg } },
+        }),
+        standing: false,
+    };
+    for label in [group_window, call_window] {
+        router.register(label.into(), channel(), Vec::new);
+    }
+    router.deliver(
+        notice(0),
+        &Audience::labels([group_window.to_owned(), call_window.to_owned()]),
+    );
+    router.register(group_window.into(), channel(), || {
+        vec![notice(0), notice(1)]
+    });
+    assert!(router.deliver_to(notice(1), call_window));
+    router.remove(call_window);
+
+    let counts = |label: &str| {
+        serde_json::to_value(router.ring_events.counts(label.into(), call.into())).unwrap()
+    };
+    assert_eq!(
+        counts(group_window)["confirmed"],
+        serde_json::json!([0, 0, 1])
+    );
+    assert_eq!(counts(call_window)["confirmed"], serde_json::json!([0, 1]));
+}
+
+#[tokio::test]
+async fn incoming_ring_requires_a_successful_send_to_an_eligible_window() {
+    use std::sync::Arc;
+
+    use rekindle_events::SessionJournal;
+    use rekindle_types::subscription_events::{CallEvent, StreamFrame, SubscriptionEvent};
+
+    let journal = SessionJournal::with_rng(Arc::new(rekindle_utils::random::OsRandom));
+    let mut stream = journal.connect_presenting(None);
+    let router = WebviewRouter::default();
+    let event = SubscriptionEvent::Call(CallEvent::Incoming {
+        call_id: "ab".repeat(16),
+        from: "cd".repeat(32),
+        display_name: "Friend".into(),
+        kind: "audio".into(),
+        participants: Vec::new(),
+        is_group: true,
+        expires_at_ms: 42,
+        group_id: Some("ef".repeat(16)),
+    });
+
+    for expected in [0, 0, 0, 1, 2] {
+        let (reported, ()) = tokio::join!(journal.publish_to_live(event.clone()), async {
+            let (StreamFrame::Event(sequenced), Some(receipt)) = stream.next().await.unwrap()
+            else {
+                panic!("the incoming ring has a delivery receipt");
+            };
+            receipt.deliver(|| {
+                crate::event_dispatch::present_in_windows(
+                    &router,
+                    sequenced.event,
+                    sequenced.cursor,
+                )
+            });
+        });
+        assert_eq!(reported, expected);
+        match router.labels().len() {
+            0 => router.register("settings".into(), channel(), Vec::new),
+            1 => router.register(
+                "buddy-list".into(),
+                Channel::new(|_| {
+                    Err(tauri::Error::Io(std::io::Error::from(
+                        std::io::ErrorKind::BrokenPipe,
+                    )))
+                }),
+                Vec::new,
+            ),
+            2 if expected == 0 => {
+                router.register("buddy-list".into(), channel(), Vec::new);
+            }
+            2 => router.register("chat-0123456789abcdef".into(), channel(), Vec::new),
+            _ => {}
+        }
+    }
+}

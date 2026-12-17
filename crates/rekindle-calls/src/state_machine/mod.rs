@@ -43,8 +43,10 @@
 //! ```
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rekindle_types::notification::TransportNotification;
+use rekindle_utils::time::{Clock, SystemClock};
 use x25519_dalek::StaticSecret;
 
 use crate::state::{CallKind, CallState, CallStatus};
@@ -273,11 +275,11 @@ pub enum Effect {
 
 /// Pure-logic state machine for 1:1 calls.
 ///
-/// Cloned cheaply (the only state is a `HashMap<String, CallState>`).
 /// The runtime owns one instance, mutates via `apply`, and interprets
 /// the returned effects.
 pub struct CallStateMachine {
     active: HashMap<String, CallState>,
+    clock: Arc<dyn Clock>,
 }
 
 impl Default for CallStateMachine {
@@ -289,8 +291,14 @@ impl Default for CallStateMachine {
 impl CallStateMachine {
     #[must_use]
     pub fn new() -> Self {
+        Self::with_clock(Arc::new(SystemClock))
+    }
+
+    #[must_use]
+    pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
         Self {
             active: HashMap::new(),
+            clock,
         }
     }
 

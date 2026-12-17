@@ -69,6 +69,21 @@ pub(crate) async fn run(
         }
     }
     let scope = begin_scope(ctx);
+    let ring_host = super::adapters::friends::HostFriends::of(ctx);
+    if let Err(error) =
+        super::adapters::calls::restore(&ring_host, &installed.view.public_key).await
+    {
+        return fail(ctx, IpcResponse::error(500, error.to_string())).await;
+    }
+    if let Some(node) = ctx.transport.read().clone() {
+        let (route_host, updates) = (ring_host.clone(), node.peers().read().updates());
+        scope.spawn_with_token_or_drop("group ring route wake", move |stop| {
+            super::adapters::calls::follow_routes(route_host, updates, stop)
+        });
+    }
+    scope.spawn_with_token_or_drop("group ring expiry", move |stop| {
+        super::adapters::calls::run(ring_host, stop)
+    });
     // The outbox (plan E2.5, D22) before any stage that sends.
     if let Err(e) = ctx.outbox.start(ctx, &scope, &installed.view.public_key) {
         return fail(ctx, IpcResponse::error(500, format!("outbox: {e}"))).await;
@@ -438,6 +453,8 @@ pub(crate) async fn teardown(ctx: &DaemonContext, reason: EndReason) {
     // community task it started (the unlock barrier's rounds among them) was
     // dropped. Both modes forget them here.
     ctx.community_scopes.lock().clear();
+    ctx.call_mutes.clear();
+    ctx.group_rings.clear().await;
     ctx.outbox.stop();
     ctx.game.forget();
     super::adapters::files::close(ctx);

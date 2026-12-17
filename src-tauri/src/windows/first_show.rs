@@ -65,13 +65,12 @@ impl Show for tauri::WebviewWindow {
 /// exists and the next [`super::reveal_window`] shows it.
 pub(super) fn open<B: Build>(
     builder: B,
+    kind: crate::window_labels::WindowKind,
     prepare: impl FnOnce(&B::Window) -> bool,
 ) -> Result<B::Window, String> {
     let window = builder.visible(false).build()?;
-    if prepare(&window) {
-        if let Err(e) = window.show() {
-            tracing::warn!(error = %e, "open: first show failed");
-        }
+    if prepare(&window) && window.show().is_err() {
+        tracing::warn!(window = kind.pattern(), "open: first show failed");
     }
     Ok(window)
 }

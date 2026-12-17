@@ -27,9 +27,19 @@ pub async fn handle_app_call(
     call: veilid_core::VeilidAppCall,
 ) {
     let call_id = call.id();
-    tracing::debug!(call_id = %call_id, "app_call received");
-
     let message = call.message().to_vec();
+    if rekindle_transport::operations::direct::rings::recognized(&message) {
+        let reply = direct_call(app_handle, state, &message, None)
+            .await
+            .unwrap_or_default();
+        if let Some(api) = state_helpers::veilid_api(state) {
+            if api.app_call_reply(call_id, reply).await.is_err() {
+                tracing::debug!(operation = "reply", outcome = "send failed", "group ring");
+            }
+        }
+        return;
+    }
+    tracing::debug!(call_id = %call_id, "app_call received");
     let liveness = route_liveness(state);
     if let Some(live) = &liveness {
         // A liveness probe is refused; it names no sender, so it is no

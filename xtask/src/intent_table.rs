@@ -17,6 +17,7 @@ const IPC_TRANSFER: &str = "crates/rekindle-ipc/src/protocol/transfer.rs";
 const IPC_SERVERS: &str = "crates/rekindle-ipc/src/protocol/servers.rs";
 const IPC_LOBBY: &str = "crates/rekindle-ipc/src/protocol/lobby.rs";
 const IPC_GROUP_DM: &str = "crates/rekindle-ipc/src/protocol/group_dm.rs";
+const IPC_GROUP_CALL: &str = "crates/rekindle-ipc/src/protocol/group_calls.rs";
 /// The `IpcRequest` variants that each carry one sub-enum in its own file
 /// (variant, sub-enum, file): the variant stands for every leaf of the
 /// sub-enum, each named on the wire by its `#[serde(rename)]`.
@@ -25,6 +26,7 @@ const CARRIERS: &[(&str, &str, &str)] = &[
     ("Servers", "ServersRequest", IPC_SERVERS),
     ("Lobby", "LobbyRequest", IPC_LOBBY),
     ("GroupDm", "GroupDmRequest", IPC_GROUP_DM),
+    ("GroupCall", "GroupCallRequest", IPC_GROUP_CALL),
 ];
 const TABLE: &str = "crates/rekindle-types/src/intent/table";
 

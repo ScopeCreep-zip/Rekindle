@@ -168,7 +168,7 @@ pub fn enable_webview_media_capture(window: &tauri::WebviewWindow) {
     use webkit2gtk::glib::prelude::Cast;
     use webkit2gtk::{DeviceInfoPermissionRequest, PermissionRequestExt, SettingsExt, WebViewExt};
 
-    let label = window.label().to_string();
+    let label = crate::windows::diagnostic_label(window.label());
     let result = window.with_webview(move |platform_webview| {
         let webview = platform_webview.inner();
         if let Some(settings) = WebViewExt::settings(&webview) {

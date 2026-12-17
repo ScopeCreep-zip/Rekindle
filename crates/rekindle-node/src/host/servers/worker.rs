@@ -59,7 +59,7 @@ fn own_visit(event: &SubscriptionEvent) -> Option<(u32, ServerAddress)> {
 /// The worker: fold the Host's journal until shutdown. A session's end
 /// (`InvalidSession`) drops the held invites.
 pub(crate) async fn run_worker(ctx: Arc<DaemonContext>) {
-    let mut stream = ctx.journal.subscribe(None);
+    let mut stream = ctx.journal.subscribe_internal();
     let mut due: Option<Instant> = None;
     loop {
         let frame = tokio::select! {

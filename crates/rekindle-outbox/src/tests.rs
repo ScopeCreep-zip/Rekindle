@@ -15,6 +15,7 @@ use crate::state::{apply, merge, Moved, PeerAck, StateInput, Step, StoredSend, W
 use crate::*;
 
 mod reask;
+mod signaling;
 
 struct FixedClock(AtomicI64);
 impl Clock for FixedClock {

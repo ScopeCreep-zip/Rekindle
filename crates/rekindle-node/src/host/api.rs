@@ -12,6 +12,19 @@ use rekindle_types::subscription_events::{Cursor, SubscriptionEvent};
 use super::gate::IntentOwner;
 
 impl super::Host {
+    /// Open the desktop stream with final window delivery accounting.
+    #[must_use]
+    pub fn desktop_events(&self) -> rekindle_events::journal::PresentingStream {
+        self.ctx.journal.subscribe_presenting()
+    }
+
+    /// Open the simulator's direct frontend, which accepts every event.
+    #[cfg(feature = "netsim-entry")]
+    #[must_use]
+    pub fn simulated_frontend_events(&self) -> rekindle_events::EventStream {
+        self.ctx.journal.subscribe_frontend()
+    }
+
     /// Where the unlocked identity's own-records stage is (plan E2.5 FC3),
     /// for a window's first read; changes follow as
     /// `NetworkEvent::OwnRecordsChanged`.
@@ -68,6 +81,17 @@ impl super::Host {
         community_id: &str,
     ) -> rekindle_types::presence::PresenceSharingPolicy {
         super::adapters::presence::presence_policy(&self.ctx, community_id)
+    }
+
+    /// Mute `peer`'s calls for `duration_ms` (`mute_caller_temp`).
+    pub async fn mute_caller_temp(&self, peer: String, duration_ms: u64) {
+        super::adapters::calls::mute_caller_temp(&self.ctx, peer, duration_ms).await;
+    }
+
+    /// Whether `peer`'s calls are muted now.
+    #[must_use]
+    pub fn caller_temp_muted(&self, peer: &str) -> bool {
+        self.ctx.call_mutes.is_muted(peer, self.ctx.clock.now_ms())
     }
 
     /// The session state `key` ended: no later window is handed it.

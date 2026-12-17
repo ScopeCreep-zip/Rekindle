@@ -196,7 +196,7 @@ pub async fn initiate_and_record_outbound(
 ) -> Result<PreKeyInit, RatchetError> {
     let (local, peer) = (local.clone(), peer.clone());
     let (plaintext, ad_extra) = (first_plaintext.to_vec(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let record = load(conn, &local.owner(), &peer)?;
         initiate_in(conn, &local, &peer, &record, &bundle, &plaintext, &ad_extra)
     })
@@ -337,6 +337,13 @@ pub(super) fn admitted(
     }
 }
 
+/// Metadata recorded with a decrypted inbound message.
+#[derive(Clone, Copy)]
+pub struct InboundMetadata {
+    pub type_id: u16,
+    pub received_at: i64,
+}
+
 /// Decrypt a ratchet message from `peer` and record its plaintext in
 /// `unprocessed` as `type_id`, unless `admit` defers it.
 ///
@@ -349,18 +356,18 @@ pub async fn decrypt_and_record_inbound(
     peer: &PeerAddress,
     message: RatchetMessage,
     ad_extra: &[u8],
-    type_id: u16,
+    metadata: InboundMetadata,
     admit: Option<Admit>,
 ) -> Result<Inbound, RatchetError> {
     let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let owner = local.owner();
         let record = load(conn, &owner, &peer)?;
         let (next, plaintext) =
             record.decrypt(&message, &ad_extra, local.now_ms, local.rng.as_ref())?;
         admitted(admit.as_ref(), &plaintext, false)?;
         store(conn, &owner, &peer, &next, local.now_ms)?;
-        let mut inbound = record_inbound(conn, &local, &peer, &message, type_id, plaintext)?;
+        let mut inbound = record_inbound(conn, &local, &peer, &message, metadata, plaintext)?;
         inbound.ended_session = ended(&record, &next);
         Ok(inbound)
     })
@@ -383,7 +390,7 @@ pub async fn decrypt_ephemeral(
     ad_extra: &[u8],
 ) -> Result<Ephemeral, RatchetError> {
     let (local, peer, ad_extra) = (local.clone(), peer.clone(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let owner = local.owner();
         let record = load(conn, &owner, &peer)?;
         let (next, plaintext) =
@@ -414,7 +421,7 @@ pub async fn discard_pending_init(
     now_ms: i64,
 ) -> Result<bool, RatchetError> {
     let (owner, peer) = (*owner, peer.clone());
-    in_transaction(db, move |conn| {
+    tx::binding_transaction(db, owner, peer.clone(), move |conn| {
         let record = load(conn, &owner, &peer)?;
         let Some(base_key) = record.pending_init().copied() else {
             return Ok(false);
@@ -494,7 +501,7 @@ fn record_inbound(
     local: &LocalParty,
     peer: &PeerAddress,
     message: &RatchetMessage,
-    type_id: u16,
+    metadata: InboundMetadata,
     plaintext: Vec<u8>,
 ) -> Result<Inbound, RatchetError> {
     let key = UnprocessedKey {
@@ -506,9 +513,9 @@ fn record_inbound(
         conn,
         &local.owner(),
         &key,
-        type_id,
+        metadata.type_id,
         &plaintext,
-        local.now_ms,
+        metadata.received_at,
     )?;
     Ok(Inbound {
         key,

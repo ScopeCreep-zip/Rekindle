@@ -26,6 +26,8 @@ mod group_tests;
 #[cfg(test)]
 mod lobby_tests;
 #[cfg(test)]
+mod ring_samples;
+#[cfg(test)]
 mod tests;
 mod type_id;
 
@@ -38,8 +40,8 @@ pub use body::{
     GroupDmLeave, GroupDmRename, GroupDmRosterGrow, GroupId, IdentityRotated, LobbyId, LobbyLaunch,
     LobbyOpen, LobbyRef, PreKeyRejected, ProfileBio, ProfileKeyRotated, ReadUpTo,
     RegisterPushRelay, RelayEnvelope, RelayOffer, RelayOfferAck, RelayWithdraw, RequestAuth,
-    RetryRequest, SessionResetDecline, SessionResetRequest, StatusRequest, StatusResponse,
-    StreamRecord, Typing, UnregisterPushRelay, WakeNotify, MAX_DM_ACK_SEQS, MAX_GAME_TOTALS,
+    RetryRequest, RingAck, RingBinding, RingCancel, RingOffer, RingRosterMember, SessionResetDecline, SessionResetRequest, StatusRequest, StatusResponse,
+    StreamRecord, Typing, UnregisterPushRelay, WakeNotify, MAX_DM_ACK_SEQS, MAX_GAME_TOTALS, MAX_RING_INVITEES,
 };
 pub use frame::{
     ContentHint, DmContent, DmFrame, FrameBody, PqPrekey, PreKeyInitBody, RatchetBody,

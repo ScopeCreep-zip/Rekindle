@@ -220,18 +220,24 @@ impl GroupCallOffer {
 pub struct GroupCallMember {
     pub call_id: String,
     pub pubkey: String,
+    pub transition_seq: u64,
+    pub joined_at_ms: i64,
 }
 
 impl GroupCallMember {
     pub(super) fn write(&self, mut b: group_call_member::Builder<'_>) {
         b.set_call_id(&self.call_id);
         b.set_pubkey(&self.pubkey);
+        b.set_transition_seq(self.transition_seq);
+        b.set_joined_at_ms(self.joined_at_ms);
     }
 
     pub(super) fn read(r: group_call_member::Reader<'_>) -> Result<Self, CodecError> {
         Ok(Self {
             call_id: text(r.get_call_id())?,
             pubkey: text(r.get_pubkey())?,
+            transition_seq: r.get_transition_seq(),
+            joined_at_ms: r.get_joined_at_ms(),
         })
     }
 }
@@ -242,6 +248,7 @@ pub struct GroupCallParticipantLeft {
     pub call_id: String,
     pub participant_pubkey: String,
     pub reason: String,
+    pub transition_seq: u64,
 }
 
 impl GroupCallParticipantLeft {
@@ -249,6 +256,7 @@ impl GroupCallParticipantLeft {
         b.set_call_id(&self.call_id);
         b.set_participant_pubkey(&self.participant_pubkey);
         b.set_reason(&self.reason);
+        b.set_transition_seq(self.transition_seq);
     }
 
     pub(super) fn read(r: group_call_participant_left::Reader<'_>) -> Result<Self, CodecError> {
@@ -256,6 +264,7 @@ impl GroupCallParticipantLeft {
             call_id: text(r.get_call_id())?,
             participant_pubkey: text(r.get_participant_pubkey())?,
             reason: text(r.get_reason())?,
+            transition_seq: r.get_transition_seq(),
         })
     }
 }

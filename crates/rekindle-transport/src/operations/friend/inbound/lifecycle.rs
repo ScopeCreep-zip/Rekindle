@@ -79,6 +79,7 @@ pub(crate) async fn on_unfriended(host: &dyn FriendHost, sender: &str) -> bool {
     // (I2): one that ended meanwhile is a logged no-op.
     let gate = crate::operations::friend::ParticipantGate::lock(host, sender).await;
     let ack = dm::handshake::frame_now(host, sender, &DirectBody::UnfriendedAck).await;
+    host.revoke_ring_acks(sender);
     match state::write_unfriended(host, sender).await {
         state::Written::Applied => {}
         state::Written::Unchanged => {

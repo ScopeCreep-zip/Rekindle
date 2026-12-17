@@ -47,7 +47,7 @@ pub async fn call_from<T: DeserializeOwned>(
 }
 
 /// One request's debug line (plan T2): the request's variant name only,
-/// the caller's window label, when it started, how long it took (waiting
+/// the caller's window kind, when it started, how long it took (waiting
 /// for the Host to start included) and the outcome kind. Never a field of
 /// the request or the answer: the threat model's no-telemetry rule logs no
 /// payload, key, name or content.
@@ -77,7 +77,11 @@ impl<'a> Traced<'a> {
         };
         tracing::debug!(
             command = self.command,
-            window = self.window,
+            window = if self.window == UNNAMED_WINDOW {
+                self.window
+            } else {
+                crate::windows::diagnostic_label(self.window)
+            },
             started_ms = self.started_ms,
             took_ms = took.as_millis(),
             outcome,

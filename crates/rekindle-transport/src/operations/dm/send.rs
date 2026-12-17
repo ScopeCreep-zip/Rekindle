@@ -28,7 +28,7 @@ use crate::operations::friend::{FriendError, FriendHost};
 mod call;
 
 pub use call::send_to_peer_call;
-pub(super) use call::{call_datagram_answer, call_datagram_with_profile, CallAnswer};
+pub(super) use call::{answer_of, call_datagram_answer, call_datagram_with_profile, CallAnswer};
 
 /// A frame as a `friend_handshake` row stores it (JSON).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

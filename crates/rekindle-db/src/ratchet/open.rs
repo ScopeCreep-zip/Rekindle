@@ -10,7 +10,6 @@
 use rekindle_crypto::signal::{Outgoing, PreKeyBundle};
 use rekindle_crypto::CryptoError;
 
-use super::tx::in_transaction;
 use super::{initiate_in, load, store, LocalParty, PeerAddress, RatchetError};
 use crate::Db;
 
@@ -32,7 +31,7 @@ pub async fn open_and_record_outbound(
 ) -> Result<Outgoing, RatchetError> {
     let (local, peer) = (local.clone(), peer.clone());
     let (plaintext, ad_extra) = (plaintext.to_vec(), ad_extra.to_vec());
-    in_transaction(db, move |conn| {
+    super::tx::binding_transaction(db, local.owner(), peer.clone(), move |conn| {
         let owner = local.owner();
         let record = load(conn, &owner, &peer)?;
         match record.encrypt(&plaintext, &ad_extra, local.now_ms) {

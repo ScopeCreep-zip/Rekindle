@@ -50,7 +50,7 @@ fn floor_of(app: &AppHandle, label: &str) -> Option<(u16, u16)> {
 pub(super) fn hold(window: &WebviewWindow, floor: (u16, u16)) {
     let min = LogicalSize::new(f64::from(floor.0), f64::from(floor.1));
     if let Err(error) = window.set_min_size(Some(min)) {
-        tracing::warn!(window = window.label(), %error, ?floor, "window minimum not set to its skin's floor");
+        tracing::warn!(window = crate::windows::diagnostic_label(window.label()), %error, ?floor, "window minimum not set to its skin's floor");
     }
     let Some(reported) = super::shape::logical_size(window) else {
         return;
@@ -59,14 +59,14 @@ pub(super) fn hold(window: &WebviewWindow, floor: (u16, u16)) {
         return;
     };
     tracing::info!(
-        window = window.label(),
+        window = crate::windows::diagnostic_label(window.label()),
         ?reported,
         width,
         height,
         "window below its skin's floor; sized up to it"
     );
     if let Err(error) = window.set_size(LogicalSize::new(width, height)) {
-        tracing::warn!(window = window.label(), %error, "window not sized up to its skin's floor");
+        tracing::warn!(window = crate::windows::diagnostic_label(window.label()), %error, "window not sized up to its skin's floor");
     }
 }
 
@@ -90,7 +90,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     };
     tracing::info!(
-        window = window.label(),
+        window = crate::windows::diagnostic_label(window.label()),
         reported = ?(reported.width, reported.height),
         width,
         height,
@@ -98,7 +98,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     );
     if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
         if let Err(error) = webview.set_size(LogicalSize::new(width, height)) {
-            tracing::warn!(window = window.label(), %error, "window not sized up to its minimum");
+            tracing::warn!(window = crate::windows::diagnostic_label(window.label()), %error, "window not sized up to its minimum");
         }
     }
 }

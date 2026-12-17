@@ -5,6 +5,7 @@
 //! `JoinFriend` launches exactly what the capability offered.
 
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_types::dto::group_ring::{GroupCallControl, GroupRingSnapshot};
 use rekindle_types::dto::skin_action::SkinAction as A;
 use rekindle_types::dto::skin_run::{CallTarget, GroupCallInvitee, SkinSelection};
 use rekindle_types::friend::GameInfoState;
@@ -28,7 +29,7 @@ pub(crate) struct Reads {
     /// A group window's `GroupVoiceChat` (and its `VoiceChat`),
     /// `HostGroupVoiceChat` and the `HostVoiceChat` Symbiosis draws on its
     /// Host button: the selected group, its roster, and its call in
-    /// progress that we are not in (`signals::Inputs::joinable_group_call`).
+    /// progress that we are not in, from the Host call snapshot.
     pub group_call: Option<GroupCall>,
     /// The call a window's Leave (and a group window's Cancel and End)
     /// acts on ([`in_call`]); `None` elsewhere, where Leave is the
@@ -43,8 +44,7 @@ pub(crate) struct Reads {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InCall {
     /// A group window (selection `Group`): its group, and our call of it,
-    /// one we are in or our own still ringing out
-    /// (`signals::Inputs::our_group_call`).
+    /// one we are in or our own still ringing out.
     Group {
         group_id: String,
         call_id: Option<String>,
@@ -55,9 +55,8 @@ pub(crate) enum InCall {
 }
 
 /// [`InCall`] for `action` pressed in `window` with `selection`.
-/// `our_group_call` and `call_in_with` are the call registry the
-/// capabilities read (`signals::Inputs`), so Leave acts on exactly the
-/// call that enabled it. A 1:1 window's Cancel and End stay `CallOp::End`.
+/// The group call comes from the same snapshot as the capability, so
+/// Leave acts on exactly the call that enabled it. A 1:1 window's Cancel and End stay `CallOp::End`.
 pub(crate) fn in_call(
     window: &str,
     action: &A,
@@ -81,6 +80,21 @@ pub(crate) fn in_call(
         }
         _ => None,
     }
+}
+
+pub(super) fn endable_group_call(snapshot: &GroupRingSnapshot, action: &A) -> Option<String> {
+    let available = match action {
+        A::CancelVoiceChat => snapshot.control == Some(GroupCallControl::Cancel),
+        A::EndVoiceChat => matches!(
+            snapshot.control,
+            Some(GroupCallControl::Leave | GroupCallControl::Cancel)
+        ),
+        A::LeaveVoiceChat | A::LeaveGroupVoiceChat => {
+            snapshot.control == Some(GroupCallControl::Leave)
+        }
+        _ => false,
+    };
+    available.then(|| snapshot.call_id.clone())
 }
 
 /// The selected group and the call of its that we can join, if any.
@@ -139,7 +153,12 @@ async fn group_call(
             display_name: m.display_name,
         })
         .collect();
-    let call_id = ctx.skin.signals.joinable_group_call(&group.group_id);
+    let call_id = ctx
+        .group_rings
+        .snapshot(None, Some(&group.group_id), ctx.clock.now_ms_i64())
+        .await
+        .filter(|snapshot| snapshot.control == Some(GroupCallControl::Join))
+        .map(|snapshot| snapshot.call_id);
     Ok(Some(GroupCall {
         group_id: group.group_id,
         group_name: group.name,
@@ -197,13 +216,27 @@ pub(crate) async fn load(
     let group_call = group_call(ctx, selections, launchers, request).await?;
     let in_call = match request {
         IpcRequest::RunSkinAction { window, action, .. } => {
-            let signals = &ctx.skin.signals;
+            let selection = selections.get(&launchers.selection_window(window));
+            let group_call = match (&selection, action) {
+                (
+                    Some(SkinSelection::Group { group_id }),
+                    A::LeaveVoiceChat
+                    | A::LeaveGroupVoiceChat
+                    | A::CancelVoiceChat
+                    | A::EndVoiceChat,
+                ) => ctx
+                    .group_rings
+                    .snapshot(None, Some(group_id), ctx.clock.now_ms_i64())
+                    .await
+                    .and_then(|snapshot| endable_group_call(&snapshot, action)),
+                _ => None,
+            };
             in_call(
                 window,
                 action,
-                selections.get(&launchers.selection_window(window)),
-                |g| signals.our_group_call(g),
-                |p| signals.call_in_with(p),
+                selection,
+                |_| group_call.clone(),
+                |peer| ctx.skin.signals.call_in_with(peer),
             )
         }
         _ => None,

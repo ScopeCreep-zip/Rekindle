@@ -6,14 +6,11 @@
 
 use std::collections::HashSet;
 
-use rekindle_types::group_dm::{group_call_refused, GroupCallRoster};
-
 use crate::error::CallError;
 use crate::group::{generate_call_key, wrap_call_key};
 use crate::group_state::{GroupCallState, GroupCallStatus};
 use crate::signaling::deps::{named_participants, peer_shown_name, CallSignalingDeps};
 use crate::signaling::event::CallSignalEvent;
-use crate::signaling::group_handlers::check_members;
 pub use crate::signaling::trace::{
     accept_dm_call, accept_group_call, decline_dm_call, decline_group_call, end_dm_call,
     end_group_call, start_dm_call, start_group_call,
@@ -44,7 +41,7 @@ pub(super) async fn start_dm_call_untraced<D: CallSignalingDeps + ?Sized>(
     let call_id = deps.fresh_call_id();
     let (my_secret, my_pub) = fresh_keypair();
     let initiator_pubkey = deps.owner_key()?;
-    let expires_at_ms = rekindle_utils::timestamp_ms() + RING_DURATION_MS;
+    let expires_at_ms = deps.now_ms() + RING_DURATION_MS;
 
     // State BEFORE send so a fast peer ack finds the entry.
     deps.registry().insert(CallState {
@@ -257,40 +254,17 @@ pub(super) async fn end_dm_call_untraced<D: CallSignalingDeps + ?Sized>(
 /// Fire-and-forget sends; accepts/declines arrive asynchronously
 /// via `handle_group_call_payload`.
 ///
-/// A group-scoped start is refused first for the reason the group's view
-/// serves as `callRefused` ([`group_call_refused`]), then when an invitee
-/// is not on the roster.
-///
 /// # Errors
-/// [`CallError::GroupCallRefused`], [`CallError::NotInGroup`], or the
-/// identity or roster could not be read.
+/// The local identity or participant names could not be read.
 pub(super) async fn start_group_call_untraced<D: CallSignalingDeps + ?Sized>(
     deps: &D,
     participant_pubkeys: Vec<String>,
     kind: CallKind,
-    group_id: Option<String>,
 ) -> Result<String, CallError> {
     let initiator_pubkey = deps.owner_key()?;
-    let roster = if let Some(group) = group_id.as_deref() {
-        let roster = deps.group_roster(group).await?;
-        if let Some(reason) = group_call_refused(&roster, &initiator_pubkey) {
-            return Err(CallError::GroupCallRefused(reason));
-        }
-        let GroupCallRoster::Held(members) = roster else {
-            return Err(CallError::NotInGroup(format!("no group {group}")));
-        };
-        check_members(
-            &members,
-            group,
-            participant_pubkeys.iter().map(String::as_str),
-        )?;
-        members
-    } else {
-        Vec::new()
-    };
     let call_id = deps.fresh_call_id();
     let (my_secret, my_pub) = fresh_keypair();
-    let expires_at_ms = rekindle_utils::timestamp_ms() + RING_DURATION_MS;
+    let expires_at_ms = deps.now_ms() + RING_DURATION_MS;
     let call_key = generate_call_key();
 
     let mut all_participants = vec![initiator_pubkey.clone()];
@@ -300,7 +274,7 @@ pub(super) async fn start_group_call_untraced<D: CallSignalingDeps + ?Sized>(
         }
     }
 
-    let participants = named_participants(deps, &all_participants, &initiator_pubkey, &roster)?;
+    let participants = named_participants(deps, &all_participants, &initiator_pubkey, &[])?;
 
     // Capture secret bytes for the per-invitee wrap before moving
     // `my_secret` into the registry entry.
@@ -314,14 +288,14 @@ pub(super) async fn start_group_call_untraced<D: CallSignalingDeps + ?Sized>(
         our_x25519_secret: Some(my_secret),
         call_key: Some(call_key),
         status: GroupCallStatus::Outgoing,
-        group_id: group_id.clone(),
+        group_id: None,
     });
     deps.emit_event(CallSignalEvent::GroupCallStarted {
         call_id: call_id.clone(),
         participants,
         kind: kind.as_u8(),
         expires_at_ms,
-        group_id: group_id.clone(),
+        group_id: None,
     });
 
     for invitee in &participant_pubkeys {
@@ -358,7 +332,7 @@ pub(super) async fn start_group_call_untraced<D: CallSignalingDeps + ?Sized>(
             participants: all_participants.clone(),
             wrapped_call_key: wrapped,
             expires_at_ms,
-            group_id: group_id.clone(),
+            group_id: None,
         });
         if let Err(e) = deps.send_to_peer(invitee, offer).await {
             tracing::info!(peer = %invitee, error = %e, "GroupCallOffer send failed");
@@ -390,6 +364,8 @@ pub(super) async fn accept_group_call_untraced<D: CallSignalingDeps + ?Sized>(
 
     let our_ed_pubkey = deps.owner_key()?;
     let payload = DirectBody::GroupCallAccept(GroupCallMember {
+        joined_at_ms: 0,
+        transition_seq: 1,
         call_id: call_id.to_string(),
         pubkey: our_ed_pubkey,
     });
@@ -467,6 +443,7 @@ pub(super) async fn end_group_call_untraced<D: CallSignalingDeps + ?Sized>(
     });
     for peer in &recipients {
         let left = DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
+            transition_seq: 2,
             call_id: call_id.to_string(),
             participant_pubkey: own.clone(),
             reason: reason.clone(),

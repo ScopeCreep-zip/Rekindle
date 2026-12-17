@@ -125,10 +125,29 @@ impl Audience {
     }
 }
 
+/// Send an envelope to one window ([`WebviewRouter::send`]); the webdriver
+/// build also counts the ring events each window was sent.
+macro_rules! deliver {
+    ($router:expr, $label:expr, $channel:expr, $envelope:expr, $replay:expr) => {{
+        #[cfg(feature = "webdriver-test")]
+        {
+            $router
+                .ring_events
+                .deliver($label, $channel, $envelope, $replay)
+        }
+        #[cfg(not(feature = "webdriver-test"))]
+        {
+            WebviewRouter::send($label, $channel, $envelope, $replay)
+        }
+    }};
+}
+
 /// Live channels by window label.
 #[derive(Default)]
 pub struct WebviewRouter {
     subs: parking_lot::RwLock<HashMap<String, Channel<OutboundEnvelope>>>,
+    #[cfg(feature = "webdriver-test")]
+    pub(crate) ring_events: crate::webdriver::ring_events::RingEvents,
 }
 
 impl WebviewRouter {
@@ -142,9 +161,7 @@ impl WebviewRouter {
     ) {
         let mut subs = self.subs.write();
         for envelope in snapshot() {
-            if let Err(e) = channel.send(envelope) {
-                tracing::debug!(window = %label, error = %e, "event replay send failed");
-            }
+            deliver!(self, &label, &channel, envelope, true);
         }
         subs.insert(label, channel);
     }
@@ -157,7 +174,7 @@ impl WebviewRouter {
     /// Send `envelope` to every registered window.
     pub fn deliver_all(&self, envelope: &OutboundEnvelope) {
         for (label, channel) in self.subs.read().iter() {
-            Self::send(label, channel, envelope.clone());
+            deliver!(self, label, channel, envelope.clone(), false);
         }
     }
 
@@ -170,7 +187,7 @@ impl WebviewRouter {
     pub fn deliver_to(&self, envelope: OutboundEnvelope, label: &str) -> bool {
         let subs = self.subs.read();
         subs.get(label)
-            .is_some_and(|channel| Self::send(label, channel, envelope))
+            .is_some_and(|channel| deliver!(self, label, channel, envelope, false))
     }
 
     /// Prepare a live envelope under the lock that orders subscriber snapshots.
@@ -181,24 +198,41 @@ impl WebviewRouter {
         audience: &Audience,
         prepare: impl FnOnce() -> Option<OutboundEnvelope>,
         mut before_send: impl FnMut(&str),
-    ) {
+    ) -> usize {
         let subs = self.subs.read();
         let Some(envelope) = prepare() else {
-            return;
+            return 0;
         };
+        let mut sent = 0;
         for (label, channel) in subs.iter() {
             if audience.includes(label) {
                 before_send(label);
-                Self::send(label, channel, envelope.clone());
+                sent += usize::from(deliver!(self, label, channel, envelope.clone(), false));
             }
         }
+        sent
     }
 
-    fn send(label: &str, channel: &Channel<OutboundEnvelope>, envelope: OutboundEnvelope) -> bool {
+    pub(crate) fn send(
+        label: &str,
+        channel: &Channel<OutboundEnvelope>,
+        envelope: OutboundEnvelope,
+        replay: bool,
+    ) -> bool {
+        let call = envelope.payload.get("call").is_some();
         match channel.send(envelope) {
             Ok(()) => true,
             Err(error) => {
-                tracing::debug!(window = %label, %error, "event send failed");
+                if call {
+                    let operation = if replay {
+                        "call event replay"
+                    } else {
+                        "call event"
+                    };
+                    tracing::debug!(operation, outcome = "send failed");
+                } else {
+                    tracing::debug!(window = crate::windows::diagnostic_label(label), %error, replay, "event send failed");
+                }
                 false
             }
         }

@@ -217,4 +217,16 @@
   .game-lobby-error {
     padding: 2px 0;
   }
+
+  .group-ring-legs {
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+  }
+
+  .group-ring-legs li {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
 }

@@ -109,7 +109,9 @@ impl EventRouter {
         let remaining = if let Some(existing) = self.original_filters.get_mut(&conn_id) {
             for remove in filters {
                 existing.retain(|f| {
-                    f.categories != remove.categories || f.community_scope != remove.community_scope
+                    f.categories != remove.categories
+                        || f.community_scope != remove.community_scope
+                        || f.call_scope != remove.call_scope
                 });
             }
             existing.clone()
@@ -146,6 +148,11 @@ impl EventRouter {
     /// community-scoped filters of its category.
     #[must_use]
     pub fn matches(&self, conn_id: u64, event: &SubscriptionEvent) -> bool {
+        if let Some(filters) = self.original_filters.get(&conn_id) {
+            if filters.iter().any(|filter| filter.call_scope.is_some()) {
+                return filters.iter().any(|filter| filter.matches(event));
+            }
+        }
         if self.wildcard.contains(&conn_id) {
             return true;
         }

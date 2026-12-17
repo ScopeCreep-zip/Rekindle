@@ -7,6 +7,7 @@
 
 use rekindle_client::DaemonClient;
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, SubscriptionFilter};
+use tokio::sync::mpsc;
 
 use crate::output::{format, OutputMode};
 
@@ -19,12 +20,28 @@ pub async fn stream(
     client: &DaemonClient,
     filters: Vec<SubscriptionFilter>,
     mode: OutputMode,
-    mut render: impl FnMut(&SubscriptionEvent) -> Option<String>,
+    render: impl FnMut(&SubscriptionEvent) -> Option<String>,
 ) -> anyhow::Result<()> {
-    let mut events = client
+    let events = subscribe(client, filters).await?;
+    print_events(events, mode, render).await
+}
+
+pub(crate) async fn subscribe(
+    client: &DaemonClient,
+    filters: Vec<SubscriptionFilter>,
+) -> anyhow::Result<mpsc::Receiver<StreamFrame>> {
+    let events = client
         .take_event_receiver()
         .ok_or_else(|| anyhow::anyhow!("this connection's event stream is already in use"))?;
     client.subscribe(filters, None).await?;
+    Ok(events)
+}
+
+pub(crate) async fn print_events(
+    mut events: mpsc::Receiver<StreamFrame>,
+    mode: OutputMode,
+    mut render: impl FnMut(&SubscriptionEvent) -> Option<String>,
+) -> anyhow::Result<()> {
     loop {
         // Biased, Ctrl-C first: an interrupt beside a queued event stops
         // the watch at once; a busy stream cannot hold Ctrl-C off.

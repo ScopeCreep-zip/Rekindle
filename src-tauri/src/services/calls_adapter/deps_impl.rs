@@ -55,11 +55,10 @@ impl CallSignalingDeps for CallsAdapter {
     }
 
     fn is_peer_temp_muted(&self, peer_pubkey_hex: &str) -> bool {
-        let now_ms = rekindle_utils::timestamp_ms();
-        let guard = self.state.temp_call_muted.lock();
-        guard
-            .get(peer_pubkey_hex)
-            .is_some_and(|&until| until > now_ms)
+        self.state
+            .host
+            .current()
+            .is_some_and(|host| host.caller_temp_muted(peer_pubkey_hex))
     }
 
     fn friend_display_name(&self, peer_pubkey_hex: &str) -> Option<String> {

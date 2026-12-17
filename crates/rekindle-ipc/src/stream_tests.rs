@@ -197,3 +197,54 @@ async fn a_standing_alert_raised_before_a_client_subscribed_reaches_it() {
         .unwrap();
     assert_eq!(seq(&next), Some(live.seq));
 }
+
+#[tokio::test]
+async fn ring_publication_counts_only_clients_whose_subscription_accepts_it() {
+    use rekindle_types::subscription_events::{CallEvent, EventCategory};
+
+    let journal = Arc::new(SessionJournal::with_rng(Arc::new(
+        rekindle_utils::random::OsRandom,
+    )));
+    let mut f = fixture(journal, SecurityLevel::Authenticated).await;
+    let mut frames = f.client.take_event_receiver().unwrap();
+    let event = SubscriptionEvent::Call(CallEvent::Incoming {
+        call_id: "08".repeat(16),
+        from: "09".repeat(32),
+        display_name: "Friend".into(),
+        kind: "audio".into(),
+        is_group: true,
+        participants: Vec::new(),
+        expires_at_ms: 42,
+        group_id: Some("10".repeat(16)),
+    });
+    let subscribe_filter = |filter| {
+        f.client.request(
+            IpcRequest::Subscribe {
+                filters: vec![filter],
+                from: None,
+            },
+            SecurityLevel::Open,
+            WAIT,
+        )
+    };
+    assert!(matches!(
+        subscribe_filter(SubscriptionFilter::categories(vec![EventCategory::Friend]))
+            .await
+            .unwrap(),
+        IpcResponse::Ok { .. }
+    ));
+    assert_eq!(f.journal.publish_to_live(event.clone()).await, 0);
+    assert!(frames.try_recv().is_err());
+
+    assert!(matches!(
+        subscribe_filter(SubscriptionFilter::all()).await.unwrap(),
+        IpcResponse::Ok { .. }
+    ));
+    assert_eq!(f.journal.publish_to_live(event.clone()).await, 1);
+    assert!(matches!(
+        tokio::time::timeout(WAIT, frames.recv()).await.unwrap(),
+        Some(StreamFrame::Event(received)) if matches!(&received.event,
+            SubscriptionEvent::Call(CallEvent::Incoming { call_id, .. }) if *call_id == "08".repeat(16))
+    ));
+    assert!(frames.try_recv().is_err());
+}

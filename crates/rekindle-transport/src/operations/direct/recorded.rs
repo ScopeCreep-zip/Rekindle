@@ -21,6 +21,10 @@ pub(super) fn recorded(
 ) -> Result<Opened, Dropped> {
     let inbound = match inbound {
         Ok(inbound) => inbound,
+        Err(error) if type_id.is_ring_transaction() => {
+            tracing::debug!(operation = ?type_id, outcome = "ratchet rejected", "group ring");
+            return Err(ratchet_dropped(&error));
+        }
         Err(RatchetError::Crypto(CryptoError::DuplicateMessage)) => {
             tracing::debug!(from = %sender_hex, ?type_id, "dropping duplicate 1:1 message");
             return Err(Dropped::Duplicate {
@@ -46,13 +50,17 @@ pub(super) fn recorded(
         }
     };
     debug_assert_eq!(inbound.key.peer_identity, sender);
-    if inbound.ended_session {
+    if inbound.ended_session && !type_id.is_ring_transaction() {
         crate::operations::prekeys::session_ended(host, &sender_hex);
     }
     let content = match DmContent::decode(&inbound.plaintext) {
         Ok(content) => content,
         Err(e) => {
-            tracing::warn!(from = %sender_hex, error = %e, "dropping 1:1 message: content does not decode");
+            if type_id.is_ring_transaction() {
+                tracing::debug!(operation = ?type_id, outcome = "invalid content", "group ring");
+            } else {
+                tracing::warn!(from = %sender_hex, error = %e, "dropping 1:1 message: content does not decode");
+            }
             delete_unprocessed(host, inbound.key);
             return Err(Dropped::Refused);
         }

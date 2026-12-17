@@ -115,6 +115,25 @@ pub(super) async fn pending(
     n: u32,
     body: &DirectBody,
 ) {
+    pending_at(
+        host,
+        owner,
+        from,
+        n,
+        body,
+        rekindle_utils::timestamp_ms_i64(),
+    )
+    .await;
+}
+
+pub(super) async fn pending_at(
+    host: &Host,
+    owner: [u8; 32],
+    from: [u8; 32],
+    n: u32,
+    body: &DirectBody,
+    received_at: i64,
+) {
     let content = DmContent {
         stream_seq: 0,
         chain_seq: 0,
@@ -130,14 +149,19 @@ pub(super) async fn pending(
         header_n: n,
     };
     let type_id = body.type_id().as_u16();
-    // Received now: an older row is past the replay's age bound.
-    let now = rekindle_utils::timestamp_ms_i64();
     host.ctx
         .db
         .current()
         .unwrap()
         .call(move |conn| {
-            rekindle_db::repo::unprocessed::insert(conn, &owner, &key, type_id, &content, now)
+            rekindle_db::repo::unprocessed::insert(
+                conn,
+                &owner,
+                &key,
+                type_id,
+                &content,
+                received_at,
+            )
         })
         .await
         .unwrap();

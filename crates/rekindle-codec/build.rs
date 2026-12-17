@@ -98,6 +98,7 @@ fn main() {
         .file("../../schemas/voice.capnp")
         .file("../../schemas/voice_packet.capnp")
         .file("../../schemas/media_feedback.capnp")
+        .file("../../schemas/media_session.capnp")
         .file("../../schemas/account.capnp")
         // Phase 2 of `.claude/plans/community-envelope-capnp-migration.md`:
         // typed community envelope + governance + per-variant schemas.

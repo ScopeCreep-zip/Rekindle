@@ -14,9 +14,35 @@ pub(crate) struct LaggingGets {
     pub remaining: NonZeroUsize,
 }
 
+#[derive(Debug)]
+pub(crate) struct AppMatch {
+    pub from: usize,
+    pub to: usize,
+    pub matches: fn(&[u8]) -> bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct ParkedLocalLoss {
+    pub message: AppMatch,
+    pub parked: tokio::sync::oneshot::Sender<()>,
+    pub resume: tokio::sync::oneshot::Receiver<()>,
+}
+
+#[derive(Debug)]
+pub(crate) struct AppReplyReplacement {
+    pub from: usize,
+    pub to: usize,
+    pub matches: fn(&[u8]) -> bool,
+    pub reply: Vec<u8>,
+}
+
 /// Faults in force (plan C9.3).
 #[derive(Debug, Default)]
 pub(crate) struct Faults {
+    pub drop_next_app: Vec<AppMatch>,
+    pub hold_next_app_message: Vec<AppMatch>,
+    pub park_local_message_loss: Vec<ParkedLocalLoss>,
+    pub replace_next_app_reply: Vec<AppReplyReplacement>,
     pub(crate) paused_watch_placement: HashSet<(usize, String)>,
     /// Per node: how many more DHT calls answer "try again".
     pub try_again: HashMap<usize, u32>,

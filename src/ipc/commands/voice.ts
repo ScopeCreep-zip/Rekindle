@@ -2,6 +2,7 @@ import { hostInvoke, invoke } from "../invoke";
 import type {
   ActiveCall,
   AudioDevices,
+  GroupRingSnapshot,
   MediaDeviceChoice,
   MediaDevicePreferences,
   MissedCallRow,
@@ -116,4 +117,5 @@ export const voiceCommands = {
   getMissedCalls: () => invoke<MissedCallRow[]>("get_missed_calls"),
   /// A live 1:1 call, for a call window opening mid-call; null once ended.
   getActiveCall: (callId: string) => invoke<ActiveCall | null>("get_active_call", { callId }),
+  groupRingStatus: () => invoke<GroupRingSnapshot | null>("group_ring_status"),
 };

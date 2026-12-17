@@ -179,10 +179,11 @@ pub async fn accept(host: &dyn FriendHost, peer: &str, reviewed: &str) -> Result
     // first, none after the move, and the old conversation's writer goes in
     // the same hold.
     let gate = super::ParticipantGate::lock(host, peer).await;
-    let moved = state::db_call!(host, "move rotated friend", move |conn| {
-        rekindle_db::repo::peer_rekey::rotate_peer(conn, &owner, &old, &new_key, now)
-    })
-    .await?;
+    let moved = host
+        .db()?
+        .rotate_friend_identity(owner, old, new_key, now)
+        .await
+        .map_err(|error| FriendError::store("move rotated friend", error))?;
     if moved {
         host.forget_participant_writer(&gate);
     }

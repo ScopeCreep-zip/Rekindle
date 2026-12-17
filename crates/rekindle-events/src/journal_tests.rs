@@ -222,3 +222,30 @@ async fn the_stop_frame_reaches_live_streams_once_and_is_never_replayed() {
         .iter()
         .all(|f| !matches!(f, StreamFrame::HostStopping { .. })));
 }
+
+#[tokio::test]
+async fn an_undelivered_presentation_is_excluded_from_replay_and_live_observers() {
+    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let mut observer = journal.subscribe(None);
+    let mut frontend = journal.subscribe_presenting();
+    let before = journal.head();
+    let attempted = ev("attempted");
+    let later = ev("later");
+    let (count, ()) = tokio::join!(journal.publish_to_live(attempted), async {
+        let (_, receipt) = frontend.next().await.unwrap();
+        journal.publish(later.clone());
+        receipt.unwrap().deliver(|| 0);
+    });
+    assert_eq!(count, 0);
+    let later = |frame: &StreamFrame| {
+        matches!(frame,
+        StreamFrame::Event(sequenced) if matches!(&sequenced.event,
+            SubscriptionEvent::Network(NetworkEvent::ValueChanged { record_key, .. })
+            if record_key == "later"))
+    };
+    assert!(later(&observer.next().await.unwrap()));
+    let replay = journal.replay(before);
+    assert_eq!(replay.len(), 2);
+    assert!(later(&replay[0]));
+    assert!(matches!(replay[1], StreamFrame::Resumed(_)));
+}

@@ -20,6 +20,7 @@ mod game;
 mod group;
 mod lobby;
 mod relay;
+mod rings;
 
 pub use calls::{
     CallAccept, CallClosed, CallInvite, CallMediaState, CallReaction, CallRinging, DmVideoFragment,
@@ -52,6 +53,8 @@ pub use relay::{
     StatusResponse, UnregisterPushRelay, WakeNotify,
 };
 
+pub use rings::{RingAck, RingBinding, RingCancel, RingOffer, RingRosterMember, MAX_RING_INVITEES};
+
 use super::{decode_root, encode_root, DmTypeId};
 use crate::capnp_codec::CodecError;
 use crate::direct_capnp as schema;
@@ -73,6 +76,7 @@ macro_rules! write_direct_body {
 macro_rules! direct_bodies {
     (
         bodies { $( $kind:ident($ty:ident) = $schema:ident($writer:ident), )* }
+        rings { $( $rkind:ident = $rschema:ident, )* }
         scalar { $( $skind:ident($sty:ident) = $sschema:ident($swriter:ident), )* }
         empty { $( $empty:ident, )* }
     ) => {
@@ -80,6 +84,7 @@ macro_rules! direct_bodies {
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub enum DirectBody {
             $( $kind($ty), )*
+            $( $rkind($rkind), )*
             $( $skind($sty), )*
             $( $empty, )*
         }
@@ -90,6 +95,7 @@ macro_rules! direct_bodies {
             pub fn type_id(&self) -> DmTypeId {
                 match self {
                     $( Self::$kind(_) => DmTypeId::$kind, )*
+                    $( Self::$rkind(_) => DmTypeId::$rkind, )*
                     $( Self::$skind(_) => DmTypeId::$skind, )*
                     $( Self::$empty => DmTypeId::$empty, )*
                 }
@@ -101,6 +107,9 @@ macro_rules! direct_bodies {
                 match self {
                     $( Self::$kind(body) => {
                         encode_root::<schema::$schema::Owned>(|b| write_direct_body!($writer, body, b))
+                    } )*
+                    $( Self::$rkind(body) => {
+                        encode_root::<crate::media_session_capnp::$rschema::Owned>(|b| body.write(b))
                     } )*
                     $( Self::$skind(body) => {
                         encode_root::<schema::$sschema::Owned>(|b| write_direct_body!($swriter, body, b))
@@ -118,6 +127,10 @@ macro_rules! direct_bodies {
                 match type_id {
                     $( DmTypeId::$kind => {
                         decode_root::<schema::$schema::Owned, _>(bytes, $ty::read).map(Self::$kind)
+                    } )*
+                    $( DmTypeId::$rkind => {
+                        decode_root::<crate::media_session_capnp::$rschema::Owned, _>(bytes, $rkind::read)
+                            .map(Self::$rkind)
                     } )*
                     $( DmTypeId::$skind => {
                         decode_root::<schema::$sschema::Owned, _>(bytes, |r| Ok($sty::read(r)))
@@ -192,6 +205,11 @@ direct_bodies! {
         DmVideoFragment(DmVideoFragment) = dm_video_fragment(plain),
         RegisterPushRelay(RegisterPushRelay) = register_push_relay(checked),
         UnregisterPushRelay(UnregisterPushRelay) = unregister_push_relay(plain),
+    }
+    rings {
+        RingOffer = ring_offer,
+        RingAck = ring_ack,
+        RingCancel = ring_cancel,
     }
     scalar {
         WakeNotify(WakeNotify) = wake_notify(plain),

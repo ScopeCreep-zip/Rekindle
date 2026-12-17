@@ -132,6 +132,10 @@ impl<D: OutboxDeps> Outbox<D> {
         let mut jobs = Vec::new();
         let mut calls = Vec::new();
         for (row, outcome) in run.rows.iter().zip(outcomes) {
+            if row.kind == StreamKind::Signaling {
+                self.attempt_signaling(row, outcome, sent_at).await?;
+                continue;
+            }
             // Each attempt's outcome, by stream kind only (no identifier
             // leaves through a log, B19): what a scenario's `RUST_LOG`
             // shows of a row retried until it lands.
@@ -211,6 +215,10 @@ impl<D: OutboxDeps> Outbox<D> {
     pub(crate) async fn expire(&self, now: i64) -> Result<(), OutboxError> {
         let attempting = self.attempting.streams();
         for row in self.deps.expired(now).await? {
+            if row.kind == StreamKind::Signaling {
+                self.deps.settle(&row.client_id, SendState::Failed).await?;
+                continue;
+            }
             if !attempting.contains(&row.stream) {
                 let reason = if row.state == SendState::AwaitingKey {
                     KEY_DID_NOT_ARRIVE
@@ -267,13 +275,54 @@ impl<D: OutboxDeps> Outbox<D> {
         let ends = self.deps.expired(i64::MAX).await?;
         let ends = ends
             .iter()
-            .filter(|row| !attempting.contains(&row.stream))
+            .filter(|row| row.kind == StreamKind::Signaling || !attempting.contains(&row.stream))
             .map(|row| row.deadline);
         Ok(wake.into_iter().chain(ends).min())
     }
 }
 
 impl<D: OutboxDeps> Outbox<D> {
+    async fn attempt_signaling(
+        &self,
+        row: &OutboxRow,
+        outcome: AttemptOutcome,
+        at: i64,
+    ) -> Result<(), OutboxError> {
+        let policy = crate::unpack_signaling(&row.payload)
+            .map(|(t1, _)| crate::OutboxRetry::transaction(t1));
+        let Some(policy) = policy.filter(|_| at < row.deadline) else {
+            self.deps.settle(&row.client_id, SendState::Failed).await?;
+            return Ok(());
+        };
+        let attempts = row.attempts.saturating_add(1);
+        let wait = policy.delay(attempts, self.deps.rng());
+        let next_at = at
+            .saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX))
+            .min(row.deadline);
+        let update = RowUpdate {
+            state: row.state,
+            attempts,
+            next_at,
+            deadline: row.deadline,
+            wedge_reason: None,
+            retry: false,
+        };
+        self.deps.update(&row.client_id, &update).await?;
+        let result = match outcome {
+            AttemptOutcome::Calling(frame) => self.deps.call(row.kind, &row.stream, frame).await,
+            outcome => outcome,
+        };
+        tracing::debug!(
+            operation = "ring attempt",
+            attempts,
+            outcome = outcome_label(&result)
+        );
+        if matches!(result, AttemptOutcome::Superseded(_)) {
+            self.deps.settle(&row.client_id, SendState::Failed).await?;
+        }
+        Ok(())
+    }
+
     /// `row`'s call is handed off ([`AttemptOutcome::Calling`]): a `queued`
     /// row is scheduled as an append's hand-off is ([`Self::hand_off`]);
     /// one already `sent` (a `StreamRecord` called again until the peer's

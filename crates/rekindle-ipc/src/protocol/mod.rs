@@ -569,11 +569,14 @@ pub enum IpcRequest {
     MediaDevicesGet,
     /// Set one local capture or playback preference.
     SetMediaDevice { choice: MediaDeviceChoice },
+    /// Verified held-group calls.
+    GroupCall(GroupCallRequest),
 }
 
 mod capability;
 mod community;
 mod debug;
+mod group_calls;
 mod group_dm;
 mod lane;
 mod lobby;

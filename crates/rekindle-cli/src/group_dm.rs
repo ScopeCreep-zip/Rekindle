@@ -15,6 +15,7 @@ use crate::output::OutputMode;
 /// ([`friend_ref::resolve_all`]).
 async fn request(client: &DaemonClient, cmd: &GroupDmCmd) -> anyhow::Result<IpcRequest> {
     Ok(match cmd {
+        GroupDmCmd::Call(_) => unreachable!("group calls are dispatched separately"),
         GroupDmCmd::Create {
             name,
             members,
@@ -68,6 +69,9 @@ pub async fn dispatch(
     client: &DaemonClient,
     mode: OutputMode,
 ) -> anyhow::Result<()> {
+    if let GroupDmCmd::Call(command) = cmd {
+        return crate::group_calls::dispatch(command, client, mode).await;
+    }
     format::print_structured(
         &helpers::send(client, request(client, cmd).await?).await?,
         mode,

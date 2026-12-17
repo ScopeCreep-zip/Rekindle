@@ -62,6 +62,7 @@ async fn a_withdrawn_join_publishes_only_join_withdrawn() {
     let all = SubscriptionFilter {
         categories: Some(vec![EventCategory::Membership]),
         community_scope: None,
+        call_scope: None,
     };
     let events = membership_events_about_c1(&host, from, &all);
     assert!(
@@ -94,6 +95,7 @@ async fn a_leave_publishes_one_forgotten_past_every_community_filter() {
     let other = SubscriptionFilter {
         categories: Some(vec![EventCategory::Membership]),
         community_scope: Some("another".into()),
+        call_scope: None,
     };
     let events = membership_events_about_c1(&host, from, &other);
     assert!(

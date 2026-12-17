@@ -14,6 +14,7 @@ mod engine;
 mod landing;
 mod reask;
 mod receipt;
+mod signaling;
 pub mod state;
 mod stream;
 
@@ -24,8 +25,11 @@ pub use deps::{
 pub use engine::{
     Deadline, Enqueued, Entry, Outbox, DEADLINE_REASON, KEY_DID_NOT_ARRIVE, OUTBOX_DEADLINE,
 };
+pub use signaling::{pack_signaling, unpack_signaling};
 pub use state::{Moved, PeerAck, StateInput, StoredSend};
-pub use stream::{OutboxRetry, StreamKind, DM_APPEND_DEADLINE, DM_FIRST_REASK};
+pub use stream::{
+    OutboxRetry, StreamKind, DM_APPEND_DEADLINE, DM_FIRST_REASK, SIGNALING_T1, SIGNALING_T2,
+};
 
 #[cfg(test)]
 mod tests;

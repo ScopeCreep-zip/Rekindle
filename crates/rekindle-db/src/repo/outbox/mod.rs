@@ -507,6 +507,7 @@ mod ending;
 mod forum_starters;
 pub use forum_starters::{abandon_forum_starters, release_forum_starters};
 mod receipts;
+pub mod signaling;
 mod takeover;
 pub use ending::{
     fail_group, fail_to_peer, queue_friend_list, supersede, Ended, ListWrite, FRIEND_LIST_STREAM,

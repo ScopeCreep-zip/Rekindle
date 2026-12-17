@@ -1,8 +1,9 @@
 use super::{reveal, show_skinned, Revealable, Show};
 use parking_lot::Mutex;
+use rekindle_utils::log_capture::CapturedLines;
 
 /// A window that records the calls a reveal makes.
-const LABEL: &str = "test-window";
+const LABEL: &str = "call-f123456789ab";
 
 #[derive(Default)]
 struct Fake {
@@ -82,4 +83,27 @@ fn explicitly_raising_a_skin_window_shows_restores_then_focuses_it() {
     let staged = Fake::default();
     show_skinned(&staged, Show::Raise, true);
     assert_eq!(*staged.calls.lock(), ["show", "unminimize", "focus"]);
+}
+
+#[test]
+fn dedicated_call_window_reveal_logs_its_kind() {
+    let lines = CapturedLines::default();
+    let writer = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let window = Fake::default();
+        reveal(&window);
+        show_skinned(&window, Show::InPlace, false);
+        show_skinned(&window, Show::Background, false);
+        show_skinned(&window, Show::Raise, false);
+    });
+    let log = lines.text();
+    assert_eq!(log.lines().count(), 4);
+    assert!(log.lines().all(|line| line.contains("call-*")));
+    assert!(!log.contains(LABEL));
+    assert!(!log.contains("f123456789ab"));
 }

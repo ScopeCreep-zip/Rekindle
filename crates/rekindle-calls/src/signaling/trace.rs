@@ -107,25 +107,17 @@ pub async fn end_dm_call<D: CallSignalingDeps + ?Sized>(
     result
 }
 
-/// Start a group call (`start_group_call_untraced`); returns its `call_id`.
+/// Start a buddy-list group call and return its handle.
 ///
 /// # Errors
-/// [`CallError::GroupCallRefused`], [`CallError::NotInGroup`], or the
-/// identity or roster could not be read.
+/// The local identity or participant names could not be read.
 pub async fn start_group_call<D: CallSignalingDeps + ?Sized>(
     deps: &D,
     participant_pubkeys: Vec<String>,
     kind: CallKind,
-    group_id: Option<String>,
 ) -> Result<String, CallError> {
-    let group = group_id.clone();
-    let result = start_group_call_untraced(deps, participant_pubkeys, kind, group_id).await;
-    op(
-        "start group",
-        result.as_deref().ok(),
-        group.as_deref(),
-        &result,
-    );
+    let result = start_group_call_untraced(deps, participant_pubkeys, kind).await;
+    op("start group", result.as_deref().ok(), None, &result);
     result
 }
 

@@ -339,3 +339,21 @@ fn group_send_takes_an_optional_reply_to_client_id() {
         );
     }
 }
+#[test]
+fn verified_group_call_commands_parse() {
+    use super::{GroupCallCmd, GroupDmCmd};
+    let start = Cli::try_parse_from([
+        "rekindle", "group", "call", "start", "group", "--member", "Ada", "--video",
+    ])
+    .unwrap();
+    assert!(matches!(
+        start.command,
+        Some(Command::Group(GroupDmCmd::Call(GroupCallCmd::Start {
+            video: true,
+            ..
+        })))
+    ));
+    for command in ["join", "decline", "end", "mute", "status", "watch"] {
+        assert!(Cli::try_parse_from(["rekindle", "group", "call", command, "call"]).is_ok());
+    }
+}

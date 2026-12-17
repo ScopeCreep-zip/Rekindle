@@ -50,14 +50,9 @@ async fn cancelling_a_ringing_group_call_clears_every_invitees_ring() {
         MockDeps::with_identity([3; 32]),
     );
     let (bk, ak, ck) = (key([1; 32]), key([2; 32]), key([3; 32]));
-    let call = start_group_call(
-        bob.as_ref(),
-        vec![ak.clone(), ck.clone()],
-        CallKind::Audio,
-        None,
-    )
-    .await
-    .expect("start");
+    let call = start_group_call(bob.as_ref(), vec![ak.clone(), ck.clone()], CallKind::Audio)
+        .await
+        .expect("start");
     let offers = take_sent(&bob);
     deliver(&offers, &bk, &alice, &ak).await;
     deliver(&offers, &bk, &carol, &ck).await;
@@ -102,7 +97,7 @@ async fn a_joined_members_leave_reaches_the_other_participant() {
         MockDeps::with_identity([2; 32]),
     );
     let (bk, ak) = (key([1; 32]), key([2; 32]));
-    let call = start_group_call(bob.as_ref(), vec![ak.clone()], CallKind::Audio, None)
+    let call = start_group_call(bob.as_ref(), vec![ak.clone()], CallKind::Audio)
         .await
         .expect("start");
     deliver(&take_sent(&bob), &bk, &alice, &ak).await;
@@ -134,11 +129,12 @@ async fn only_the_leaver_can_say_it_left() {
         MockDeps::with_identity([2; 32]),
     );
     let (bk, ak) = (key([1; 32]), key([2; 32]));
-    let call = start_group_call(bob.as_ref(), vec![ak.clone()], CallKind::Audio, None)
+    let call = start_group_call(bob.as_ref(), vec![ak.clone()], CallKind::Audio)
         .await
         .expect("start");
     deliver(&take_sent(&bob), &bk, &alice, &ak).await;
     let forged = DirectBody::GroupCallParticipantLeft(GroupCallParticipantLeft {
+        transition_seq: 2,
         call_id: call.clone(),
         participant_pubkey: bk.clone(),
         reason: String::new(),

@@ -45,7 +45,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_protocol::ports::retry_local_port_selection;
-use rekindle_records::port::{AppCallId, AppMessagePort, PeerTarget, PortError};
+use rekindle_records::port::{AppCallId, AppMessagePort, DispatchCheck, PeerTarget, PortError};
 use rekindle_types::config::SafetyProfile;
 use rekindle_types::message::CALL_TIMEOUT_MS;
 use tracing::{debug, warn};
@@ -86,9 +86,9 @@ impl Bounded {
 }
 
 /// `call` within the configured deadline; past it, a timeout.
-async fn within(
-    call: impl std::future::Future<Output = Result<Vec<u8>, PortError>>,
-) -> Result<Vec<u8>, PortError> {
+async fn within<T>(
+    call: impl std::future::Future<Output = Result<T, PortError>>,
+) -> Result<T, PortError> {
     let deadline = app_call_deadline();
     let wait = answer_wait();
     let started = tokio::time::Instant::now();
@@ -112,7 +112,7 @@ async fn within(
 }
 
 /// The DEBUG line for one call that Veilid resolved itself.
-fn log_pre_steps(result: &Result<Vec<u8>, PortError>, elapsed: Duration, wait: Duration) {
+fn log_pre_steps<T>(result: &Result<T, PortError>, elapsed: Duration, wait: Duration) {
     match result {
         // Veilid's answer wait ran in full after the question left.
         Err(PortError::Timeout(_)) => debug!(
@@ -134,9 +134,9 @@ fn log_pre_steps(result: &Result<Vec<u8>, PortError>, elapsed: Duration, wait: D
 }
 
 /// `send` within [`app_message_deadline`]; past it, a send error.
-async fn sent_within(
-    send: impl std::future::Future<Output = Result<(), PortError>>,
-) -> Result<(), PortError> {
+async fn sent_within<T>(
+    send: impl std::future::Future<Output = Result<T, PortError>>,
+) -> Result<T, PortError> {
     let deadline = app_message_deadline();
     tokio::time::timeout(deadline, send)
         .await
@@ -160,8 +160,18 @@ impl AppMessagePort for Bounded {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<(), PortError> {
+        self.send_if(target, profile, message, None).await.map(drop)
+    }
+
+    async fn send_if(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        message: Vec<u8>,
+        check: Option<&DispatchCheck<'_>>,
+    ) -> Result<bool, PortError> {
         sent_within(retry_local_port_selection(message, |payload| {
-            self.inner.send(target, profile, payload)
+            self.inner.send_if(target, profile, payload, check)
         }))
         .await
     }
@@ -174,6 +184,19 @@ impl AppMessagePort for Bounded {
     ) -> Result<Vec<u8>, PortError> {
         within(retry_local_port_selection(message, |payload| {
             self.inner.call(target, profile, payload)
+        }))
+        .await
+    }
+
+    async fn call_if(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        message: Vec<u8>,
+        check: &DispatchCheck<'_>,
+    ) -> Result<Option<Vec<u8>>, PortError> {
+        within(retry_local_port_selection(message, |payload| {
+            self.inner.call_if(target, profile, payload, check)
         }))
         .await
     }

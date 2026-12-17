@@ -116,12 +116,12 @@ pub(super) fn start(
                     });
                 if want != ignoring.load(Ordering::Relaxed) {
                     if let Err(error) = set(&target, &ignoring, want) {
-                        tracing::debug!(%error, label = target.label(), "cursor toggle failed");
+                        tracing::debug!(%error, label = crate::windows::diagnostic_label(target.label()), "cursor toggle failed");
                     }
                 }
                 let _ = done.send(());
             }) {
-                tracing::debug!(%error, label = window.label(), "cursor turn failed");
+                tracing::debug!(%error, label = crate::windows::diagnostic_label(window.label()), "cursor turn failed");
                 break;
             }
             tokio::select! {

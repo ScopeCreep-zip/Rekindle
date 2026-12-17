@@ -32,6 +32,9 @@ use rekindle_types::subscription_events::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tokio::sync::mpsc;
+pub(crate) mod group_ring;
+#[cfg(test)]
+mod group_ring_tests;
 
 use crate::channels::CommunityEvent;
 use crate::event_router::{Audience, OutboundEnvelope};
@@ -217,6 +220,15 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         SubscriptionEvent::Call(CallEvent::SelfMuteChanged { .. }) => {
             buddy_list().with_kinds(&[WindowKind::Call, WindowKind::Chat])
         }
+        SubscriptionEvent::Call(
+            CallEvent::GroupRingConfirmed { call_id, group_id, .. }
+            | CallEvent::GroupRingWithdrawn { call_id, group_id, .. }
+            | CallEvent::GroupRingNotReached { call_id, group_id, .. },
+        ) => {
+            Audience::default()
+                .with_labels(labels::call_label_for(call_id))
+                .with_labels(labels::conversation_label(group_id))
+        }
         // The call's own window, the buddy list, and the chat windows
         // (each shows the call with its peer).
         SubscriptionEvent::Call(e) => buddy_list()
@@ -357,21 +369,27 @@ pub fn spawn_dispatch_loop(state: &Arc<AppState>) {
 /// logout, or this task fell behind) makes every window reload; the stream
 /// is then taken again, live.
 pub fn spawn_host_stream(app: AppHandle, state: &Arc<AppState>, host: Arc<Host>) {
-    use rekindle_ipc::HostApi as _;
     use rekindle_types::subscription_events::StreamFrame;
     let state = Arc::clone(state);
     tauri::async_runtime::spawn(async move {
         loop {
-            let mut stream = match host.subscribe(None).await {
-                Ok(stream) => stream,
-                Err(e) => {
-                    tracing::error!(error = %e, "the host's event stream did not open");
-                    return;
-                }
-            };
-            while let Some(frame) = stream.next().await {
+            let mut stream = host.desktop_events();
+            while let Some((frame, receipt)) = stream.next().await {
                 match frame {
                     StreamFrame::Event(sequenced) => {
+                        if let Some(receipt) = receipt {
+                            if receipt.deliver(|| {
+                                present_in_windows(
+                                    &state.event_router,
+                                    sequenced.event.clone(),
+                                    sequenced.cursor,
+                                )
+                            }) > 0
+                            {
+                                crate::windows::follow_event(&app, &state, &sequenced.event);
+                            }
+                            continue;
+                        }
                         crate::state_helpers::project_own(&state, &sequenced.event);
                         if let rekindle_types::subscription_events::SubscriptionEvent::Presence(
                             rekindle_types::subscription_events::PresenceEvent::SelfChanged {
@@ -418,6 +436,15 @@ pub fn spawn_host_stream(app: AppHandle, state: &Arc<AppState>, host: Arc<Host>)
     });
 }
 
+pub(crate) fn present_in_windows(
+    router: &crate::event_router::WebviewRouter,
+    subscription: SubscriptionEvent,
+    cursor: Cursor,
+) -> usize {
+    let event = WebviewEvent::Subscription(subscription);
+    router.deliver_with(&event.audience(), || event.envelope(Some(cursor)), |_| ())
+}
+
 fn deliver_host_event(
     app: &AppHandle,
     state: &AppState,
@@ -442,9 +469,10 @@ fn deliver_host_event(
         })) => Some((skin, app.webview_windows())),
         _ => None,
     };
+    let audience = group_ring::live(app, &event).unwrap_or_else(|| event.audience());
     state
         .event_router
-        .deliver_with(&event.audience(), prepare, |label| {
+        .deliver_with(&audience, prepare, |label| {
             if let Some((skin, windows)) = &skin_delivery {
                 if let Some(window) = windows.get(label) {
                     crate::windows::skin_load::delivered(window, skin);

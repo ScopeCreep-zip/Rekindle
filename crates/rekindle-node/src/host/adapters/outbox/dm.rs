@@ -61,6 +61,10 @@ impl OutboxSlot {
         self.senders
             .install(StreamKind::Dm, Arc::new(DmSender(HostFriends::of(ctx))));
         self.senders.install(
+            StreamKind::Signaling,
+            Arc::new(super::signaling::SignalingSender(HostFriends::of(ctx))),
+        );
+        self.senders.install(
             StreamKind::FriendHandshake,
             Arc::new(HandshakeSender(HostFriends::of(ctx))),
         );
@@ -108,6 +112,7 @@ impl OutboxSlot {
     /// Drop the outbox and its senders (teardown); its rows stay stored.
     pub(crate) fn stop(&self) {
         self.senders.remove(StreamKind::Dm);
+        self.senders.remove(StreamKind::Signaling);
         self.senders.remove(StreamKind::FriendHandshake);
         self.senders.remove(StreamKind::GroupDm);
         self.senders.remove(StreamKind::DhtWrite);

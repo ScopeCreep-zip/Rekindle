@@ -32,6 +32,7 @@ pub async fn watch(
     let filter = SubscriptionFilter {
         categories: Some(vec![EventCategory::Membership, EventCategory::Governance]),
         community_scope,
+        call_scope: None,
     };
     crate::watch::stream(client, vec![filter], mode, render).await
 }

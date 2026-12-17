@@ -42,9 +42,12 @@ pub async fn block(host: &dyn FriendHost, public_key: &str) -> Result<(), Friend
     // Under our chain's gate, as a removal (defect 53): an append already
     // writing to them finishes first, and none writes after the block.
     let gate = super::ParticipantGate::lock(host, public_key).await;
+    let owned = host.owned();
     let failed = state::db_call!(host, "block user", move |conn| {
         rekindle_db::repo::friends::changing_list(conn, &owner, list, |conn| {
-            rekindle_db::repo::friends::block(conn, &owner, &pk, &name, now)
+            let failed = rekindle_db::repo::friends::block(conn, &owner, &pk, &name, now)?;
+            owned.revoke_ring_acks(&pk);
+            Ok(failed)
         })
     })
     .await?;

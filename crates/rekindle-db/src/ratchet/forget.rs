@@ -19,17 +19,16 @@ use crate::Db;
 /// # Errors
 /// The database refused.
 pub async fn forget(db: &Db, owner: &[u8; 32], peer: &[u8; 32]) -> Result<(), RatchetError> {
-    let (owner, peer) = (identity_text(owner), identity_text(peer));
-    db.call(move |conn| {
+    let (owner, peer) = (*owner, PeerAddress::sole_device(*peer));
+    super::tx::binding_transaction(db, owner, peer.clone(), move |conn| {
         crate::erase::delete(
             conn,
             "DELETE FROM ratchet_sessions WHERE owner_key = ?1 AND peer_identity = ?2",
-            params![owner, peer],
-        )
-        .map(|_| ())
+            params![identity_text(&owner), identity_text(&peer.identity)],
+        )?;
+        Ok(())
     })
     .await
-    .map_err(RatchetError::from)
 }
 
 /// End every session with `peer` when a group opened them and nothing
@@ -88,7 +87,7 @@ pub async fn forget_opened_by(
     base_key: [u8; 32],
 ) -> Result<bool, RatchetError> {
     let (owner, now_ms, peer) = (local.owner(), local.now_ms, peer.clone());
-    in_transaction(db, move |conn| {
+    super::tx::binding_transaction(db, owner, peer.clone(), move |conn| {
         let record = load(conn, &owner, &peer)?;
         if record.active_base_key() != Some(&base_key) {
             return Ok(false);
@@ -123,7 +122,7 @@ pub async fn archive_previous_admission(
     peer: &PeerAddress,
 ) -> Result<bool, RatchetError> {
     let (owner, now_ms, peer) = (local.owner(), local.now_ms, peer.clone());
-    in_transaction(db, move |conn| {
+    super::tx::binding_transaction(db, owner, peer.clone(), move |conn| {
         let record = load(conn, &owner, &peer)?;
         if record.is_empty() {
             return Ok(false);

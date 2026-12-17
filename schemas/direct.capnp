@@ -471,6 +471,7 @@ struct CallReaction {
 }
 
 # 0x0210.
+# Held-group offers use RingOffer in media_session.capnp.
 struct GroupCallOffer {
   callId @0 :Text;
   offerKind @1 :UInt8;
@@ -487,6 +488,9 @@ struct GroupCallOffer {
 struct GroupCallMember {
   callId @0 :Text;
   pubkey @1 :Text;
+  transitionSeq @2 :UInt64;
+  # The join transaction time of a verified call accept.
+  joinedAtMs @3 :Int64;
 }
 
 # 0x0214.
@@ -494,6 +498,7 @@ struct GroupCallParticipantLeft {
   callId @0 :Text;
   participantPubkey @1 :Text;
   reason @2 :Text;
+  transitionSeq @3 :UInt64;
 }
 
 # 0x0220, until E4.3.8.

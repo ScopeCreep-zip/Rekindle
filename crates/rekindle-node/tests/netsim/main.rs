@@ -75,6 +75,7 @@ mod governance_partial;
 mod governance_publication;
 mod governance_queued;
 mod governance_warm_restore;
+mod group_call_ring;
 mod group_dm;
 mod group_dm_accept;
 mod group_dm_departure;

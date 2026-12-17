@@ -45,7 +45,15 @@ function pushMissedCallNotification(
 /// rather than on which of two events arrived. `ended` covers both,
 /// which is why it clears the group slot too — the old `callEnded` arm
 /// did not, and a 1:1 `CallEnd` for a group call left the panel up.
-export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<UnlistenFn> {
+export function subscribeCallEvents({
+  owner,
+  groupScope,
+  callScope,
+}: {
+  owner: boolean;
+  groupScope?: string;
+  callScope?: string;
+}): Promise<UnlistenFn> {
   /// Run a user-facing side effect only in the owning window.
   const asOwner = (effect: () => void): void => {
     if (owner) effect();
@@ -93,8 +101,25 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       // payload (as `started` seeds a 1:1's outgoing call): its group's
       // window shows Cancel until it connects or ends.
       const { callId, kind, participants, groupId, expiresAtMs } = call.groupStarted;
+      if (groupScope && groupId !== groupScope) return;
       const self = participants.find((participant) => participant.isSelf);
       if (!self) return;
+      if (groupId && (groupId === groupScope || callId === callScope)) {
+        void loadGroupRingStatus();
+        setCallsState("groupRings", callId, {
+          callId,
+          groupId,
+          kind: kind as "audio" | "video",
+          expiresAtMs,
+          legs: participants
+            .filter((p) => !p.isSelf)
+            .map(({ displayName }, ordinal) => ({
+              ordinal,
+              displayName,
+              state: "pending" as const,
+            })),
+        });
+      }
       setCallsState("outgoingGroupCall", {
         callId,
         initiatorKey: self.publicKey,
@@ -115,8 +140,10 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
     if ("incoming" in call) {
       const { callId, from, displayName, kind, participants, isGroup, groupId, expiresAtMs } =
         call.incoming;
+      if (groupScope && groupId !== groupScope) return;
 
       if (isGroup) {
+        if (groupId && (groupScope || callScope)) void loadGroupRingStatus();
         // Wave 12 W12.9 — incoming group call. Push into the queue;
         // GroupCallPanel reads incomingGroupCalls[0].
         setCallsState("incomingGroupCalls", (prev) => [
@@ -172,6 +199,7 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       asOwner(stopActiveRing);
 
       if (direct == null) {
+        if (groupId && (groupId === groupScope || callId === callScope)) void loadGroupRingStatus();
         // Wave 12 W12.9 — promote a group call to active. A group call
         // has no single peer, which is exactly what `direct: null` says.
         // Our own ring answered (GV3): it becomes the active call.
@@ -272,6 +300,27 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       return;
     }
 
+    const outcome =
+      "groupRingConfirmed" in call
+        ? { ...call.groupRingConfirmed, state: "confirmed" as const }
+        : "groupRingWithdrawn" in call
+          ? { ...call.groupRingWithdrawn, state: "withdrawn" as const }
+          : "groupRingNotReached" in call
+            ? { ...call.groupRingNotReached, state: "notReached" as const }
+            : null;
+    if (outcome) {
+      const { callId, groupId, legOrdinal, state } = outcome;
+      if (groupId !== groupScope && callId !== callScope) return;
+      if (!callsState.groupRings[callId]) {
+        void loadGroupRingStatus();
+        return;
+      }
+      setCallsState("groupRings", callId, "legs", (legs) =>
+        legs.map((leg) => (leg.ordinal === legOrdinal ? { ...leg, state } : leg))
+      );
+      return;
+    }
+
     if ("participantLeft" in call) {
       const { callId, participantPubkey } = call.participantLeft;
       const cur = callsState.activeGroupCall;
@@ -333,6 +382,12 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       // the IncomingCallModal stays zombie because head() still
       // returns the entry.
       const { callId, reason } = call.ended;
+      const wasScoped = callsState.groupRings[callId] || callId === callScope;
+      setCallsState("groupRings", callId, undefined);
+      if (wasScoped || callsState.groupCall?.callId === callId) {
+        setCallsState("groupCall", null);
+        void loadGroupRingStatus();
+      }
       asOwner(stopActiveRing);
       if (callsState.activeCall?.callId === callId) {
         setCallsState("activeCall", null);
@@ -354,6 +409,16 @@ export function subscribeCallEvents({ owner }: { owner: boolean }): Promise<Unli
       }
     }
   });
+}
+
+let groupSnapshotRequest = 0;
+
+export async function loadGroupRingStatus(): Promise<void> {
+  const request = ++groupSnapshotRequest;
+  const snapshot = await commands.groupRingStatus();
+  if (request !== groupSnapshotRequest) return;
+  setCallsState("groupCall", snapshot);
+  if (snapshot?.ring) setCallsState("groupRings", snapshot.callId, snapshot.ring);
 }
 
 export async function refreshMissedCalls(): Promise<void> {

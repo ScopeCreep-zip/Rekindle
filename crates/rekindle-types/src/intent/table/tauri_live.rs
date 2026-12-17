@@ -75,6 +75,7 @@ pub(crate) const TAURI_LIVE_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("decline_group_call", Some(IntentKind::DeclineGroupCall)),
     ("end_group_call", Some(IntentKind::EndGroupCall)),
     ("get_active_call", None),
+    ("group_ring_status", None),
     ("get_missed_calls", None),
     ("dm_peer_video_decode_codecs", None),
 ];
