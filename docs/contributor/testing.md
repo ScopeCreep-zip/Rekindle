@@ -231,8 +231,11 @@ pnpm test:app:cross
 
 On each run Alice's agent sends Bob's agent the values from
 `[cross-baton] <name>=<value>` for `alice-friend-code` and
-`community-invite`, and Bob's agent sends Alice's agent the value for
-`bob-friend-code`. The receiving agent writes just the value to a
+`community-invite`, and Bob's agent sends Alice's agent the values for
+`bob-friend-code`, `bob-readd-dm` and `bob-done`. The last two only hold
+Alice's app open: she waits after `readd-dm` until Bob has seen her
+delayed delivery ack, and at the end until Bob's run has finished, and
+neither fails her run if it never comes. The receiving agent writes just the value to a
 temporary file in its local `$REKINDLE_CROSS_BATONS` directory and
 renames it to `<name>` when complete. Use a fresh directory on each machine
 for each run. A missing baton fails after 10 minutes by default

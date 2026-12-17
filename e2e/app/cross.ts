@@ -24,13 +24,23 @@ export const BOB_FRIEND_CODE = "bob-friend-code";
 export const VOICE_WATCHING = "voice-watching";
 /** The quitter's clock at its Quit click, epoch ms, printed by the spec process, which outlives the app. */
 export const VOICE_QUIT_AT = "voice-quit-at";
+/**
+ * Bob finished readd-dm, passed or failed: Alice stays until then, so her
+ * DmAck for his first message, held 2 to 10 s before it is sent
+ * (rekindle-transport dm/ack.rs ACK_DELAY_MIN_MS/MAX_MS), leaves while her app runs.
+ */
+export const BOB_READD_DM = "bob-readd-dm";
+/** Bob's last spec ended, passed or failed: Alice's app stays up until then. */
+export const BOB_DONE = "bob-done";
 
 type Baton =
   | typeof FRIEND_CODE
   | typeof COMMUNITY_INVITE
   | typeof BOB_FRIEND_CODE
   | typeof VOICE_WATCHING
-  | typeof VOICE_QUIT_AT;
+  | typeof VOICE_QUIT_AT
+  | typeof BOB_READD_DM
+  | typeof BOB_DONE;
 
 export function publishBaton(name: Baton, value: string): void {
   if (!value || /\s/.test(value)) throw new Error(`Invalid value for baton "${name}"`);
@@ -40,6 +50,20 @@ export function publishBaton(name: Baton, value: string): void {
   const published = path.join(directory, "published");
   mkdirSync(published, { recursive: true });
   writeFileSync(path.join(published, name), `${value}\n`);
+}
+
+/**
+ * Wait for the peer to finish a stretch it publishes `name` at, without
+ * failing this machine's step when it never does (the peer's own steps
+ * report their failures): how long it waited, for the step's detail.
+ */
+export async function awaitPeerFinished(name: Baton): Promise<string> {
+  const started = Date.now();
+  const finished = await waitForBaton(name).then(
+    () => true,
+    () => false
+  );
+  return `${peer} ${finished ? "finished" : "did not report finishing"} after ${Date.now() - started} ms`;
 }
 
 export async function waitForBaton(name: Baton): Promise<string> {

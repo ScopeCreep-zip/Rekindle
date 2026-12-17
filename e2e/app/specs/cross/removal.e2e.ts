@@ -11,7 +11,9 @@ import { browser, expect } from "@wdio/globals";
 import { NET_WAIT_MS, doubleClick, resolveIntent, shown, waitForHandle } from "../../../walk/helpers.ts";
 import { contextMenu } from "../../../walk/rows-community.ts";
 import {
+  awaitPeerFinished,
   BOB_FRIEND_CODE,
+  BOB_READD_DM,
   batonTimeout,
   isAlice,
   peer,
@@ -101,10 +103,18 @@ describe("cross-device friend removal", () => {
       const first = await seeStamped("readd-dm-first", ".chat-message", BOB_FIRST, DEADLINE_MS.dm, batonTimeout);
       const sent = await sendChat(ALICE_REPLY);
       detail = `saw ${peer}'s first message (${first}); reply ${await receipt(ALICE_REPLY, "Delivered", { allowRead: true, sent })}`;
+      // Her DmAck for his first message waits 2 to 10 s before it leaves:
+      // she stays until he has seen it (#134 run 3b, #135 run 3: her app
+      // exited inside that hold and his message stayed Sent).
+      detail += `; ${await awaitPeerFinished(BOB_READD_DM)}`;
     } else {
-      const sent = await sendChat(BOB_FIRST);
-      const delivered = await receipt(BOB_FIRST, "Delivered", { allowRead: true, sent });
-      detail = `first message ${delivered}; saw ${peer}'s reply (${await seeChat("readd-dm-reply", ALICE_REPLY)})`;
+      try {
+        const sent = await sendChat(BOB_FIRST);
+        const delivered = await receipt(BOB_FIRST, "Delivered", { allowRead: true, sent });
+        detail = `first message ${delivered}; saw ${peer}'s reply (${await seeChat("readd-dm-reply", ALICE_REPLY)})`;
+      } finally {
+        publishBaton(BOB_READD_DM, "finished");
+      }
     }
     // One conversation with the peer, whatever history the Host keeps
     // across a removal (no policy is decided; the text records it).
