@@ -16,7 +16,7 @@ use rekindle_types::message::SendState;
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{befriend, key, send, LIMIT};
 
-async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
+pub(crate) async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
     let history: Vec<DmMessage> = serde_json::from_value(
         node.ok(IpcRequest::DmHistory {
             peer_key: peer.to_owned(),

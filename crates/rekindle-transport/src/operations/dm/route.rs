@@ -8,7 +8,8 @@ use crate::broadcast::node::TransportNode;
 use crate::operations::friend::{state, FriendHost};
 
 /// The peer's cached route blob while it is fresh and not awaiting a read
-/// of their profile; a stale one is dropped.
+/// of their profile (an evicted one a read named again included, see
+/// [`answered_route`]); a stale one is dropped.
 #[must_use]
 pub fn cached(node: &TransportNode, peer: &str) -> Option<Vec<u8>> {
     let peers = node.peers();
@@ -62,6 +63,27 @@ pub fn cache_if_unchanged(
     unchanged
 }
 
+/// An answer over `blob` (a probe's, a ring call's) decided at route
+/// `generation` proved it delivers: it is the peer's cached route again,
+/// an evicted import re-admitted ([`PeerRegistry::readmit`]), only while
+/// the route is unchanged since; whether it was.
+///
+/// [`PeerRegistry::readmit`]: crate::broadcast::peer_registry::PeerRegistry::readmit
+pub fn readmit_if_unchanged(
+    node: &TransportNode,
+    peer: &str,
+    blob: Vec<u8>,
+    generation: u64,
+) -> bool {
+    let peers = node.peers();
+    let mut registry = peers.write();
+    let unchanged = registry.route_generation(peer) == generation;
+    if unchanged {
+        registry.readmit(peer, blob);
+    }
+    unchanged
+}
+
 /// Forget a peer's cached route blob.
 pub fn invalidate(node: &TransportNode, peer: &str) {
     node.peers().write().invalidate_route(peer);
@@ -98,6 +120,67 @@ pub(crate) fn cached_route(node: &TransportNode, peer: &str) -> Option<(Vec<u8>,
     let blob = cached(node, peer)?;
     let target = import(node, peer, &blob)?;
     Some((blob, target))
+}
+
+/// [`cached_route`], but never an evicted blob before an answer over it
+/// re-admits it ([`PeerRegistry::answered_route`]): an outbox row's and a
+/// ring's lookup (defect 171).
+///
+/// [`PeerRegistry::answered_route`]: crate::broadcast::peer_registry::PeerRegistry::answered_route
+pub(crate) fn answered_route(node: &TransportNode, peer: &str) -> Option<(Vec<u8>, PeerTarget)> {
+    let blob = answered(node, peer)?;
+    let target = import(node, peer, &blob)?;
+    Some((blob, target))
+}
+
+/// [`cached`], but never an evicted blob before an answer over it
+/// re-admits it; a stale one is dropped.
+#[must_use]
+pub fn answered(node: &TransportNode, peer: &str) -> Option<Vec<u8>> {
+    let peers = node.peers();
+    let mut registry = peers.write();
+    if let Some(blob) = registry.answered_route(peer) {
+        return Some(blob.to_vec());
+    }
+    registry.drop_stale_route(peer);
+    None
+}
+
+/// Whether an outbox row must wait before going on `blob`: Veilid evicted
+/// its import and no answer over it has re-admitted it (#134 pair run 3b:
+/// frames sent on a re-read evicted blob were lost). The row stays queued;
+/// one probe per eviction goes beside it, and its answer re-admits the
+/// blob and brings the peer's rows forward.
+pub(super) fn awaits_answer(
+    host: &dyn FriendHost,
+    node: &TransportNode,
+    peer: &str,
+    blob: &[u8],
+) -> bool {
+    if !node.peers().read().evicted(peer, blob) {
+        return false;
+    }
+    let (_, generation) = cached_at(node, peer);
+    // A blob whose probe went unanswered is re-probed by a suspect round,
+    // at its pace, not by each attempt of a row.
+    if node.liveness().failure_cached(peer, blob) {
+        tracing::debug!(peer_tag = %tag(peer), "outbox row waits on the evicted route; it did not answer");
+    } else if node.peers().write().claim_eviction_probe(peer) {
+        tracing::debug!(peer_tag = %tag(peer), "outbox row waits on the evicted route; probing it");
+        super::route_health::probe_beside(host, peer, blob.to_vec(), generation);
+    } else {
+        tracing::debug!(peer_tag = %tag(peer), "outbox row waits on the evicted route; its probe is out");
+    }
+    true
+}
+
+/// A call over `blob`, decided at route `generation`, was answered: an
+/// evicted blob is re-admitted ([`readmit_if_unchanged`]); any other is
+/// left as it is.
+pub(super) fn answered_over(node: &TransportNode, peer: &str, blob: &[u8], generation: u64) {
+    if node.peers().read().evicted(peer, blob) {
+        readmit_if_unchanged(node, peer, blob.to_vec(), generation);
+    }
 }
 
 /// Re-resolve and cache a route from the peer's profile (subkey 6).

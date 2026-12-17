@@ -74,6 +74,16 @@ impl Liveness {
             .is_some_and(|p| p.failure_cached(Instant::now(), blob))
     }
 
+    /// A probe of `peer`'s route `blob` went unanswered: failure-cached,
+    /// re-probed only by a suspect round.
+    pub fn probe_unanswered(&self, peer: &str, blob: Vec<u8>) {
+        self.peers
+            .lock()
+            .entry(peer.to_string())
+            .or_default()
+            .probe_unanswered(Instant::now(), blob);
+    }
+
     /// A probe of `peer`'s suspected route answered.
     pub fn probe_answered(&self, peer: &str) -> bool {
         let mut peers = self.peers.lock();

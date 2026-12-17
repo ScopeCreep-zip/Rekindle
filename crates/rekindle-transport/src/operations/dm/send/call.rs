@@ -138,13 +138,15 @@ async fn call_refreshed(
         return None;
     }
     let node = host.node().ok()?;
+    let (_, generation) = route::cached_at(&node, to);
     let target = route::import(&node, to, &blob)?;
-    Some(
-        node.caller()
-            .call_direct(&target, datagram)
-            .await
-            .map_err(|e| call_failed(&e)),
-    )
+    let reply = node.caller().call_direct(&target, datagram).await;
+    // An answer proves the route delivers: an evicted blob the read named
+    // again is re-admitted by it.
+    if reply.is_ok() {
+        route::answered_over(&node, to, &blob, generation);
+    }
+    Some(reply.map_err(|e| call_failed(&e)))
 }
 
 /// [`call_frame`] of a datagram already wired (a `friend_handshake` row's).

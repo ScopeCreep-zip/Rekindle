@@ -20,7 +20,7 @@ impl SimNode {
     }
 }
 
-async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
+pub(crate) async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
     let (sim, mut nodes) = start_with(3, seed, &|index| {
         (
             if index == 1 {
@@ -62,7 +62,7 @@ async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
     (sim, nodes, group)
 }
 
-async fn ring(nodes: &[SimNode], group: &str) -> String {
+pub(crate) async fn ring(nodes: &[SimNode], group: &str) -> String {
     nodes[0]
         .ok(IpcRequest::GroupCall(GroupCallRequest::Start {
             group_id: group.to_owned(),
