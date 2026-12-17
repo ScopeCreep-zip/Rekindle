@@ -103,7 +103,12 @@ async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
             same,
             seq,
         } => {
-            probe_beside(host, to, blob, generation);
+            // An evicted blob has one probe per eviction, this round's or
+            // an outbox send's, whichever claims it first.
+            let evicted = node.peers().read().evicted(to, &blob);
+            if !evicted || node.peers().write().claim_eviction_probe(to) {
+                probe_beside(host, to, blob, generation);
+            }
             // A blob read but not held is only probed, not installed: its
             // seq is not yet a route our marker could go into.
             if same {
@@ -146,6 +151,12 @@ pub(super) async fn reread_for_ring(
     node: &TransportNode,
     to: &str,
 ) -> Option<(Vec<u8>, u64)> {
+    // A read already named the evicted blob: a retry probes it again,
+    // with no second read (#132 ring retries read the route at most once).
+    let named = node.peers().read().named_evicted(to);
+    if let Some(blob) = named {
+        return Some((blob, route::cached_at(node, to).1));
+    }
     // An eviction's read is taken even when the budget is spent, and
     // takes the budget when it is free: a ring still reads at most once
     // per budget window unless Veilid evicts the import again.
@@ -274,6 +285,7 @@ async fn probe(host: &dyn FriendHost, to: &str, blob: Vec<u8>, generation: u64) 
             tracing::info!(peer_tag = %tag(to), error, "suspect route did not answer its probe");
             // Failure-cached: re-probed by a suspect round, at its pace.
             node.liveness().probe_unanswered(to, blob);
+            node.peers().write().release_eviction_probe(to);
         }
     }
 }

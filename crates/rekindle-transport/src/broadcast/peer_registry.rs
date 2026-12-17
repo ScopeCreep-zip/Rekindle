@@ -30,6 +30,11 @@ struct CachedRoute {
     /// A send's read named this evicted blob again and probed it
     /// ([`PeerRegistry::claim_eviction_probe`]): one probe per eviction.
     probe_claimed: bool,
+    /// A read of the peer's profile named this evicted blob again: no
+    /// proof it delivers, but a receipt, a one-shot send or a call may go
+    /// on it as before ([`PeerRegistry::get_route`]); an outbox row waits
+    /// for an answer over it ([`PeerRegistry::answered_route`]).
+    named: bool,
 }
 
 /// Per-peer failure tracking for circuit breaking.
@@ -101,6 +106,9 @@ impl PeerRegistry {
         // on it were lost): only an answer over it re-admits it
         // ([`Self::readmit`]).
         if held.is_some_and(|cached| cached.revalidate) {
+            if let Some(cached) = self.routes.get_mut(peer_key) {
+                cached.named = true;
+            }
             return;
         }
         let changed = held.is_none();
@@ -114,6 +122,7 @@ impl PeerRegistry {
                 revalidate: false,
                 ring_read: false,
                 probe_claimed: false,
+                named: false,
             },
         );
         if changed {
@@ -128,13 +137,41 @@ impl PeerRegistry {
         self.updates.subscribe()
     }
 
-    /// Get a cached route blob if it's not stale.
+    /// Get a cached route blob if it's not stale: an evicted one only once
+    /// a read has named it again (a receipt, a one-shot send or a call may
+    /// go on it; an outbox row takes [`Self::answered_route`]).
     pub fn get_route(&self, peer_key: &str) -> Option<&[u8]> {
+        let cached = self.routes.get(peer_key)?;
+        if (cached.revalidate && !cached.named) || self.expired(cached) {
+            return None;
+        }
+        Some(&cached.blob)
+    }
+
+    /// [`Self::get_route`], but never an evicted blob before an answer over
+    /// it re-admits it ([`Self::readmit`]): what an outbox row or a ring
+    /// may go on (defect 171).
+    pub fn answered_route(&self, peer_key: &str) -> Option<&[u8]> {
         let cached = self.routes.get(peer_key)?;
         if cached.revalidate || self.expired(cached) {
             return None;
         }
         Some(&cached.blob)
+    }
+
+    /// An eviction's probe went unanswered: the next probe of the blob,
+    /// a suspect round's at its pace, may claim it again.
+    pub fn release_eviction_probe(&mut self, peer_key: &str) {
+        if let Some(cached) = self.routes.get_mut(peer_key) {
+            cached.probe_claimed = false;
+        }
+    }
+
+    /// The evicted blob a read has named again, while its TTL runs: a
+    /// ring's retry probes it again without another read.
+    pub fn named_evicted(&self, peer_key: &str) -> Option<Vec<u8>> {
+        let cached = self.routes.get(peer_key)?;
+        (cached.revalidate && cached.named && !self.expired(cached)).then(|| cached.blob.clone())
     }
 
     /// A peer's cached blob while its TTL runs, awaiting a read of their
@@ -200,6 +237,7 @@ impl PeerRegistry {
                 cached.revalidate = true;
                 cached.ring_read = false;
                 cached.probe_claimed = false;
+                cached.named = false;
                 key.clone()
             })
             .collect()
@@ -267,6 +305,7 @@ impl PeerRegistry {
             cached.revalidate = false;
             cached.ring_read = false;
             cached.probe_claimed = false;
+            cached.named = false;
             cached.imported_at = Instant::now();
         }
         self.route_changed(peer_key);

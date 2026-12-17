@@ -22,6 +22,23 @@ impl super::OutboxSlot {
             outbox.wake();
         }
     }
+
+    /// The peer's backing-off `dm` rows are due now: a route for them was
+    /// installed or re-admitted (defect 171). `friend_handshake` rows keep
+    /// their own pacing: their order carries group admissions.
+    pub(in crate::host::adapters) async fn bring_dm_forward(&self, peer: &str) -> usize {
+        let outbox = self.current.read().clone();
+        let Some(outbox) = outbox else {
+            return 0;
+        };
+        match outbox.bring_forward(StreamKind::Dm, peer).await {
+            Ok(moved) => moved,
+            Err(error) => {
+                tracing::debug!(operation = "dm route", %error, "rows not brought forward");
+                0
+            }
+        }
+    }
 }
 
 pub(super) struct SignalingSender(pub(super) HostFriends);

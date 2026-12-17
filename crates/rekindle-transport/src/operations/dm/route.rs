@@ -8,7 +8,8 @@ use crate::broadcast::node::TransportNode;
 use crate::operations::friend::{state, FriendHost};
 
 /// The peer's cached route blob while it is fresh and not awaiting a read
-/// of their profile; a stale one is dropped.
+/// of their profile (an evicted one a read named again included, see
+/// [`answered_route`]); a stale one is dropped.
 #[must_use]
 pub fn cached(node: &TransportNode, peer: &str) -> Option<Vec<u8>> {
     let peers = node.peers();
@@ -121,6 +122,67 @@ pub(crate) fn cached_route(node: &TransportNode, peer: &str) -> Option<(Vec<u8>,
     Some((blob, target))
 }
 
+/// [`cached_route`], but never an evicted blob before an answer over it
+/// re-admits it ([`PeerRegistry::answered_route`]): an outbox row's and a
+/// ring's lookup (defect 171).
+///
+/// [`PeerRegistry::answered_route`]: crate::broadcast::peer_registry::PeerRegistry::answered_route
+pub(crate) fn answered_route(node: &TransportNode, peer: &str) -> Option<(Vec<u8>, PeerTarget)> {
+    let blob = answered(node, peer)?;
+    let target = import(node, peer, &blob)?;
+    Some((blob, target))
+}
+
+/// [`cached`], but never an evicted blob before an answer over it
+/// re-admits it; a stale one is dropped.
+#[must_use]
+pub fn answered(node: &TransportNode, peer: &str) -> Option<Vec<u8>> {
+    let peers = node.peers();
+    let mut registry = peers.write();
+    if let Some(blob) = registry.answered_route(peer) {
+        return Some(blob.to_vec());
+    }
+    registry.drop_stale_route(peer);
+    None
+}
+
+/// Whether an outbox row must wait before going on `blob`: Veilid evicted
+/// its import and no answer over it has re-admitted it (#134 pair run 3b:
+/// frames sent on a re-read evicted blob were lost). The row stays queued;
+/// one probe per eviction goes beside it, and its answer re-admits the
+/// blob and brings the peer's rows forward.
+pub(super) fn awaits_answer(
+    host: &dyn FriendHost,
+    node: &TransportNode,
+    peer: &str,
+    blob: &[u8],
+) -> bool {
+    if !node.peers().read().evicted(peer, blob) {
+        return false;
+    }
+    let (_, generation) = cached_at(node, peer);
+    // A blob whose probe went unanswered is re-probed by a suspect round,
+    // at its pace, not by each attempt of a row.
+    if node.liveness().failure_cached(peer, blob) {
+        tracing::debug!(peer_tag = %tag(peer), "outbox row waits on the evicted route; it did not answer");
+    } else if node.peers().write().claim_eviction_probe(peer) {
+        tracing::debug!(peer_tag = %tag(peer), "outbox row waits on the evicted route; probing it");
+        super::route_health::probe_beside(host, peer, blob.to_vec(), generation);
+    } else {
+        tracing::debug!(peer_tag = %tag(peer), "outbox row waits on the evicted route; its probe is out");
+    }
+    true
+}
+
+/// A call over `blob`, decided at route `generation`, was answered: an
+/// evicted blob is re-admitted ([`readmit_if_unchanged`]); any other is
+/// left as it is.
+pub(super) fn answered_over(node: &TransportNode, peer: &str, blob: &[u8], generation: u64) {
+    if node.peers().read().evicted(peer, blob) {
+        readmit_if_unchanged(node, peer, blob.to_vec(), generation);
+    }
+}
+
 /// Re-resolve and cache a route from the peer's profile (subkey 6).
 pub async fn fetch_from_profile(host: &dyn FriendHost, peer: &str) -> Option<Vec<u8>> {
     fetch_profile(host, peer, None).await
@@ -141,22 +203,7 @@ async fn fetch_profile(
     retained_profile: Option<&str>,
 ) -> Option<Vec<u8>> {
     let node = host.node().ok()?;
-    let (_, generation) = cached_at(&node, peer);
     let (_, blob, seq) = read_profile_route_using(host, &node, peer, retained_profile).await?;
-    if node.peers().read().evicted(peer, &blob) {
-        // Veilid evicted this import and the peer still publishes it: the
-        // route may be alive, but nothing unconfirmed goes on it until an
-        // answer over it re-admits it (#134 pair run 3b: frames sent on a
-        // re-read evicted blob were lost). One probe per eviction, beside
-        // this send; its answer brings the waiting rows forward.
-        if node.peers().write().claim_eviction_probe(peer) {
-            tracing::debug!(peer_tag = %tag(peer), "profile names the evicted route; probing it");
-            super::route_health::probe_beside(host, peer, blob, generation);
-        } else {
-            tracing::debug!(peer_tag = %tag(peer), "profile names the evicted route; its probe is out");
-        }
-        return None;
-    }
     if node.liveness().failure_cached(peer, &blob) {
         tracing::debug!(peer_tag = %tag(peer), "profile route is the one we suspect; not using it");
         return None;

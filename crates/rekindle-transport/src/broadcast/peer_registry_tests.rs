@@ -52,12 +52,10 @@ async fn an_import_is_traced_once_per_blob_and_again_after_its_eviction() {
     assert!(registry.first_import("other", b"x"), "a blob not cached");
 }
 
-/// Defect 154: a blob whose import Veilid evicted is no cache hit, so a
-/// send reads before it imports; the blob stays held meanwhile (no change
-/// of generation), and a newer publication replaces it. Defect 171 (#134
-/// pair run 3b): a read naming the same blob again is no proof its route
-/// delivers, so it stays suspect until an answer over it re-admits it,
-/// which announces the route to the rows waiting for it.
+/// Defect 154: a blob whose import Veilid evicted is no cache hit until a
+/// read of the peer's profile caches it again, so a send reads before it
+/// imports; the blob stays held meanwhile (no change of generation), and a
+/// newer publication replaces it.
 #[tokio::test]
 async fn an_evicted_blob_waits_for_a_read_of_the_profile() {
     let mut registry = PeerRegistry::new(900, 3, 30);
@@ -74,26 +72,74 @@ async fn an_evicted_blob_waits_for_a_read_of_the_profile() {
         generation,
         "a fresh route awaiting a read is kept"
     );
+    registry.cache_route("peer", b"a".to_vec());
+    assert_eq!(
+        registry.get_route("peer"),
+        Some(&b"a"[..]),
+        "the read named the same blob"
+    );
+    assert_eq!(registry.route_generation("peer"), generation);
+
+    registry.peers_with_blobs(&[b"a".to_vec()]);
+    registry.cache_route("peer", b"b".to_vec());
+    assert_eq!(
+        registry.get_route("peer"),
+        Some(&b"b"[..]),
+        "the read found a newer publication"
+    );
+}
+
+/// Defect 171 (#134 pair run 3b): a read naming an evicted blob again is
+/// no proof its route delivers. A receipt or a one-shot may go on it as
+/// before (`get_route`), but an outbox row waits (`answered_route`) until
+/// an answer over it re-admits it, which announces the route to the rows
+/// waiting for it; the eviction has one probe at a time.
+#[tokio::test]
+async fn an_evicted_blob_named_again_waits_for_an_answer_before_outbox_rows_use_it() {
+    let mut registry = PeerRegistry::new(900, 3, 30);
+    registry.cache_route("peer", b"a".to_vec());
+    let generation = registry.route_generation("peer");
+    registry.peers_with_blobs(&[b"a".to_vec()]);
+    assert_eq!(
+        registry.named_evicted("peer"),
+        None,
+        "not named before a read"
+    );
     let mut updates = registry.updates();
     registry.cache_route("peer", b"a".to_vec());
     assert_eq!(
         registry.get_route("peer"),
-        None,
-        "a read naming the same blob does not re-admit it"
+        Some(&b"a"[..]),
+        "a receipt may use it"
     );
-    assert!(registry.evicted("peer", b"a"), "it stays suspect");
+    assert_eq!(
+        registry.answered_route("peer"),
+        None,
+        "an outbox row may not"
+    );
+    assert_eq!(registry.named_evicted("peer").as_deref(), Some(&b"a"[..]));
+    assert!(registry.evicted("peer", b"a"));
     assert_eq!(registry.route_generation("peer"), generation);
+    assert!(updates.try_recv().is_err(), "naming it announces nothing");
+
     assert!(
         registry.claim_eviction_probe("peer"),
         "one probe per eviction"
     );
-    assert!(!registry.claim_eviction_probe("peer"), "taken once");
+    assert!(!registry.claim_eviction_probe("peer"), "while it is out");
+    registry.release_eviction_probe("peer");
+    assert!(
+        registry.claim_eviction_probe("peer"),
+        "an unanswered probe frees it"
+    );
+
     registry.readmit("peer", b"a".to_vec());
     assert_eq!(
-        registry.get_route("peer"),
+        registry.answered_route("peer"),
         Some(&b"a"[..]),
-        "an answer over it re-admits it"
+        "an answer re-admits it"
     );
+    assert!(!registry.evicted("peer", b"a"));
     assert_eq!(
         updates.try_recv().ok().as_deref(),
         Some("peer"),
@@ -103,8 +149,8 @@ async fn an_evicted_blob_waits_for_a_read_of_the_profile() {
     registry.peers_with_blobs(&[b"a".to_vec()]);
     registry.cache_route("peer", b"b".to_vec());
     assert_eq!(
-        registry.get_route("peer"),
+        registry.answered_route("peer"),
         Some(&b"b"[..]),
-        "the read found a newer publication"
+        "a differing publication is used at once"
     );
 }

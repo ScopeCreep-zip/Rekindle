@@ -56,7 +56,7 @@ pub async fn general_route(host: &dyn FriendHost, peer: &str) -> Option<RingRout
 }
 
 fn import(node: &TransportNode, peer: &str) -> Option<(Vec<u8>, PeerTarget)> {
-    import_blob(node, peer, route::cached(node, peer)?)
+    import_blob(node, peer, route::answered(node, peer)?)
 }
 
 fn import_blob(node: &TransportNode, peer: &str, blob: Vec<u8>) -> Option<(Vec<u8>, PeerTarget)> {
