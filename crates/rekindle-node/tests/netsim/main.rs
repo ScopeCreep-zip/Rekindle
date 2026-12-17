@@ -82,6 +82,7 @@ mod group_dm_fast_path;
 mod group_dm_first_contact;
 mod group_dm_hint_stretch;
 mod group_dm_invite;
+mod group_dm_invite_copy;
 mod group_dm_invite_race;
 mod group_dm_readmission;
 mod group_dm_readmission_archive;

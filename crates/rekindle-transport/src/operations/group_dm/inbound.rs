@@ -141,6 +141,19 @@ pub async fn apply(
             );
             true
         }
+        // A copy of an invite to a group we already hold (the creator's
+        // outbox re-sending a row whose ack was lost) has nothing left to
+        // apply: it is consumed as a duplicate, acked so the creator's row
+        // clears, and never kept for a replay that could never apply it.
+        Err(rekindle_dm::DmError::AlreadyMember(_))
+            if matches!(body, DirectBody::GroupDmInvite(_)) =>
+        {
+            tracing::debug!(
+                peer_tag = %rekindle_utils::log_scrub::tag(sender),
+                "group invite for a held group consumed"
+            );
+            true
+        }
         Err(e) => {
             tracing::info!(from = %sender, kind = ?body.type_id(), error = %friend_error(&e),
                 "group frame refused");
