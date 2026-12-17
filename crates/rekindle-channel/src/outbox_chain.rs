@@ -123,25 +123,25 @@ pub fn seal_batch(
 
 impl OutboxWriter<'_> {
     /// Our chain's newest page, decoded: its tip and the `(tag,
-    /// streamSeq)` of each entry on it, with its chain seq.
+    /// streamSeq)` of each entry on it, with its chain seq. Read from our
+    /// own copy of the head, never the network (163, as the append reads it,
+    /// E2.5i): our first post's head has no value to reach consensus on, and
+    /// a network read of it waited out the fanout before anything was
+    /// appended. A stale copy (another device of ours appended) is caught by
+    /// the append's head write: it is refused with `SeqMoved` and the drain
+    /// is retried on the head that won.
     async fn newest_page(&self) -> Result<(Option<ChainTip>, Vec<(EntryKey, u64)>), ChannelError> {
-        let head = chain::head_at(self.port, self.member_record, OUTBOX)
+        tracing::debug!("channel outbox drain: reading our own newest page locally");
+        let entries = chain::own_newest_page(self.port, self.member_record, OUTBOX)
             .await
             .map_err(|e| storage(&e))?;
-        let Some(head) = head else {
-            return Ok((None, Vec::new()));
-        };
-        let read = chain::read_log_after(
-            self.port,
-            self.member_record,
-            OUTBOX,
-            head.first_seq.saturating_sub(1),
-        )
-        .await
-        .map_err(|e| storage(&e))?;
+        tracing::debug!(
+            entries = entries.len(),
+            "channel outbox drain: own newest page read"
+        );
         let public = self.author.verifying_key().to_bytes();
-        let mut keys = Vec::with_capacity(read.entries.len());
-        for e in &read.entries {
+        let mut keys = Vec::with_capacity(entries.len());
+        for e in &entries {
             let at = ChainPosition {
                 anchor: self.anchor,
                 chain_seq: e.seq,
@@ -152,7 +152,7 @@ impl OutboxWriter<'_> {
             })?;
             keys.push(((decoded.channel_tag, decoded.stream_seq), e.seq));
         }
-        let tip = read.entries.last().map(|e| ChainTip {
+        let tip = entries.last().map(|e| ChainTip {
             seq: e.seq,
             bytes: e.ciphertext.clone(),
         });

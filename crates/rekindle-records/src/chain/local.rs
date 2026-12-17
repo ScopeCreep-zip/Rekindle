@@ -39,6 +39,39 @@ pub async fn local_newest_entry(
     }))
 }
 
+/// The entries of the newest page of our own log whose head is
+/// `record`/`head_subkey`, in sequence order; empty when our copy holds no
+/// head. The head is our local copy, never the network ([`own_head_at`]):
+/// the writer's next append chains onto it, and that append's `HEAD` write
+/// is the check against a newer one ([`super::append_exact`]). The page is
+/// sealed and never rewritten, so any copy of it is the page: ours when we
+/// hold it, otherwise the network's (a page another device of ours wrote,
+/// whose head a superseded write stored as our copy).
+///
+/// # Errors
+/// A read failed, the page is missing, or a value is malformed.
+pub async fn own_newest_page(
+    port: &dyn RecordPort,
+    record: &str,
+    head_subkey: u32,
+) -> Result<Vec<ChainEntry>, ChainError> {
+    let Some(head) = own_head_at(port, record, head_subkey).await? else {
+        return Ok(Vec::new());
+    };
+    let pointer = head.newest;
+    let value = port
+        .read_once(&pointer.page_key, 0, false)
+        .await?
+        .ok_or_else(|| ChainError::PageMissing {
+            page_key: pointer.page_key.clone(),
+        })?;
+    let page = page::decode_page(&value.data, &pointer)?;
+    Ok((page.first_seq..)
+        .zip(page.entries)
+        .map(|(seq, ciphertext)| ChainEntry { seq, ciphertext })
+        .collect())
+}
+
 /// The pages of the log whose head is `record`/`head_subkey` holding an
 /// entry above `floor`, newest first, from our local copies only (plan
 /// E3.2 S7 record warming: a writer re-learns its own sealed op pages at
