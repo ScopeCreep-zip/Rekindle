@@ -59,7 +59,7 @@ fn op(
     let channel = |needle: &str| {
         resolve_channel(ctx, community_id, needle)
             .map(|(id, _)| id)
-            .ok_or_else(|| IpcResponse::error(404, format!("channel '{needle}' not found")))
+            .ok_or_else(|| IpcResponse::error(404, "channel not found"))
     };
     Ok(match request {
         ChannelRequest::ChannelRename {

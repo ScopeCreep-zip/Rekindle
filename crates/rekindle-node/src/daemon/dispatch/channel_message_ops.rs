@@ -17,7 +17,7 @@ fn target(
 ) -> Result<(String, String), IpcResponse> {
     let membership = ctx.resolve_community(community)?;
     let (_, channel_id) = resolve_channel(ctx, &membership.anchor, channel)
-        .ok_or_else(|| IpcResponse::error(404, format!("channel '{channel}' not found")))?;
+        .ok_or_else(|| IpcResponse::error(404, "channel not found"))?;
     Ok((membership.anchor, channel_id))
 }
 

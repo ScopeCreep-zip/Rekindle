@@ -101,7 +101,7 @@ impl HostChannel {
     fn thread_parent(&self, community_id: &str, thread_id: &str) -> Result<String, ChannelError> {
         self.thread_state(community_id, thread_id)
             .map(|thread| thread.parent_channel_id_hex)
-            .ok_or_else(|| ChannelError::InvalidId(format!("thread {thread_id} not found")))
+            .ok_or_else(|| ChannelError::InvalidId("thread not found".to_owned()))
     }
 
     pub(super) fn require(

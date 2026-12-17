@@ -293,7 +293,7 @@ pub(crate) async fn handle_delete(
         Err(e) => return e,
     };
     let Some((id, hex_id)) = resolve_channel(ctx, &membership.anchor, channel_id) else {
-        return IpcResponse::error(404, format!("channel '{channel_id}' not found"));
+        return IpcResponse::error(404, "channel not found");
     };
 
     // Archived, not deleted. The channel's SMPL record still holds every
@@ -347,7 +347,7 @@ pub(crate) async fn handle_update(
         Err(e) => return e,
     };
     let Some((id, hex_id)) = resolve_channel(ctx, &membership.anchor, channel_id) else {
-        return IpcResponse::error(404, format!("channel '{channel_id}' not found"));
+        return IpcResponse::error(404, "channel not found");
     };
 
     let adapter = super::adapter(ctx);
