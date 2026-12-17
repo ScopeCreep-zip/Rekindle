@@ -476,9 +476,24 @@ describe("a group call names its members as the Host serves them (VN2)", functio
     expect((await nativeRingCounts(b, groupWindow, missedId)).notReached).toEqual(
       missed.notReached
     );
-    expect(
-      (await nativeRingCounts(b, `call-${missedId.slice(0, 12)}`, missedId)).confirmed
-    ).toEqual(missed.confirmed);
+    // The group window was open before the press, so it received each
+    // settlement live. The call window can open after the answered leg
+    // settles (under a second); it is served that state by the Host's
+    // snapshot, never by a live event, so its drawn legs are checked.
+    expect((await nativeRingCounts(b, groupWindow, missedId)).confirmed).toEqual(missed.confirmed);
+    await switchTo(b, `call-${missedId.slice(0, 12)}`, NET_WAIT_MS);
+    expect(await (await b.$(".group-ring-legs")).getAttribute("data-call-id")).toEqual(missedId);
+    await waitUntil(
+      async () =>
+        (await b.$$('.group-ring-legs [data-ring-state="confirmed"]')).length ===
+          missed.confirmed.length &&
+        (await b.$$('.group-ring-legs [data-ring-state="notReached"]')).length ===
+          missed.notReached.length,
+      NET_WAIT_MS,
+      "the call window draws the answered and the unanswered leg"
+    );
+    await shot("verified-ring-not-reached-call-window", ["bob"]);
+    await b.switchToWindow(groupWindow);
     expect(
       (await nativeRingCounts(b, `call-${missedId.slice(0, 12)}`, missedId)).notReached
     ).toEqual(missed.notReached);
