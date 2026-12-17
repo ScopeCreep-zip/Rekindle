@@ -43,7 +43,7 @@ snow = { version = "=0.10.3", default-features = false }
 
 # The socket directory: home on macOS, local app data on Windows (transport.rs).
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
-dirs = "6"
+dirs = "7"
 
 [target.'cfg(unix)'.dependencies]
 # Safe syscalls (current UID for the Noise prologue)
