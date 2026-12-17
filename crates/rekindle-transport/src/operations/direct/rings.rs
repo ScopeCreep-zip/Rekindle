@@ -44,7 +44,10 @@ pub fn recognized(datagram: &[u8]) -> bool {
 pub(super) fn answer(host: &dyn FriendHost, datagram: &[u8]) -> Option<Called> {
     let bytes = dm::unwire(datagram)?;
     let kind = DmFrame::declared_ring_kind(bytes)?;
-    if matches!(kind, DmTypeId::RingOffer | DmTypeId::RingCancel) {
+    if matches!(
+        kind,
+        DmTypeId::RingOffer | DmTypeId::RingCancel | DmTypeId::RingAck
+    ) {
         submit(host, bytes, kind);
     }
     Some(Called::Answered(Vec::new()))
@@ -52,17 +55,20 @@ pub(super) fn answer(host: &dyn FriendHost, datagram: &[u8]) -> Option<Called> {
 
 pub(super) fn submit(host: &dyn FriendHost, bytes: &[u8], kind: DmTypeId) {
     let received_at = host.clock().now_ms_i64();
+    let dropped = |outcome: &'static str| {
+        tracing::debug!(operation = ?kind, outcome, "group ring ingress dropped");
+    };
     let Ok(permit) = Arc::clone(&host.stores().ring_ingress.capacity).try_acquire_owned() else {
-        return;
+        return dropped("ingress full");
     };
     let Ok(frame) = DmFrame::decode(bytes) else {
-        return;
+        return dropped("undecodable");
     };
     let FrameBody::Ratchet(body) = frame.body else {
-        return;
+        return dropped("not a ratchet message");
     };
     if frame.type_id != kind {
-        return;
+        return dropped("kind mismatch");
     }
     let owned = host.owned();
     host.scope()
@@ -72,6 +78,7 @@ pub(super) fn submit(host: &dyn FriendHost, bytes: &[u8], kind: DmTypeId) {
             let _ordered = host.stores().ring_ingress.order.lock().await;
             let sender = hex::encode(frame.sender);
             if !admission::friend_admitted(host, &sender, kind).await {
+                tracing::debug!(operation = ?kind, outcome = "not admitted", "group ring ingress dropped");
                 return;
             }
             if let Ok(opened) =

@@ -137,6 +137,25 @@ fn encode_binding(binding: &RingBinding) -> Result<Vec<u8>, CallError> {
     .map_err(|_| CallError::invalid("invalid ring binding"))
 }
 
+/// Queue the acknowledgement of a presented ring, or bring the queued one
+/// forward: a repeated offer means the caller has not had it yet.
+pub(super) async fn queue_ack(host: &HostFriends, binding: &RingBinding) -> Result<(), CallError> {
+    let work = Work::ack(binding).ok_or_else(storage_error)?;
+    let db = host.db().map_err(|_| storage_error())?;
+    let now = host.clock().now_ms_i64();
+    let (owner, caller) = (binding.recipient.clone(), binding.initiator.clone());
+    db.call(move |conn| {
+        if outbox::get(conn, &owner, work.id())?.is_some() {
+            signaling::bring_forward(conn, &owner, &caller, now)?;
+        } else {
+            outbox::append(conn, &work.row(&owner, now), None)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| storage_error())
+}
+
 pub(super) async fn present(host: &HostFriends, binding: &RingBinding) -> Result<(), CallError> {
     let bytes = encode_binding(binding)?;
     let binding = binding.clone();

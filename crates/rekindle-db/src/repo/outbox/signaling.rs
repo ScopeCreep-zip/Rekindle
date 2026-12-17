@@ -85,3 +85,27 @@ pub fn supersede(tx: &rusqlite::Transaction<'_>, terminal: &NewRow<'_>) -> rusql
     }
     Ok(())
 }
+
+/// Bring the unsettled signaling work addressed to `peer` forward to `now`:
+/// a route to `peer` was installed, so work deferred for want of one is
+/// attempted at once rather than at its backoff. Streams end with the peer
+/// they are addressed to (`signaling:<call>:…:<peer>`). The rows brought
+/// forward.
+///
+/// # Errors
+/// The rows could not be updated.
+pub fn bring_forward(
+    conn: &Connection,
+    owner: &str,
+    peer: &str,
+    now: i64,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE outbox SET next_at = ?3
+         WHERE owner_key = ?1 AND kind = 'signaling' AND state IN ('queued', 'sent')
+           AND next_at > ?3 AND next_at < deadline
+           AND stream LIKE 'signaling:%'
+           AND substr(stream, -length(?2) - 1) = ':' || ?2",
+        params![owner, peer, now],
+    )
+}

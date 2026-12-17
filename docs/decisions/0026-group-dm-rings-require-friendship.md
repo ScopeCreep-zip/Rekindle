@@ -22,7 +22,7 @@ who can ring another member and what the caller sees when a ring goes unconfirme
 
 ## Decision outcome
 
-Automatic group DM rings require accepted friendship and current membership in the same held group. Every judged offer receives the same empty transport receipt, and eligible visible devices acknowledge only a published ring. Unconfirmed legs reach one caller-local timeout state.
+Automatic group DM rings require accepted friendship and current membership in the same held group. Every judged offer receives the same empty transport receipt, and eligible visible devices acknowledge only a published ring. The acknowledgement is a reliable provisional response (RFC 3262 §3): it is a request the caller answers with that same empty receipt, resent on a backoff until the receipt arrives, the ring ends or its deadline passes, and each attempt is authorized again before it is sent. Unconfirmed legs reach one caller-local timeout state.
 
 ## Consequences
 

@@ -17,14 +17,16 @@ mod controls;
 mod incoming;
 mod lifecycle;
 mod requests;
+mod route_wake;
 mod storage;
 
-pub(crate) use acks::flush;
+pub(crate) use acks::{attempt as ack_attempt, flush};
 pub(crate) use admission::send_allowed;
 pub(crate) use incoming::receive;
 pub(crate) use lifecycle::HostCalls;
 pub(crate) use lifecycle::{restore, run};
 pub(crate) use requests::{end, join, start};
+pub(crate) use route_wake::run as follow_routes;
 pub(in crate::host) use storage::roster_digest;
 
 pub(crate) async fn mute_caller_temp(ctx: &DaemonContext, peer: String, duration_ms: u64) {

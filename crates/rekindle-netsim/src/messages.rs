@@ -147,6 +147,13 @@ impl FakeMessages {
 
 impl FakeMessages {
     fn holds_message(&self, to: usize, message: &[u8]) -> bool {
+        self.holds_next(to, message, "AppMessage")
+            || self.net.inner.lock().faults.send_hung.contains(&to)
+    }
+
+    /// Whether a [`crate::Netsim::hold_next_app_message`] rule holds this
+    /// datagram (an app message or an app call's question) before dispatch.
+    fn holds_next(&self, to: usize, message: &[u8], label: &str) -> bool {
         let mut inner = self.net.inner.lock();
         if let Some(index) = inner
             .faults
@@ -157,10 +164,35 @@ impl FakeMessages {
             inner.faults.hold_next_app_message.remove(index);
             inner
                 .trace
-                .push(self.node, format!("selected AppMessage held to {to}"));
+                .push(self.node, format!("selected {label} held to {to}"));
             return true;
         }
-        inner.faults.send_hung.contains(&to)
+        false
+    }
+
+    /// The local safety route selected for a matching datagram is evicted
+    /// before dispatch: the failure is parked, then returned to the
+    /// retrying sender ([`crate::Netsim::park_local_message_loss`]).
+    async fn park_local_loss(&self, to: usize, message: &[u8]) -> Result<(), PortError> {
+        let local_loss = {
+            let mut inner = self.net.inner.lock();
+            let losses = &mut inner.faults.park_local_message_loss;
+            losses
+                .iter()
+                .position(|loss| {
+                    let rule = &loss.message;
+                    rule.from == self.node && rule.to == to && (rule.matches)(message)
+                })
+                .map(|index| losses.remove(index))
+        };
+        if let Some(loss) = local_loss {
+            let _ = loss.parked.send(());
+            let _ = loss.resume.await;
+            return Err(PortError::LocalRouteLost(
+                "local safety route evicted before dispatch".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// A message to `target` over a pool safety route.
@@ -186,24 +218,7 @@ impl FakeMessages {
             }
             return Ok(true);
         };
-        let local_loss = {
-            let mut inner = self.net.inner.lock();
-            let losses = &mut inner.faults.park_local_message_loss;
-            losses
-                .iter()
-                .position(|loss| {
-                    let rule = &loss.message;
-                    rule.from == self.node && rule.to == to && (rule.matches)(&message)
-                })
-                .map(|index| losses.remove(index))
-        };
-        if let Some(loss) = local_loss {
-            let _ = loss.parked.send(());
-            let _ = loss.resume.await;
-            return Err(PortError::LocalRouteLost(
-                "local safety route evicted before dispatch".into(),
-            ));
-        }
+        self.park_local_loss(to, &message).await?;
         if self.holds_message(to, &message) {
             // Stuck before the first hop takes it: nothing ends it.
             return std::future::pending().await;
@@ -235,17 +250,29 @@ impl FakeMessages {
         target: &PeerTarget,
         profile: &SafetyProfile,
         message: Vec<u8>,
-    ) -> Result<Vec<u8>, PortError> {
+        check: Option<&DispatchCheck<'_>>,
+    ) -> Result<Option<Vec<u8>>, PortError> {
         check_message_len(&message)?;
         self.net.awake(self.node).await;
+        let recipient = self.route_owner(target, profile)?;
+        if let Some(check) = check {
+            if !check().await? {
+                return Ok(None);
+            }
+        }
         if let Some(slot) = self.net.inner.lock().nodes.get_mut(self.node) {
             slot.app_calls += 1;
         }
-        let Some(to) = self.route_owner(target, profile)? else {
+        let Some(to) = recipient else {
             // Into a released route: no answer comes back.
             tokio::time::sleep(call_timeout()).await;
             return Err(PortError::Timeout("app call timed out".into()));
         };
+        self.park_local_loss(to, &message).await?;
+        if self.holds_next(to, &message, "AppCall") {
+            // Stuck before the first hop takes the question: nothing ends it.
+            return std::future::pending().await;
+        }
         if self.net.inner.lock().faults.hung.contains(&to) {
             // Stuck before the answer wait: nothing is sent, nothing ends it.
             return std::future::pending().await;
@@ -313,9 +340,9 @@ impl FakeMessages {
                     self.node,
                     format!("selected AppCall reply replaced from {to}"),
                 );
-                return Ok(replacement);
+                return Ok(Some(replacement));
             }
-            Ok(reply)
+            Ok(Some(reply))
         } else {
             self.net.inner.lock().calls.remove(&call_id);
             Err(PortError::Timeout("app call timed out".into()))
@@ -352,7 +379,19 @@ impl AppMessagePort for FakeMessages {
         profile: &SafetyProfile,
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PortError> {
-        self.call_over(target, profile, message).await
+        self.call_over(target, profile, message, None)
+            .await?
+            .ok_or_else(|| PortError::Send("an unchecked call was withheld".into()))
+    }
+
+    async fn call_if(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        message: Vec<u8>,
+        check: &DispatchCheck<'_>,
+    ) -> Result<Option<Vec<u8>>, PortError> {
+        self.call_over(target, profile, message, Some(check)).await
     }
 
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {
@@ -387,8 +426,8 @@ impl AppMessagePort for FakeMessages {
 }
 
 impl crate::Netsim {
-    /// Evict the selected local route for the next matching message and park
-    /// the failure before returning it to the retrying sender.
+    /// Evict the selected local route for the next matching message or call
+    /// and park the failure before returning it to the retrying sender.
     pub fn park_local_message_loss(
         &self,
         from: usize,
@@ -407,7 +446,8 @@ impl crate::Netsim {
         (wait, release)
     }
 
-    /// Hold the next matching app message before dispatch.
+    /// Hold the next matching app message, or app call question, before
+    /// dispatch.
     pub fn hold_next_app_message(&self, from: usize, to: usize, matches: fn(&[u8]) -> bool) {
         self.net
             .inner

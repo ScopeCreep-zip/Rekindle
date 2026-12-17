@@ -42,13 +42,21 @@ impl SessionPermits {
         let mut entries = self.0.lock();
         let (result, changed) = commit(entries.contains_key(peer))?;
         if changed {
+            let mut revoked = 0_usize;
             for permit in entries
                 .remove(peer)
                 .into_iter()
                 .flatten()
                 .filter_map(|p| p.upgrade())
             {
-                permit.store(false, Ordering::SeqCst);
+                revoked += usize::from(permit.swap(false, Ordering::SeqCst));
+            }
+            if revoked > 0 {
+                tracing::debug!(
+                    operation = "dispatch permit revoked",
+                    source = "session change",
+                    revoked
+                );
             }
         }
         Ok(result)

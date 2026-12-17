@@ -117,10 +117,10 @@ async fn receive_from(
         tracing::warn!(len = datagram.len(), "dropping untagged 1:1 message");
         return Routed::Handled;
     };
+    // Every ring transaction is an `app_call` answered by its receipt
+    // (`rings::answer`); one carried any other way is dropped.
     if let Some(kind) = DmFrame::declared_ring_kind(bytes) {
-        if !reply && member.is_none() && kind == DmTypeId::RingAck {
-            rings::submit(host, bytes, kind);
-        }
+        tracing::debug!(operation = ?kind, outcome = "wrong carrier", "group ring ingress dropped");
         return Routed::Handled;
     }
     let digest = dm::ack::digest(bytes);

@@ -204,9 +204,18 @@ pub(super) async fn departure_frame(
         host.clock().now_ms(),
     )?;
     let kind = body.type_id();
-    match ratchet::encrypt_and_record_outbound(&db, &local, &peer, &plaintext, &ad_extra(kind))
-        .await
-    {
+    let sealed =
+        ratchet::encrypt_and_record_outbound(&db, &local, &peer, &plaintext, &ad_extra(kind)).await;
+    if kind.is_ring_transaction() {
+        let session = match &sealed {
+            Ok(Outgoing::PreKey(_)) => "unanswered session",
+            Ok(Outgoing::Message(_)) => "answered session",
+            Err(RatchetError::Crypto(CryptoError::NoSession(_))) => "no session",
+            Err(_) => "seal failed",
+        };
+        tracing::debug!(operation = ?kind, session, "group ring seal");
+    }
+    match sealed {
         Ok(outgoing) => Ok(Some(outgoing_frame(local.owner(), kind, outgoing))),
         Err(RatchetError::Crypto(CryptoError::NoSession(_))) => Ok(None),
         Err(error) => Err(ratchet_error(to, error)),

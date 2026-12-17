@@ -190,7 +190,7 @@ async fn retries_recover_first_offer_first_ack_and_both_after_import_eviction() 
         assert_eq!(
             entries
                 .iter()
-                .any(|(_, e)| e == "selected AppMessage lost to 0"),
+                .any(|(_, e)| e == "selected AppCall lost to 0"),
             ack
         );
         assert!(count_reads().saturating_sub(route_reads) <= 1);
@@ -562,3 +562,6 @@ mod scope;
 
 #[path = "group_call_ring_binding.rs"]
 mod binding;
+
+#[path = "group_call_ring_ack.rs"]
+mod ack;

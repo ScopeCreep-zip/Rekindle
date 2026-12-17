@@ -75,6 +75,12 @@ pub(crate) async fn run(
     {
         return fail(ctx, IpcResponse::error(500, error.to_string())).await;
     }
+    if let Some(node) = ctx.transport.read().clone() {
+        let (route_host, updates) = (ring_host.clone(), node.peers().read().updates());
+        scope.spawn_with_token_or_drop("group ring route wake", move |stop| {
+            super::adapters::calls::follow_routes(route_host, updates, stop)
+        });
+    }
     scope.spawn_with_token_or_drop("group ring expiry", move |stop| {
         super::adapters::calls::run(ring_host, stop)
     });

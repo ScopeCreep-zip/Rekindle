@@ -23,10 +23,16 @@ pub async fn general_route(host: &dyn FriendHost, peer: &str) -> Option<RingRout
     let node = host.node().ok()?;
     let cached = import(&node, peer);
     let (blob, target) = if let Some(cached) = cached {
+        tracing::debug!(operation = "ring route", route = "cached");
         cached
     } else {
         route_health::reread_for_ring(host, &node, peer).await;
-        import(&node, peer)?
+        let reread = import(&node, peer);
+        tracing::debug!(
+            operation = "ring route",
+            route = if reread.is_some() { "reread" } else { "none" }
+        );
+        reread?
     };
     Some(RingRoute {
         node,
@@ -56,14 +62,41 @@ impl RingRoute {
     /// Send an offer or cancel. Classify the transport reply without
     /// opening it or changing the application state.
     pub async fn call(self, host: &dyn FriendHost, datagram: Vec<u8>) -> &'static str {
-        use crate::error::TransportError;
-        match self
+        let result = self
             .node
             .caller()
             .call_direct_recorded(&self.target, datagram)
             .await
-        {
-            Ok(reply) => match answer_of(reply) {
+            .map(Some);
+        self.classify(host, result).await
+    }
+
+    /// Send an acknowledgement only while `check` permits it, read before
+    /// every routed attempt; "withheld" when it no longer does. Classified
+    /// as [`Self::call`].
+    pub async fn call_if(
+        self,
+        host: &dyn FriendHost,
+        datagram: Vec<u8>,
+        check: &DispatchCheck<'_>,
+    ) -> &'static str {
+        let result = self
+            .node
+            .caller()
+            .call_direct_if(&self.target, datagram, check)
+            .await;
+        self.classify(host, result).await
+    }
+
+    async fn classify(
+        &self,
+        host: &dyn FriendHost,
+        result: crate::error::Result<Option<Vec<u8>>>,
+    ) -> &'static str {
+        use crate::error::TransportError;
+        match result {
+            Ok(None) => "withheld",
+            Ok(Some(reply)) => match answer_of(reply) {
                 CallAnswer::Receipt => "received",
                 CallAnswer::Refused => "refused",
                 CallAnswer::RetryLater => "deferred",

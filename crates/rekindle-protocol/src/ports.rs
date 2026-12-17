@@ -448,6 +448,32 @@ impl AppMessagePort for VeilidMessages {
         .await
     }
 
+    async fn call_if(
+        &self,
+        target: &PeerTarget,
+        profile: &SafetyProfile,
+        message: Vec<u8>,
+        check: &DispatchCheck<'_>,
+    ) -> Result<Option<Vec<u8>>, PortError> {
+        check_message_len(&message)?;
+        let ctx = self.context(profile)?;
+        let route = route_id(target.as_str())?;
+        retry_local_port_selection(message, |payload| {
+            let route = route.clone();
+            let ctx = &ctx;
+            async move {
+                if !check().await? {
+                    return Ok(None);
+                }
+                ctx.app_call(Target::RouteId(route), payload)
+                    .await
+                    .map(Some)
+                    .map_err(|error| send_error(&error))
+            }
+        })
+        .await
+    }
+
     async fn reply(&self, call_id: AppCallId, message: Vec<u8>) -> Result<(), PortError> {
         self.api
             .app_call_reply(OperationId::new(call_id.0), message)
