@@ -24,7 +24,6 @@ import {
   peerReviewed,
   peerSendGroup,
   startFleet,
-  stopFleet,
 } from "../../fleet.ts";
 import { appRoster, inviteGroupMember } from "../../group-journeys.ts";
 import { createGroup, friendRow, friendsView, openGroup } from "../../journeys.ts";
@@ -68,13 +67,10 @@ async function caraReceived(cara: Peer, groupId: string, body: string): Promise<
 
 describe("cross-device group DM of three", function () {
   this.timeout(1_800_000);
+  // Cara stays up until Alice's run ends (cross-end.ts): Alice's removal
+  // of Bob, after this spec, rotates her presence key to Cara too.
   let fleet: Peer[] = [];
   let groupId = "";
-
-  after(async () => {
-    await stopFleet(fleet);
-    fleet = [];
-  });
 
   if (isAlice) {
     step("group-create", async () => {

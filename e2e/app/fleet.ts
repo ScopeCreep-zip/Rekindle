@@ -395,6 +395,11 @@ export async function stopFleet(peers: Peer[]): Promise<void> {
   await Promise.all(peers.map((p) => p.stop()));
 }
 
+/** Stop every peer this process started and has not stopped, copying out their logs. */
+export async function stopStartedPeers(): Promise<void> {
+  await stopFleet([...started]);
+}
+
 /** `peer` sends a friend request to `url` with `message`. */
 export async function peerRequestFriend(peer: Peer, url: string, message: string): Promise<void> {
   // Trust-changing (ADR 0019): confirmed by naming the fingerprint of the
