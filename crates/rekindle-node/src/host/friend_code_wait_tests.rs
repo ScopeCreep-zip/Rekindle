@@ -89,3 +89,32 @@ async fn a_stage_that_ends_without_the_records_answers_its_failure() {
     );
     host.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_friend_code_answers_once_the_records_are_named_before_the_stage_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = offline_host(&dir).await;
+    let asked = asked_while_unheld(&host).await;
+
+    // The projection names the records and says so; the stage is still
+    // writing its account and waiting for its writes to land (`Pending`).
+    {
+        let mut session = host.ctx.session.write();
+        let identity = &mut session.as_mut().expect("Ann is unlocked").identity;
+        identity.profile_dht_key = PROFILE.into();
+        identity.mailbox_dht_key = MAILBOX.into();
+    }
+    host.ctx.friend_stores.own_named.send_replace(true);
+    tokio::time::resume();
+    let code = tokio::time::timeout(Duration::from_secs(10), asked)
+        .await
+        .expect("answered once named, before the stage ended")
+        .unwrap()
+        .expect("the friend code");
+    assert_eq!(code.profile_key, PROFILE);
+    assert_eq!(
+        host.ctx.friend_stores.own_records.get(),
+        OwnRecordsStage::Pending
+    );
+    host.shutdown().await.unwrap();
+}

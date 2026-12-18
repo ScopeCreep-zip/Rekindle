@@ -356,19 +356,29 @@ pub async fn attempt(
         Ok(framed) => framed,
         Err(e) => return Attempt::Wedged(format!("payload: {e}")),
     };
+    // A code's slot, read beside the reply inbox's write: only read, so
+    // nothing is sent and no slot of the peer's is written before the
+    // reply slot is stored (the write below waits for it).
+    let mut slot = None;
     if framed.is_request() {
-        // Timing lines (categorical, no identifiers): a request attempt
-        // runs its network steps in series, and these split its time.
+        // Timing lines (categorical, no identifiers): these split a
+        // request attempt's time between its network steps.
         tracing::debug!("friend request attempt: started");
-        tracing::debug!("friend request reply inbox write: started");
-        let stopped = crate::operations::friend::inbox::reply_slot(host, to).await;
-        tracing::debug!(
-            stopped = stopped.is_some(),
-            "friend request reply inbox write: ended"
-        );
+        let write = async {
+            tracing::debug!("friend request reply inbox write: started");
+            let stopped = crate::operations::friend::inbox::reply_slot(host, to).await;
+            tracing::debug!(
+                stopped = stopped.is_some(),
+                "friend request reply inbox write: ended"
+            );
+            stopped
+        };
+        let read = super::first_contact_durable::code_slot(host, to, &framed, landed);
+        let (stopped, read) = tokio::join!(write, read);
         if let Some(stopped) = stopped {
             return stopped;
         }
+        slot = read;
     }
     match &framed {
         Framed::Inbox {
@@ -434,10 +444,9 @@ pub async fn attempt(
         }
         Err(e) => return Attempt::Wedged(e.to_string()),
     };
-    if let Some(done) =
-        super::first_contact_durable::code_request(host, to, &framed, &datagram, landed).await
-    {
-        return done;
+    if let Some((key, writer)) = slot {
+        return super::first_contact_durable::code_request(host, to, &datagram, &key, &writer)
+            .await;
     }
     if let Some(stopped) = super::first_contact_durable::chain_published(host, to, kind).await {
         return stopped;

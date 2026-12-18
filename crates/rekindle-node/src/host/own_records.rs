@@ -40,6 +40,9 @@ pub(crate) struct OwnRecords {
     /// Where the stage's outcome is told (plan E2.5 FC1): the friend
     /// operations naming our profile and mailbox wait on it.
     pub outcome: rekindle_transport::operations::friend::OwnRecordsWatch,
+    /// Told the moment the projection names our profile and mailbox: those
+    /// operations wake on it, before the stage's account and landed steps.
+    pub named: rekindle_transport::operations::friend::OwnNamedWatch,
     pub shell: Option<Arc<dyn ShellHooks>>,
     /// The Host's generator (C9.2): this device's id is minted with it
     /// (the prekeys are the prekey maintenance's, plan E2.4).
@@ -235,8 +238,16 @@ impl OwnRecords {
             mailbox_landed,
         ))
         .await?;
-        if let (Some(key), Some(session)) = (&keys.mailbox, self.session.write().as_mut()) {
-            session.identity.mailbox_dht_key.clone_from(key);
+        let projected = match (&keys.mailbox, self.session.write().as_mut()) {
+            (Some(key), Some(session)) => {
+                session.identity.mailbox_dht_key.clone_from(key);
+                true
+            }
+            _ => false,
+        };
+        // Not after a lock, which cleared the session and the watch.
+        if held && projected {
+            self.named.send_replace(true);
         }
         // The account has no remote readers. Complete it before starting
         // the remaining prekey slots.
