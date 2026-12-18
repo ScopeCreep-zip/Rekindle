@@ -357,7 +357,16 @@ pub async fn attempt(
         Err(e) => return Attempt::Wedged(format!("payload: {e}")),
     };
     if framed.is_request() {
-        if let Some(stopped) = crate::operations::friend::inbox::reply_slot(host, to).await {
+        // Timing lines (categorical, no identifiers): a request attempt
+        // runs its network steps in series, and these split its time.
+        tracing::debug!("friend request attempt: started");
+        tracing::debug!("friend request reply inbox write: started");
+        let stopped = crate::operations::friend::inbox::reply_slot(host, to).await;
+        tracing::debug!(
+            stopped = stopped.is_some(),
+            "friend request reply inbox write: ended"
+        );
+        if let Some(stopped) = stopped {
             return stopped;
         }
     }
