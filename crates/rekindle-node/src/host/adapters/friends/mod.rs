@@ -50,8 +50,8 @@ pub struct FriendWatches {
     leases: Mutex<BTreeMap<String, LeaseId>>,
     /// Each open invite's request inbox lease, by record key (plan E2.5).
     inboxes: Mutex<BTreeMap<String, LeaseId>>,
-    /// Each open request's reply inbox lease, by record key (plan RV2).
-    replies: Mutex<BTreeMap<String, LeaseId>>,
+    /// Each open request's reply inbox hold, by record key (plan RV2).
+    replies: Mutex<BTreeMap<String, inbox_watch::ReplyHold>>,
     /// Our friend code's request inbox lease, by record key (plan RV2e).
     codes: Mutex<BTreeMap<String, LeaseId>>,
     /// Our watched column of each group's rendezvous record, by record key
@@ -434,6 +434,10 @@ impl FriendHost for HostFriends {
 
     async fn sync_reply_inboxes(&self) {
         inbox_watch::rewatch_open_requests(self).await;
+    }
+
+    async fn arm_reply_inbox(&self, record_key: &str) {
+        inbox_watch::arm_reply(self, record_key).await;
     }
 
     fn keep_group_rendezvous(

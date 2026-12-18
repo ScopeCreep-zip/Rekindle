@@ -89,10 +89,7 @@ pub fn reply_inboxes(conn: &Connection, owner_key: &str) -> rusqlite::Result<Vec
 ///
 /// # Errors
 /// The query failed.
-pub fn unlanded_reply_inboxes(
-    conn: &Connection,
-    owner_key: &str,
-) -> rusqlite::Result<Vec<String>> {
+pub fn unlanded_reply_inboxes(conn: &Connection, owner_key: &str) -> rusqlite::Result<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT f.reply_inbox_key FROM friends f \
          WHERE f.owner_key = ?1 AND f.friendship_state = 'pending_out' \

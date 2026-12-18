@@ -43,7 +43,10 @@ fn only_unlanded_requests_wait_for_their_reply_slot() {
         insert_pending_out(&conn, OWNER, peer, peer, 1).unwrap();
         set_reply_inbox(&conn, OWNER, peer, key).unwrap();
     }
-    for (stream, id) in [("friend_handshake:ada", "ra"), ("friend_handshake:bo", "rb")] {
+    for (stream, id) in [
+        ("friend_handshake:ada", "ra"),
+        ("friend_handshake:bo", "rb"),
+    ] {
         let row = NewRow {
             owner_key: OWNER,
             stream,
@@ -66,5 +69,8 @@ fn only_unlanded_requests_wait_for_their_reply_slot() {
     update(&conn, OWNER, "rb", &sent).unwrap();
     assert_eq!(unlanded_reply_inboxes(&conn, OWNER).unwrap(), ["VLD0:a"]);
     set_state(&conn, OWNER, "ada", FriendshipState::Accepted).unwrap();
-    assert!(unlanded_reply_inboxes(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(
+        unlanded_reply_inboxes(&conn, OWNER).unwrap(),
+        Vec::<String>::new()
+    );
 }

@@ -132,9 +132,9 @@ pub(crate) async fn reply_slot(
         ReplySlot::Superseded => Some(Attempt::Wedged(
             "the reply inbox holds another owner's value".to_owned(),
         )),
-        ReplySlot::Refused(why) => Some(Attempt::Wedged(format!(
-            "reply inbox write refused: {why}"
-        ))),
+        ReplySlot::Refused(why) => {
+            Some(Attempt::Wedged(format!("reply inbox write refused: {why}")))
+        }
         ReplySlot::NotYet => Some(Attempt::Deferred),
     }
 }
