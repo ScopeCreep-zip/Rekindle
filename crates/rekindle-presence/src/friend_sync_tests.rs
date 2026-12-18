@@ -28,6 +28,9 @@ struct MockState {
     calls_hold: Vec<(String, u64)>,
     calls_find_stale: Vec<i64>,
     routes: HashMap<String, Vec<u8>>,
+    /// Subkeys whose read never returns, as an unwritten subkey's read runs
+    /// to Veilid's get timeout.
+    pending_subkeys: HashSet<u32>,
 }
 
 struct MockDeps {
@@ -153,12 +156,20 @@ impl FriendPresenceDeps for MockDeps {
         subkey: u32,
         force_refresh: bool,
     ) -> Option<Vec<u8>> {
-        let mut st = self.state.lock();
-        st.calls_fetch_subkey
-            .push((dht_record_key.to_string(), subkey, force_refresh));
-        st.subkey_bytes
-            .get(&(dht_record_key.to_string(), subkey))
-            .cloned()
+        let (pending, value) = {
+            let mut st = self.state.lock();
+            st.calls_fetch_subkey
+                .push((dht_record_key.to_string(), subkey, force_refresh));
+            let value = st
+                .subkey_bytes
+                .get(&(dht_record_key.to_string(), subkey))
+                .cloned();
+            (st.pending_subkeys.contains(&subkey), value)
+        };
+        if pending {
+            std::future::pending::<()>().await;
+        }
+        value
     }
     fn find_stale_friend_heartbeats(&self, threshold_ms: i64) -> Vec<String> {
         let mut st = self.state.lock();
@@ -377,4 +388,75 @@ fn check_stale_presences_emits_for_accepted_only() {
         st.calls_emit[0],
         FriendPresenceEvent::FriendOffline { ref friend_key } if friend_key == "accepted-stale"
     ));
+}
+
+fn sealed_status(key: &rekindle_secrets::friend_presence::PresenceKey) -> Vec<u8> {
+    use rekindle_types::dht_layout::profile::STATUS;
+    let mut status = vec![1u8];
+    status.extend_from_slice(&999_000_i64.to_be_bytes());
+    rekindle_secrets::friend_presence::seal(key, "alice", STATUS, &status).unwrap()
+}
+
+/// Defect 181 (pair run 3b): a friend not playing has no GAME_INFO value,
+/// and its read runs to Veilid's get timeout; the status is shown as its
+/// own read returns, never held for the game's.
+#[tokio::test(start_paused = true)]
+async fn a_status_is_shown_while_the_game_read_is_still_running() {
+    use rekindle_secrets::friend_presence::PresenceKey;
+    use rekindle_types::dht_layout::profile::{GAME_INFO, STATUS};
+    let key = PresenceKey::new(1, [9; 32]);
+    let deps = Arc::new(MockDeps {
+        state: Mutex::new(MockState {
+            friends_with_dht: vec![("alice".into(), "dht1".into())],
+            subkey_bytes: HashMap::from([(("dht1".to_string(), STATUS), sealed_status(&key))]),
+            presence_keys: HashMap::from([("alice".to_string(), key)]),
+            pending_subkeys: HashSet::from([GAME_INFO]),
+            ..Default::default()
+        }),
+        accepted: HashSet::from(["alice".to_string()]),
+    });
+    let read = crate::read_sealed_presence(Arc::clone(&deps), "alice", "dht1");
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), read)
+            .await
+            .is_err(),
+        "the game read is still running"
+    );
+    assert_eq!(
+        deps.state.lock().calls_set_status,
+        vec![("alice".to_string(), UserStatusKind::Away)],
+        "the status is shown without waiting for the game"
+    );
+}
+
+/// Defect 181: the name read after a friend's watch is set is shown as it
+/// returns, not held for the status and game reads.
+#[tokio::test(start_paused = true)]
+async fn a_name_is_shown_while_the_presence_reads_are_still_running() {
+    use rekindle_types::dht_layout::profile::{DISPLAY_NAME, GAME_INFO, STATUS};
+    let deps = Arc::new(MockDeps {
+        state: Mutex::new(MockState {
+            subkey_bytes: HashMap::from([(("dht1".to_string(), DISPLAY_NAME), b"Alice".to_vec())]),
+            pending_subkeys: HashSet::from([STATUS, GAME_INFO]),
+            ..Default::default()
+        }),
+        accepted: HashSet::from(["alice".to_string()]),
+    });
+    let read = crate::watch_friend(Arc::clone(&deps), "alice", "dht1")
+        .await
+        .unwrap()
+        .expect("the record opened");
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), read)
+            .await
+            .is_err(),
+        "the status and game reads are still running"
+    );
+    assert!(
+        deps.state.lock().calls_emit.iter().any(|event| matches!(
+            event,
+            FriendPresenceEvent::DisplayNameChanged { display_name, .. } if display_name == "Alice"
+        )),
+        "the name is shown without waiting for the status or game"
+    );
 }

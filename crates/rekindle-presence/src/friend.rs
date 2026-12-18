@@ -313,15 +313,20 @@ pub async fn watch_friend<D: FriendPresenceDeps>(
     let sealed = read_sealed_presence(Arc::clone(&deps), friend_key, dht_record_key);
     let dht_record_key = dht_record_key.to_string();
     let friend_key = friend_key.to_string();
+    // Each value is shown as its read returns: an unwritten subkey's read
+    // runs to Veilid's get timeout (`get_value_timeout_ms`), and the name
+    // never waits on it.
     Ok(Some(Box::pin(async move {
         use rekindle_types::dht_layout::profile::DISPLAY_NAME;
-        let (name, ()) = tokio::join!(
-            deps.fetch_friend_dht_subkey(&dht_record_key, DISPLAY_NAME, true),
-            sealed,
-        );
-        if let Some(name) = name {
-            handle_name_change(&*deps, &friend_key, &name);
-        }
+        let name = async {
+            let name = deps
+                .fetch_friend_dht_subkey(&dht_record_key, DISPLAY_NAME, true)
+                .await;
+            if let Some(name) = name {
+                handle_name_change(&*deps, &friend_key, &name);
+            }
+        };
+        tokio::join!(name, sealed);
     })))
 }
 
@@ -333,7 +338,10 @@ pub async fn watch_friend<D: FriendPresenceDeps>(
 /// reports a later change (`watch_dht_values`, veilid-core
 /// `routing_context.rs`), so without this read it stays unseen until the
 /// friend's next publish. The value is re-read, never buffered: the record
-/// holds the friend's latest, which is the only one worth showing.
+/// holds the friend's latest, which is the only one worth showing. Each
+/// value is applied as its own read returns: a friend not playing has no
+/// GAME_INFO value, and that read runs to Veilid's get timeout
+/// (`get_value_timeout_ms`, 10 s), so the status never waits on it.
 pub fn read_sealed_presence<D: FriendPresenceDeps>(
     deps: Arc<D>,
     friend_key: &str,
@@ -343,16 +351,15 @@ pub fn read_sealed_presence<D: FriendPresenceDeps>(
     tracing::trace!(friend = %friend_key, "reading friend presence");
     Box::pin(async move {
         use rekindle_types::dht_layout::profile::{GAME_INFO, STATUS};
-        let (status, game) = tokio::join!(
-            deps.fetch_friend_dht_subkey(&dht_record_key, STATUS, true),
-            deps.fetch_friend_dht_subkey(&dht_record_key, GAME_INFO, true),
-        );
-        if let Some(status) = status {
-            handle_value_change(&*deps, &dht_record_key, &[STATUS], &status);
-        }
-        if let Some(game) = game {
-            handle_value_change(&*deps, &dht_record_key, &[GAME_INFO], &game);
-        }
+        let read = |subkey| {
+            let (deps, record) = (&deps, &dht_record_key);
+            async move {
+                if let Some(value) = deps.fetch_friend_dht_subkey(record, subkey, true).await {
+                    handle_value_change(&**deps, record, &[subkey], &value);
+                }
+            }
+        };
+        tokio::join!(read(STATUS), read(GAME_INFO));
     })
 }
 
