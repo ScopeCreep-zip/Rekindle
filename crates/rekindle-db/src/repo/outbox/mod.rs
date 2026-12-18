@@ -513,7 +513,8 @@ pub use ending::{
     fail_group, fail_to_peer, queue_friend_list, supersede, Ended, ListWrite, FRIEND_LIST_STREAM,
 };
 pub use receipts::{
-    deliver_chain_through, deliver_seq, land, note_ack, read_through, reschedule_queued, Landing,
+    bring_hint_forward, deliver_chain_through, deliver_seq, land, mark_hint_waiting, note_ack,
+    read_through, reschedule_queued, Landing,
 };
 pub use takeover::take_over_dependents;
 

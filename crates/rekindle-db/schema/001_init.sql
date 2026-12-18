@@ -1565,6 +1565,11 @@ CREATE TABLE IF NOT EXISTS outbox (
     -- that row has settled (left the table), never because of its place in
     -- the stream; NULL when it waits for none. Other streams keep their order.
     depends_on TEXT,
+    -- 1 while the row's hint never left (defect 175: the peer's route was
+    -- evicted and awaited an answer, or none was usable): its landing
+    -- keeps an earlier schedule, and a route install brings it forward
+    -- (queued or sent) to be hinted again; cleared when a hint leaves.
+    hint_waiting INTEGER NOT NULL DEFAULT 0 CHECK (hint_waiting IN (0, 1)),
     PRIMARY KEY (owner_key, stream, stream_seq),
     UNIQUE (owner_key, client_id)
 );

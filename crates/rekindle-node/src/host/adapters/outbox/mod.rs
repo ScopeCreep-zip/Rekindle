@@ -16,6 +16,7 @@ mod dm_states;
 mod forum_starters;
 mod governance_op;
 mod governance_publication;
+mod hints;
 mod join_inbox;
 mod media_key;
 pub(crate) mod mek_transfer;
@@ -333,6 +334,13 @@ impl OutboxDeps for HostOutbox {
         let id = client_id.to_owned();
         let row = db.call(move |c| repo::get(c, &owner, &id)).await;
         row.map_err(|e| storage(&e))?.map(row_of).transpose()
+    }
+
+    async fn mark_hint_waiting(&self, client_id: &str, waiting: bool) -> Result<(), OutboxError> {
+        hints::mark(self, client_id, waiting).await
+    }
+    async fn bring_hint_forward(&self, stream: &str, now: i64) -> Result<usize, OutboxError> {
+        hints::bring_forward(self, stream, now).await
     }
 
     async fn reschedule_sent(&self, stream: &str, at: i64) -> Result<usize, OutboxError> {

@@ -12,6 +12,7 @@ use rekindle_types::message::SendState;
 
 pub(crate) use super::outbox_payload::decode_payload;
 pub use super::outbox_payload::payload;
+use super::rehint::{rehint, Rehint};
 use super::send;
 use crate::operations::friend::{FriendError, FriendHost};
 
@@ -232,6 +233,14 @@ pub enum Attempt {
     /// `app_call` ([`call`]) is handed to the stream's appender, which runs
     /// it beside the stream's later rows and settles the row on its answer.
     Calling(Vec<u8>),
+    /// The hint did not leave (the peer's route was evicted and awaits an
+    /// answer, none was usable, or the peer shows unreachable), and the
+    /// entry (this frame) goes to the stream's appender: the row's hint is
+    /// owed, re-sent when a route is installed (defect 175).
+    AppendingNoHint(Vec<u8>),
+    /// A landed row's re-hint did not leave ([`super::rehint::Rehint`]): it stays sent,
+    /// its hint owed (defect 175).
+    SentNoHint,
     /// The hint left, and the entry (this frame) goes to the stream's
     /// appender; the append's outcome is its landing (the DM pump).
     Appending(Vec<u8>),
@@ -262,7 +271,7 @@ pub struct RowAttempt<'a> {
 }
 
 /// A row framed for the wire, or how its attempt already ended.
-enum Framed {
+pub(super) enum Framed {
     /// A `StreamRecord`: it names the chain and is not on it.
     Record(Vec<u8>, DmTypeId),
     /// A chain entry: the `hint` sent now, and the frame the `chain` gets
@@ -281,7 +290,7 @@ enum Framed {
 /// E2.B F2) while each is sent once as the hint that makes the peer diff.
 /// Once on the chain a row counts as sent whether or not its hint left; a
 /// row already on it ([`landed`]) is not appended again, only hinted again
-/// until its ack ([`rehint`]).
+/// until its ack ([`super::rehint::rehint`]).
 /// Every attempt's frame carries `sent_at`, so the peer orders it by that
 /// and not by the attempt that reached them (E2.B F3). The outcomes of a
 /// prefix of `rows`, in order: the rows after the first that stays behind
@@ -298,10 +307,16 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, rows: &[RowAttempt<'_>]) -
     let hint = super::route_health::before_send(host, to).await;
     for row in rows {
         if landed(row) {
-            if hint {
-                rehint(host, to, row).await;
-            }
-            outcomes.push(Some(Attempt::Sent));
+            let rehinted = if hint {
+                rehint(host, to, row).await
+            } else {
+                Rehint::NoRoute
+            };
+            outcomes.push(Some(if rehinted == Rehint::Transmitted {
+                Attempt::Sent
+            } else {
+                Attempt::SentNoHint
+            }));
             continue;
         }
         let outcome = match frame_row(host, to, row, true).await {
@@ -329,15 +344,30 @@ pub async fn attempt(host: &dyn FriendHost, to: &str, rows: &[RowAttempt<'_>]) -
     // 42, the DM pump); an ack that beats the landing waits on the row.
     // A `StreamRecord`'s call is the appender's ([`Attempt::Calling`]), so
     // no hint and no later row waits for its round trip.
-    for (_, datagram, _, type_id) in chained.iter().filter(|_| hint) {
-        match send::route_send_datagram(host, to, datagram, *type_id).await {
-            Ok(true) => super::route_health::sent(host, to, *type_id),
-            Ok(false) => {}
-            Err(e) => tracing::debug!(to = %to, error = %e, "chain entry hint not sent"),
-        }
+    let mut hinted = Vec::with_capacity(chained.len());
+    for (_, datagram, _, type_id) in &chained {
+        let left = hint
+            && match send::route_send_datagram(host, to, datagram, *type_id).await {
+                Ok(true) => {
+                    super::route_health::sent(host, to, *type_id);
+                    true
+                }
+                Ok(false) => false,
+                Err(e) => {
+                    tracing::debug!(to = %to, error = %e, "chain entry hint not sent");
+                    false
+                }
+            };
+        hinted.push(left);
     }
-    for (i, _, chain, _) in chained {
-        outcomes[i] = Some(Attempt::Appending(chain));
+    // A hint that did not leave is owed (defect 175): the row says so, and
+    // a route install brings it forward to be hinted again.
+    for ((i, _, chain, _), left) in chained.into_iter().zip(hinted) {
+        outcomes[i] = Some(if left {
+            Attempt::Appending(chain)
+        } else {
+            Attempt::AppendingNoHint(chain)
+        });
     }
     finish(outcomes)
 }
@@ -385,38 +415,6 @@ async fn record_call(
             super::route_health::sent(host, to, type_id);
             tracing::debug!(to = %to, error = %e, "stream record call unanswered — sent again soon");
             Attempt::Unanswered
-        }
-    }
-}
-
-/// Hint `row` again, a chain entry whose append landed and whose `DmAck`
-/// has not come (live A/B finding 64): the peer's acks are never queued
-/// (`dm::ack`), so a lost one is asked for again only by this resend. It is
-/// framed afresh (the landed frame again would be dropped as a duplicate
-/// before the peer applies and acks it, `frame::open`) under the same
-/// stream seq and `sent_at`, and is not appended again: the entry is on the
-/// chain. An acked row is gone from the outbox (`Outbox::acknowledge`), so
-/// it is never hinted again. It stays sent whatever the hint does.
-async fn rehint(host: &dyn FriendHost, to: &str, row: &RowAttempt<'_>) {
-    // The re-send's reason (E2.5i R1-3): the row landed and is still here,
-    // so no `DmAck` named its seq and none's `through` covered its entry.
-    tracing::debug!(to = %to, stream_seq = row.stream_seq,
-        "re-hint: landed, no DmAck names or covers it yet");
-    match frame_row(host, to, row, false).await {
-        Ok(
-            Framed::Entry {
-                hint: datagram,
-                type_id,
-                ..
-            }
-            | Framed::Record(datagram, type_id),
-        ) => match send::route_send_datagram(host, to, &datagram, type_id).await {
-            Ok(true) => super::route_health::sent(host, to, type_id),
-            Ok(false) => {}
-            Err(e) => tracing::debug!(to = %to, error = %e, "landed entry re-hint not sent"),
-        },
-        Err(outcome) => {
-            tracing::debug!(to = %to, ?outcome, "landed entry re-hint not framed");
         }
     }
 }
@@ -501,7 +499,7 @@ pub(crate) fn finish(outcomes: Vec<Option<Attempt>>) -> Vec<Attempt> {
 /// for a re-hint, the one recorded when it was first handed off. A
 /// handed-off entry's frame is sealed with its seq until it lands; a seq
 /// whose framing failed is released, since nothing carries it.
-async fn frame_row(
+pub(super) async fn frame_row(
     host: &dyn FriendHost,
     to: &str,
     row: &RowAttempt<'_>,

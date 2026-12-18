@@ -379,6 +379,50 @@ fn reschedule_sent_brings_only_landed_rows_forward() {
     );
 }
 
+/// Defect 175: a hint-waiting row's landing keeps an earlier `next_at`
+/// (a route install brought it forward while it was landing), and a bring
+/// forward moves hint-waiting rows, queued or sent, of that stream only;
+/// clearing the mark stops it.
+#[test]
+fn hint_waiting_rows_keep_and_take_a_bring_forward() {
+    let conn = fixture::conn();
+    for id in ["owed", "hinted"] {
+        enqueue_with_echo(&conn, &row("dm:bob", id, 900), None).unwrap();
+    }
+    enqueue_with_echo(&conn, &row("dm:carol", "other", 900), None).unwrap();
+    for id in ["owed", "other"] {
+        assert!(mark_hint_waiting(&conn, OWNER, id, true).unwrap());
+    }
+    assert!(
+        !mark_hint_waiting(&conn, OWNER, "owed", true).unwrap(),
+        "no change"
+    );
+    let next_at = |id| get(&conn, OWNER, id).unwrap().unwrap().next_at;
+    assert_eq!(bring_hint_forward(&conn, OWNER, "dm:bob", 100).unwrap(), 1);
+    assert_eq!(
+        [next_at("owed"), next_at("hinted"), next_at("other")],
+        [100, 900, 900]
+    );
+    land(&conn, OWNER, "owed", 1, 5_000).unwrap();
+    land(&conn, OWNER, "hinted", 1, 5_000).unwrap();
+    assert_eq!(
+        [next_at("owed"), next_at("hinted")],
+        [100, 5_000],
+        "the owed row's landing kept its bring-forward"
+    );
+    update(&conn, OWNER, "owed", &sent(2, 6_000)).unwrap();
+    assert_eq!(
+        bring_hint_forward(&conn, OWNER, "dm:bob", 200).unwrap(),
+        1,
+        "landed, still owed"
+    );
+    assert_eq!(next_at("owed"), 200);
+    assert!(mark_hint_waiting(&conn, OWNER, "owed", false).unwrap());
+    update(&conn, OWNER, "owed", &sent(3, 6_000)).unwrap();
+    assert_eq!(bring_hint_forward(&conn, OWNER, "dm:bob", 300).unwrap(), 0);
+    assert_eq!(next_at("owed"), 6_000);
+}
+
 fn chain(conn: &Connection, chain_seq: i64, stream_seq: i64) {
     conn.execute(
         "INSERT INTO chain_entries (owner_key, peer, chain_seq, stream_seq) VALUES (?1, 'bob', ?2, ?3)",

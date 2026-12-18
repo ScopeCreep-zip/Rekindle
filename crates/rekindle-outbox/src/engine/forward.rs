@@ -13,8 +13,10 @@ impl<D: OutboxDeps> Outbox<D> {
     /// Make every `queued` row of stream `kind:scope` due now, keeping its
     /// attempts (the backoff resumes where it was if this one fails too),
     /// and wake the engine; how many rows moved. A row that already landed
-    /// (`sent`, awaiting its ack) keeps its re-ask: the peer holds it.
-    /// A queued attempt already in flight sees this wake if it defers.
+    /// (`sent`, awaiting its ack) keeps its re-ask: the peer holds it,
+    /// unless its hint never left (hint-waiting, defect 175), which is due
+    /// now as well. A queued attempt already in flight sees this wake if
+    /// it defers.
     ///
     /// # Errors
     /// The storage failed.
@@ -34,6 +36,11 @@ impl<D: OutboxDeps> Outbox<D> {
                 .await?;
             moved += 1;
         }
+        // A row whose hint did not leave is due now too, landed or not
+        // (defect 175): its next attempt re-hints it on the route this
+        // install brought. D22's never-lowered rule is about state; a
+        // landed row's state is untouched, only its schedule moves.
+        moved += self.deps.bring_hint_forward(&stream, now).await?;
         if moved > 0 {
             self.wake.notify_one();
         }

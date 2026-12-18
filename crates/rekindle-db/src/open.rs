@@ -293,7 +293,7 @@ pub const SCHEMA: &str = include_str!("../schema/001_init.sql");
 /// 179: locally suppressed outgoing group ring legs.
 /// 180: group ring replay claims track successful presentation.
 /// 181: local group ring legs reference shared call metadata.
-pub const SCHEMA_VERSION: i64 = 181;
+pub const SCHEMA_VERSION: i64 = 182;
 
 /// Opening the database failed.
 #[derive(Debug, thiserror::Error)]

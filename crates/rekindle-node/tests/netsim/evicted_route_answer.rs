@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use rekindle_codec::capnp_codec::direct::{DmFrame, DmTypeId};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_protocol::dht::profile::SUBKEY_ROUTE_BLOB;
 use rekindle_records::port::RouteClass;
@@ -113,6 +114,57 @@ async fn a_dm_waits_for_the_probe_of_a_live_evicted_route_and_goes_on_its_answer
     assert!(
         sim.route_imports_of(1, &held) > imports,
         "over Alice's same, re-admitted route"
+    );
+}
+
+fn is_dm_text(datagram: &[u8]) -> bool {
+    rekindle_transport::operations::dm::unwire(datagram)
+        .and_then(|frame| DmFrame::decode(frame).ok())
+        .is_some_and(|frame| frame.type_id == DmTypeId::DmText)
+}
+
+/// #138 pair run 2: the evicted route held the DM's hint back, its entry
+/// went to the chain, and the probe's answer re-admitted the route while
+/// the row was landing; the row's landing set its first re-ask (about
+/// 42 s), so nothing sent the hint and the peer had the message by the
+/// chain, seconds late. The held hint is owed and leaves on the answer:
+/// Bob dispatches it to Alice within seconds of the send. (The fault drops
+/// that one dispatch so it is counted; the DM still lands by the chain.)
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_hint_held_by_an_evicted_route_leaves_on_the_probes_answer() {
+    let (sim, nodes, _, _) = evicted_by(
+        216,
+        Fault::RemoteTestLost {
+            importer: 1,
+            owner: 0,
+            class: RouteClass::General,
+        },
+    )
+    .await;
+    let alice_key = key(&nodes[0]);
+    sim.fault(Fault::DropNextApp {
+        from: 1,
+        to: 0,
+        matches: is_dm_text,
+    });
+    let from_trace = sim.trace().len();
+    let dispatched = || {
+        sim.trace().entries()[from_trace..]
+            .iter()
+            .any(|(_, event)| event == "selected AppMessage lost to 0")
+    };
+    let body = "its hint leaves on the answer";
+    send(&nodes[1], &alice_key, body).await;
+    assert!(
+        eventually(&sim, Duration::from_secs(5), || std::future::ready(
+            dispatched()
+        ))
+        .await,
+        "the held hint left on the probe's answer, not at its first re-ask"
+    );
+    assert!(
+        eventually(&sim, LIMIT, || delivered(&nodes[1], &alice_key, body)).await,
+        "the DM landed"
     );
 }
 

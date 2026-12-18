@@ -145,6 +145,15 @@ impl<D: OutboxDeps> Outbox<D> {
                 outcome = outcome_label(&outcome),
                 "outbox attempt"
             );
+            // A hint that did not leave is owed: the row is marked, and is
+            // otherwise handed off as any appending row.
+            let outcome = match outcome {
+                AttemptOutcome::AppendingNoHint(frame) => {
+                    self.deps.mark_hint_waiting(&row.client_id, true).await?;
+                    AttemptOutcome::Appending(frame)
+                }
+                outcome => outcome,
+            };
             if let AttemptOutcome::Appending(frame) = outcome {
                 self.hand_off(row).await?;
                 // Its append is still running past its deadline: the
@@ -390,6 +399,8 @@ impl<D: OutboxDeps> Outbox<D> {
 fn outcome_label(outcome: &AttemptOutcome) -> &'static str {
     match outcome {
         AttemptOutcome::Appending(_) => "appending",
+        AttemptOutcome::AppendingNoHint(_) => "appending, hint waiting",
+        AttemptOutcome::SentNoHint => "sent, hint waiting",
         AttemptOutcome::Calling(_) => "calling",
         AttemptOutcome::Sent => "sent",
         AttemptOutcome::Awaiting => "awaiting",

@@ -146,6 +146,8 @@ pub(super) fn outcome(attempt: Attempt) -> AttemptOutcome {
     match attempt {
         Attempt::Sent => AttemptOutcome::Sent,
         Attempt::Appending(frame) => AttemptOutcome::Appending(frame),
+        Attempt::AppendingNoHint(frame) => AttemptOutcome::AppendingNoHint(frame),
+        Attempt::SentNoHint => AttemptOutcome::SentNoHint,
         Attempt::Calling(frame) => AttemptOutcome::Calling(frame),
         Attempt::Awaiting => AttemptOutcome::Awaiting,
         Attempt::Receipted => AttemptOutcome::Receipted,

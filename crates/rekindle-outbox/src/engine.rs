@@ -252,6 +252,19 @@ impl<D: OutboxDeps> Outbox<D> {
         sent_at: i64,
     ) -> Result<(), OutboxError> {
         let attempts = row.attempts.saturating_add(1);
+        // A landed row's hint: one that left clears the wait, one that did
+        // not marks it (defect 175); either is then scheduled as `Sent`.
+        let outcome = match outcome {
+            AttemptOutcome::SentNoHint => {
+                self.deps.mark_hint_waiting(&row.client_id, true).await?;
+                AttemptOutcome::Sent
+            }
+            AttemptOutcome::Sent if row.state != SendState::Queued && row.kind.awaits_ack() => {
+                self.deps.mark_hint_waiting(&row.client_id, false).await?;
+                AttemptOutcome::Sent
+            }
+            outcome => outcome,
+        };
         match outcome {
             AttemptOutcome::Sent if !row.kind.awaits_ack() => {
                 let moved = self.deps.settle(&row.client_id, SendState::Sent).await?;
@@ -266,6 +279,8 @@ impl<D: OutboxDeps> Outbox<D> {
             | AttemptOutcome::Awaiting
             | AttemptOutcome::Deferred
             | AttemptOutcome::Appending(_)
+            | AttemptOutcome::AppendingNoHint(_)
+            | AttemptOutcome::SentNoHint
             | AttemptOutcome::Calling(_)) => {
                 let landed = matches!(outcome, AttemptOutcome::Sent | AttemptOutcome::Awaiting);
                 if landed && row.state == SendState::Queued {

@@ -240,7 +240,9 @@ pub fn land(
     let tx = conn.unchecked_transaction()?;
     let acked: Option<Option<String>> = tx
         .query_row(
-            "UPDATE outbox SET state = 'sent', attempts = ?3, next_at = ?4, wedge_reason = NULL \
+            "UPDATE outbox SET state = 'sent', attempts = ?3, \
+             next_at = CASE WHEN hint_waiting = 1 THEN MIN(next_at, ?4) ELSE ?4 END, \
+             wedge_reason = NULL \
              WHERE owner_key = ?1 AND client_id = ?2 AND state = 'queued' RETURNING peer_ack",
             params![owner_key, client_id, attempts, next_at],
             |r| r.get(0),
@@ -289,4 +291,42 @@ pub fn reschedule_queued(
         params![owner_key, client_id, attempts, next_at],
     )?;
     Ok(n > 0)
+}
+
+/// Mark `client_id`'s hint as waiting (it never left) or cleared (a hint
+/// left; defect 175). Returns whether a row changed.
+///
+/// # Errors
+/// The write failed.
+pub fn mark_hint_waiting(
+    conn: &Connection,
+    owner_key: &str,
+    client_id: &str,
+    waiting: bool,
+) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "UPDATE outbox SET hint_waiting = ?3 \
+         WHERE owner_key = ?1 AND client_id = ?2 AND hint_waiting <> ?3",
+        params![owner_key, client_id, i64::from(waiting)],
+    )?;
+    Ok(n > 0)
+}
+
+/// Bring every hint-waiting row of `stream` not settled (`queued` or
+/// `sent`) due at `now` when it is due later; how many moved. Its state is
+/// left as it is (D22: never lowered), only its schedule moves.
+///
+/// # Errors
+/// The write failed; nothing changed.
+pub fn bring_hint_forward(
+    conn: &Connection,
+    owner_key: &str,
+    stream: &str,
+    now: i64,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE outbox SET next_at = ?3 WHERE owner_key = ?1 AND stream = ?2 \
+         AND hint_waiting = 1 AND state IN ('queued', 'sent') AND next_at > ?3",
+        params![owner_key, stream, now],
+    )
 }

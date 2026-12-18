@@ -108,6 +108,17 @@ pub enum AttemptOutcome {
     /// pump): the row stays `queued`, is not attempted again while the
     /// append is in flight, and lands on [`OutboxDeps::append`]'s outcome.
     Appending(Vec<u8>),
+    /// As [`Self::Appending`], but the hint did not leave (the peer's
+    /// route was evicted and awaits an answer, or none was usable): the
+    /// row is marked hint-waiting ([`OutboxDeps::mark_hint_waiting`]), so
+    /// its landing keeps an earlier schedule and a route install brings it
+    /// forward ([`OutboxDeps::bring_hint_forward`]) to be hinted again
+    /// (defect 175).
+    AppendingNoHint(Vec<u8>),
+    /// A landed chain row was attempted again (a re-ask) and its hint did
+    /// not leave: it stays `sent` and is scheduled as [`Self::Sent`] would
+    /// be, marked hint-waiting until a hint leaves (defect 175).
+    SentNoHint,
     /// The frame (this datagram, as framed for this attempt) goes as an
     /// `app_call` that the stream's appender runs ([`OutboxDeps::call`]),
     /// beside the stream's later rows (a `StreamRecord`): the attempt
@@ -265,13 +276,22 @@ pub trait OutboxDeps: Send + Sync {
     /// `prod_research_batch9.md` Q2), the only write that lands a row: a
     /// `queued` row becomes `sent`, due at `next_at` after `attempts`, and
     /// settles at the peer's ack when that is already on it, in one
-    /// transaction. A row past `queued`, or gone, is left as it is.
+    /// transaction. A row past `queued`, or gone, is left as it is. A
+    /// hint-waiting row keeps its own `next_at` when that is earlier (a
+    /// route install brought it forward while it was landing).
     async fn land(
         &self,
         client_id: &str,
         attempts: u32,
         next_at: i64,
     ) -> Result<Landed, OutboxError>;
+    /// Mark `client_id`'s hint as waiting (its hint did not leave) or
+    /// cleared (a hint left). A row gone is left as it is.
+    async fn mark_hint_waiting(&self, client_id: &str, waiting: bool) -> Result<(), OutboxError>;
+    /// The hint-waiting rows of `stream` not settled and due after `now`
+    /// are due at `now`, whatever their state (a landed row's hint is
+    /// owed); how many moved.
+    async fn bring_hint_forward(&self, stream: &str, now: i64) -> Result<usize, OutboxError>;
     /// Of `stream_seqs` (rows of `stream`, a chain stream), the ones whose
     /// entry our own chain records as landed: the evidence a landing that
     /// no append reported (a late completion, the maintenance tick's

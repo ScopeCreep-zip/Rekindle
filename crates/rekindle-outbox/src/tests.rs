@@ -52,6 +52,8 @@ struct Store {
     attempt_hold: Option<Arc<tokio::sync::Notify>>,
     /// The stream seqs our chain records as landed (`on_chain`).
     chain: HashSet<i64>,
+    /// The rows whose hint did not leave (`mark_hint_waiting`), by client id.
+    hint_waiting: HashSet<String>,
     /// How many appends started, and what holds each until notified.
     appends: usize,
     hold: Option<Arc<tokio::sync::Notify>>,
@@ -214,6 +216,23 @@ impl OutboxDeps for Fake {
             .cloned()
             .collect())
     }
+    async fn mark_hint_waiting(&self, client_id: &str, waiting: bool) -> Result<(), OutboxError> {
+        let mut s = self.store.lock();
+        if waiting {
+            s.hint_waiting.insert(client_id.to_owned());
+        } else {
+            s.hint_waiting.remove(client_id);
+        }
+        Ok(())
+    }
+    async fn bring_hint_forward(&self, stream: &str, now: i64) -> Result<usize, OutboxError> {
+        let mut s = self.store.lock();
+        let waiting = s.hint_waiting.clone();
+        let rows = s.rows.iter_mut().filter(|r| {
+            r.stream == stream && waiting.contains(&r.client_id) && unsettled(r) && r.next_at > now
+        });
+        Ok(rows.map(|r| r.next_at = now).count())
+    }
     async fn reschedule_sent(&self, stream: &str, at: i64) -> Result<usize, OutboxError> {
         let mut s = self.store.lock();
         let rows = s.rows.iter_mut().filter(|r| r.stream == stream);
@@ -362,12 +381,20 @@ impl OutboxDeps for Fake {
     ) -> Result<Landed, OutboxError> {
         let ack = {
             let mut s = self.store.lock();
+            // A hint-waiting row keeps an earlier schedule (the store's
+            // `land` reads the same).
+            let waiting = s.hint_waiting.contains(client_id);
             let Some(r) = s
                 .rows
                 .iter_mut()
                 .find(|r| r.client_id == client_id && r.state == SendState::Queued)
             else {
                 return Ok(Landed::Unchanged);
+            };
+            let next_at = if waiting {
+                r.next_at.min(next_at)
+            } else {
+                next_at
             };
             (r.state, r.attempts, r.next_at) = (SendState::Sent, attempts, next_at);
             s.acks.get(client_id).copied()
@@ -459,6 +486,7 @@ mod ack_order;
 mod depends;
 mod fake_acks;
 mod forward;
+mod hint_waiting;
 mod independence;
 
 mod lifecycle;
