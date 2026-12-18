@@ -130,10 +130,18 @@ async fn call_refreshed(
     stale: Option<&[u8]>,
     profile: Option<&str>,
 ) -> Option<Result<Vec<u8>, FriendError>> {
-    let blob = match profile {
-        Some(profile) => route::fetch_from_profile_key(host, to, profile).await?,
-        None => route::fetch_from_profile(host, to).await?,
+    tracing::debug!("app_call route read: started");
+    let fetched = match profile {
+        Some(profile) => route::fetch_from_profile_key(host, to, profile).await,
+        None => route::fetch_from_profile(host, to).await,
     };
+    let outcome = match &fetched {
+        None => "none",
+        Some(blob) if stale == Some(blob.as_slice()) => "unchanged",
+        Some(_) => "fresh",
+    };
+    tracing::debug!(outcome, "app_call route read: ended");
+    let blob = fetched?;
     if stale == Some(blob.as_slice()) {
         return None;
     }

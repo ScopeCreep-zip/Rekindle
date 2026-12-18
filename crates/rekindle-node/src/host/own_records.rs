@@ -187,7 +187,9 @@ impl OwnRecords {
             let key = this
                 .hold_mailbox(pool, stored.mailbox.clone(), &identity_keypair)
                 .await;
+            tracing::debug!(elapsed = ?started.elapsed(), "own records: general route wait started");
             let route_blob = route().await;
+            tracing::debug!(elapsed = ?started.elapsed(), "own records: general route wait ended");
             // An existing mailbox already has readers. A fresh mailbox's
             // route can wait for the initial contact records to land.
             let landed = match (&key, &stored.mailbox) {
@@ -198,6 +200,7 @@ impl OwnRecords {
             };
             (key, route_blob, landed)
         };
+        tracing::debug!(elapsed = ?started.elapsed(), step = "hold", "own records step started");
         let joined = stop
             .run_until_cancelled(async {
                 tokio::join!(profile, this.friend_list(pool, &stored), mailbox)
@@ -219,8 +222,10 @@ impl OwnRecords {
             owners.1 = Some(owner);
         }
         let held = keys.profile.is_some() && keys.mailbox.is_some();
+        tracing::debug!(elapsed = ?started.elapsed(), step = "project", "own records step started");
         self.project_contact_keys(&keys, owners);
         tracing::debug!(elapsed = ?started.elapsed(), "contact record keys projected");
+        tracing::debug!(elapsed = ?started.elapsed(), step = "publication", "own records step started");
         stop.run_until_cancelled(self.finish_contact_publication(
             pool,
             &keys,
@@ -235,8 +240,10 @@ impl OwnRecords {
         }
         // The account has no remote readers. Complete it before starting
         // the remaining prekey slots.
+        tracing::debug!(elapsed = ?started.elapsed(), step = "account", "own records step started");
         stop.run_until_cancelled(self.account(pool, &stored, name))
             .await?;
+        tracing::debug!(elapsed = ?started.elapsed(), step = "publish later", "own records step started");
         self.publish_later(later, writes);
         // The status, now that the projection names the profile (a created
         // identity had none until this stage).
@@ -260,6 +267,7 @@ impl OwnRecords {
                     .and_then(|lease| pool.key_of(lease)),
             )
             .collect();
+        tracing::debug!(elapsed = ?started.elapsed(), step = "landed", "own records step started");
         stop.run_until_cancelled(super::own_records_landed::landed(pool, &records))
             .await?;
         tracing::info!("own records held");
@@ -366,7 +374,10 @@ impl OwnRecords {
         if list.is_empty() {
             return;
         }
-        match profile::publish_device_list(pool, profile_key, list).await {
+        let ready = super::own_records_landed::write_started(&self.transport, "device list");
+        let written = profile::publish_device_list(pool, profile_key, list).await;
+        super::own_records_landed::write_ended(ready, "device list", written.as_ref().ok());
+        match written {
             Ok(outcome) => {
                 super::own_records_landed::missed(&self.transport, &outcome, "device list");
             }

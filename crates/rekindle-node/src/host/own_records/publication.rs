@@ -4,6 +4,7 @@ use rekindle_protocol::dht::{mailbox, profile};
 use rekindle_records::port::{RecordPort, RouteClass};
 use rekindle_transport::route_trace;
 
+use super::super::own_records_landed;
 use super::{OwnRecordKeys, OwnRecords};
 
 impl OwnRecords {
@@ -54,6 +55,7 @@ impl OwnRecords {
         route_blob: &[u8],
     ) -> bool {
         let status = self.presence.view().status_message;
+        let ready = own_records_landed::write_started(&self.transport, "profile fields");
         let route = profile::set_own_profile_subkey(
             pool,
             key,
@@ -67,6 +69,8 @@ impl OwnRecords {
             status.into_bytes(),
         );
         let (route, status) = tokio::join!(route, status);
+        own_records_landed::write_ended(ready, "profile route", route.as_ref().ok());
+        own_records_landed::write_ended(ready, "profile status", status.as_ref().ok());
         let route_landed = route.as_ref().is_ok_and(|outcome| !outcome.missed());
         if !route_landed || !status.as_ref().is_ok_and(|outcome| !outcome.missed()) {
             tracing::warn!(
@@ -114,7 +118,10 @@ impl OwnRecords {
         key: &str,
         route_blob: &[u8],
     ) -> bool {
-        match mailbox::update_mailbox_route(pool, key, route_blob).await {
+        let ready = own_records_landed::write_started(&self.transport, "mailbox route");
+        let written = mailbox::update_mailbox_route(pool, key, route_blob).await;
+        own_records_landed::write_ended(ready, "mailbox route", written.as_ref().ok());
+        match written {
             Ok(outcome) if !outcome.missed() => true,
             Ok(outcome) => {
                 tracing::warn!(

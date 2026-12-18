@@ -297,6 +297,10 @@ pub(crate) fn hold_read(host: &dyn FriendHost, peer: &str, seq: u64) {
 /// Flush `peer` after the coalescing delay.
 fn schedule(host: &dyn FriendHost, peer: &str) {
     let (owned, peer, wait) = (host.owned(), peer.to_owned(), delay(host.rng()));
+    tracing::debug!(
+        hold_ms = wait.as_millis(),
+        "dm receipts: coalescing hold started"
+    );
     host.scope().spawn_or_drop("dm receipts", async move {
         tokio::time::sleep(wait).await;
         flush(owned.as_ref(), &peer).await;
@@ -323,6 +327,10 @@ async fn flush(host: &dyn FriendHost, peer: &str) {
             bodies.push(DirectBody::ReadUpTo(ReadUpTo { stream_seq }));
         }
     }
+    tracing::debug!(
+        receipts = bodies.len(),
+        "dm receipts: hold ended, receipts committing"
+    );
     for body in &bodies {
         handshake::enqueue_receipt(host, peer, body).await;
     }

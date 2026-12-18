@@ -28,6 +28,38 @@ pub(super) async fn landed(pool: &dyn RecordPort, records: &[String]) {
     }
 }
 
+/// Timing line for the start of an own-record write `what` (categorical,
+/// no identifiers): whether the network was ready as it was queued. A
+/// durable write queued before the ready edge is held by the pool
+/// unattempted and settles `Offline` at once (record-pool write.rs).
+pub(super) fn write_started(transport: &TransportNode, what: &'static str) -> bool {
+    let ready = transport.shared().public_internet_ready();
+    tracing::debug!(what, network_ready = ready, "own records write: started");
+    ready
+}
+
+/// Timing line for the end of an own-record write `what`: its outcome
+/// (`error` when the write failed outright), and whether it was held for
+/// the ready edge rather than sent (queued unready, settled `Offline`),
+/// so a stage's time splits between our ready gate and Veilid's set.
+pub(super) fn write_ended(ready_at_start: bool, what: &'static str, outcome: Option<&SetOutcome>) {
+    let label = match outcome {
+        None => "error",
+        Some(SetOutcome::Landed) => "landed",
+        Some(SetOutcome::Offline) => "offline",
+        Some(SetOutcome::Unconfirmed) => "unconfirmed",
+        Some(SetOutcome::Superseded(_)) => "superseded",
+        Some(SetOutcome::Unchanged) => "unchanged",
+    };
+    let held_not_ready = !ready_at_start && matches!(outcome, Some(SetOutcome::Offline));
+    tracing::debug!(
+        what,
+        outcome = label,
+        held_not_ready,
+        "own records write: ended"
+    );
+}
+
 /// Log an own-record write that `outcome` says missed: a miss on a ready
 /// network is a failed attempt (WARN); one while the network is not ready
 /// was never sent, only held for the ready edge (debug).

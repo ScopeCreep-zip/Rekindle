@@ -110,7 +110,13 @@ pub(super) async fn code_request(
     if landed {
         return None;
     }
-    let (key, writer) = crate::operations::friend::code_inbox::slot(host, to, framed).await?;
+    tracing::debug!("friend request code slot read: started");
+    let slot = crate::operations::friend::code_inbox::slot(host, to, framed).await;
+    tracing::debug!(
+        found = slot.is_some(),
+        "friend request code slot read: ended"
+    );
+    let (key, writer) = slot?;
     let kind = DmTypeId::FriendRequest;
     Some(attempt_as(host, to, datagram, &key, &writer, kind).await)
 }
