@@ -49,7 +49,17 @@ export interface Peer {
   resume(): Promise<void>;
 }
 
-const started = new Set<Peer>();
+/**
+ * Every peer this process started and has not stopped, kept on
+ * `globalThis`: a WebdriverIO worker loads this file twice, once through
+ * mocha's `require()` of each spec (mocha 12 on a Node with
+ * `require(esm)`) and once through the config hook's `import()` of
+ * cross-end.ts, and under tsx those are two module instances. One registry
+ * serves both, so the hook stops the peers the specs started.
+ */
+const started = ((globalThis as unknown as Record<symbol, Set<Peer> | undefined>)[
+  Symbol.for("rekindle.fleet.started")
+] ??= new Set<Peer>());
 
 /** What `Peer.review` saw: the command ran (its answer), or it was refused (what it printed). */
 type Reviewed = { ran: true; value: unknown } | { ran: false; refusal: { error?: { message?: string } } | null };
@@ -393,6 +403,13 @@ export async function startFleet(names: string[]): Promise<Peer[]> {
 
 export async function stopFleet(peers: Peer[]): Promise<void> {
   await Promise.all(peers.map((p) => p.stop()));
+}
+
+/** Stop every peer this process started and has not stopped, copying out their logs. */
+export async function stopStartedPeers(): Promise<void> {
+  const peers = [...started];
+  console.log(`[fleet] end: stopping ${peers.length} peers`);
+  await stopFleet(peers);
 }
 
 /** `peer` sends a friend request to `url` with `message`. */

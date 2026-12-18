@@ -20,6 +20,12 @@ export const config: WebdriverIO.Config = {
     ],
   ],
   mochaOpts: { ...base.mochaOpts, bail: true, timeout: batonTimeout + 1_200_000 },
+  // The run's end, after a bail too (cross-end.ts). Imported here, in the
+  // worker, not at the top: the launcher loads this file as well.
+  async after(_result: number, _capabilities: unknown, specs: string[]) {
+    const { endCrossRun } = await import("./cross-end.ts");
+    await endCrossRun(specs);
+  },
   capabilities: [
     {
       // X11 on Linux, as the device specs run: a Wayland compositor gives a

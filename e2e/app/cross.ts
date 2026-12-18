@@ -30,7 +30,13 @@ export const VOICE_QUIT_AT = "voice-quit-at";
  * (rekindle-transport dm/ack.rs ACK_DELAY_MIN_MS/MAX_MS), leaves while her app runs.
  */
 export const BOB_READD_DM = "bob-readd-dm";
-/** Bob's last spec ended, passed or failed: Alice's app stays up until then. */
+/**
+ * Alice finished readd-dm's reply, Delivered or not: Bob stays until then,
+ * so his DmAck for her reply, held 2 to 10 s before it is sent, leaves
+ * while his app runs (the mirror of `BOB_READD_DM`).
+ */
+export const ALICE_READD_DM = "alice-readd-dm";
+/** Bob's run ended, passed or failed: Alice's app stays up until then. */
 export const BOB_DONE = "bob-done";
 
 type Baton =
@@ -40,6 +46,7 @@ type Baton =
   | typeof VOICE_WATCHING
   | typeof VOICE_QUIT_AT
   | typeof BOB_READD_DM
+  | typeof ALICE_READD_DM
   | typeof BOB_DONE;
 
 export function publishBaton(name: Baton, value: string): void {
