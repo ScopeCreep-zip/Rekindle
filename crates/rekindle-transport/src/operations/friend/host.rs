@@ -108,7 +108,16 @@ pub struct FriendStores {
     /// per waiter, woken in the order they subscribed (RK1): each woken
     /// operation draws ids and sends.
     pub own_records: OwnRecordsWatch,
+    /// Whether this unlock's session projection names our profile and
+    /// mailbox: set by the own-records stage the moment it does, before
+    /// its account and landed steps end it (`Held`), reset at lock. An
+    /// operation waiting to name them wakes on it, as one asking after
+    /// that moment passes at once on the projection itself.
+    pub own_named: OwnNamedWatch,
 }
+
+/// [`FriendStores::own_named`]: a watch per waiter (RK1).
+pub type OwnNamedWatch = Arc<rekindle_route::ordered_watch::OrderedWatch<bool>>;
 
 /// [`FriendStores::own_records`]: the stage, a watch per waiter (RK1).
 pub type OwnRecordsWatch = Arc<rekindle_route::ordered_watch::OrderedWatch<OwnRecordsStage>>;
@@ -170,6 +179,7 @@ impl FriendStores {
         self.watch_retries.lock().clear();
         self.held.lock().clear();
         self.own_records.send_replace(OwnRecordsStage::Pending);
+        self.own_named.send_replace(false);
     }
 
     /// The gate around our participant record for `peer`; held only

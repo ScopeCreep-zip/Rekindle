@@ -94,20 +94,19 @@ pub(super) async fn attempt(
     .await
 }
 
-/// One attempt of our request to `to` sent with their friend code (plan
-/// RV2e): the call and the write into the slot their profile publishes go
-/// together, as an accept's do ([`attempt`]). `None`: not a code's request,
-/// or no slot published, so the row's call goes as before.
-pub(super) async fn code_request(
+/// The slot our request to `to` sent with their friend code is also
+/// written into (plan RV2e), read from their profile at each attempt so a
+/// rolled slot is found. `None`: not a code's request, no slot published,
+/// or `landed` (the request already landed in a slot: its retries go by
+/// the receipt path without using another of the peer's one-time slots).
+pub(super) async fn code_slot(
     host: &dyn FriendHost,
     to: &str,
     framed: &super::send::Framed,
-    datagram: &[u8],
     landed: bool,
-) -> Option<Attempt> {
-    // A request marked sent already landed in the code slot. Retry the
-    // receipt path without using another of the peer's one-time slots.
-    if landed {
+) -> Option<(String, String)> {
+    // An invite's request (`Framed::Inbox`) has its inbox already.
+    if landed || !matches!(framed, super::send::Framed::Sealed { .. }) {
         return None;
     }
     tracing::debug!("friend request code slot read: started");
@@ -116,9 +115,20 @@ pub(super) async fn code_request(
         found = slot.is_some(),
         "friend request code slot read: ended"
     );
-    let (key, writer) = slot?;
-    let kind = DmTypeId::FriendRequest;
-    Some(attempt_as(host, to, datagram, &key, &writer, kind).await)
+    slot
+}
+
+/// One attempt of our request to `to` sent with their friend code (plan
+/// RV2e): the call and the write into their slot `key` ([`code_slot`]) go
+/// together, as an accept's do ([`attempt`]).
+pub(super) async fn code_request(
+    host: &dyn FriendHost,
+    to: &str,
+    datagram: &[u8],
+    key: &str,
+    writer: &str,
+) -> Attempt {
+    attempt_as(host, to, datagram, key, writer, DmTypeId::FriendRequest).await
 }
 
 /// [`attempt`] for a first contact of `kind`.

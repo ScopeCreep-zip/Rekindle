@@ -157,6 +157,7 @@ pub(crate) async fn run(
             vault: ctx.vault.clone(),
             session: Arc::clone(&ctx.session),
             outcome: ctx.friend_stores.own_records.clone(),
+            named: ctx.friend_stores.own_named.clone(),
             shell: ctx.shell.clone(),
             rng: Arc::clone(&ctx.rng),
             presence: ctx.own_presence.clone(),

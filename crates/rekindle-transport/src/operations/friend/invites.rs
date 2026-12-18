@@ -13,12 +13,15 @@ use super::host::{FriendHost, OwnRecordsStage};
 use super::inbox;
 use super::state;
 
-/// Our identity once the own-records stage has published our profile and
+/// Our identity once the session projection names our profile and
 /// mailbox: an invite, a request, a friend code or a first message names
 /// them, and one naming none leaves the peer no prekey record to open the
-/// session from. Waits on the stage itself (`FriendStores::own_records`),
-/// with no deadline of its own: records slow to publish (a cold DHT) are
-/// still answered the moment they are held, and the wait ends at lock.
+/// session from. Waits, with no deadline of its own, for the own-records
+/// stage to name them (`FriendStores::own_named`), the moment a caller
+/// asking later passes at once, not for the stage's end (`Held`, after
+/// its account and landed steps); records slow to publish (a cold DHT)
+/// are still answered the moment they are named, and the wait ends at
+/// lock.
 ///
 /// # Errors
 /// `Locked` (before or while waiting); `Failed` when the stage ended
@@ -26,28 +29,40 @@ use super::state;
 pub(crate) async fn published_identity(
     host: &dyn FriendHost,
 ) -> Result<state::OwnIdentity, FriendError> {
-    // Subscribed before the projection is read, so a stage that ends
-    // between the two is still seen.
+    // Subscribed before the projection is read, so a change between the
+    // two is still seen.
     let mut stage = host.stores().own_records.subscribe();
-    if let Some(own) = named(state::own_identity(host)?) {
-        return Ok(own);
+    let mut naming = host.stores().own_named.subscribe();
+    loop {
+        if let Some(own) = named(state::own_identity(host)?) {
+            return Ok(own);
+        }
+        naming.borrow_and_update();
+        match stage.borrow_and_update().clone() {
+            OwnRecordsStage::Pending => {}
+            OwnRecordsStage::Failed(why) => {
+                return Err(FriendError::Failed(format!(
+                    "our profile and mailbox were not published: {why}"
+                )));
+            }
+            OwnRecordsStage::Held => {
+                return Err(FriendError::Failed(
+                    "the own records were held without a profile and mailbox".into(),
+                ));
+            }
+        }
+        host.scope()
+            .token()
+            .run_until_cancelled(async {
+                tokio::select! {
+                    changed = stage.changed() => changed,
+                    changed = naming.changed() => changed,
+                }
+            })
+            .await
+            .ok_or(FriendError::Locked)?
+            .map_err(|_| FriendError::Locked)?;
     }
-    let ended = host
-        .scope()
-        .token()
-        .run_until_cancelled(stage.wait_for(|stage| *stage != OwnRecordsStage::Pending))
-        .await
-        .ok_or(FriendError::Locked)?
-        .map_err(|_| FriendError::Locked)?
-        .clone();
-    if let OwnRecordsStage::Failed(why) = ended {
-        return Err(FriendError::Failed(format!(
-            "our profile and mailbox were not published: {why}"
-        )));
-    }
-    named(state::own_identity(host)?).ok_or_else(|| {
-        FriendError::Failed("the own records were held without a profile and mailbox".into())
-    })
 }
 
 /// `own` when it names our profile and mailbox.

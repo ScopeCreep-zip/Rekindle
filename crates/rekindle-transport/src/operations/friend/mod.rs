@@ -50,7 +50,8 @@ pub use error::FriendError;
 pub(crate) use gated_port::gated;
 pub use gated_port::WrittenChain;
 pub use host::{
-    BackendHold, CreatorAnswer, FriendHost, FriendStores, OwnRecordsStage, OwnRecordsWatch,
+    BackendHold, CreatorAnswer, FriendHost, FriendStores, OwnNamedWatch, OwnRecordsStage,
+    OwnRecordsWatch,
 };
 pub use invites::{
     cancel as cancel_invite, create as create_invite, expire_stale as expire_stale_invites,
