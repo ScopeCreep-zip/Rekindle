@@ -30,7 +30,7 @@ pub use presence::{clear_presence_key, presence_keys, set_presence_key};
 pub use records::{active_records, record, record_by_profile_key, records};
 pub use reply::{
     is_accepted_row, reply_inbox_of, reply_inboxes, set_peer_reply, set_reply_inbox,
-    take_peer_reply,
+    take_peer_reply, unlanded_reply_inboxes,
 };
 
 /// A friend as the buddy list loads it, with its group's name.

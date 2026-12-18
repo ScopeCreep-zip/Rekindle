@@ -82,7 +82,8 @@ pub(crate) async fn open(
 /// Create our request's reply inbox (plan RV2): the same shape as an
 /// invite's, a fresh one-time writer the request carries sealed to its
 /// addressee, so only they can write it, once. The Host holds and watches
-/// it while the request is open (`FriendHost::keep_reply_inbox`) and
+/// it while the request is open (`FriendHost::keep_reply_inbox`), watches
+/// it once its slot is stored ([`store_reply_slot`]), and
 /// releases it when the request settles (`FriendHost::sync_reply_inboxes`).
 ///
 /// It is created locally, which needs no network (Veilid's `create_record`
@@ -103,23 +104,14 @@ pub(crate) async fn create_reply(host: &dyn FriendHost) -> Result<InboxCapabilit
 
 /// Put the reply inbox our open request to `to` carries on the network
 /// (plan RV2): its owner subkey's one write, as its owner, the first step
-/// of each attempt of the request's row. `None` once it is stored (Veilid
-/// stored it at consensus: `Landed`, or `Unchanged` when an earlier attempt
-/// did), so the request goes; otherwise what the attempt comes to.
-///
-/// The pool writes with `allow_offline: false` (`rekindle-record-pool`
-/// lib docs, V20): offline, or below consensus, Veilid stores and queues
-/// nothing and answers `TryAgain` (`storage_manager/set_value.rs:248-256`,
-/// `:731-738` → `handle_offline_set_single_local_value_with_subkey_lock`),
-/// reported `Offline`, so this row's own backoff re-attempts it and the
-/// outbox stays the one owner of durability (D22): no second queue in
-/// Veilid's `offline_subkey_writes` beside the row.
+/// of each attempt of the request's row ([`store_reply_slot`]). `None`
+/// once it is stored, so the request goes; otherwise what the attempt
+/// comes to.
 pub(crate) async fn reply_slot(
     host: &dyn FriendHost,
     to: &str,
 ) -> Option<crate::operations::dm::outbox::Attempt> {
     use crate::operations::dm::outbox::Attempt;
-    use rekindle_records::port::SetOutcome;
     let owner = match state::owner(host) {
         Ok(owner) => owner,
         Err(e) => return Some(deferred(&e)),
@@ -134,44 +126,94 @@ pub(crate) async fn reply_slot(
         Ok(None) => return unslotted(host, to, "our request has no reply inbox").await,
         Err(e) => return Some(deferred(&e)),
     };
-    let writer = match host.reply_inbox_owner(&key) {
+    match store_reply_slot(host, &key).await {
+        ReplySlot::Stored => None,
+        ReplySlot::NoOwner => unslotted(host, to, "the reply inbox's owner is gone").await,
+        ReplySlot::Superseded => Some(Attempt::Wedged(
+            "the reply inbox holds another owner's value".to_owned(),
+        )),
+        ReplySlot::Refused(why) => Some(Attempt::Wedged(format!(
+            "reply inbox write refused: {why}"
+        ))),
+        ReplySlot::NotYet => Some(Attempt::Deferred),
+    }
+}
+
+/// What one write of a reply inbox's owner subkey came to
+/// ([`store_reply_slot`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplySlot {
+    /// Stored at consensus (`Landed`, or `Unchanged` when an earlier write
+    /// did); its inbox is watched.
+    Stored,
+    /// The inbox's owner keypair is not in the vault.
+    NoOwner,
+    /// The subkey holds another owner's value.
+    Superseded,
+    /// Veilid refused the write.
+    Refused(String),
+    /// Not stored yet: offline, below consensus, a missed write, or a
+    /// store that cannot be read now.
+    NotYet,
+}
+
+/// Write our reply inbox `record_key`'s owner subkey once, as its owner,
+/// and watch the inbox once it is stored (plan RV2): the one step that
+/// both a request's attempt ([`reply_slot`]) and an unlock take, so the
+/// watch reaches Veilid only for a record that is on the network (Veilid
+/// refuses a watch on a node that holds no copy,
+/// `storage_manager/watch_value.rs`). It reports and changes nothing else:
+/// an attempt decides what an outcome that is not stored means for its
+/// row.
+///
+/// The pool writes with `allow_offline: false` (`rekindle-record-pool`
+/// lib docs, V20): offline, or below consensus, Veilid stores and queues
+/// nothing and answers `TryAgain` (`storage_manager/set_value.rs:248-256`,
+/// `:731-738` → `handle_offline_set_single_local_value_with_subkey_lock`),
+/// reported `Offline`, so the row's own backoff re-attempts it and the
+/// outbox stays the one owner of durability (D22): no second queue in
+/// Veilid's `offline_subkey_writes` beside the row.
+pub async fn store_reply_slot(host: &dyn FriendHost, record_key: &str) -> ReplySlot {
+    use rekindle_records::port::SetOutcome;
+    let writer = match host.reply_inbox_owner(record_key) {
         Ok(Some(writer)) => writer,
-        Ok(None) => return unslotted(host, to, "the reply inbox's owner is gone").await,
-        Err(e) => return Some(deferred(&e)),
+        Ok(None) => return ReplySlot::NoOwner,
+        Err(e) => return not_yet(&e),
     };
     let pool = match records(host) {
         Ok(pool) => pool,
-        Err(e) => return Some(deferred(&e)),
+        Err(e) => return not_yet(&e),
     };
     let subkey = request_inbox::OWNER_SUBKEY;
-    match pool
+    let written = pool
         .write_once(
-            &key,
+            record_key,
             subkey,
             request_inbox::OPENED.to_vec(),
             Some(writer.as_str()),
         )
-        .await
-    {
-        Ok(SetOutcome::Landed | SetOutcome::Unchanged) => None,
-        Ok(SetOutcome::Superseded(_)) => Some(Attempt::Wedged(
-            "the reply inbox holds another owner's value".to_owned(),
-        )),
+        .await;
+    match written {
+        Ok(SetOutcome::Landed | SetOutcome::Unchanged) => {
+            host.arm_reply_inbox(record_key).await;
+            ReplySlot::Stored
+        }
+        Ok(SetOutcome::Superseded(_)) => ReplySlot::Superseded,
         Ok(outcome @ (SetOutcome::Offline | SetOutcome::Unconfirmed)) => {
-            tracing::debug!(
-                ?outcome,
-                "reply inbox not on the network yet — request deferred"
-            );
-            Some(Attempt::Deferred)
+            tracing::debug!(?outcome, "reply inbox not on the network yet");
+            ReplySlot::NotYet
         }
-        Err(e) if dm::handshake::refuses(&e) => {
-            Some(Attempt::Wedged(format!("reply inbox write refused: {e}")))
-        }
+        Err(e) if dm::handshake::refuses(&e) => ReplySlot::Refused(e.to_string()),
         Err(e) => {
-            tracing::debug!(error = %e, "reply inbox write missed — request deferred");
-            Some(Attempt::Deferred)
+            tracing::debug!(error = %e, "reply inbox write missed");
+            ReplySlot::NotYet
         }
     }
+}
+
+fn not_yet(e: &dyn std::fmt::Display) -> ReplySlot {
+    tracing::debug!(reason = %e, "reply inbox cannot be written yet");
+    ReplySlot::NotYet
 }
 
 /// Our request to `to` found no reply slot to write (`why`). The higher
