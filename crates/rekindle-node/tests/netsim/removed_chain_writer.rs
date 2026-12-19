@@ -31,6 +31,25 @@ fn chain(nodes: &[SimNode], of: usize, to: usize) -> Option<String> {
     own_chain(&nodes[of], &key(&nodes[to]))
 }
 
+/// Wait until `from`'s DM stream to `to` is empty: every row the
+/// friendship's setup queued (Ari's `FriendsKey` control entry among them)
+/// has landed and settled, so a chain read after it is the chain at rest.
+async fn dm_stream_settled(sim: &rekindle_netsim::Netsim, from: &SimNode, to: &SimNode) {
+    let db = from.db.current().expect("the sender's database");
+    let (owner, stream) = (key(from), format!("dm:{}", key(to)));
+    assert!(
+        eventually(sim, LIMIT, || async {
+            let (owner, stream) = (owner.clone(), stream.clone());
+            db.call(move |conn| rekindle_db::repo::outbox::stream_rows(conn, &owner, &stream))
+                .await
+                .expect("the DM stream")
+                .is_empty()
+        })
+        .await,
+        "the friendship's DM stream settled"
+    );
+}
+
 /// The newest seq on the chain record `key` (0 when it holds none).
 fn chain_last(sim: &rekindle_netsim::Netsim, key: &str) -> u64 {
     sim.network_get(key, dm_participant::HEAD)
@@ -87,6 +106,8 @@ async fn friends(seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>, String) {
 async fn an_entry_handed_off_before_a_removal_is_not_appended_after_it() {
     let (sim, nodes, held) = friends(531).await;
     let (ari, bea) = (key(&nodes[0]), key(&nodes[1]));
+    // Setup's own appends land before the chain is read at rest.
+    dm_stream_settled(&sim, &nodes[0], &nodes[1]).await;
     let before = chain_last(&sim, &held);
     sim.fault(Fault::WriteStalls {
         node: 0,

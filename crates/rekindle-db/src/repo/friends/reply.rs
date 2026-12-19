@@ -80,6 +80,32 @@ pub fn reply_inboxes(conn: &Connection, owner_key: &str) -> rusqlite::Result<Vec
     keys
 }
 
+/// The reply inboxes of our open requests whose slot may not be on the
+/// network yet (plan RV2), in key order: their `friend_handshake` stream
+/// still holds a row that has not landed (`awaiting_key`, `queued`, or a
+/// `failed` one awaiting Retry). A request whose row landed (`sent`) or
+/// settled (left the table) stored its reply slot first
+/// (`inbox::reply_slot`), so its inbox can be watched at once.
+///
+/// # Errors
+/// The query failed.
+pub fn unlanded_reply_inboxes(conn: &Connection, owner_key: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT f.reply_inbox_key FROM friends f \
+         WHERE f.owner_key = ?1 AND f.friendship_state = 'pending_out' \
+           AND f.reply_inbox_key IS NOT NULL \
+           AND EXISTS (SELECT 1 FROM outbox o \
+             WHERE o.owner_key = f.owner_key \
+               AND o.stream = 'friend_handshake:' || f.public_key \
+               AND o.state IN ('awaiting_key', 'queued', 'failed')) \
+         ORDER BY f.reply_inbox_key",
+    )?;
+    let keys = stmt
+        .query_map(params![owner_key], |row| row.get(0))?
+        .collect();
+    keys
+}
+
 /// Keep the reply inbox `public_key`'s request carried (`record_key`) and
 /// its one-time `writer`, for our first contact.
 ///

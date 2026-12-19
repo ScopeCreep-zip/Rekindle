@@ -408,6 +408,21 @@ async fn a_group_backlog_lands_in_as_few_pages_as_hold_it() {
             reader.index
         );
     }
+    // Every reader may hold the run by its hints before its page lands:
+    // count once the sender's group stream has settled, its append landed.
+    let db = nodes[0].db.current().expect("the sender's database");
+    let (owner, stream) = (key(&nodes[0]), format!("group_dm:{gid}"));
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            let (owner, stream) = (owner.clone(), stream.clone());
+            db.call(move |conn| rekindle_db::repo::outbox::stream_rows(conn, &owner, &stream))
+                .await
+                .expect("the group stream")
+                .is_empty()
+        })
+        .await,
+        "the group stream settled"
+    );
     // The first message and the backlog: nine short entries fit one page,
     // ceil(9 / capacity) = 1.
     let appended = sim.single_subkey_values().len() - pages_before;

@@ -379,14 +379,20 @@ pub trait FriendHost: Send + Sync {
     /// The write failed.
     async fn publish_code_inbox(&self, record_key: &str) -> Result<(), FriendError>;
     /// Hold our request's reply inbox (plan RV2): keep its owner keypair in
-    /// the vault, and watch its writer's subkey on `lease`; what lands there
-    /// is opened by `inbox::received_reply`.
+    /// the vault and hold `lease`. Its writer's subkey is watched once its
+    /// slot is stored ([`Self::arm_reply_inbox`]); what lands there is
+    /// opened by `inbox::received_reply`.
     async fn keep_reply_inbox(
         &self,
         record_key: &str,
         owner_keypair: &str,
         lease: rekindle_records::lease::LeaseId,
     ) -> Result<(), FriendError>;
+    /// Our reply inbox `record_key`'s slot is stored
+    /// (`inbox::store_reply_slot`): watch its writer's subkey on the lease
+    /// [`Self::keep_reply_inbox`] holds, and read it once. Once per hold;
+    /// an inbox not held is left alone.
+    async fn arm_reply_inbox(&self, record_key: &str);
     /// Hold and watch exactly the reply inboxes of our open requests
     /// (`repo::friends::reply_inboxes`): one not held is reopened (an
     /// unlock), and one whose request settled (accepted, cancelled,

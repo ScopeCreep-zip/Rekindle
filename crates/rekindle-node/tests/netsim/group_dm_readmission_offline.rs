@@ -177,8 +177,8 @@ async fn a_decline_crossing_the_first_contact_opens_nothing_stale_and_both_read(
 /// and ends with both reading.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_first_contact_the_decline_does_not_outrank_opens_nothing_stale_and_both_read() {
-    let run = declined(502).await;
-    assert!(!run.d_above_x, "seed 502 is the crossing X wins at Bea");
+    let run = declined(503).await;
+    assert!(!run.d_above_x, "seed 503 is the crossing X wins at Bea");
     assert!(
         !returned(&run.sim, &run.nodes, &run.gid, run.rendezvous.clone()).await,
         "X, framed for the admission Cat declined, opens nothing at her"
