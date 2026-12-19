@@ -127,7 +127,7 @@ async fn dispatch_event<H: InboundHandler>(
             if !crate::operations::direct::rings::recognized(&message) {
                 routes.liveness.heard_over(route.as_deref());
             }
-            dispatch_app_message(handler, dedup, &message).await;
+            dispatch_app_message(handler, dedup, &message, route.as_deref()).await;
         }
         PortEvent::AppCall {
             call_id,
@@ -202,12 +202,13 @@ async fn dispatch_app_message<H: InboundHandler>(
     handler: &Arc<H>,
     dedup: &mut DedupCache,
     raw: &[u8],
+    route: Option<&str>,
 ) {
     // Routed by the ingress tag (§6 ledger), so no path trial-decodes: a
     // 1:1 message carries `'D'` and gossip `'G'`. No transport frame
     // travels as an app message, so anything else is dropped (plan E2.3).
     match rekindle_codec::ingress::classify(raw) {
-        Ingress::Direct(_) => handler.on_direct(raw).await,
+        Ingress::Direct(_) => handler.on_direct(raw, route).await,
         Ingress::Gossip(envelope) => {
             super::dispatch_gossip::dispatch_bare_gossip(handler, dedup, envelope).await;
         }

@@ -78,7 +78,7 @@ async fn a_bio_reaches_each_friend_and_blank_clears_it() {
     assert_eq!(rows.len(), 1, "one to the accepted friend");
     assert!(rows[0].stream.ends_with(&hex::encode(bob)));
     assert_eq!(read(&bob_host, ann_key()).await, serde_json::Value::Null);
-    receive(&HostFriends::of(&bob_host.ctx), &datagram(&rows[0])).await;
+    receive(&HostFriends::of(&bob_host.ctx), &datagram(&rows[0]), None).await;
     assert_eq!(read(&bob_host, ann_key()).await, "Quake 3 since '99");
 
     let (answer, _) = run(&host, IpcRequest::ProfileSetBio { bio: " ".into() }).await;
@@ -89,6 +89,6 @@ async fn a_bio_reaches_each_friend_and_blank_clears_it() {
     );
     let rows = bio_rows(&host, owner).await;
     assert_eq!(rows.len(), 2, "the removal is sent too");
-    receive(&HostFriends::of(&bob_host.ctx), &datagram(&rows[1])).await;
+    receive(&HostFriends::of(&bob_host.ctx), &datagram(&rows[1]), None).await;
     assert_eq!(read(&bob_host, ann_key()).await, serde_json::Value::Null);
 }

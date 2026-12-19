@@ -47,9 +47,10 @@ impl Host {
         Arc::new(HostFriends::of(&self.ctx))
     }
 
-    /// Handle a `'D'` app message the GUI's Veilid loop received.
-    pub async fn receive_direct(&self, datagram: &[u8]) -> Routed {
-        direct::receive(&HostFriends::of(&self.ctx), datagram).await
+    /// Handle a `'D'` app message the GUI's Veilid loop received over our
+    /// route `route` (Veilid's route id).
+    pub async fn receive_direct(&self, datagram: &[u8], route: Option<&str>) -> Routed {
+        direct::receive(&HostFriends::of(&self.ctx), datagram, route).await
     }
 
     /// Handle a `'D'` app call the GUI's Veilid loop received over our

@@ -7,8 +7,10 @@
 //! (`Fault::CallHangs`, the Linux finding: a code request stalled minutes
 //! against a healthy-looking General), the owner opens the durable copy
 //! through the same admission, the friendship completes, the slot rolls,
-//! and the owner's General rotates once (evidence source 6). With both
-//! paths up: one request, no rotation. A writer not derived from the token
+//! and the owner's General rotates once (evidence source 6) when calls and
+//! messages to it stay lost through `HINT_WINDOW`; a late sealed call copy
+//! heard over General withdraws that evidence. With both paths up: one
+//! request, no rotation. A writer not derived from the token
 //! cannot write the slot; a holder's write rolls it, within the roll
 //! budget. A block moves the profile, which publishes a fresh slot.
 
@@ -111,6 +113,10 @@ async fn a_code_request_lands_from_its_slot_while_every_call_hangs() {
         node: 1,
         hangs: true,
     });
+    sim.fault(Fault::SendHangs {
+        node: 1,
+        hangs: true,
+    });
     add(&nodes[0], &code).await;
     assert!(
         eventually(&sim, LIMIT, || has_request_from(&nodes[1], &rae)).await,
@@ -124,16 +130,20 @@ async fn a_code_request_lands_from_its_slot_while_every_call_hangs() {
         .await,
         "the used slot rolled: released, a fresh one watched"
     );
-    sim.fault(Fault::CallHangs {
-        node: 1,
-        hangs: false,
-    });
     tokio::time::sleep(HINT_WINDOW + Duration::from_secs(5)).await;
     let rotated = nodes[1].routes.own_id(RouteClass::General);
     assert!(
         rotated.is_some() && rotated != general,
         "no call copy came over General: it rotated"
     );
+    sim.fault(Fault::CallHangs {
+        node: 1,
+        hangs: false,
+    });
+    sim.fault(Fault::SendHangs {
+        node: 1,
+        hangs: false,
+    });
     accept(&nodes[1], &nodes[0]).await;
     assert!(
         eventually(&sim, LIMIT, || is_accepted_friend(&nodes[0], &ann)).await,
@@ -141,6 +151,43 @@ async fn a_code_request_lands_from_its_slot_while_every_call_hangs() {
     );
     talk(&sim, &nodes[0], &nodes[1], "after the durable request").await;
     assert_eq!(events.count(&rae, requested), 1, "one request");
+}
+
+/// Calls to Ann hang until her slot's copy is opened, then flow: Rae's
+/// outbox sends the request's call again, and the copy reaches Ann over
+/// General inside `HINT_WINDOW` as a sealed, verified duplicate. That is an
+/// authenticated frame from Rae, so the slot's evidence is withdrawn and
+/// nothing rotates.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_late_sealed_call_copy_over_general_withdraws_the_evidence() {
+    let (sim, mut nodes) = start(2, 91).await;
+    for (node, name) in nodes.iter_mut().zip(["Rae", "Ann"]) {
+        node.unlock_new_identity(name).await;
+    }
+    let rae = key(&nodes[0]);
+    let (code, _) = issue(&sim, &nodes[1]).await;
+    tokio::time::sleep(REPORT_ROTATE_AGE + Duration::from_secs(10)).await;
+    let general = nodes[1].routes.own_id(RouteClass::General);
+    assert!(general.is_some(), "Ann's General route is up");
+    sim.fault(Fault::CallHangs {
+        node: 1,
+        hangs: true,
+    });
+    add(&nodes[0], &code).await;
+    assert!(
+        eventually(&sim, LIMIT, || has_request_from(&nodes[1], &rae)).await,
+        "Ann opened Rae's request from her code's slot"
+    );
+    sim.fault(Fault::CallHangs {
+        node: 1,
+        hangs: false,
+    });
+    tokio::time::sleep(HINT_WINDOW + Duration::from_secs(5)).await;
+    assert_eq!(
+        nodes[1].routes.own_id(RouteClass::General),
+        general,
+        "Rae's call copy was heard over General: it did not rotate"
+    );
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

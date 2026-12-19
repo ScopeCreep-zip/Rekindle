@@ -165,3 +165,51 @@ async fn re_sent_calls_over_general_rotate_once_per_peer_cooldown() {
     assert_eq!(routes.replaces(), 3, "Bo's cooldown ended");
     drop(offer);
 }
+
+/// Plan RV2, evidence source 6 cleared by the peer: a durable first
+/// contact with no call copy rotates our General route unless an
+/// authenticated frame of that peer's arrives over it first. Only over
+/// our live General route, and never by a ratchet or init duplicate,
+/// whose claimed sender the ratchet decides from the plaintext header
+/// before any AEAD open.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn only_an_authenticated_frame_over_general_clears_reply_evidence() {
+    use rekindle_route::liveness::HINT_WINDOW;
+
+    use crate::operations::direct::heard_duplicate;
+
+    let routes = OneRoute::new();
+    let live = Liveness::new(Arc::new(rekindle_utils::OsRandom), routes.clone(), true);
+    let (offer, offers) = watch::channel(None);
+    tokio::spawn(owner::run_rotations(Arc::clone(&live), offers));
+    tick().await;
+    tokio::time::sleep(REPORT_ROTATE_AGE).await;
+
+    // Heard from Bo over our General route: Bo's reply evidence goes.
+    let general = routes.id();
+    live.reply_landed("bo", [1; 32]);
+    live.heard_from("bo", Some(&general));
+    tokio::time::sleep(HINT_WINDOW).await;
+    tick().await;
+    assert_eq!(routes.replaces(), 0, "heard from Bo over General");
+
+    // Over another route of ours, or none, or a sealed copy's nonce
+    // missing (a ratchet or init duplicate): Bo's evidence stays.
+    live.reply_landed("bo", [2; 32]);
+    live.heard_from("bo", Some("media"));
+    live.heard_from("bo", None);
+    heard_duplicate(&live, "bo", None, Some(&general));
+    tokio::time::sleep(HINT_WINDOW).await;
+    tick().await;
+    assert_eq!(routes.replaces(), 1, "nothing proved Bo over General");
+
+    // A sealed copy (its signature verified) over General clears it.
+    tokio::time::sleep(REPORT_PEER_COOLDOWN).await;
+    let general = routes.id();
+    live.reply_landed("cy", [3; 32]);
+    heard_duplicate(&live, "cy", Some(&[7; 16]), Some(&general));
+    tokio::time::sleep(HINT_WINDOW).await;
+    tick().await;
+    assert_eq!(routes.replaces(), 1, "a sealed copy proved Cy");
+    drop(offer);
+}

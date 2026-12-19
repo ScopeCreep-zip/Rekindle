@@ -72,7 +72,7 @@ async fn init_from(host: &Host, owner: [u8; 32], from: &Host, first: &DirectBody
     )
     .await
     .unwrap();
-    receive(&HostFriends::of(&host.ctx), &wire(&sent).unwrap()).await;
+    receive(&HostFriends::of(&host.ctx), &wire(&sent).unwrap(), None).await;
 }
 
 async fn established(host: &Host, owner: [u8; 32], peer: [u8; 32]) -> bool {

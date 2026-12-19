@@ -36,7 +36,7 @@ impl InboundHandler for Gated {
         &rekindle_utils::SystemClock
     }
 
-    async fn on_direct(&self, _datagram: &[u8]) {}
+    async fn on_direct(&self, _datagram: &[u8], _: Option<&str>) {}
 
     fn on_direct_call(
         &self,

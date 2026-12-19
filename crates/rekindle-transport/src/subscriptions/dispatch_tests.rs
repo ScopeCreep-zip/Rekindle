@@ -53,7 +53,7 @@ impl InboundHandler for Recorder {
         rekindle_lifecycle::SessionScope::new("test", Arc::new(|_| {}))
     }
 
-    async fn on_direct(&self, datagram: &[u8]) {
+    async fn on_direct(&self, datagram: &[u8], _: Option<&str>) {
         self.seen.lock().push(Seen::Direct(datagram.to_vec()));
     }
 
@@ -167,7 +167,7 @@ fn signed_as(message_id: [u8; 16], channel: &str, ttl: u8) -> SignedEnvelope {
 
 async fn message(handler: &Arc<Recorder>, raw: &[u8]) {
     let mut dedup = DedupCache::new(64);
-    dispatch_app_message(handler, &mut dedup, raw).await;
+    dispatch_app_message(handler, &mut dedup, raw, None).await;
 }
 
 #[tokio::test]
@@ -211,7 +211,13 @@ async fn a_relayed_copy_is_suppressed_but_a_re_send_of_the_same_content_is_deliv
     assert_eq!(first.envelope_bytes, resent.envelope_bytes);
 
     for envelope in [&first, &relayed, &resent] {
-        dispatch_app_message(&handler, &mut dedup, &gossip_datagram(envelope).unwrap()).await;
+        dispatch_app_message(
+            &handler,
+            &mut dedup,
+            &gossip_datagram(envelope).unwrap(),
+            None,
+        )
+        .await;
     }
     let gossip = Seen::Gossip {
         community: "gov-key".into(),

@@ -76,6 +76,7 @@ async fn an_invite_is_held_and_its_withdrawal_takes_it() {
     receive(
         &bob_friends,
         &last_frame(&host, owner, DmTypeId::CreatorInvite).await,
+        None,
     )
     .await;
     assert_eq!(mentions(&drain(&mut events).await, "CreatorInvited"), 1);
@@ -88,6 +89,7 @@ async fn an_invite_is_held_and_its_withdrawal_takes_it() {
     receive(
         &bob_friends,
         &last_frame(&host, owner, DmTypeId::CreatorWithdrawn).await,
+        None,
     )
     .await;
     assert_eq!(
@@ -137,6 +139,7 @@ async fn an_accept_counts_only_for_a_waiting_creation_and_a_valid_signature() {
         receive(
             &ann_friends,
             &last_frame(&other, bob, DmTypeId::CreatorAccept).await,
+            None,
         )
         .await;
     }

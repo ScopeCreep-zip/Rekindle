@@ -267,3 +267,39 @@ fn a_reply_without_its_call_rotates() {
         "ann may hold the old blob"
     );
 }
+
+/// Evidence source 6 cleared by the peer itself: an authenticated frame of
+/// theirs over the route proves it carries their frames, so their durable
+/// first contact no longer rotates it.
+#[test]
+fn a_frame_heard_from_the_peer_clears_its_reply_evidence() {
+    let start = Instant::now();
+    let mut rules = InboundLiveness::new(start);
+    let old = at(start, REPORT_ROTATE_AGE.as_secs());
+    rules.reply_landed("ann", [1; 32], old);
+    rules.heard_from("ann");
+    assert_eq!(rules.reply_ahead(old + HINT_WINDOW), None);
+}
+
+/// Another peer's frame clears nothing of `ann`'s evidence.
+#[test]
+fn a_frame_from_another_peer_leaves_the_reply_evidence() {
+    let start = Instant::now();
+    let mut rules = InboundLiveness::new(start);
+    let old = at(start, REPORT_ROTATE_AGE.as_secs());
+    rules.reply_landed("ann", [1; 32], old);
+    rules.heard_from("bob");
+    assert_eq!(rules.reply_ahead(old + HINT_WINDOW), Some("ann".to_owned()));
+}
+
+/// A frame heard before the durable copy opened clears nothing: evidence
+/// recorded after it still counts.
+#[test]
+fn a_frame_heard_before_the_reply_does_not_clear_it() {
+    let start = Instant::now();
+    let mut rules = InboundLiveness::new(start);
+    let old = at(start, REPORT_ROTATE_AGE.as_secs());
+    rules.heard_from("ann");
+    rules.reply_landed("ann", [1; 32], old);
+    assert_eq!(rules.reply_ahead(old + HINT_WINDOW), Some("ann".to_owned()));
+}

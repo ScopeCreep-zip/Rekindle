@@ -39,7 +39,12 @@ pub enum IngressItem {
     },
     /// A 1:1 message (the `'D'` tag): the Host's direct dispatch, with
     /// the desktop's arms for what it hands back unported (plan E2.1).
-    Direct(Vec<u8>),
+    /// `route` is the route it arrived over (Veilid's route id), carried
+    /// to the Host as is.
+    Direct {
+        message: Vec<u8>,
+        route: Option<String>,
+    },
 }
 
 impl IngressItem {

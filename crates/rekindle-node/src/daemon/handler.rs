@@ -169,12 +169,12 @@ impl InboundHandler for DaemonHandler {
             )
     }
 
-    async fn on_direct(&self, datagram: &[u8]) {
+    async fn on_direct(&self, datagram: &[u8], route: Option<&str>) {
         let Some(host) = self.friends() else {
             debug!("1:1 message before the host is up — dropped");
             return;
         };
-        if let Routed::Unported(opened) = direct::receive(&host, datagram).await {
+        if let Routed::Unported(opened) = direct::receive(&host, datagram, route).await {
             // The daemon has none of the unported features (calls, relays)
             // yet; their owner steps bring them.
             if opened.type_id.is_group_call_control() {
