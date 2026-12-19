@@ -16,7 +16,9 @@ struct Host {
     key: SigningKey,
     membership_gate: tokio::sync::Mutex<()>,
     groups: Mutex<HashMap<GroupId, GroupState>>,
-    keys: Mutex<HashMap<(GroupId, String), GroupSenderKey>>,
+    /// Each member's keys, by epoch: every epoch is kept until the member's
+    /// keys are deleted, as the store does.
+    keys: Mutex<HashMap<(GroupId, String, u32), GroupSenderKey>>,
     invites: Mutex<HashMap<GroupId, PendingInvite>>,
     chains: Mutex<HashMap<(GroupId, String), String>>,
     /// Each member's ended generations per group.
@@ -136,7 +138,7 @@ impl GroupDmDeps for Host {
     }
     async fn delete_group(&self, id: &GroupId) -> Result<(), DmError> {
         self.groups.lock().remove(id);
-        self.keys.lock().retain(|(g, _), _| g != id);
+        self.keys.lock().retain(|(g, _, _), _| g != id);
         self.ended_admissions.lock().retain(|(g, _), _| g != id);
         Ok(())
     }
@@ -146,15 +148,30 @@ impl GroupDmDeps for Host {
         m: &str,
         key: &GroupSenderKey,
     ) -> Result<(), DmError> {
-        self.keys.lock().insert((*id, m.to_owned()), key.clone());
+        self.keys
+            .lock()
+            .insert((*id, m.to_owned(), key.epoch()), key.clone());
         Ok(())
+    }
+    async fn sender_key(
+        &self,
+        id: &GroupId,
+        m: &str,
+        epoch: u32,
+    ) -> Result<Option<GroupSenderKey>, DmError> {
+        Ok(self.keys.lock().get(&(*id, m.to_owned(), epoch)).cloned())
     }
     async fn latest_sender_key(
         &self,
         id: &GroupId,
         m: &str,
     ) -> Result<Option<GroupSenderKey>, DmError> {
-        Ok(self.keys.lock().get(&(*id, m.to_owned())).cloned())
+        let keys = self.keys.lock();
+        Ok(keys
+            .iter()
+            .filter(|((g, who, _), _)| g == id && who == m)
+            .max_by_key(|((_, _, epoch), _)| *epoch)
+            .map(|(_, key)| key.clone()))
     }
     async fn put_chain(&self, id: &GroupId, m: &str, key: &str) -> Result<(), DmError> {
         self.chains
@@ -174,7 +191,9 @@ impl GroupDmDeps for Host {
             .collect())
     }
     async fn delete_member_keys(&self, id: &GroupId, m: &str) -> Result<(), DmError> {
-        self.keys.lock().remove(&(*id, m.to_owned()));
+        self.keys
+            .lock()
+            .retain(|(g, who, _), _| g != id || who != m);
         self.chains.lock().remove(&(*id, m.to_owned()));
         Ok(())
     }
@@ -321,6 +340,8 @@ async fn three() -> (Host, Host, Host, GroupId) {
 
 #[path = "admissions_tests.rs"]
 mod admissions_tests;
+#[path = "entry_epoch_tests.rs"]
+mod entry_epoch_tests;
 #[path = "grow_tests.rs"]
 mod grow_tests;
 #[path = "invite_order_tests.rs"]
@@ -377,43 +398,19 @@ async fn a_leaver_reads_nothing_after_the_rotation() {
             .expect("open"),
         b"after"
     );
-    // An entry at Ann's old epoch is refused now that Bea holds epoch 1.
-    assert!(matches!(
-        open_received(&bea, &ann.id(), &old_ann).await,
-        Err(DmError::StaleEpoch { got: 0, current: 1 })
-    ));
+    // An entry Ann sealed at her old epoch still opens with that epoch's
+    // key, which Bea keeps beside epoch 1 (read from Ann's chain late).
+    assert_eq!(
+        open_received(&bea, &ann.id(), &old_ann)
+            .await
+            .expect("open"),
+        b"before"
+    );
     // Cy holds no group, and Cy's frames are no longer Ann's members'.
     assert!(open_received(&cy, &ann.id(), &new_ann).await.is_err());
     assert!(matches!(
         open_received(&ann, &cy.id(), &new_ann).await,
         Err(DmError::NotOnRoster(_))
-    ));
-}
-
-#[tokio::test]
-async fn a_newer_epoch_waits_for_its_key_and_stale_keys_are_refused() {
-    let (ann, bea, _cy, gid) = three().await;
-    let rotated = rotate_own_key(&ann, &gid).await.expect("rotate");
-    let ahead = seal_for_send(&ann, &gid, b"x").await.expect("seal");
-    assert!(matches!(
-        open_received(&bea, &ann.id(), &ahead).await,
-        Err(DmError::KeyMissing { epoch: 1, .. })
-    ));
-    assert_eq!(
-        on_member_key(&bea, &ann.id(), &rotated.frame)
-            .await
-            .expect("key"),
-        None
-    );
-    assert_eq!(
-        open_received(&bea, &ann.id(), &ahead).await.expect("open"),
-        b"x"
-    );
-    let mut stale = rotated.frame.clone();
-    stale.epoch = 0;
-    assert!(matches!(
-        on_member_key(&bea, &ann.id(), &stale).await,
-        Err(DmError::StaleEpoch { .. })
     ));
 }
 

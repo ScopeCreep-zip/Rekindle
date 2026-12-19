@@ -205,3 +205,53 @@ pub(crate) fn rendezvous_mint() -> rekindle_dm::RendezvousMint {
         writers: (0..8).map(|i| format!("VLD0:writer-{i}")).collect(),
     }
 }
+
+/// A member's keys are read by the epoch an entry names (plan E2.6): after
+/// a rotation the store still answers the older epoch, and an entry sealed
+/// under it opens.
+#[tokio::test]
+async fn an_entry_of_an_older_epoch_opens_with_its_stored_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, owner) = ann(&dir).await;
+    let deps = HostGroupDm::open(&HostFriends::of(&host.ctx)).unwrap();
+    let me = deps.own_identity();
+    let created = rekindle_dm::create(
+        &deps,
+        [8; 16],
+        "raid night",
+        member(hex::encode(owner), 'a'),
+        vec![member("b".repeat(64), 'b'), member("c".repeat(64), 'c')],
+        &format!("VLD0:{}", "Q".repeat(43)),
+        &rendezvous_mint(),
+    )
+    .await
+    .unwrap();
+    let gid = created.group.group_id;
+    let before = rekindle_dm::seal_for_send(&deps, &gid, b"before")
+        .await
+        .unwrap();
+    rekindle_dm::rotate_own_key(&deps, &gid).await.unwrap();
+    let first = deps
+        .sender_key(&gid, &me, before.epoch)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.epoch(), before.epoch);
+    assert_eq!(
+        *first.as_bytes(),
+        created.invites[0].frame.creator_sender_key
+    );
+    let newest = deps.latest_sender_key(&gid, &me).await.unwrap().unwrap();
+    assert_eq!(newest.epoch(), before.epoch + 1);
+    assert!(deps
+        .sender_key(&gid, &me, before.epoch + 2)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        rekindle_dm::open_received(&deps, &me, &before)
+            .await
+            .unwrap(),
+        b"before"
+    );
+}

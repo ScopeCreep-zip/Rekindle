@@ -296,6 +296,20 @@ impl GroupDmDeps for HostGroupDm {
         .await
     }
 
+    async fn sender_key(
+        &self,
+        group_id: &GroupId,
+        member: &str,
+        epoch: u32,
+    ) -> Result<Option<GroupSenderKey>, DmError> {
+        let (id, member) = (group_id_hex(group_id), member.to_owned());
+        let held = db!(self, "read sender key", |c, o| {
+            group_dms::sender_key(c, o, &id, &member, epoch)
+        })
+        .await?;
+        Ok(held.map(|key| GroupSenderKey::new(epoch, key)))
+    }
+
     async fn latest_sender_key(
         &self,
         group_id: &GroupId,

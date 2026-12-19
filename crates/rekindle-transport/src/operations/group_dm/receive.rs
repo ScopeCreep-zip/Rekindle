@@ -452,8 +452,8 @@ impl StreamSink for GroupSink<'_> {
     }
 
     /// An entry that can never open (not a `GroupContent` of this group,
-    /// an older epoch, a forged seal) is skipped; one at a newer epoch
-    /// stops the diff until its key lands.
+    /// an older epoch whose key we never held or dropped, a forged seal)
+    /// is skipped; one at a newer epoch stops the diff until its key lands.
     async fn apply(
         &self,
         stream: &str,

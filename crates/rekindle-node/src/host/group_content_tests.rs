@@ -1,10 +1,11 @@
 //! Group content on the Host (plan E2.6 G2c) over a real unlocked identity:
 //! our send is one `group_dm` row with its echo and is not sent until its
 //! chain entry lands; a member's chain entries open and store in order
-//! under the group's conversation, an older epoch is refused and a newer
-//! one waits; typing is a hint only; a text hint stores at once and its
-//! chain copy is a duplicate (finding G3); a retired stretch is a history
-//! gap only when one of its entries is not held by hint (G4).
+//! under the group's conversation, an older epoch opens with its key while
+//! held and is refused when never held, and a newer one waits; typing is a
+//! hint only; a text hint stores at once and its chain copy is a duplicate
+//! (finding G3); a retired stretch is a history gap only when one of its
+//! entries is not held by hint (G4).
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmText, GroupContent, GroupId, Typing};
 use rekindle_dm::sender_key;
@@ -212,22 +213,35 @@ async fn a_members_entries_store_in_order_and_a_wrong_epoch_is_refused() {
             Some((hex::encode(GID), ConversationType::GroupDm))
         );
     }
-    // Bob rotated: an entry under his older key is refused and skipped.
+    // Bob rotated: an entry he sealed under his older key, read from his
+    // chain after the new key arrived, opens with that epoch's key.
     let second = sender_key::rotate(&first, &OsRandom).unwrap();
     let deps = HostGroupDm::open(&friends).unwrap();
     deps.put_sender_key(&GID, &bob(), &second).await.unwrap();
     sink.apply(&stream, &bob(), &entry(&first, 3))
         .await
         .unwrap();
-    assert_eq!(conversation(&friends, &me, 3).await, None);
+    assert_eq!(
+        conversation(&friends, &me, 3).await,
+        Some((hex::encode(GID), ConversationType::GroupDm))
+    );
     assert_eq!(sink.cursor(&stream, &bob()).await.unwrap(), 3);
+    // An older epoch whose key we never held is refused and skipped.
+    let never_held = sender_key::rotate(&second, &OsRandom).unwrap();
+    let fourth = sender_key::rotate(&never_held, &OsRandom).unwrap();
+    deps.put_sender_key(&GID, &bob(), &fourth).await.unwrap();
+    sink.apply(&stream, &bob(), &entry(&never_held, 4))
+        .await
+        .unwrap();
+    assert_eq!(conversation(&friends, &me, 4).await, None);
+    assert_eq!(sink.cursor(&stream, &bob()).await.unwrap(), 4);
     // A newer epoch than held waits for its key: the cursor stays.
-    let third = sender_key::rotate(&second, &OsRandom).unwrap();
+    let fifth = sender_key::rotate(&fourth, &OsRandom).unwrap();
     assert!(sink
-        .apply(&stream, &bob(), &entry(&third, 4))
+        .apply(&stream, &bob(), &entry(&fifth, 5))
         .await
         .is_err());
-    assert_eq!(sink.cursor(&stream, &bob()).await.unwrap(), 3);
+    assert_eq!(sink.cursor(&stream, &bob()).await.unwrap(), 4);
 }
 
 #[tokio::test]
@@ -239,12 +253,17 @@ async fn typing_is_a_hint_and_never_stored() {
     let mut events = host.ctx.journal.subscribe(None);
     let typing = sealed(&key, &DirectBody::Typing(Typing { typing: true }), 0);
     assert!(receive::on_hint(&friends, &bob(), &typing).await);
-    let stale = sender_key::rotate(&key, &OsRandom).unwrap();
+    // Bob rotated twice; we hold his epochs 0 and 2. A hint at epoch 0
+    // still opens with its key; one at epoch 1, never held, is refused.
+    let never_held = sender_key::rotate(&key, &OsRandom).unwrap();
+    let newest = sender_key::rotate(&never_held, &OsRandom).unwrap();
     let deps = HostGroupDm::open(&friends).unwrap();
-    deps.put_sender_key(&GID, &bob(), &stale).await.unwrap();
+    deps.put_sender_key(&GID, &bob(), &newest).await.unwrap();
+    assert!(receive::on_hint(&friends, &bob(), &typing).await);
+    let stale = sealed(&never_held, &DirectBody::Typing(Typing { typing: true }), 0);
     assert!(
-        !receive::on_hint(&friends, &bob(), &typing).await,
-        "older epoch refused"
+        !receive::on_hint(&friends, &bob(), &stale).await,
+        "older epoch never held refused"
     );
     let mut seen = Vec::new();
     while let Ok(Some(frame)) =

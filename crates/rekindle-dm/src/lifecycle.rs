@@ -22,11 +22,13 @@ use crate::ports::{AdmissionChanged, GroupDmDeps, GroupState, PendingInvite, Ren
 use crate::sender_key;
 
 mod admissions;
+mod entries;
 mod grow;
 use admissions::admission_of;
 pub use admissions::{
     both_admissions, key_admission, on_decline, on_member_left, remove_member, KeyAdmission,
 };
+pub use entries::{open_received, seal_for_send};
 pub use grow::{grow, on_roster_grow, Grown};
 
 /// A frame and the members to send it to.
@@ -552,45 +554,6 @@ pub async fn on_member_chain<D: GroupDmDeps + ?Sized>(
         return Err(DmError::NotOnRoster(from.to_owned()));
     }
     deps.put_chain(group_id, from, record_key).await
-}
-
-/// Seal `plaintext` (a content kind or typing) as our entry in
-/// `group_id`, under our current key.
-///
-/// # Errors
-/// No such group or key, the cipher, or storage.
-pub async fn seal_for_send<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    group_id: &GroupId,
-    plaintext: &[u8],
-) -> Result<rekindle_codec::capnp_codec::direct::GroupContent, DmError> {
-    let group = held_group(deps, group_id).await?;
-    let key = own_key(deps, &group).await?;
-    sender_key::seal(&key, *group_id, &deps.own_identity(), plaintext)
-}
-
-/// Open `from`'s entry: `from` on the roster, the entry at its current
-/// epoch (older is refused, newer waits for its key).
-///
-/// # Errors
-/// No such group, `from` not on it, the epoch, the cipher, or storage.
-pub async fn open_received<D: GroupDmDeps + ?Sized>(
-    deps: &D,
-    from: &str,
-    content: &rekindle_codec::capnp_codec::direct::GroupContent,
-) -> Result<Vec<u8>, DmError> {
-    let group = held_group(deps, &content.group_id).await?;
-    if !group.roster.contains(from) {
-        return Err(DmError::NotOnRoster(from.to_owned()));
-    }
-    let key = deps
-        .latest_sender_key(&content.group_id, from)
-        .await?
-        .ok_or_else(|| DmError::KeyMissing {
-            member: from.to_owned(),
-            epoch: content.epoch,
-        })?;
-    sender_key::open(&key, from, content)
 }
 
 #[cfg(test)]

@@ -148,6 +148,14 @@ pub trait GroupDmDeps: Send + Sync {
         key: &GroupSenderKey,
     ) -> Result<(), DmError>;
 
+    /// `member`'s key of `epoch`, if held.
+    async fn sender_key(
+        &self,
+        group_id: &GroupId,
+        member: &str,
+        epoch: u32,
+    ) -> Result<Option<GroupSenderKey>, DmError>;
+
     /// `member`'s newest key.
     async fn latest_sender_key(
         &self,
