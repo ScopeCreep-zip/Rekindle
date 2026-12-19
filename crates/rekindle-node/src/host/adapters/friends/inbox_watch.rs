@@ -46,6 +46,9 @@ pub(super) async fn hold(
 pub struct ReplyHold {
     lease: LeaseId,
     armed: bool,
+    /// When the hold was taken, by the Host's clock (ms): the arm's log
+    /// lines measure from it.
+    held_at_ms: u64,
 }
 
 /// Hold `lease` on our request's reply inbox `record_key`, unwatched until
@@ -59,6 +62,7 @@ pub(super) async fn hold_reply(
     let hold = ReplyHold {
         lease,
         armed: false,
+        held_at_ms: host.clock().now_ms(),
     };
     let previous = (host.ctx().friend_watches.replies.lock()).insert(record_key.to_owned(), hold);
     if let Some(previous) = previous.filter(|p| p.lease != lease) {
@@ -70,12 +74,12 @@ pub(super) async fn hold_reply(
 /// subkey and read it once, once per hold (plan RV2). Both a request's
 /// attempt and an unlock reach here through `inbox::store_reply_slot`.
 pub(super) async fn arm_reply(host: &HostFriends, record_key: &str) {
-    let lease = {
+    let (lease, held_at_ms) = {
         let mut held = host.ctx().friend_watches.replies.lock();
         match held.get_mut(record_key) {
             Some(hold) if !hold.armed => {
                 hold.armed = true;
-                hold.lease
+                (hold.lease, hold.held_at_ms)
             }
             _ => return,
         }
@@ -83,7 +87,7 @@ pub(super) async fn arm_reply(host: &HostFriends, record_key: &str) {
     let Some(pool) = host.node().ok().and_then(|node| node.records()) else {
         return;
     };
-    watch_and_read(host, &pool, record_key, lease, InboxKind::Reply).await;
+    watch_and_read(host, &pool, record_key, lease, InboxKind::Reply, held_at_ms).await;
 }
 
 /// Hold `lease` on our friend code's request inbox `record_key` and watch
@@ -122,6 +126,14 @@ enum InboxKind {
 }
 
 impl InboxKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Invite => "invite",
+            Self::Reply => "reply",
+            Self::Code => "code",
+        }
+    }
+
     async fn open(self, host: &HostFriends, value: &[u8]) {
         match self {
             Self::Invite => inbox::received(host, value).await,
@@ -148,19 +160,31 @@ async fn hold_in(
     if let Some(previous) = previous.filter(|p| *p != lease) {
         pool.release(previous).await;
     }
-    watch_and_read(host, pool, record_key, lease, kind).await;
+    watch_and_read(host, pool, record_key, lease, kind, host.clock().now_ms()).await;
 }
 
 /// Watch the inbox `record_key`'s writer's subkey on `lease`, then read it
-/// once.
+/// once. Each step logs its outcome and the ms since the hold was taken at
+/// `held_at_ms` (debug, categorical): the port reports only whether the
+/// watch was asked, not whether Veilid's reconcile has established it.
 async fn watch_and_read(
     host: &HostFriends,
     pool: &Arc<dyn RecordPort>,
     record_key: &str,
     lease: LeaseId,
     kind: InboxKind,
+    held_at_ms: u64,
 ) {
-    if let Err(e) = pool.watch(lease, &[request_inbox::REQUEST]).await {
+    let watched = pool.watch(lease, &[request_inbox::REQUEST]).await;
+    let since_hold_ms = host.clock().now_ms().saturating_sub(held_at_ms);
+    let outcome = if watched.is_ok() { "ok" } else { "error" };
+    tracing::debug!(
+        inbox = kind.label(),
+        outcome,
+        since_hold_ms,
+        "inbox watch call returned"
+    );
+    if let Err(e) = watched {
         tracing::warn!(error = %e, "request inbox not watched");
     }
 
@@ -170,7 +194,20 @@ async fn watch_and_read(
     let key = record_key.to_owned();
     let scope = host.scope();
     scope.spawn_or_drop("catch up invite inbox", async move {
-        if let Some(value) = read(&host, lease).await {
+        let value = read(&host, lease).await;
+        let since_hold_ms = host.clock().now_ms().saturating_sub(held_at_ms);
+        let found = if value.is_some() {
+            "value present"
+        } else {
+            "empty"
+        };
+        tracing::debug!(
+            inbox = kind.label(),
+            found,
+            since_hold_ms,
+            "inbox read once"
+        );
+        if let Some(value) = value {
             kind.open(&host, &value).await;
             kind.roll_if_code(&host, &key).await;
         }

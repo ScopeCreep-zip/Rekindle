@@ -185,6 +185,7 @@ pub async fn store_reply_slot(host: &dyn FriendHost, record_key: &str) -> ReplyS
         Err(e) => return not_yet(&e),
     };
     let subkey = request_inbox::OWNER_SUBKEY;
+    let started = host.clock().now_ms();
     let written = pool
         .write_once(
             record_key,
@@ -193,6 +194,17 @@ pub async fn store_reply_slot(host: &dyn FriendHost, record_key: &str) -> ReplyS
             Some(writer.as_str()),
         )
         .await;
+    let outcome = match &written {
+        Ok(SetOutcome::Landed) => "landed",
+        Ok(SetOutcome::Unchanged) => "unchanged",
+        Ok(SetOutcome::Superseded(_)) => "superseded",
+        Ok(SetOutcome::Offline) => "offline",
+        Ok(SetOutcome::Unconfirmed) => "unconfirmed",
+        Err(e) if dm::handshake::refuses(e) => "refused",
+        Err(_) => "missed",
+    };
+    let elapsed_ms = host.clock().now_ms().saturating_sub(started);
+    tracing::debug!(outcome, elapsed_ms, "reply slot write returned");
     match written {
         Ok(SetOutcome::Landed | SetOutcome::Unchanged) => {
             host.arm_reply_inbox(record_key).await;
