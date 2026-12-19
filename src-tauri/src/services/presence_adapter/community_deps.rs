@@ -50,18 +50,6 @@ impl CommunityPresenceDeps for PresenceAdapter {
         super::state_reads::my_pseudonym_for_community(&self.state, community_id)
     }
 
-    fn our_route_blob(&self) -> Option<Vec<u8>> {
-        state_helpers::our_route_blob(&self.state)
-    }
-
-    async fn own_route_available(&self) {
-        if let Some(routes) = state_helpers::own_routes(&self.state) {
-            routes
-                .available(rekindle_records::port::RouteClass::General)
-                .await;
-        }
-    }
-
     fn self_presence_snapshot(&self, community_id: &str) -> SelfPresenceSnapshot {
         let communities = self.state.communities.read();
         let Some(community) = communities.get(community_id) else {

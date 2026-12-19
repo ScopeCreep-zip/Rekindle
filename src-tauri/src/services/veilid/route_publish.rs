@@ -5,12 +5,11 @@
 //! profile and mailbox. This task, in the unlock scope, rewrites the
 //! surfaces the shell still owns, since a reallocated route has a new id and
 //! a new blob (`route_allocate.rs`):
-//! - General: each community's presence row and its initial-sync flag
-//!   (→ E3.1/E3.4), a voice re-announce (→ E4.1) and the MEK recovery a
-//!   routeless key request missed (→ E3.1);
+//! - General: a voice re-announce (→ E4.1). Members re-learn the route
+//!   from our member record (`M`/6), and the presence row carries no route
+//!   (ADR 0011), so a route change rewrites no row;
 //! - Media: a voice re-announce only. The media route is connection data
-//!   for a call, so it rides the call's signaling, never the presence row
-//!   (plan C7.15).
+//!   for a call, so it rides the call's signaling (plan C7.15).
 //!
 //! Every change also refreshes the network status the window shows.
 
@@ -71,7 +70,6 @@ async fn republish_general(state: &Arc<AppState>, blob: &[u8]) {
     // Members re-learn our route from our `M`/6, which the Host's member
     // routes loop rewrites on every new `Available` blob (plan E3.4 S4),
     // never from a gossip re-announce.
-    rewrite_presence_rows(state).await;
     crate::services::voice_adapter::reannounce_voice_route(state).await;
     // A key held behind is asked for by the Host's community sync phase
     // on its own tick, never from here (FX3).
@@ -81,13 +79,4 @@ async fn republish_general(state: &Arc<AppState>, blob: &[u8]) {
 async fn republish_media(state: &Arc<AppState>) {
     crate::services::voice_adapter::reannounce_voice_route(state).await;
     tracing::info!("own media route republished");
-}
-
-/// Our presence row in every joined community carries the general blob.
-async fn rewrite_presence_rows(state: &Arc<AppState>) {
-    let community_ids: Vec<String> = state.communities.read().keys().cloned().collect();
-    for community_id in &community_ids {
-        crate::services::community::presence::registry::write_our_presence(state, community_id)
-            .await;
-    }
 }

@@ -37,10 +37,10 @@ pub(super) fn enqueue_pending_mesh(
 
 /// Record a freshly re-resolved route for a peer in the gossip overlay.
 ///
-/// The route is the peer's general route, from its presence row. It never
-/// reaches the voice transport: a call's media route travels only in voice
-/// signaling, and the owner re-announces it when it changes (plan C7.15,
-/// C7.23).
+/// The route is the peer's general route, re-read from its member record
+/// (`M`/6, plan E3.4 S4). It never reaches the voice transport: a call's
+/// media route travels only in voice signaling, and the owner re-announces
+/// it when it changes (plan C7.15, C7.23).
 pub(super) fn update_peer_route(
     state: &Arc<AppState>,
     community_id: &str,

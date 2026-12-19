@@ -28,8 +28,10 @@ pub use session::{
 /// Member presence data written to the registry SMPL subkey.
 ///
 /// Updated every 15 seconds by the heartbeat loop. Contains both
-/// ephemeral state (status, voice channel, route blob) and profile
-/// data (display name, bio, avatar).
+/// ephemeral state (status, voice channel) and profile data (display
+/// name, bio, avatar). It carries no route: a member's routes live in
+/// subkey 6 of its member record (ADR 0011), which is what every reader
+/// uses, and a route blob's size has no bound the 4112-byte slot fits.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MemberPresence {
@@ -44,20 +46,6 @@ pub struct MemberPresence {
 
     /// Custom status text (e.g., "Playing Halo")
     pub custom_status: Option<String>,
-
-    /// Current private route blob for direct messaging.
-    /// Refreshed every 120 seconds.
-    ///
-    /// This is the GENERAL route (Reliable + PreferOrdered) — the one
-    /// chat / governance / gossip need for ordered, reliable delivery.
-    ///
-    /// The row carries no media route (plan C7.15). Connection data for a
-    /// call rides the call's own signaling — `VoiceJoin`, `VoiceJoinAck`
-    /// and the re-announce — as Discord's `VOICE_SERVER_UPDATE` and
-    /// Jingle's `transport-info` do, and both routes on the row overflowed
-    /// its 4112-byte registry slot.
-    #[serde(with = "crate::base64_bytes")]
-    pub route_blob: Vec<u8>,
 
     /// Unix timestamp of last heartbeat write.
     pub last_heartbeat: u64,
@@ -264,10 +252,11 @@ pub struct SegmentDescriptor {
 /// or when they were last active, and nothing said why.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OnlineMember {
-    /// Veilid private route blob for reaching this member. May be empty:
-    /// liveness (being in `online_members`) is decoupled from
-    /// reachability (a route being present), so a routeless-but-live
-    /// member still appears here.
+    /// Veilid private route blob for reaching this member, from its
+    /// member record (`M`/6) or its join announcement; never from its
+    /// presence row, which carries none. May be empty: liveness (being in
+    /// `online_members`) is decoupled from reachability (a route being
+    /// present), so a routeless-but-live member still appears here.
     pub route_blob: Vec<u8>,
     /// Last advertised member status from the registry or gossip mesh.
     pub status: String,
@@ -349,7 +338,6 @@ impl Default for MemberPresence {
             display_name: None,
             status: "online".into(),
             custom_status: None,
-            route_blob: Vec::new(),
             last_heartbeat: 0,
             // A default row is a live member, never a tombstone: every
             // heartbeat builds from `..Default::default()`, so defaulting

@@ -67,11 +67,6 @@ impl CommunityPresenceDeps for MockCommunityDeps {
         st.calls_my_pseudonym.push(community_id.to_string());
         st.my_pk.clone()
     }
-    fn our_route_blob(&self) -> Option<Vec<u8>> {
-        self.state.lock().our_route.clone()
-    }
-    /// The fixture's route is whatever its state holds: no wait.
-    async fn own_route_available(&self) {}
     fn self_presence_snapshot(&self, community_id: &str) -> SelfPresenceSnapshot {
         self.state
             .lock()

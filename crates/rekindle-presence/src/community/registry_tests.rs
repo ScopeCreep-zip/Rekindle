@@ -15,10 +15,6 @@ use super::{fit_history_ad, resolve_superseded, signed_len, RowTarget, PRESENCE_
 use crate::community::test_fixture::{MockCommunityDeps, MockState};
 use crate::deps::RowWrite;
 
-/// A route blob larger than any seen (733 B general, 976 B media in the
-/// two-machine run): one crypto kind, first-hop node info included.
-const ROUTE_BUDGET: usize = 1100;
-
 /// Every field the writer sets, at its bound, in four-byte characters.
 fn worst_case_row() -> MemberPresence {
     let wide = |n: usize| "🔥".repeat(n);
@@ -33,7 +29,6 @@ fn worst_case_row() -> MemberPresence {
         pseudonym_key: PseudonymKey([0xAB; 32]),
         display_name: Some(wide(MAX_DISPLAY_NAME_LEN)),
         status: "online".into(),
-        route_blob: vec![0xFF; ROUTE_BUDGET],
         last_heartbeat: u64::MAX,
         avatar_ref: Some("a".repeat(MAX_CONTENT_REF_LEN)),
         banner_ref: Some("b".repeat(MAX_CONTENT_REF_LEN)),
@@ -68,24 +63,27 @@ fn the_cap_is_the_registry_subkey_limit() {
     assert_eq!(PRESENCE_ROW_CAP, 4112);
 }
 
-/// At the bound of every field the slot has no room left for even one
-/// range (3,990 of 4,112 B): the ad is the part that yields.
+/// With no route on the row, every fixed field at its bound leaves room
+/// (2,507 of 4,112 B) for a history ad, and the ad that fits keeps the row
+/// inside its slot.
 #[test]
-fn a_worst_case_row_carries_no_history_ad() {
+fn a_worst_case_row_has_room_for_a_history_ad() {
     let deps = MockCommunityDeps::new(MockState::default());
     let ranges: Vec<HistoryRange> = (0..3u8).map(|c| history_range(c, u64::from(c))).collect();
-    assert!(fit_history_ad(&deps, "c1", &worst_case_row(), ranges).is_none());
+    let mut row = worst_case_row();
+    row.history_ranges_encrypted =
+        Some(fit_history_ad(&deps, "c1", &row, ranges).expect("the ad fits"));
+    assert!(signed_len(&row) <= PRESENCE_ROW_CAP);
 }
 
-/// A typical row (ASCII name and bio, the measured 733 B route) has room
-/// for some ranges, not 40, and keeps the most recently active.
+/// A typical row (ASCII name and bio) has room for some ranges, not 40,
+/// and keeps the most recently active.
 #[test]
 fn history_ad_keeps_the_newest_ranges_that_fit() {
     let deps = MockCommunityDeps::new(MockState::default());
     let row = MemberPresence {
         display_name: Some("FireStarter92".into()),
         bio: Some("x".repeat(120)),
-        route_blob: vec![1; 733],
         ..Default::default()
     };
     let ranges: Vec<HistoryRange> = (0..40u8).map(|c| history_range(c, u64::from(c))).collect();
@@ -116,7 +114,6 @@ fn history_ad_keeps_the_newest_ranges_that_fit() {
 fn a_small_row_carries_every_range() {
     let deps = MockCommunityDeps::new(MockState::default());
     let row = MemberPresence {
-        route_blob: vec![1; 733],
         signature: Vec::new(),
         ..Default::default()
     };
@@ -132,7 +129,6 @@ fn signed_row(secret: u8) -> (Vec<u8>, String) {
     let key = rekindle_secrets::derive::derive_community_pseudonym(&[secret; 32], "c1");
     let mut row = MemberPresence {
         pseudonym_key: PseudonymKey(key.verifying_key().to_bytes()),
-        route_blob: vec![1; 16],
         ..Default::default()
     };
     row.signature =

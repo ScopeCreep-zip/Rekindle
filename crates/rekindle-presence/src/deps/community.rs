@@ -29,17 +29,6 @@ pub trait CommunityPresenceDeps: Send + Sync + 'static {
     /// or empty string when missing.
     fn my_pseudonym_for_community(&self, community_id: &str) -> String;
 
-    /// Our published private route blob (if attached), written on our
-    /// presence row. This is the GENERAL route
-    /// (Reliable + PreferOrdered) for chat / governance / gossip.
-    fn our_route_blob(&self) -> Option<Vec<u8>>;
-
-    /// Return once our general route is live: the record port's own
-    /// `available_own(General)`, the wait the own-records stage takes, so
-    /// the first presence row names a route peers can import (live
-    /// finding 25). At once when no transport runs: the tick reports that.
-    async fn own_route_available(&self);
-
     // === Registry write surface (21.j-REDO) ===
 
     /// Snapshot of every per-community profile field the presence

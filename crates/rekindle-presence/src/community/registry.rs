@@ -79,14 +79,6 @@ pub async fn write_our_presence<D: CommunityPresenceDeps>(deps: &D, write: Prese
         return;
     };
 
-    let our_route_blob = deps.our_route_blob();
-    if our_route_blob.is_none() {
-        tracing::warn!(
-            community = %community_id,
-            "write_our_presence: our_route_blob is None — peers cannot reach us",
-        );
-    }
-
     let snapshot = deps.self_presence_snapshot(community_id);
 
     let pseudonym_bytes = hex::decode(my_pseudonym_hex)
@@ -133,7 +125,6 @@ pub async fn write_our_presence<D: CommunityPresenceDeps>(deps: &D, write: Prese
         // No name (plan E3.4 S6): a member's name is its card's.
         display_name: None,
         status,
-        route_blob: our_route_blob.unwrap_or_default(),
         last_heartbeat: deps.now_secs(),
         bio: snapshot.bio,
         pronouns: snapshot.pronouns,
@@ -196,7 +187,11 @@ pub async fn write_our_presence<D: CommunityPresenceDeps>(deps: &D, write: Prese
         return;
     }
 
-    let route_len = presence.route_blob.len();
+    tracing::debug!(
+        len = presence_json.len(),
+        cap = PRESENCE_ROW_CAP,
+        "presence row write",
+    );
     let target = RowTarget {
         community_id,
         registry_key,
@@ -212,7 +207,6 @@ pub async fn write_our_presence<D: CommunityPresenceDeps>(deps: &D, write: Prese
             community = %community_id,
             registry_key,
             subkey = subkey_idx,
-            route_len,
             "presence row written",
         ),
         Ok(RowWrite::Superseded { seq, data }) => {

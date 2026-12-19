@@ -15,7 +15,6 @@ fn signed_presence_for(seed: &[u8; 32], community: &str, status: &str) -> Member
         pseudonym_key: PseudonymKey(pseudonym_bytes),
         display_name: Some("alice".to_string()),
         status: status.to_string(),
-        route_blob: vec![1, 2, 3, 4],
         last_heartbeat: 1000,
         ..Default::default()
     };
@@ -43,7 +42,6 @@ fn missing_signature_is_rejected() {
     let presence = MemberPresence {
         pseudonym_key: PseudonymKey([1u8; 32]),
         status: "online".into(),
-        route_blob: vec![1, 2, 3],
         last_heartbeat: 1000,
         signature: Vec::new(),
         ..Default::default()
@@ -88,7 +86,6 @@ fn fresh_online_row_is_accepted_with_online_member() {
     let online_member = row.online_member;
     assert_ne!(pseudonym_hex, "");
     let online = online_member.expect("online slot");
-    assert_eq!(online.route_blob, vec![1, 2, 3, 4]);
     assert_eq!(online.status, "online");
     assert_eq!(online.last_seen, 1000);
 }
@@ -119,29 +116,4 @@ fn stale_heartbeat_yields_no_online_slot() {
     };
     let online_member = row.online_member;
     assert!(online_member.is_none());
-}
-
-#[test]
-fn empty_route_blob_still_online() {
-    // Liveness ≠ reachability: a fresh, non-offline heartbeat with
-    // no route allocated yet is STILL online (the live "can't see
-    // each other" bug was this row being classified offline). The
-    // empty route is carried through on the snapshot for separate
-    // reachability consumers.
-    let mut presence = signed_presence_for(&[6u8; 32], "c1", "online");
-    // Strip route + re-sign so the row still verifies.
-    presence.route_blob.clear();
-    let signing_key = derive_community_pseudonym(&[6u8; 32], "c1");
-    let sig = sign_with_pseudonym(&signing_key, &presence.signing_bytes());
-    presence.signature = sig.to_vec();
-    let bytes = serde_json::to_vec(&presence).unwrap();
-    let banned = HashSet::new();
-    let result = parse_and_classify_row(&bytes, &banned, 60, 1000);
-    let ClassifiedRow::Accepted(row) = result else {
-        panic!("expected Accepted");
-    };
-    let online = row.online_member.expect("routeless member is still online");
-    assert_eq!(online.route_blob, [] as [u8; 0]);
-    assert_eq!(online.status, "online");
-    assert_eq!(online.last_seen, 1000);
 }

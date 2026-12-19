@@ -28,12 +28,11 @@ pub struct JoinIdentity {
     pub pseudonym_signing: SigningKey,
 }
 
-/// Online-member snapshot used to populate `gossip.online_members` /
-/// `gossip.peers` after a successful join. Adapter maps to the
+/// Online-member snapshot used to populate `gossip.online_members`
+/// after a successful join. Adapter maps to the
 /// src-tauri `OnlineMember` shape.
 #[derive(Debug, Clone)]
 pub struct JoinOnlineMember {
-    pub route_blob: Vec<u8>,
     pub status: String,
     pub last_seen: u64,
 }
@@ -42,7 +41,6 @@ pub struct JoinOnlineMember {
 /// §13.4 — DHT registry scan + bootstrap bundle hints).
 #[derive(Debug, Clone, Default)]
 pub struct InitialPresence {
-    pub peers: HashMap<String, JoinOnlineMember>,
     pub online: HashMap<String, JoinOnlineMember>,
     pub known_members: HashSet<String>,
     /// Full W26-verified `MemberPresence` rows discovered in the cold-join
@@ -178,13 +176,13 @@ pub fn inspect_invite_in_entries(
 }
 
 /// Merge a signed `MemberPresence` row into the in-progress
-/// `initial_peers` + `initial_online` maps. Offline / no-route members
-/// are added to `known_members` only (for display) but never routed to.
+/// `initial_online` map. Offline members are added to `known_members`
+/// only (for display). The row names no route: a member is reached by the
+/// routes of its member record (ADR 0011, M/6).
 pub fn merge_presence_entry(
     presence: &mut InitialPresence,
     pseudonym_key: &str,
     status: &str,
-    route_blob: &[u8],
     last_seen: u64,
 ) {
     presence.known_members.insert(pseudonym_key.to_string());
@@ -192,23 +190,12 @@ pub fn merge_presence_entry(
         return;
     }
     let member = JoinOnlineMember {
-        route_blob: route_blob.to_vec(),
         status: status.to_string(),
         last_seen,
     };
-    // Liveness ≠ reachability. A non-offline, heartbeating member is ONLINE
-    // even with no route allocated yet (routes land asynchronously and are
-    // frequently empty on a fresh join) — gating online on the route blob is
-    // what made two fresh members invisible to each other at join. The route
-    // is a separate reachability fact: only members with a route enter
-    // `peers` (the set we actually send bytes to). Mirrors the steady-poll
-    // classifier (`rekindle-presence` scan_row).
-    presence
-        .online
-        .insert(pseudonym_key.to_string(), member.clone());
-    if !route_blob.is_empty() {
-        presence.peers.insert(pseudonym_key.to_string(), member);
-    }
+    // Liveness is status and heartbeat only, as the steady-poll classifier
+    // (`rekindle-presence` scan_row) judges it.
+    presence.online.insert(pseudonym_key.to_string(), member);
 }
 
 #[cfg(test)]

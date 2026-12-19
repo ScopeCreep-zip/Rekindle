@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Typed session state. Decoupled from routing — a session is "live"
-/// on a fresh heartbeat regardless of `route_blob`. This is the local
+/// on a fresh heartbeat, whatever routes the member has. This is the local
 /// working form; on the wire `location`/`activity` are stripped from
 /// the plaintext `session` field and carried encrypted instead.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

@@ -15,14 +15,6 @@ impl DaemonPresenceAdapter {
         self.ctx.my_pseudonym(community_id)
     }
 
-    pub(super) fn our_route_blob_impl(&self) -> Option<Vec<u8>> {
-        let node = self.transport()?;
-        let blob = node.personal_route_blob()?;
-        // An allocated-but-empty route is not publishable: a peer that
-        // imported it would have nothing to send to.
-        (!blob.is_empty()).then_some(blob)
-    }
-
     pub(super) fn presence_credentials_impl(
         &self,
         community_id: &str,

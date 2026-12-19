@@ -256,9 +256,8 @@ pub(crate) async fn send_to_one_peer<D: GossipDeps>(
         return false;
     }
     let first = if peer.route_blob.is_empty() {
-        // Peer published presence before its route allocation finished
-        // (the registry warns "our_route_blob is None" on that path).
-        // An empty blob can never import — skip straight to re-resolve.
+        // No route cached for the peer yet: an empty blob can never
+        // import — skip straight to re-resolve from its member record.
         Err("empty route blob in peer cache".to_string())
     } else {
         deps.send_app_message(&peer.route_blob, data.clone()).await

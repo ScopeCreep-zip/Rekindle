@@ -144,15 +144,15 @@ pub fn parse_and_classify_row<S: BuildHasher>(
     // route blob is allocated asynchronously and is frequently empty at
     // first write; gating liveness on it made freshly-joined, actively-
     // heartbeating members invisible to every peer until their route
-    // landed (seconds-to-never). Route travels in
-    // `OnlineMember.route_blob` (may be empty) for the separate
-    // reachability consumers (DM / MEK delivery), which check it there.
+    // landed (seconds-to-never). Reachability is not the row's: a
+    // member's routes are read from its member record (ADR 0011, M/6).
     let is_offline = presence.status == "offline" || presence.last_heartbeat <= stale_cutoff;
     let online_member = if is_offline {
         None
     } else {
         Some(OnlineMember {
-            route_blob: presence.route_blob.clone(),
+            // The row names no route (ADR 0011: routes are `M`/6's).
+            route_blob: Vec::new(),
             status: presence.status.clone(),
             last_seen: now_secs,
             // `location` lives in the MEK-encrypted SessionExtras; the

@@ -10,7 +10,6 @@ use crate::deps::{PresenceCredentials, RowWrite, SegmentDescriptor};
 pub struct MockState {
     // ---- Read-side data ----
     pub my_pk: String,
-    pub our_route: Option<Vec<u8>>,
     // ---- Programmable behaviour ----
     pub registry_open_result: Option<String>,
     pub presence_credentials: Option<PresenceCredentials>,

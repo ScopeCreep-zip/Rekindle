@@ -68,15 +68,23 @@ before Veilid sees it. A slot of fixed size holds fixed-size fields only
 - the profile, each field bounded by `rekindle_types::presence::limits`
   (display name 64, bio 190, pronouns 40 characters; badges and content refs
   as ASCII identifiers);
-- the voice-channel claim and the **general** route blob;
+- the voice-channel claim;
 - the W26 signature.
 
 Byte fields are base64 (`rekindle_types::base64_bytes`). With every field at
-its bound and four-byte characters the row is 3,990 bytes
+its bound and four-byte characters the row is 2,507 bytes
 (`worst_case_row_fits_its_slot`).
+
+The row carries **no route**. A member's routes live in subkey 6 of its member
+record (ADR 0011), which is what the mesh, MEK delivery and the Host's online
+members read. A Veilid private route blob has no stated maximum: its size
+follows the hop nodes picked and their peer info, so a row that embedded it
+could not be bounded, and a large route made community creation fail.
 
 What does not belong in a heartbeat slot lives elsewhere:
 
+- **Our routes** live in the member record's subkey 6 (ADR 0011); a route
+  change rewrites that subkey, never the row.
 - **The media route** rides the call's signaling (`VoiceJoin`,
   `VoiceJoinAck`, the re-announce), as Discord's `VOICE_SERVER_UPDATE` and
   Jingle's `transport-info` do. The voice reconcile repairs a lost join by

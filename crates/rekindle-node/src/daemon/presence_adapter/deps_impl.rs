@@ -50,18 +50,6 @@ impl CommunityPresenceDeps for DaemonPresenceAdapter {
         self.my_pseudonym_impl(community_id)
     }
 
-    fn our_route_blob(&self) -> Option<Vec<u8>> {
-        self.our_route_blob_impl()
-    }
-
-    async fn own_route_available(&self) {
-        if let Some(node) = self.transport() {
-            node.routes()
-                .available_own(rekindle_records::port::RouteClass::General)
-                .await;
-        }
-    }
-
     fn presence_credentials(&self, community_id: &str) -> Option<PresenceCredentials> {
         self.presence_credentials_impl(community_id)
     }

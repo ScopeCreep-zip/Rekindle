@@ -285,7 +285,6 @@ fn log_scanned_row(
             status = %row.presence.status,
             heartbeat_age_secs = now_secs.saturating_sub(row.presence.last_heartbeat),
             online = row.online_member.is_some(),
-            route_len = row.presence.route_blob.len(),
             "presence scan: row accepted",
         ),
         other => tracing::debug!(

@@ -268,10 +268,6 @@ async fn claim_in_candidate<D: GovernanceRuntimeDeps>(
             pseudonym_key: ctx.my_pseudo.clone(),
             display_name: ctx.display_name.clone(),
             status: ctx.join_status_label.into(),
-            // The route we already publish, as every later presence write
-            // carries it: the inviter answers our `RequestMEK` only once
-            // its scan reads a route on this row.
-            route_blob: deps.our_route_blob(),
             last_heartbeat: deps.clock().now_secs(),
             ..Default::default()
         };
@@ -282,6 +278,10 @@ async fn claim_in_candidate<D: GovernanceRuntimeDeps>(
             GovernanceRuntimeError::Encoding(format!("presence serialization failed: {e}"))
         })?;
 
+        tracing::debug!(
+            len = presence_bytes.len(),
+            "presence row write at the slot claim"
+        );
         // The compare-and-swap. `Some(_)` means the network already
         // held a newer value for this subkey — someone beat us to it.
         // This branch was unreachable until `record::set` stopped
@@ -476,16 +476,10 @@ pub async fn collect_initial_presence_state<D: GovernanceRuntimeDeps>(
             continue;
         }
         let pseudo_hex = hex::encode(row.pseudonym_key.0);
-        merge_presence_entry(
-            &mut presence,
-            &pseudo_hex,
-            &row.status,
-            &row.route_blob,
-            row.last_heartbeat,
-        );
+        merge_presence_entry(&mut presence, &pseudo_hex, &row.status, row.last_heartbeat);
         // Keep the full verified row for the durable roster persist in the
         // src-tauri orchestrator (`community_members`). `merge_presence_entry`
-        // only borrowed the liveness/route fields above; the whole row carries
+        // only borrowed the liveness fields above; the whole row carries
         // display_name/roles/profile the roster needs.
         presence.discovered.push((subkey, row));
         verified += 1;

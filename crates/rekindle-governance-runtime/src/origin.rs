@@ -436,7 +436,6 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
         // community; readers show the short pseudonym fingerprint.
         display_name: None,
         status: deps.identity_status().as_wire_str().into(),
-        route_blob: deps.our_route_blob(),
         last_heartbeat: deps.clock().now_secs(),
         ..Default::default()
     };
@@ -445,6 +444,10 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
     let presence_bytes = serde_json::to_vec(&presence).map_err(|e| {
         GovernanceRuntimeError::Encoding(format!("presence serialization failed: {e}"))
     })?;
+    tracing::debug!(
+        len = presence_bytes.len(),
+        "presence row write at the creator slot"
+    );
     writes::write(
         port,
         reg_record.lease,

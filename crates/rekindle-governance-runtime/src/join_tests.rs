@@ -34,35 +34,20 @@ fn derive_join_identity_differs_by_community() {
 #[test]
 fn merge_presence_offline_only_records_known() {
     let mut presence = InitialPresence::default();
-    merge_presence_entry(&mut presence, "abc", "offline", &[1, 2, 3], 100);
+    merge_presence_entry(&mut presence, "abc", "offline", 100);
     assert!(presence.known_members.contains("abc"));
-    assert_eq!(presence.peers.len(), 0);
     assert_eq!(presence.online.len(), 0);
 }
 
 #[test]
-fn merge_presence_empty_route_is_online_but_unreachable() {
-    // Liveness ≠ reachability: a fresh, non-offline member with no route
-    // allocated yet is STILL online (this was the "can't see each other at
-    // join" bug). The empty route keeps it out of `peers` (unreachable
-    // until a route lands) but it MUST appear in `online`.
+fn merge_presence_online_is_online() {
+    // Liveness is status and heartbeat only: a fresh, non-offline member
+    // is online (the "can't see each other at join" bug was a member
+    // judged by its route).
     let mut presence = InitialPresence::default();
-    merge_presence_entry(&mut presence, "abc", "online", &[], 100);
+    merge_presence_entry(&mut presence, "abc", "online", 42);
     assert!(presence.known_members.contains("abc"));
-    assert_eq!(presence.peers.len(), 0);
     assert_eq!(presence.online.len(), 1);
-    assert_eq!(presence.online["abc"].last_seen, 100);
-    assert_eq!(presence.online["abc"].route_blob, [] as [u8; 0]);
-}
-
-#[test]
-fn merge_presence_online_with_route_populates_all() {
-    let mut presence = InitialPresence::default();
-    merge_presence_entry(&mut presence, "abc", "online", &[7, 8, 9], 42);
-    assert!(presence.known_members.contains("abc"));
-    assert_eq!(presence.peers.len(), 1);
-    assert_eq!(presence.online.len(), 1);
-    assert_eq!(presence.peers["abc"].route_blob, vec![7, 8, 9]);
     assert_eq!(presence.online["abc"].last_seen, 42);
 }
 

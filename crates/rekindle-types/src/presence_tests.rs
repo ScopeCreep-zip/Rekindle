@@ -6,7 +6,6 @@ fn presence_serde_roundtrip() {
         pseudonym_key: PseudonymKey([0xAB; 32]),
         display_name: Some("FireStarter92".into()),
         status: "online".into(),
-        route_blob: vec![1, 2, 3],
         last_heartbeat: 1_710_000_000,
         ..Default::default()
     };
@@ -60,7 +59,6 @@ fn default_presence_is_online() {
     let p = MemberPresence::default();
     assert_eq!(p.status, "online");
     assert!(!p.in_call);
-    assert_eq!(p.route_blob.len(), 0);
     assert_eq!(p.session.status, SessionStatus::Online);
     assert!(p.session.location.is_none());
     assert!(p.session_extras_encrypted.is_none());
