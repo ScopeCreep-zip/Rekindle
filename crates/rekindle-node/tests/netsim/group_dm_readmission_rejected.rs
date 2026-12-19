@@ -30,7 +30,7 @@ pub(crate) async fn holds(node: &SimNode, peer: &str, base_key: [u8; 32]) -> boo
 }
 
 /// A seed where Y's base key is above X's.
-const SEED: u64 = 600;
+const SEED: u64 = 601;
 
 /// Nothing of `node`'s leaves: its sends are lost and its writes to the
 /// room's rendezvous record fail.

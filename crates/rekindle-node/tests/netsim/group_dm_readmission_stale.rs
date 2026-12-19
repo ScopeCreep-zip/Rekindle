@@ -122,7 +122,7 @@ async fn a_stale_accept_after_the_grow_opens_nothing_and_the_new_one_reads() {
 async fn a_stale_accept_after_the_new_one_changes_nothing() {
     // The seed picks a schedule in which J reaches Bea before J0, which the
     // test asserts below ("J came first") before it relies on it.
-    let (sim, nodes, gid) = one_room(305).await;
+    let (sim, nodes, gid) = one_room(306).await;
     let (bea, cat) = (key(&nodes[1]), key(&nodes[2]));
     away_through_the_return(&sim, &nodes, &gid).await;
     accept(&nodes[2], &gid).await;
