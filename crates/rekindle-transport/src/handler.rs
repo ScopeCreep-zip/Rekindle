@@ -75,10 +75,11 @@ pub trait InboundHandler: Send + Sync + 'static {
     /// JP1, review RV5 H1), as a 1:1 call's does on its host's scope.
     fn scope(&self) -> std::sync::Arc<rekindle_lifecycle::SessionScope>;
 
-    /// A 1:1 `app_message` arrived: `datagram` starts with the `'D'` tag
-    /// (`operations::dm::DIRECT_TAG`). The handler opens it with
+    /// A 1:1 `app_message` arrived over our route `route` (Veilid's route
+    /// id, `None` with no private route): `datagram` starts with the `'D'`
+    /// tag (`operations::dm::DIRECT_TAG`). The handler opens it with
     /// `operations::direct::receive`, which opens the frame by its carrier.
-    fn on_direct(&self, datagram: &[u8]) -> impl Future<Output = ()> + Send;
+    fn on_direct(&self, datagram: &[u8], route: Option<&str>) -> impl Future<Output = ()> + Send;
 
     /// A 1:1 `app_call` arrived (tagged as for [`Self::on_direct`]) over
     /// our route `route` (Veilid's route id, `None` with no private route):

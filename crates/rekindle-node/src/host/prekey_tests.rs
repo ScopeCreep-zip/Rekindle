@@ -106,8 +106,8 @@ async fn a_forged_prekey_rejection_leaves_the_pending_init() {
     // naming one Ann never sent: the init is still pending after both.
     let init = first_contact().await;
     let hash = base_key_hash(&init.base_key);
-    receive(&friends, &rejection(&mallory, owner, &init, hash)).await;
-    receive(&friends, &rejection(&bob, owner, &init, [0x5A; 32])).await;
+    receive(&friends, &rejection(&mallory, owner, &init, hash), None).await;
+    receive(&friends, &rejection(&bob, owner, &init, [0x5A; 32]), None).await;
     assert!(
         discard(&host, owner, bob.public_key_bytes(), hash).await,
         "the forged rejections left the init pending"
@@ -117,7 +117,7 @@ async fn a_forged_prekey_rejection_leaves_the_pending_init() {
     // forgeries were refused for what they are.
     let init = first_contact().await;
     let hash = base_key_hash(&init.base_key);
-    receive(&friends, &rejection(&bob, owner, &init, hash)).await;
+    receive(&friends, &rejection(&bob, owner, &init, hash), None).await;
     assert!(
         !discard(&host, owner, bob.public_key_bytes(), hash).await,
         "the genuine rejection discarded the pending init"
@@ -236,7 +236,7 @@ async fn a_strangers_prekey_init_consumes_nothing() {
         )
         .await
         .unwrap();
-        receive(&friends, &wire(&sent).unwrap()).await;
+        receive(&friends, &wire(&sent).unwrap(), None).await;
     }
 
     assert_eq!(prekey_counts(&host, owner).await, before);
@@ -264,7 +264,7 @@ async fn a_strangers_prekey_init_consumes_nothing() {
     )
     .await
     .unwrap();
-    receive(&friends, &wire(&sent).unwrap()).await;
+    receive(&friends, &wire(&sent).unwrap(), None).await;
     assert_ne!(prekey_counts(&host, owner).await, before);
     assert_eq!(history(&host, owner, mallory).await, 1);
 }
@@ -295,7 +295,7 @@ async fn a_first_message_keeps_its_stream_seq() {
     )
     .await
     .unwrap();
-    receive(&friends, &wire(&sent).unwrap()).await;
+    receive(&friends, &wire(&sent).unwrap(), None).await;
     let (o, b) = (hex::encode(owner), hex::encode(bob));
     let seq = host
         .ctx

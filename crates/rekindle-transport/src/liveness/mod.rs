@@ -200,6 +200,22 @@ impl Liveness {
         }
     }
 
+    /// An authenticated frame from `peer` arrived over our route `route`
+    /// (plan RV2, evidence source 6): counted only over our live General
+    /// route, it clears `peer`'s durable first contact as evidence
+    /// ([`rekindle_route::liveness::InboundLiveness::heard_from`], which
+    /// says what counts as authenticated).
+    pub fn heard_from(&self, peer: &str, route: Option<&str>) {
+        let Some(route) = route else {
+            return;
+        };
+        if let Some(state) = self.general.lock().as_mut() {
+            if state.id.as_deref() == Some(route) {
+                state.rules.heard_from(peer);
+            }
+        }
+    }
+
     /// A durable first contact from `peer` with digest `frame` opened from
     /// one of our reply inboxes (plan RV2, evidence source 6): the owner
     /// task rotates our General route unless the call copy arrives over it

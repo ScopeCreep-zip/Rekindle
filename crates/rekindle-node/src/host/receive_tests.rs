@@ -95,7 +95,7 @@ async fn session_pair(
     )
     .await
     .unwrap();
-    receive(&HostFriends::of(&host.ctx), &wire(&sent).unwrap()).await;
+    receive(&HostFriends::of(&host.ctx), &wire(&sent).unwrap(), None).await;
     assert_eq!(history(&host, owner, bob).await, 1, "the session opened");
     (host, owner, other, bob)
 }
@@ -118,7 +118,7 @@ async fn an_ephemeral_kind_leaves_no_unprocessed_row() {
     .await
     .unwrap();
     assert!(matches!(sent.body, FrameBody::Ratchet(_)));
-    receive(&HostFriends::of(&other.ctx), &wire(&sent).unwrap()).await;
+    receive(&HostFriends::of(&other.ctx), &wire(&sent).unwrap(), None).await;
 
     assert!(
         mentions(&drain(&mut events).await, "Typing") > 0,
@@ -172,7 +172,7 @@ async fn an_undecodable_message_leaves_no_row_on_receive() {
     let (host, owner, other, bob) = session_pair(&dir, &theirs).await;
     let friends = HostFriends::of(&host.ctx);
     for content in [undecodable_body(), b"not content".to_vec()] {
-        receive(&friends, &ratcheted(&other, owner, &content).await).await;
+        receive(&friends, &ratcheted(&other, owner, &content).await, None).await;
     }
     assert_eq!(unapplied(&host, owner).await, 0);
     assert_eq!(history(&host, owner, bob).await, 1, "only the first text");
@@ -282,7 +282,7 @@ async fn a_rejection_with_no_first_contact_fails_visibly() {
         .is_some());
     let mut events = host.ctx.journal.subscribe(None);
     let hash = base_key_hash(&init.base_key);
-    receive(&friends, &rejection(&bob, owner, &init, hash)).await;
+    receive(&friends, &rejection(&bob, owner, &init, hash), None).await;
     let events = drain(&mut events).await;
     assert_eq!(
         mentions(&events, "refused the keys of our secure session"),
@@ -323,7 +323,7 @@ async fn a_friends_key_is_stored_and_a_removal_rotates_ours() {
     )
     .await
     .unwrap();
-    receive(&HostFriends::of(&host.ctx), &wire(&sent).unwrap()).await;
+    receive(&HostFriends::of(&host.ctx), &wire(&sent).unwrap(), None).await;
     let stored = host
         .ctx
         .session
@@ -416,7 +416,7 @@ async fn a_stream_record_is_kept_from_an_accepted_friend_only() {
             )
             .await
             .unwrap();
-            receive(&HostFriends::of(&host.ctx), &wire(&sent).unwrap()).await;
+            receive(&HostFriends::of(&host.ctx), &wire(&sent).unwrap(), None).await;
         }
     };
     set_state(rekindle_types::friend::FriendshipState::PendingOut).await;

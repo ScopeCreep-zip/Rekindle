@@ -116,9 +116,9 @@ impl InboundHandler for ShellInbound {
             .unwrap_or_else(|| rekindle_lifecycle::SessionScope::closed("no host"))
     }
 
-    async fn on_direct(&self, datagram: &[u8]) {
+    async fn on_direct(&self, datagram: &[u8], route: Option<&str>) {
         if let Some(host) = self.host() {
-            host.receive_direct(datagram).await;
+            host.receive_direct(datagram, route).await;
         }
     }
 

@@ -18,17 +18,16 @@ use rekindle_codec::ingress::{classify, Ingress};
 // an app_message again.
 pub fn handle(state: &Arc<AppState>, msg: &veilid_core::VeilidAppMessage) {
     let message = msg.message().to_vec();
+    let route = msg.route_id().map(ToString::to_string);
     if rekindle_transport::operations::direct::rings::recognized(&message) {
         state
             .gossip_ingress
-            .push(crate::services::veilid::ingress_queue::IngressItem::Direct(
-                message,
-            ));
+            .push(crate::services::veilid::ingress_queue::IngressItem::Direct { message, route });
         return;
     }
     // Arrival over our route proves its inbound path (plan RH1r-c O1).
     if let Some(live) = super::network::route_liveness(state) {
-        live.heard_over(msg.route_id().map(ToString::to_string).as_deref());
+        live.heard_over(route.as_deref());
     }
     // Trace, not info: this runs for every media packet (50+/s per peer)
     // on the serial dispatch loop the audio fast path shares (plan C7.23).
@@ -52,7 +51,9 @@ pub fn handle(state: &Arc<AppState>, msg: &veilid_core::VeilidAppMessage) {
     // datagram that is neither media, `'D'` nor `'G'` is dropped (plan E2.3).
     use crate::services::veilid::ingress_queue::IngressItem;
     match classify(&message) {
-        Ingress::Direct(_) => state.gossip_ingress.push(IngressItem::Direct(message)),
+        Ingress::Direct(_) => state
+            .gossip_ingress
+            .push(IngressItem::Direct { message, route }),
         Ingress::Gossip(bytes) => match decode_signed_envelope(bytes) {
             Ok(signed) => {
                 let is_video = video_payload_channel_from_bytes(&signed.envelope_bytes).is_some();
@@ -91,13 +92,13 @@ pub(crate) async fn ingest_item(
     use crate::services::veilid::ingress_queue::IngressItem;
     match item {
         IngressItem::Gossip { signed, .. } => gossip_core(state, signed).await,
-        IngressItem::Direct(message) => {
+        IngressItem::Direct { message, route } => {
             let Some(host) = state.host.current() else {
                 tracing::debug!("1:1 message before the host started — dropped");
                 return IngestOutcome::default();
             };
             let rekindle_transport::operations::direct::Routed::Unported(opened) =
-                host.receive_direct(&message).await
+                host.receive_direct(&message, route.as_deref()).await
             else {
                 return IngestOutcome::default();
             };

@@ -17,7 +17,7 @@ fn gossip(is_video: bool, tag: u8) -> IngressItem {
 fn tag_of(item: &IngressItem) -> u8 {
     match item {
         IngressItem::Gossip { signed, .. } => signed.envelope_bytes[0],
-        IngressItem::Direct(b) => b[0],
+        IngressItem::Direct { message, .. } => message[0],
     }
 }
 
@@ -25,7 +25,10 @@ fn tag_of(item: &IngressItem) -> u8 {
 fn fifo_order_preserved() {
     let q = GossipIngressQueue::new();
     q.push(gossip(false, 1));
-    q.push(IngressItem::Direct(vec![2]));
+    q.push(IngressItem::Direct {
+        message: vec![2],
+        route: None,
+    });
     q.push(gossip(true, 3));
     let mut got = Vec::new();
     while q.depth() > 0 {

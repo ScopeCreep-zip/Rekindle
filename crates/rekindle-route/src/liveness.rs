@@ -247,6 +247,19 @@ impl InboundLiveness {
         ahead.first().map(|peer| (*peer).clone())
     }
 
+    /// An authenticated frame from `peer` arrived over the route (plan RV2,
+    /// evidence source 6): the route carries their frames, so their durable
+    /// first contact is no evidence against it. Only a frame its sender is
+    /// proved by may clear it: one that opened (the ratchet's AEAD or a
+    /// sealed frame's signature verified it) or a sealed frame's duplicate
+    /// (its signature is verified before the replay guard sees it). A
+    /// ratchet or init duplicate is decided from the frame's plaintext
+    /// header before any AEAD open, and names a sender it never proved, so
+    /// the caller never passes one here.
+    pub fn heard_from(&mut self, peer: &str) {
+        self.replies.remove(peer);
+    }
+
     /// Whether `peer`'s evidence rotated a route less than
     /// [`REPORT_PEER_COOLDOWN`] before `now`.
     fn cooling(&self, peer: &str, now: Instant) -> bool {

@@ -11,7 +11,10 @@
 //! the call stalled on its way (`Fault::CallStalls`) the durable copy lands
 //! first and the call copy follows within `HINT_WINDOW`: one acceptance,
 //! and the call copy withdraws the evidence (`InboundLiveness::call_seen`),
-//! so nothing rotates.
+//! so nothing rotates. Any authenticated frame from the peer over General
+//! withdraws it too (`InboundLiveness::heard_from`): the lost-leg case holds
+//! calls and messages to the requester lost through `HINT_WINDOW`, and with
+//! only calls lost the peer's receipt is heard and nothing rotates.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -50,6 +53,10 @@ async fn the_requester_completes_from_its_reply_inbox_and_rotates_once() {
         node: 0,
         hangs: true,
     });
+    sim.fault(Fault::SendHangs {
+        node: 0,
+        hangs: true,
+    });
     accept(&nodes[1], &nodes[0]).await;
     assert!(
         eventually(&sim, LIMIT, || is_accepted_friend(&nodes[0], &ann)).await,
@@ -65,6 +72,10 @@ async fn the_requester_completes_from_its_reply_inbox_and_rotates_once() {
         rotated.is_some() && rotated != general,
         "no call copy came over General: it rotated"
     );
+    sim.fault(Fault::SendHangs {
+        node: 0,
+        hangs: false,
+    });
     tokio::time::sleep(Duration::from_secs(600)).await;
     assert_eq!(
         nodes[0].routes.own_id(RouteClass::General),
@@ -73,6 +84,38 @@ async fn the_requester_completes_from_its_reply_inbox_and_rotates_once() {
     );
     talk(&sim, &nodes[0], &nodes[1], "after the durable accept").await;
     assert_eq!(events.count(&ann, accepted), 1, "one acceptance");
+}
+
+/// Only calls to Rae hang: Ann's receipt for Rae's first frame is an app
+/// message, and it opens over Rae's General route inside `HINT_WINDOW`. An
+/// authenticated frame from Ann over General is proof that the route
+/// delivers, so the reply inbox's evidence is withdrawn and nothing rotates.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_frame_from_the_peer_over_general_withdraws_the_reply_evidence() {
+    let (sim, mut nodes) = start(2, 77).await;
+    for (node, name) in nodes.iter_mut().zip(["Rae", "Ann"]) {
+        node.unlock_new_identity(name).await;
+    }
+    let ann = key(&nodes[1]);
+    request(&sim, &nodes[0], &nodes[1]).await;
+    tokio::time::sleep(REPORT_ROTATE_AGE + Duration::from_secs(10)).await;
+    let general = nodes[0].routes.own_id(RouteClass::General);
+    assert!(general.is_some(), "Rae's General route is up");
+    sim.fault(Fault::CallHangs {
+        node: 0,
+        hangs: true,
+    });
+    accept(&nodes[1], &nodes[0]).await;
+    assert!(
+        eventually(&sim, LIMIT, || is_accepted_friend(&nodes[0], &ann)).await,
+        "Rae opened Ann's accept from her reply inbox"
+    );
+    tokio::time::sleep(HINT_WINDOW + Duration::from_secs(5)).await;
+    assert_eq!(
+        nodes[0].routes.own_id(RouteClass::General),
+        general,
+        "Ann was heard over General: it did not rotate"
+    );
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

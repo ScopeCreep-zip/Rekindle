@@ -293,7 +293,7 @@ pub(crate) async fn redeem(
 /// 1:1 frame (the invite's admission is the request's own).
 pub async fn received(host: &dyn FriendHost, value: &[u8]) {
     if let crate::operations::direct::Routed::Unported(opened) =
-        crate::operations::direct::receive(host, value).await
+        crate::operations::direct::receive(host, value, None).await
     {
         tracing::debug!(kind = ?opened.type_id, "unported kind in a request inbox — dropped");
     }

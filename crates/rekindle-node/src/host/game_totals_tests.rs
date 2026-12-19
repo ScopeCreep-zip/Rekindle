@@ -51,6 +51,7 @@ pub(super) async fn open_session(host: &Host, owner: [u8; 32], other: &Host, pee
     receive(
         &HostFriends::of(&host.ctx),
         &rekindle_transport::operations::dm::wire(&sent).unwrap(),
+        None,
     )
     .await;
 }
@@ -181,7 +182,7 @@ async fn turning_sharing_on_sends_to_every_friend_who_reads_them_back() {
         .iter()
         .find(|r| r.stream.ends_with(&hex::encode(bob)))
         .unwrap();
-    receive(&HostFriends::of(&bob_host.ctx), &datagram(to_bob)).await;
+    receive(&HostFriends::of(&bob_host.ctx), &datagram(to_bob), None).await;
     let read = bob_host
         .call(
             Caller::shell(),

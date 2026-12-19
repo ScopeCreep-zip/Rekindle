@@ -119,7 +119,7 @@ async fn invites_go_only_to_friends_for_a_shared_shown_game() {
     let rows = invite_rows(&host, owner).await;
     assert_eq!(rows.len(), 1);
     let mut events = other.ctx.journal.subscribe(None);
-    receive(&HostFriends::of(&other.ctx), &datagram(&rows[0])).await;
+    receive(&HostFriends::of(&other.ctx), &datagram(&rows[0]), None).await;
     let seen = drain(&mut events).await;
     assert_eq!(mentions(&seen, "GameInvite"), 1, "{seen:?}");
     assert_eq!(mentions(&seen, "203.0.113.7:27015"), 1, "{seen:?}");
@@ -132,6 +132,7 @@ async fn invites_go_only_to_friends_for_a_shared_shown_game() {
     receive(
         &HostFriends::of(&other.ctx),
         &datagram(&rows[rows.len() - 1]),
+        None,
     )
     .await;
     assert_eq!(mentions(&drain(&mut events).await, "GameInvite"), 0);

@@ -82,8 +82,11 @@ pub enum Called {
 /// anything else is dropped. A stream entry's message is a hint (plan
 /// E2.5, D23): it is applied as it comes, and the sender's chain, which
 /// is authoritative, is diffed for anything before it that was lost.
-pub async fn receive(host: &dyn FriendHost, datagram: &[u8]) -> Routed {
-    receive_from(host, datagram, false, None).await
+/// `route` is the route it arrived over (Veilid's route id), `None` when
+/// it came by none: an authenticated frame over our live General route
+/// clears its sender's reply-inbox evidence ([`heard_from`]).
+pub async fn receive(host: &dyn FriendHost, datagram: &[u8], route: Option<&str>) -> Routed {
+    receive_from(host, datagram, false, None, route).await
 }
 
 /// [`receive`] for what landed in one of our requests' reply inboxes (plan
@@ -92,7 +95,7 @@ pub async fn receive(host: &dyn FriendHost, datagram: &[u8]) -> Routed {
 /// `Liveness::reply_landed`), which rotates our General route unless its
 /// call copy arrives over the route within the hint window.
 pub async fn receive_reply(host: &dyn FriendHost, datagram: &[u8]) -> Routed {
-    receive_from(host, datagram, true, None).await
+    receive_from(host, datagram, true, None, None).await
 }
 
 /// [`receive`] for an entry of a group's rendezvous record (plan decision
@@ -104,7 +107,7 @@ pub async fn receive_reply(host: &dyn FriendHost, datagram: &[u8]) -> Routed {
 /// the row, so the sender the `PreKeyInit` proves is checked against the
 /// plan: another member's entry is refused, logged and never applied.
 pub async fn receive_from_member(host: &dyn FriendHost, member: &str, datagram: &[u8]) -> Routed {
-    receive_from(host, datagram, false, Some(member)).await
+    receive_from(host, datagram, false, Some(member), None).await
 }
 
 async fn receive_from(
@@ -112,6 +115,7 @@ async fn receive_from(
     datagram: &[u8],
     reply: bool,
     member: Option<&str>,
+    route: Option<&str>,
 ) -> Routed {
     let Some(bytes) = dm::unwire(datagram) else {
         tracing::warn!(len = datagram.len(), "dropping untagged 1:1 message");
@@ -127,17 +131,21 @@ async fn receive_from(
     let opened = match frame::open(host, bytes).await {
         Ok(opened) => opened,
         Err(dropped) => {
-            if let Dropped::Duplicate { from, .. } = &dropped {
+            if let Dropped::Duplicate { from, nonce } = &dropped {
                 // A copy of an entry our chain diff opened first: its hint
                 // arrived over our route after all (plan RV1).
                 if let Ok(node) = host.node() {
                     node.liveness().hinted(from);
+                    heard_duplicate(node.liveness(), from, nonce.as_ref(), route);
                 }
             }
             by_message(host, dropped, &digest);
             return Routed::Handled;
         }
     };
+    if !reply {
+        heard_from(host, &opened.sender_hex, route);
+    }
     opened_debug(host, &opened, "message");
     if member.is_some_and(|m| m != opened.sender_hex) {
         // No name or key: the scrub rule.
@@ -371,11 +379,15 @@ pub async fn receive_call(host: &dyn FriendHost, datagram: &[u8], route: Option<
     let opened = match frame::open(host, bytes).await {
         Ok(opened) => {
             call_seen(host, bytes, route);
+            heard_from(host, &opened.sender_hex, route);
             opened
         }
         // The silent receipt: a block is never told (LV23 review H1/H2).
         Err(Dropped::Duplicate { from, nonce }) => {
             call_seen(host, bytes, route);
+            if let Ok(node) = host.node() {
+                heard_duplicate(node.liveness(), &from, nonce.as_ref(), route);
+            }
             let copy = match nonce {
                 Some(nonce) => sealed_copy(&from, &nonce),
                 None => dm::ack::digest(bytes),
@@ -471,6 +483,32 @@ pub async fn answer_call(host: &dyn FriendHost, datagram: &[u8], route: Option<&
 /// An authenticated call copy of `frame` arrived over our route `route`: a
 /// durable copy of the same frame is no evidence against our General route
 /// (plan RV2, evidence source 6).
+/// A frame from `from` that opened arrived over our route `route`: the
+/// ratchet's AEAD or a sealed frame's signature proved its sender, so it
+/// clears `from`'s reply-inbox evidence (`Liveness::heard_from`).
+fn heard_from(host: &dyn FriendHost, from: &str, route: Option<&str>) {
+    if let Ok(node) = host.node() {
+        node.liveness().heard_from(from, route);
+    }
+}
+
+/// A duplicate claiming `from` arrived over our route `route`: it clears
+/// `from`'s reply-inbox evidence only when its sender is proved, a sealed
+/// frame's copy (`nonce`: its signature is verified before the replay
+/// guard sees it). A ratchet or init duplicate (no nonce) clears nothing:
+/// the ratchet decides it from the frame's plaintext header before any
+/// AEAD open, and its claimed sender is unproved.
+pub(crate) fn heard_duplicate(
+    liveness: &crate::liveness::Liveness,
+    from: &str,
+    nonce: Option<&dm::frame::Nonce>,
+    route: Option<&str>,
+) {
+    if nonce.is_some() {
+        liveness.heard_from(from, route);
+    }
+}
+
 fn call_seen(host: &dyn FriendHost, frame: &[u8], route: Option<&str>) {
     if let Ok(node) = host.node() {
         node.liveness().call_seen(dm::ack::digest(frame), route);
