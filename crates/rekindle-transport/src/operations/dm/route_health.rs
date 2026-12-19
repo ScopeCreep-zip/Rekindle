@@ -95,22 +95,8 @@ fn publish_reachability(host: &dyn FriendHost, peer: &str, reachable: bool) {
 /// error does not take it back.
 async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
     match reread(host, node, to).await {
-        Reread::Nothing => {}
-        Reread::Installed { seq } => super::read_replay::route_read(host, to, seq),
-        Reread::Held {
-            blob,
-            generation,
-            same,
-            seq,
-        } => {
-            probe_beside(host, to, blob, generation);
-            // A blob read but not held is only probed, not installed: its
-            // seq is not yet a route our marker could go into.
-            if same {
-                // The installed route, read at `seq` (`dm::read_replay`).
-                super::read_replay::route_read(host, to, seq);
-            }
-        }
+        Reread::Nothing | Reread::Installed => {}
+        Reread::Held { blob, generation } => probe_beside(host, to, blob, generation),
     }
 }
 
@@ -119,15 +105,11 @@ async fn suspect_round(host: &dyn FriendHost, node: &TransportNode, to: &str) {
 enum Reread {
     /// No record to re-read, or a stale one.
     Nothing,
-    /// The peer republished: the route read at `seq` is installed.
-    Installed { seq: u32 },
-    /// The read named `blob` at `seq`; `same` when it is the route we hold.
-    Held {
-        blob: Vec<u8>,
-        generation: u64,
-        same: bool,
-        seq: u32,
-    },
+    /// The peer republished: the route read is installed.
+    Installed,
+    /// The read named `blob`, read at route `generation`, and installed
+    /// nothing.
+    Held { blob: Vec<u8>, generation: u64 },
 }
 
 /// The re-read half of a suspect round: begin the round, read the peer's
@@ -181,7 +163,7 @@ async fn reread_for(host: &dyn FriendHost, node: &TransportNode, to: &str, ring:
             tracing::info!(peer_tag = %tag(to), seq, "suspect route: the peer republished; using it");
             route::cache(node, to, blob);
         }
-        return Reread::Installed { seq };
+        return Reread::Installed;
     }
     if same {
         // The read names the route we hold: one Veilid evicted the import
@@ -189,12 +171,7 @@ async fn reread_for(host: &dyn FriendHost, node: &TransportNode, to: &str, ring:
         // installed while the read was out.
         route::cache_if_unchanged(node, to, blob.clone(), generation);
     }
-    Reread::Held {
-        blob,
-        generation,
-        same,
-        seq,
-    }
+    Reread::Held { blob, generation }
 }
 
 /// A probe of `blob` decided at route `generation` answered: `blob` is

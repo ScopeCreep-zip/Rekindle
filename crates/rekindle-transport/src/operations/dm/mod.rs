@@ -16,7 +16,6 @@ mod handshake_order;
 pub mod outbox;
 mod outbox_payload;
 mod outgoing;
-pub mod read_replay;
 pub(crate) mod receipts;
 pub mod ring;
 pub mod route;

@@ -4,7 +4,9 @@
 //! our focused window rendered; it goes only to an accepted friend, only
 //! while our setting is on, on the delivery receipts' coalescer
 //! ([`super::ack`]: the 2–10 s delay, held while Invisible and sent once
-//! on leaving it). A received marker raises our entries to `read` in the
+//! on leaving it). It leaves as a control row of our DM chain
+//! ([`super::friend_control`]), so a lost hint is read from the chain.
+//! The gate runs again just before its append ([`leaves`]). A received marker raises our entries to `read` in the
 //! outbox, and is ignored, never stored, while our own setting is off
 //! (Signal `ReceiptMessageProcessor.kt:77-80`, Session
 //! `accountManager.ts:185-186`). The setting itself never goes on the
@@ -51,6 +53,26 @@ pub(crate) async fn may_send(host: &dyn FriendHost, peer: &str) -> bool {
     allowed(enabled(host).await, friendship)
 }
 
+/// Our marker to `peer` at `position` is about to be appended to our
+/// chain (its row's attempt): whether it may. The setting, the friendship
+/// and Invisible may each have changed while the row waited. A marker that
+/// may not go is dropped, never deferred, since a deferred row would hold
+/// the ordered `dm` stream back. One dropped while Invisible puts its
+/// position back on the coalescer, which holds it and sends it on leaving
+/// Invisible; one dropped for the setting or the friendship is gone.
+pub(crate) async fn leaves(host: &dyn FriendHost, peer: &str, position: u64) -> bool {
+    if !may_send(host, peer).await {
+        tracing::debug!("read marker dropped at its attempt: no longer permitted");
+        return false;
+    }
+    if host.invisible() {
+        tracing::debug!("read marker dropped at its attempt while Invisible: position held");
+        ack::hold_read(host, peer, position);
+        return false;
+    }
+    true
+}
+
 /// Our focused window rendered `peer`'s message `message_id`: hold our
 /// marker at its stream seq for the coalescer.
 ///
@@ -76,25 +98,32 @@ pub(crate) async fn rendered(
     Ok(())
 }
 
-/// `from` read our stream to them through `marker.stream_seq`.
-pub(crate) async fn on_read_up_to(host: &dyn FriendHost, from: &str, marker: &ReadUpTo) {
+/// `from` read our stream to them through `marker.stream_seq`; `false`
+/// only when the store failed (the marker is kept for the replay). A
+/// marker ignored while our setting is off still counts as applied: it is
+/// an entry of their chain all the same.
+pub(crate) async fn on_read_up_to(host: &dyn FriendHost, from: &str, marker: &ReadUpTo) -> bool {
     let friendship = friendship(host, from);
     if !allowed(enabled(host).await, friendship) {
         tracing::trace!(from = %from, "ReadUpTo ignored");
-        return;
+        return true;
     }
     let Ok(up_to) = i64::try_from(marker.stream_seq) else {
-        return;
+        return true;
     };
     let outbox = match host.outbox() {
         Ok(outbox) => outbox,
         Err(e) => {
             tracing::debug!(error = %e, "ReadUpTo with no outbox");
-            return;
+            return true;
         }
     };
-    if let Err(e) = outbox.read_up_to(from, up_to).await {
-        tracing::warn!(from = %from, error = %e, "ReadUpTo not applied");
+    match outbox.read_up_to(from, up_to).await {
+        Ok(_) => true,
+        Err(e) => {
+            tracing::warn!(from = %from, error = %e, "ReadUpTo not applied");
+            false
+        }
     }
 }
 

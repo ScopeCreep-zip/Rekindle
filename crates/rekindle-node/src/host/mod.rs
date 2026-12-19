@@ -94,6 +94,8 @@ mod owned_record;
 pub mod policy;
 #[cfg(test)]
 mod prekey_tests;
+#[cfg(test)]
+mod read_marker_chain_tests;
 pub mod read_markers;
 #[cfg(test)]
 mod receive_tests;

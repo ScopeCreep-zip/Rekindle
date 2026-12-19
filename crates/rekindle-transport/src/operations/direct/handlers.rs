@@ -70,9 +70,14 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
             typing::stopped(host, &dm_typing(sender), sender);
         }
         DirectBody::DmAck(a) => crate::operations::dm::ack::on_ack(host, sender, a).await,
-        // Ignored, never stored, while our own setting is off (plan E2.5).
+        // Ignored, never stored, while our own setting is off (plan E2.5);
+        // an entry of their DM chain all the same, so it steps our cursor
+        // and is acknowledged like a control entry.
         DirectBody::ReadUpTo(r) => {
-            crate::operations::dm::receipts::on_read_up_to(host, sender, r).await;
+            applied = crate::operations::dm::receipts::on_read_up_to(host, sender, r).await;
+            if applied {
+                chain_entry_committed(host, &opened).await;
+            }
         }
         DirectBody::Typing(t) => {
             if t.typing {

@@ -120,13 +120,12 @@ async fn fetch_profile(
     retained_profile: Option<&str>,
 ) -> Option<Vec<u8>> {
     let node = host.node().ok()?;
-    let (_, blob, seq) = read_profile_route_using(host, &node, peer, retained_profile).await?;
+    let (_, blob, _) = read_profile_route_using(host, &node, peer, retained_profile).await?;
     if node.liveness().failure_cached(peer, &blob) {
         tracing::debug!(peer_tag = %tag(peer), "profile route is the one we suspect; not using it");
         return None;
     }
     cache(&node, peer, blob.clone());
-    super::read_replay::route_read(host, peer, seq);
     tracing::debug!(peer_tag = %tag(peer), "fetched fresh route blob from DHT inline");
     Some(blob)
 }

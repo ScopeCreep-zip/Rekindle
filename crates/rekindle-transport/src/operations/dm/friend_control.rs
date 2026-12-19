@@ -3,7 +3,9 @@
 //! kinds (`GroupDmInvite`, `GroupDmRosterGrow`, `GroupDmAccept`,
 //! `GroupDmDecline`, `GroupDmLeave`) to a friend whose friendship is
 //! `Accepted` are committed as control rows of `dm:<peer>`, not as
-//! `friend_handshake` rows. Each is framed at its attempt under the
+//! `friend_handshake` rows. Our read marker (`ReadUpTo`) rides the chain
+//! too ([`super::receipts`]): a position is a state, so the friend reads it
+//! from the chain when its hint is lost. Each is framed at its attempt under the
 //! session, given its chain seq (`chain_seq::assign`), appended to our
 //! chain (`stream::append`) and hinted by `app_message`; it settles
 //! `delivered` when the friend's `DmAck` cursor passes it
@@ -47,6 +49,7 @@ pub fn on_chain(kind: DmTypeId) -> bool {
             | DmTypeId::GroupDmAccept
             | DmTypeId::GroupDmDecline
             | DmTypeId::GroupDmLeave
+            | DmTypeId::ReadUpTo
     )
 }
 

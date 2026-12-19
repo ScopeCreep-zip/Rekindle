@@ -500,7 +500,9 @@ pub(crate) fn finish(outcomes: Vec<Option<Attempt>>) -> Vec<Attempt> {
 /// chain seq (live A/B finding 71 refined): assigned now (`assign`), or,
 /// for a re-hint, the one recorded when it was first handed off. A
 /// handed-off entry's frame is sealed with its seq until it lands; a seq
-/// whose framing failed is released, since nothing carries it.
+/// whose framing failed is released, since nothing carries it. Our read
+/// marker passes its gate before a seq is assigned
+/// ([`super::receipts::leaves`]), so a dropped one leaves no gap.
 async fn frame_row(
     host: &dyn FriendHost,
     to: &str,
@@ -508,6 +510,13 @@ async fn frame_row(
     assign: bool,
 ) -> Result<Framed, Attempt> {
     let body = decode_payload(row.payload).map_err(|e| Attempt::Wedged(format!("payload: {e}")))?;
+    if let (DirectBody::ReadUpTo(marker), true) = (&body, assign) {
+        if !super::receipts::leaves(host, to, marker.stream_seq).await {
+            return Err(Attempt::Superseded(
+                "read marker no longer permitted".into(),
+            ));
+        }
+    }
     let seq = u64::try_from(row.stream_seq).unwrap_or(0);
     let sent_at_ms = row
         .sent_at

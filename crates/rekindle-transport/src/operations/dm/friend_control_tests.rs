@@ -9,6 +9,7 @@ fn only_friend_control_kinds_go_on_the_chain() {
         DmTypeId::GroupDmAccept,
         DmTypeId::GroupDmDecline,
         DmTypeId::GroupDmLeave,
+        DmTypeId::ReadUpTo,
     ] {
         assert!(on_chain(kind), "{kind:?} rides the dm chain");
         assert_eq!(
@@ -25,6 +26,7 @@ fn only_friend_control_kinds_go_on_the_chain() {
         DmTypeId::FriendRequest,
         DmTypeId::FriendAccept,
         DmTypeId::PreKeyInit,
+        DmTypeId::DmAck,
     ] {
         assert!(!on_chain(kind), "{kind:?} stays off the dm chain");
     }

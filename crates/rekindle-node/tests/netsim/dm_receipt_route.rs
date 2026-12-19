@@ -28,8 +28,9 @@ async fn has_state(node: &SimNode, peer: &str, body: &str, state: SendState) -> 
         .is_some_and(|row| row.is_own && row.send_state == state)
 }
 
-/// `node`'s receipt rows to `peer` of `kind` (`DmAck`, `ReadUpTo`) not
-/// yet sent: a row whose attempt left the device is settled and gone.
+/// `node`'s receipt rows to `peer` of `kind` (`DmAck`) not yet sent: a
+/// row whose attempt left the device is settled and gone. A read marker is
+/// not one: it rides the DM chain.
 async fn unsent_receipts(node: &SimNode, peer: &str, kind: &str) -> usize {
     let owner = key(node);
     let stream = format!("friend_handshake:{peer}");
@@ -51,7 +52,6 @@ async fn unsent_receipts(node: &SimNode, peer: &str, kind: &str) -> usize {
 /// Whether `node` holds no unsent receipt to `peer`.
 async fn receipts_settled(node: &SimNode, peer: &str) -> bool {
     unsent_receipts(node, peer, "DmAck").await == 0
-        && unsent_receipts(node, peer, "ReadUpTo").await == 0
 }
 
 /// Alice and Bob befriended, Alice's read receipts on and Bob's as
@@ -126,16 +126,16 @@ async fn mark_read(bob: &SimNode, alice_key: &str, body: &str) {
     .await;
 }
 
-/// A read marker is a statement Alice consumes once: one sent into her
-/// dead route is lost, and nothing of hers asks for it again. Her new
-/// publication is the sign; Bob sends the position he already sent again
-/// into the new route (`dm::read_replay`).
+/// A read marker rides Bob's DM chain: one whose hint is lost in Alice's
+/// dead route is still read by Alice from his chain, on her watch of it,
+/// with her route never replaced.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
-async fn a_read_marker_lost_on_a_dead_route_is_sent_again_into_the_new_one() {
+async fn a_read_marker_lost_on_a_dead_route_is_read_from_the_chain() {
     let (sim, nodes) = befriended(183, true).await;
     let (alice, bob) = (&nodes[0], &nodes[1]);
     let (alice_key, bob_key) = (key(alice), key(bob));
     kill_alices_return_route(&sim, alice, bob).await;
+    let general = alice.routes.own_id(RouteClass::General);
     let lost = sim.messages_lost(bob.index);
 
     let body = "received while the return route is dead";
@@ -159,17 +159,8 @@ async fn a_read_marker_lost_on_a_dead_route_is_sent_again_into_the_new_one() {
             sim.messages_lost(bob.index) >= lost + 2 && receipts_settled(bob, &alice_key).await
         })
         .await,
-        "Bob's DmAck and read marker both left his device and were lost in the dead route"
+        "Bob's DmAck and his read marker's hint both left his device and were lost in the dead route"
     );
-    tokio::time::sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5)).await;
-    assert!(
-        has_state(alice, &bob_key, body, SendState::Sent).await,
-        "neither receipt landed over the dead route"
-    );
-
-    // Veilid tells Alice to replace her route, and her profile publishes
-    // the new blob at a higher seq.
-    sim.fault(Fault::RouteDeath { node: alice.index });
     assert!(
         eventually(&sim, LIMIT, || has_state(
             alice,
@@ -178,7 +169,12 @@ async fn a_read_marker_lost_on_a_dead_route_is_sent_again_into_the_new_one() {
             SendState::Read
         ))
         .await,
-        "Bob's read marker, sent before the recovery, reached Alice on her new route"
+        "Alice read Bob's marker from his chain"
+    );
+    assert_eq!(
+        alice.routes.own_id(RouteClass::General),
+        general,
+        "no new route of Alice's carried it"
     );
 }
 
@@ -225,8 +221,7 @@ async fn a_delivery_ack_lost_on_a_dead_route_comes_back_through_the_senders_re_h
 }
 
 /// Bob reads with his receipts off, then turns them on. Alice's next
-/// publication sends nothing: only a read position Bob already sent is
-/// ever sent again.
+/// publication sends nothing: a read made with receipts off never goes.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_new_route_sends_no_read_position_that_was_never_sent() {
     let (sim, nodes) = befriended(185, false).await;

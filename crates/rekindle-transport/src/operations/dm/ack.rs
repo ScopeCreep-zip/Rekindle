@@ -12,7 +12,8 @@
 //! entries committed since the last flush, a resend already held among
 //! them (Briar answers every duplicate by acking again).
 //! Our read marker (`ReadUpTo`, [`super::receipts`]) rides the same
-//! coalescer, delay and Invisible hold.
+//! coalescer, delay and Invisible hold, and leaves on our DM chain
+//! ([`super::friend_control`]); a `DmAck` leaves as a receipt row.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::time::Duration;
@@ -313,7 +314,7 @@ async fn flush(host: &dyn FriendHost, peer: &str) {
     let Some(held) = host.stores().acks.lock().take(peer, invisible) else {
         return;
     };
-    let mut bodies = match held.seqs {
+    let bodies = match held.seqs {
         Some(seqs) => acks(
             &seqs.into_iter().collect::<Vec<_>>(),
             cursor(host, peer).await,
@@ -322,17 +323,27 @@ async fn flush(host: &dyn FriendHost, peer: &str) {
     };
     // The marker is checked again as it leaves: the setting or the
     // friendship may have changed while it waited.
-    if let Some(stream_seq) = held.read_up_to {
-        if receipts::may_send(host, peer).await {
-            bodies.push(DirectBody::ReadUpTo(ReadUpTo { stream_seq }));
+    let marker = match held.read_up_to {
+        Some(stream_seq) if receipts::may_send(host, peer).await => {
+            Some(DirectBody::ReadUpTo(ReadUpTo { stream_seq }))
         }
-    }
+        _ => None,
+    };
     tracing::debug!(
-        receipts = bodies.len(),
+        receipts = bodies.len() + usize::from(marker.is_some()),
         "dm receipts: hold ended, receipts committing"
     );
     for body in &bodies {
         handshake::enqueue_receipt(host, peer, body).await;
+    }
+    if let Some(marker) = marker {
+        match super::friend_control::to_chain(host, peer, &marker).await {
+            Ok(Some(_)) => {}
+            Ok(None) => tracing::debug!("read marker not committed: no longer an accepted friend"),
+            Err(e) => {
+                tracing::warn!(error = %e, "read marker could not be committed to the dm chain");
+            }
+        }
     }
 }
 

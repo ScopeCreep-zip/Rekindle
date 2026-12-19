@@ -1,11 +1,12 @@
-//! A coalesced DM receipt is a pairwise control row. The outbox retries
-//! a failed route attempt and brings it forward with the peer's other
-//! waiting rows when a route becomes usable.
+//! A coalesced delivery receipt (`DmAck`) is a pairwise control row. The
+//! outbox retries a failed route attempt and brings it forward with the
+//! peer's other waiting rows when a route becomes usable. Our read marker
+//! is not one: it rides our DM chain (`dm::friend_control`).
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId};
 use rekindle_utils::log_scrub::scrub;
 
-use super::super::{ack, read_replay, receipts};
+use super::super::ack;
 use super::{client_id, commit, encode, send, Attempt, Framed};
 use crate::operations::friend::{FriendError, FriendHost};
 
@@ -31,18 +32,14 @@ pub(super) async fn attempt(
     type_id: u16,
     body: &[u8],
 ) -> Attempt {
-    let Some(kind @ (DmTypeId::DmAck | DmTypeId::ReadUpTo)) = DmTypeId::from_u16(type_id) else {
+    let Some(kind @ DmTypeId::DmAck) = DmTypeId::from_u16(type_id) else {
         return Attempt::Superseded("invalid DM receipt kind".into());
     };
     let Ok(body) = DirectBody::decode(kind, body) else {
         return Attempt::Superseded("invalid DM receipt payload".into());
     };
 
-    let allowed = match kind {
-        DmTypeId::ReadUpTo => receipts::may_send(host, to).await,
-        _ => ack::accepted(host, to),
-    };
-    if !allowed {
+    if !ack::accepted(host, to) {
         return Attempt::Superseded("DM receipt no longer permitted".into());
     }
     let peer = scrub(to);
@@ -52,10 +49,7 @@ pub(super) async fn attempt(
     }
 
     match send::send_once(host, to, &body).await {
-        Ok(Some(_)) => {
-            read_replay::released(host, to, &body);
-            Attempt::Sent
-        }
+        Ok(Some(_)) => Attempt::Sent,
         Ok(None) => {
             tracing::info!(%peer, receipt_id = %id, ?kind, "DM receipt deferred: no usable route");
             Attempt::Deferred
