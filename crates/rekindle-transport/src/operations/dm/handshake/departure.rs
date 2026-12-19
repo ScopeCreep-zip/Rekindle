@@ -3,13 +3,20 @@
 use rekindle_codec::capnp_codec::direct::{ContentHint, DirectBody, DmFrame, DmTypeId, FrameBody};
 use rekindle_types::group_dm::GroupDmRosterMember;
 
-use super::{answered, attempt_call, client_id, commit, encode, Answered, Rejection};
+use super::{
+    answered, attempt_call, client_id, commit, commit_replacing, encode, Answered, Rejection,
+};
 use crate::operations::dm::{frame, friend_control, outbox::Attempt, send, Framed};
 use crate::operations::friend::{FriendError, FriendHost};
 
+/// The departure row `attempted`'s receipted call. One refused for want of
+/// fresh prekeys is queued once more in its place, unless `attempted` was
+/// settled meanwhile (a re-admission's cancel, `cancel_rows`): then
+/// nothing is queued, and the departure stays cancelled.
 pub(super) async fn attempt_receipted(
     host: &dyn FriendHost,
     to: &str,
+    attempted: &str,
     datagram: Vec<u8>,
     kind: DmTypeId,
     framed: &Framed,
@@ -35,18 +42,24 @@ pub(super) async fn attempt_receipted(
     let outcome = match answered(kind, &answer, rejection) {
         Answered::Receipt => Attempt::Receipted,
         Answered::Rejected if !retried => {
-            return match queue(
-                host,
-                to,
+            let retry = departure_payload(
                 kind,
                 body.clone(),
                 profile_record_key.clone(),
                 true,
                 creator,
-            )
-            .await
-            {
-                Ok(_) => Attempt::Superseded(format!("{kind:?} will retry with fresh prekeys")),
+            );
+            let queued = match retry {
+                Ok(payload) => {
+                    commit_replacing(host, to, client_id(host, kind), payload, attempted).await
+                }
+                Err(e) => Err(e),
+            };
+            return match queued {
+                Ok(Some(_)) => {
+                    Attempt::Superseded(format!("{kind:?} will retry with fresh prekeys"))
+                }
+                Ok(None) => Attempt::Superseded(format!("{kind:?} was cancelled meanwhile")),
                 Err(e) => Attempt::Wedged(format!("queue {kind:?} with fresh prekeys: {e}")),
             };
         }
@@ -110,6 +123,18 @@ async fn queue_wire(
     retried: bool,
     creator: &str,
 ) -> Result<String, FriendError> {
+    let (kind, payload) = wire_payload(frame, body, profile_record_key, retried, creator)?;
+    commit(host, to, client_id(host, kind), payload).await
+}
+
+/// A framed departure's row: its kind and payload.
+fn wire_payload(
+    frame: &DmFrame,
+    body: Vec<u8>,
+    profile_record_key: String,
+    retried: bool,
+    creator: &str,
+) -> Result<(DmTypeId, Vec<u8>), FriendError> {
     let kind = match &frame.body {
         FrameBody::PreKeyInit(init) => init.first_type_id,
         FrameBody::Ratchet(_) | FrameBody::Sealed(_) => frame.type_id,
@@ -121,7 +146,7 @@ async fn queue_wire(
         retried,
         creator: creator.to_owned(),
     })?;
-    commit(host, to, client_id(host, kind), payload).await
+    Ok((kind, payload))
 }
 
 async fn queue(
@@ -133,19 +158,34 @@ async fn queue(
     retried: bool,
     creator: &str,
 ) -> Result<String, FriendError> {
-    let payload = encode(&Framed::Departure {
+    let payload = departure_payload(kind, body, profile_record_key, retried, creator)?;
+    commit(host, to, client_id(host, kind), payload).await
+}
+
+/// An unframed departure's row payload (framed at its attempt).
+fn departure_payload(
+    kind: DmTypeId,
+    body: Vec<u8>,
+    profile_record_key: String,
+    retried: bool,
+    creator: &str,
+) -> Result<Vec<u8>, FriendError> {
+    encode(&Framed::Departure {
         type_id: kind.as_u16(),
         body,
         profile_record_key,
         retried,
         creator: creator.to_owned(),
-    })?;
-    commit(host, to, client_id(host, kind), payload).await
+    })
 }
 
+/// Frame the departure row `attempted` and queue its wire row in its
+/// place, unless `attempted` was settled meanwhile (a re-admission's
+/// cancel, `cancel_rows`): then nothing is queued.
 pub(super) async fn frame_departure(
     host: &dyn FriendHost,
     to: &str,
+    attempted: &str,
     type_id: u16,
     body: &[u8],
     profile: &str,
@@ -167,20 +207,13 @@ pub(super) async fn frame_departure(
             Some(profile),
         )
         .await?;
-        queue_wire(
-            host,
-            to,
-            &frame,
-            body.to_vec(),
-            profile.to_owned(),
-            retried,
-            creator,
-        )
-        .await?;
-        Ok::<_, FriendError>(())
+        let (kind, payload) =
+            wire_payload(&frame, body.to_vec(), profile.to_owned(), retried, creator)?;
+        commit_replacing(host, to, client_id(host, kind), payload, attempted).await
     };
     match framed.await {
-        Ok(()) => Attempt::Sent,
+        Ok(Some(_)) => Attempt::Sent,
+        Ok(None) => Attempt::Superseded(format!("{kind:?} was cancelled meanwhile")),
         Err(FriendError::NotReady(_) | FriendError::Locked) => Attempt::Deferred,
         Err(e) => Attempt::Wedged(e.to_string()),
     }

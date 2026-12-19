@@ -146,6 +146,17 @@ impl<D: OutboxDeps> Outbox<D> {
     ) -> Result<Enqueued, OutboxError> {
         let (stream, client_id, kind) = (row.stream.clone(), row.client_id.clone(), row.kind);
         let stream_seq = self.deps.insert(row, echo).await?;
+        Ok(self.queued(stream, stream_seq, client_id, kind))
+    }
+
+    /// Publish the row just stored, `queued`, and wake the engine.
+    pub(crate) fn queued(
+        &self,
+        stream: String,
+        stream_seq: i64,
+        client_id: String,
+        kind: StreamKind,
+    ) -> Enqueued {
         self.deps.publish(StateChange {
             stream: stream.clone(),
             stream_seq,
@@ -156,7 +167,7 @@ impl<D: OutboxDeps> Outbox<D> {
             retry: None,
         });
         self.wake.notify_one();
-        Ok(Enqueued { stream, stream_seq })
+        Enqueued { stream, stream_seq }
     }
 
     /// The row `entry` is stored as, `queued` and due now: for a host that

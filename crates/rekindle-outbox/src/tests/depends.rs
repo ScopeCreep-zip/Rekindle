@@ -136,3 +136,44 @@ async fn a_wake_the_store_does_not_honour_is_not_looped_on() {
     );
     assert!(o.unhonoured_wake.load(std::sync::atomic::Ordering::Relaxed));
 }
+
+/// A row that takes the place of the one its own attempt ended (a refused
+/// departure queued again with fresh prekeys) is stored only while that
+/// row is unsettled: once it was settled from outside its attempt (a
+/// re-admission's cancel), nothing is queued again.
+#[tokio::test]
+async fn a_replacing_row_is_stored_only_while_the_row_it_replaces_is_unsettled() {
+    let o = outbox();
+    waiting(&o, "GroupDmDecline:1", &[]).await;
+    let retry = o
+        .enqueue_replacing(
+            entry(fh(), "bob", "GroupDmDecline:2"),
+            Vec::new(),
+            Vec::new(),
+            "GroupDmDecline:1",
+            (),
+        )
+        .await
+        .unwrap();
+    assert!(
+        retry.is_some(),
+        "stored while the row it replaces is queued"
+    );
+    assert_eq!(state_of(&o, "GroupDmDecline:2"), Some(SendState::Queued));
+    o.deps()
+        .store
+        .lock()
+        .settle_row("GroupDmDecline:2", SendState::Failed);
+    let late = o
+        .enqueue_replacing(
+            entry(fh(), "bob", "GroupDmDecline:3"),
+            Vec::new(),
+            Vec::new(),
+            "GroupDmDecline:2",
+            (),
+        )
+        .await
+        .unwrap();
+    assert_eq!(late, None, "nothing stored for a row settled meanwhile");
+    assert_eq!(state_of(&o, "GroupDmDecline:3"), None);
+}

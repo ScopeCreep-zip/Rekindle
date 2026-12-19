@@ -83,6 +83,23 @@ pub trait DmOutbox: Send + Sync {
         client_id: String,
         payload: Vec<u8>,
     ) -> Result<i64, FriendError>;
+    /// [`Self::enqueue_handshake`] for a row that takes the place of the
+    /// row `replaces`, whose own attempt ended it (a refused departure
+    /// queued again with fresh prekeys): committed only while `replaces` is
+    /// still unsettled, checked with the write (`rekindle_outbox`'s
+    /// `enqueue_replacing`), so a row settled meanwhile from outside its
+    /// attempt (a re-admission's cancel) is never queued again. `None` with
+    /// nothing committed.
+    ///
+    /// # Errors
+    /// The storage failed; nothing was committed.
+    async fn enqueue_handshake_replacing(
+        &self,
+        to: &str,
+        client_id: String,
+        payload: Vec<u8>,
+        replaces: &str,
+    ) -> Result<Option<i64>, FriendError>;
     /// [`Self::enqueue_handshake`] for a frame worth nothing after `deadline_ms`
     /// (epoch ms; a `CallEnd`, plan CE1 (22)): it fails then, not at the horizon.
     ///

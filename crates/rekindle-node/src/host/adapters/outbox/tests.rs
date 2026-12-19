@@ -374,3 +374,87 @@ async fn due_ids(outbox: &Outbox<HostOutbox>) -> Vec<String> {
     let rows = outbox.deps().due(i64::MAX / 2).await.unwrap();
     rows.into_iter().map(|r| r.client_id).collect()
 }
+
+/// A departure row on our handshake stream to `peer`.
+fn departure(peer: &str, client_id: &str) -> Entry {
+    Entry {
+        kind: StreamKind::FriendHandshake,
+        scope: peer.into(),
+        client_id: client_id.into(),
+        payload: b"departure".to_vec(),
+        deadline: Deadline::Horizon,
+    }
+}
+
+/// The handshake rows to `peer` still unsettled, by client id.
+async fn handshake_rows(outbox: &Outbox<HostOutbox>, peer: &str) -> Vec<String> {
+    let (db, owner) = outbox.deps().db().unwrap();
+    let stream = format!("friend_handshake:{peer}");
+    db.call(move |c| rekindle_db::repo::outbox::stream_rows(c, &owner, &stream))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|r| r.client_id)
+        .collect()
+}
+
+/// The order a re-admission can take against a refused departure: the
+/// decline to Bea is queued and its attempt is out, the re-admission's
+/// cancel settles it (`cancel_rows` → `repo::outbox::settle`), and only
+/// then is the refused attempt's retry queued in its place. Nothing is
+/// stored, and no departure row to Bea remains. A retry whose decline is
+/// still queued (to Cy) is stored in its place.
+#[tokio::test]
+async fn a_retry_in_place_of_a_cancelled_departure_stores_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let outbox = Outbox::new(host(dir.path(), Arc::new(Senders::default())).await);
+    for peer in ["bea", "cy"] {
+        let id = format!("GroupDmDecline:{peer}");
+        outbox.enqueue(departure(peer, &id), None).await.unwrap();
+    }
+    let (db, owner) = outbox.deps().db().unwrap();
+    let cancelled = db
+        .call(move |c| {
+            rekindle_db::repo::outbox::settle(c, &owner, "GroupDmDecline:bea", SendState::Failed)
+        })
+        .await
+        .unwrap();
+    assert!(
+        cancelled,
+        "the re-admission's cancel settles the queued decline"
+    );
+    let late = outbox
+        .enqueue_replacing(
+            departure("bea", "GroupDmDecline:bea-retry"),
+            Vec::new(),
+            Vec::new(),
+            "GroupDmDecline:bea",
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        late, None,
+        "the retry of a cancelled departure is not stored"
+    );
+    assert_eq!(
+        handshake_rows(&outbox, "bea").await,
+        Vec::<String>::new(),
+        "no departure row to Bea remains"
+    );
+    let kept = outbox
+        .enqueue_replacing(
+            departure("cy", "GroupDmDecline:cy-retry"),
+            Vec::new(),
+            Vec::new(),
+            "GroupDmDecline:cy",
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(kept.is_some(), "stored while the row it replaces is queued");
+    assert_eq!(
+        handshake_rows(&outbox, "cy").await,
+        ["GroupDmDecline:cy", "GroupDmDecline:cy-retry"]
+    );
+}

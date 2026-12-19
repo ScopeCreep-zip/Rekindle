@@ -58,6 +58,15 @@ impl DmOutbox for Rows {
     ) -> Result<i64, FriendError> {
         Err(unused())
     }
+    async fn enqueue_handshake_replacing(
+        &self,
+        _: &str,
+        _: String,
+        _: Vec<u8>,
+        _: &str,
+    ) -> Result<Option<i64>, FriendError> {
+        Err(unused())
+    }
     async fn enqueue_removal(
         &self,
         _: &str,

@@ -125,6 +125,44 @@ fn blocked(rows: &[OutboxRow], row: &OutboxRow, ordered_all: bool, now: i64) -> 
     })
 }
 
+/// Store `row` (`queued`, no attempts) as `insert` does; its `stream_seq`.
+fn store_row(s: &mut Store, row: NewOutboxRow) -> i64 {
+    let seq = s.last_seq.entry(row.stream.clone()).or_insert(0);
+    *seq += 1;
+    let stream_seq = *seq;
+    let depends_on = (s.rows.iter().rev())
+        .find(|h| {
+            h.stream == row.stream
+                && row
+                    .waits_for
+                    .iter()
+                    .any(|p| h.client_id.starts_with(p.as_str()))
+        })
+        .map(|h| h.client_id.clone());
+    for r in s.rows.iter_mut().filter(|r| r.stream == row.stream) {
+        let taken = (r.depends_on.as_deref())
+            .is_some_and(|d| row.takes_over.iter().any(|p| d.starts_with(p.as_str())));
+        if taken {
+            r.depends_on = Some(row.client_id.clone());
+        }
+    }
+    s.rows.push(OutboxRow {
+        stream: row.stream,
+        stream_seq,
+        client_id: row.client_id,
+        kind: row.kind,
+        payload: row.payload,
+        state: SendState::Queued,
+        attempts: 0,
+        next_at: row.next_at,
+        deadline: row.deadline,
+        wedge_reason: None,
+        sent_at: None,
+        depends_on,
+    });
+    stream_seq
+}
+
 fn unsettled(row: &OutboxRow) -> bool {
     matches!(row.state, SendState::Queued | SendState::Sent)
 }
@@ -139,41 +177,19 @@ impl OutboxDeps for Fake {
         &*self.rng
     }
     async fn insert(&self, row: NewOutboxRow, (): ()) -> Result<i64, OutboxError> {
+        Ok(store_row(&mut self.store.lock(), row))
+    }
+    async fn insert_replacing(
+        &self,
+        row: NewOutboxRow,
+        replaces: &str,
+        (): (),
+    ) -> Result<Option<i64>, OutboxError> {
         let mut s = self.store.lock();
-        let seq = s.last_seq.entry(row.stream.clone()).or_insert(0);
-        *seq += 1;
-        let stream_seq = *seq;
-        let depends_on = (s.rows.iter().rev())
-            .find(|h| {
-                h.stream == row.stream
-                    && row
-                        .waits_for
-                        .iter()
-                        .any(|p| h.client_id.starts_with(p.as_str()))
-            })
-            .map(|h| h.client_id.clone());
-        for r in s.rows.iter_mut().filter(|r| r.stream == row.stream) {
-            let taken = (r.depends_on.as_deref())
-                .is_some_and(|d| row.takes_over.iter().any(|p| d.starts_with(p.as_str())));
-            if taken {
-                r.depends_on = Some(row.client_id.clone());
-            }
+        if !s.rows.iter().any(|r| r.client_id == replaces) {
+            return Ok(None);
         }
-        s.rows.push(OutboxRow {
-            stream: row.stream,
-            stream_seq,
-            client_id: row.client_id,
-            kind: row.kind,
-            payload: row.payload,
-            state: SendState::Queued,
-            attempts: 0,
-            next_at: row.next_at,
-            deadline: row.deadline,
-            wedge_reason: None,
-            sent_at: None,
-            depends_on,
-        });
-        Ok(stream_seq)
+        Ok(Some(store_row(&mut s, row)))
     }
     async fn due(&self, now: i64) -> Result<Vec<OutboxRow>, OutboxError> {
         let s = self.store.lock();
