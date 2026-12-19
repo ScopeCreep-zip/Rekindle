@@ -40,6 +40,32 @@ impl<D: OutboxDeps> Outbox<D> {
         self.enqueue_row(row, echo).await
     }
 
+    /// [`Self::enqueue_waiting`] for a row that takes the place of the row
+    /// `replaces`, whose own attempt ended it (a refused departure queued
+    /// again with fresh prekeys): stored only while `replaces` is still
+    /// unsettled, checked in the store's transaction
+    /// ([`OutboxDeps::insert_replacing`]), so a row settled from outside
+    /// its attempt meanwhile (a re-admission's cancel) is never queued
+    /// again. `None` with nothing stored.
+    ///
+    /// # Errors
+    /// The storage failed; nothing was queued.
+    pub async fn enqueue_replacing(
+        &self,
+        entry: Entry,
+        waits_for: Vec<String>,
+        takes_over: Vec<String>,
+        replaces: &str,
+        echo: D::Echo,
+    ) -> Result<Option<Enqueued>, OutboxError> {
+        let mut row = self.new_row(entry);
+        row.waits_for = waits_for;
+        row.takes_over = takes_over;
+        let (stream, client_id, kind) = (row.stream.clone(), row.client_id.clone(), row.kind);
+        let stored = self.deps.insert_replacing(row, replaces, echo).await?;
+        Ok(stored.map(|stream_seq| self.queued(stream, stream_seq, client_id, kind)))
+    }
+
     /// The rows of `row`'s stream that wait for it.
     async fn dependents(&self, row: &OutboxRow) -> Result<Vec<OutboxRow>, OutboxError> {
         let rows = self.deps.prefix_rows(&row.stream).await?;

@@ -219,6 +219,18 @@ pub trait OutboxDeps: Send + Sync {
 
     /// Store `row` (`queued`, no attempts) with `echo`; its `stream_seq`.
     async fn insert(&self, row: NewOutboxRow, echo: Self::Echo) -> Result<i64, OutboxError>;
+    /// Store `row` as [`Self::insert`] does, but only while the row
+    /// `replaces` is still unsettled, checked in the same transaction: a row
+    /// that takes the place of the one its own attempt ended (a refused
+    /// departure's retry) is never stored once that row was settled from
+    /// outside the attempt (a re-admission's cancel). Its `stream_seq`, or
+    /// `None` with nothing stored.
+    async fn insert_replacing(
+        &self,
+        row: NewOutboxRow,
+        replaces: &str,
+        echo: Self::Echo,
+    ) -> Result<Option<i64>, OutboxError>;
     /// The unsettled rows due at `now` that no stream head blocks.
     async fn due(&self, now: i64) -> Result<Vec<OutboxRow>, OutboxError>;
     /// The unsettled rows of `stream`, in `stream_seq` order.

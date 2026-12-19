@@ -362,6 +362,25 @@ impl DmOutbox for DmStream {
         enqueued.map(|e| e.stream_seq).map_err(|e| failed(&e))
     }
 
+    async fn enqueue_handshake_replacing(
+        &self,
+        to: &str,
+        client_id: String,
+        payload: Vec<u8>,
+        replaces: &str,
+    ) -> Result<Option<i64>, FriendError> {
+        let waits_for = handshake::waits_for(&client_id);
+        let takes_over = handshake::takes_over(&client_id);
+        let entry = handshake_entry(to, client_id, payload);
+        let enqueued = self
+            .0
+            .enqueue_replacing(entry, waits_for, takes_over, replaces, None)
+            .await;
+        enqueued
+            .map(|e| e.map(|e| e.stream_seq))
+            .map_err(|e| failed(&e))
+    }
+
     async fn enqueue_handshake_until(
         &self,
         to: &str,

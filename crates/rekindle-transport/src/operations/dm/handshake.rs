@@ -242,6 +242,31 @@ async fn commit(
     Ok(client_id)
 }
 
+/// [`commit`] a row that takes the place of the attempted row `replaces`
+/// (a departure framed or queued again from inside its own attempt): only
+/// while `replaces` is still unsettled, checked with the write, so a row a
+/// re-admission settled meanwhile (`cancel_rows`) is never queued again.
+/// `None` with nothing committed.
+async fn commit_replacing(
+    host: &dyn FriendHost,
+    to: &str,
+    client_id: String,
+    payload: Vec<u8>,
+    replaces: &str,
+) -> Result<Option<String>, FriendError> {
+    let stored = host
+        .outbox()?
+        .enqueue_handshake_replacing(to, client_id.clone(), payload, replaces)
+        .await?;
+    if stored.is_none() {
+        tracing::debug!("handshake row not committed: the row it replaces was settled");
+        return Ok(None);
+    }
+    super::handshake_order::committed(host, to, &client_id);
+    tracing::debug!(%client_id, "handshake frame committed to the outbox");
+    Ok(Some(client_id))
+}
+
 /// Whether a handshake row of `kind` goes by `app_call` and settles only
 /// on its receipt. The receiver answers a sealed reset once its handler
 /// succeeds. For ratchet frames, the receiver answers once the ratchet
@@ -416,6 +441,7 @@ pub async fn attempt(
             return departure::frame_departure(
                 host,
                 to,
+                client_id,
                 *type_id,
                 body,
                 profile_record_key,
@@ -443,7 +469,7 @@ pub async fn attempt(
         return stopped;
     }
     if receipted(kind) {
-        return departure::attempt_receipted(host, to, datagram, kind, &framed).await;
+        return departure::attempt_receipted(host, to, client_id, datagram, kind, &framed).await;
     }
     match send::route_send_datagram(host, to, &datagram, kind).await {
         Ok(true) if awaits_answer(kind) => Attempt::Awaiting,

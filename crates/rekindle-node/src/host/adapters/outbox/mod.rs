@@ -16,6 +16,7 @@ mod dm_states;
 mod forum_starters;
 mod governance_op;
 mod governance_publication;
+mod insert;
 mod join_inbox;
 mod media_key;
 pub(crate) mod mek_transfer;
@@ -28,7 +29,6 @@ mod tests;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rekindle_db::repo::messages::NewDm;
 use rekindle_db::repo::outbox as repo;
 use rekindle_db::{Db, DbHandle};
 use rekindle_outbox::state::{apply, Moved, Step, StoredSend, Write};
@@ -254,39 +254,22 @@ impl OutboxDeps for HostOutbox {
 
     async fn insert(&self, row: NewOutboxRow, echo: Option<DmEcho>) -> Result<i64, OutboxError> {
         let (db, owner) = self.db()?;
-        db.call(move |conn| {
-            let dep = repo::latest_with_prefix(conn, &owner, &row.stream, &row.waits_for)?;
-            let new = repo::NewRow {
-                owner_key: &owner,
-                stream: &row.stream,
-                client_id: &row.client_id,
-                kind: row.kind.as_str(),
-                payload: &row.payload,
-                next_at: row.next_at,
-                deadline: row.deadline,
-                depends_on: dep.as_deref(),
-            };
-            let dm = echo.as_ref().map(|e| NewDm {
-                owner_key: &owner,
-                peer_key: &e.peer_key,
-                conversation_type: e.conversation_type,
-                expire_seconds: e.expire_seconds,
-                expire_at: None,
-                sender_key: &e.sender_key,
-                body: &e.body,
-                timestamp: e.timestamp,
-                is_read: true,
-                message_id: &row.client_id,
-                reply_to: e.reply_to.as_deref(),
-                send_state: SendState::Queued,
-                stream_seq: None,
-            });
-            let seq = repo::enqueue_with_echo(conn, &new, dm.as_ref())?;
-            repo::take_over_dependents(conn, &owner, &row.stream, &row.takes_over, &row.client_id)?;
-            Ok(seq)
-        })
-        .await
-        .map_err(|e| storage(&e))
+        db.call(move |conn| insert::store(conn, &owner, &row, echo.as_ref()))
+            .await
+            .map_err(|e| storage(&e))
+    }
+
+    async fn insert_replacing(
+        &self,
+        row: NewOutboxRow,
+        replaces: &str,
+        echo: Option<DmEcho>,
+    ) -> Result<Option<i64>, OutboxError> {
+        let (db, owner) = self.db()?;
+        let replaces = replaces.to_owned();
+        db.call(move |conn| insert::store_replacing(conn, &owner, &row, &replaces, echo.as_ref()))
+            .await
+            .map_err(|e| storage(&e))
     }
 
     async fn due(&self, now: i64) -> Result<Vec<OutboxRow>, OutboxError> {
