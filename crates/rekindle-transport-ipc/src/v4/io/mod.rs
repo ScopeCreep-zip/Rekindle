@@ -99,6 +99,15 @@ pub(crate) fn connection_ring(
     if let Err(error) = ring.register_ring_fd() {
         tracing::warn!(task, %error, "io_uring ring fd registration failed — fd table lookup not eliminated");
     }
+    // Each I/O task waits on its ring with a receive or send in flight for
+    // as long as the connection is quiet. The kernel marks such a waiter as
+    // in iowait (`io_uring/wait.c` `__io_cqring_wait_schedule`), so an idle
+    // connection reads as a continuous I/O stall in the process's
+    // pressure-stall information. `IORING_ENTER_NO_IOWAIT` keeps the waits
+    // out of it where the kernel advertises the flag.
+    if !ring.set_no_iowait() {
+        tracing::debug!(task, "io_uring waits are accounted as iowait — the kernel lacks IORING_FEAT_NO_IOWAIT");
+    }
     restrict(&ring, task).map_err(failed("restriction"))?;
     ring.submitter().register_enable_rings().map_err(failed("enable"))?;
     Ok(ring)

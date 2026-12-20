@@ -4773,7 +4773,7 @@ checksum = "71dd52191aae121e8611f1e8dc3e324dd0dd1dee1e6dd91d10ee07a3cfb4d9d8"
 [[package]]
 name = "io-uring"
 version = "0.7.12"
-source = "git+https://github.com/usrbinkat/io-uring?rev=82eac08#82eac087ad9e5c6212bcc7b37d1571344c44a10e"
+source = "git+https://github.com/usrbinkat/io-uring?rev=e6787d6#e6787d63f05d4e3ec8a94223a4feb6793a2f6d85"
 dependencies = [
  "bitflags 2.13.1",
  "cfg-if",
