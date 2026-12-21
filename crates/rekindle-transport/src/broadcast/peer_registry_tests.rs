@@ -88,3 +88,69 @@ async fn an_evicted_blob_waits_for_a_read_of_the_profile() {
         "the read found a newer publication"
     );
 }
+
+/// Defect 171 (#134 pair run 3b): a read naming an evicted blob again is
+/// no proof its route delivers. A receipt or a one-shot may go on it as
+/// before (`get_route`), but an outbox row waits (`answered_route`) until
+/// an answer over it re-admits it, which announces the route to the rows
+/// waiting for it; the eviction has one probe at a time.
+#[tokio::test]
+async fn an_evicted_blob_named_again_waits_for_an_answer_before_outbox_rows_use_it() {
+    let mut registry = PeerRegistry::new(900, 3, 30);
+    registry.cache_route("peer", b"a".to_vec());
+    let generation = registry.route_generation("peer");
+    registry.peers_with_blobs(&[b"a".to_vec()]);
+    assert_eq!(
+        registry.named_evicted("peer"),
+        None,
+        "not named before a read"
+    );
+    let mut updates = registry.updates();
+    registry.cache_route("peer", b"a".to_vec());
+    assert_eq!(
+        registry.get_route("peer"),
+        Some(&b"a"[..]),
+        "a receipt may use it"
+    );
+    assert_eq!(
+        registry.answered_route("peer"),
+        None,
+        "an outbox row may not"
+    );
+    assert_eq!(registry.named_evicted("peer").as_deref(), Some(&b"a"[..]));
+    assert!(registry.evicted("peer", b"a"));
+    assert_eq!(registry.route_generation("peer"), generation);
+    assert!(updates.try_recv().is_err(), "naming it announces nothing");
+
+    assert!(
+        registry.claim_eviction_probe("peer"),
+        "one probe per eviction"
+    );
+    assert!(!registry.claim_eviction_probe("peer"), "while it is out");
+    registry.release_eviction_probe("peer");
+    assert!(
+        registry.claim_eviction_probe("peer"),
+        "an unanswered probe frees it"
+    );
+
+    registry.readmit("peer", b"a".to_vec());
+    assert_eq!(
+        registry.answered_route("peer"),
+        Some(&b"a"[..]),
+        "an answer re-admits it"
+    );
+    assert!(!registry.evicted("peer", b"a"));
+    assert_eq!(
+        updates.try_recv().ok().as_deref(),
+        Some("peer"),
+        "and wakes its waiters"
+    );
+
+    registry.peers_with_blobs(&[b"a".to_vec()]);
+    registry.cache_route("peer", b"b".to_vec());
+    assert_eq!(
+        registry.answered_route("peer"),
+        Some(&b"b"[..]),
+        "a differing publication is used at once"
+    );
+}

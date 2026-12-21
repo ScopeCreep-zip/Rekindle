@@ -16,34 +16,50 @@ pub struct RingRoute {
     peer: String,
     target: PeerTarget,
     blob: Vec<u8>,
+    /// The route generation when the ring re-read named the evicted blob
+    /// it is sent on: the ring is that blob's probe, and an answer to it
+    /// re-admits the blob ([`route::readmit_if_unchanged`]).
+    probe: Option<u64>,
 }
 
 /// Select a General route with one bounded re-read and no route probe.
 pub async fn general_route(host: &dyn FriendHost, peer: &str) -> Option<RingRoute> {
     let node = host.node().ok()?;
     let cached = import(&node, peer);
-    let (blob, target) = if let Some(cached) = cached {
+    let (blob, target, probe) = if let Some((blob, target)) = cached {
         tracing::debug!(operation = "ring route", route = "cached");
-        cached
+        (blob, target, None)
     } else {
-        route_health::reread_for_ring(host, &node, peer).await;
-        let reread = import(&node, peer);
+        let evicted = route_health::reread_for_ring(host, &node, peer).await;
+        let (reread, probe) = match evicted {
+            Some((blob, generation)) => (import_blob(&node, peer, blob), Some(generation)),
+            None => (import(&node, peer), None),
+        };
         tracing::debug!(
             operation = "ring route",
-            route = if reread.is_some() { "reread" } else { "none" }
+            route = match (&reread, probe) {
+                (Some(_), Some(_)) => "evicted, probed by the ring",
+                (Some(_), None) => "reread",
+                (None, _) => "none",
+            }
         );
-        reread?
+        let (blob, target) = reread?;
+        (blob, target, probe)
     };
     Some(RingRoute {
         node,
         peer: peer.to_owned(),
         target,
         blob,
+        probe,
     })
 }
 
 fn import(node: &TransportNode, peer: &str) -> Option<(Vec<u8>, PeerTarget)> {
-    let blob = route::cached(node, peer)?;
+    import_blob(node, peer, route::answered(node, peer)?)
+}
+
+fn import_blob(node: &TransportNode, peer: &str, blob: Vec<u8>) -> Option<(Vec<u8>, PeerTarget)> {
     if let Ok(target) = node.import_route(&blob) {
         Some((blob, target))
     } else {
@@ -96,12 +112,24 @@ impl RingRoute {
         use crate::error::TransportError;
         match result {
             Ok(None) => "withheld",
-            Ok(Some(reply)) => match answer_of(reply) {
-                CallAnswer::Receipt => "received",
-                CallAnswer::Refused => "refused",
-                CallAnswer::RetryLater => "deferred",
-                CallAnswer::Reply(_) => "unexpected reply",
-            },
+            Ok(Some(reply)) => {
+                // Any answer, a refusal included, shows the route delivers:
+                // the evicted blob this ring probed is re-admitted.
+                if let Some(generation) = self.probe {
+                    route::readmit_if_unchanged(
+                        &self.node,
+                        &self.peer,
+                        self.blob.clone(),
+                        generation,
+                    );
+                }
+                match answer_of(reply) {
+                    CallAnswer::Receipt => "received",
+                    CallAnswer::Refused => "refused",
+                    CallAnswer::RetryLater => "deferred",
+                    CallAnswer::Reply(_) => "unexpected reply",
+                }
+            }
             Err(TransportError::Timeout { .. }) => {
                 route_health::reread_for_ring(host, &self.node, &self.peer).await;
                 "unanswered"
@@ -128,6 +156,15 @@ impl RingRoute {
         datagram: Vec<u8>,
         check: Option<&DispatchCheck<'_>>,
     ) -> crate::error::Result<bool> {
+        // A statement is unanswered: it proves nothing, so it never goes
+        // on an evicted blob before an answer re-admits it.
+        if self.probe.is_some() {
+            tracing::debug!(
+                operation = "ring route",
+                outcome = "evicted route awaits an answer"
+            );
+            return Ok(false);
+        }
         let result = self
             .node
             .sender()

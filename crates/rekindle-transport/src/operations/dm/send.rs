@@ -135,6 +135,33 @@ pub fn hint_for(type_id: DmTypeId) -> ContentHint {
     }
 }
 
+/// Which routes a send may go on (defect 171). An outbox row loses
+/// nothing by waiting, so it never goes on a blob whose import Veilid
+/// evicted until an answer over it re-admits it; a receipt or a one-shot
+/// send keeps going on such a blob once a read has named it again, as
+/// before (lead ruling C: receipts on an evicted blob are the receipt
+/// lane's, defect 169).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Admit {
+    /// An outbox row: a re-admitted route only.
+    Answered,
+    /// A receipt or a one-shot send: an evicted blob a read named, too.
+    Named,
+}
+
+impl Admit {
+    fn cached_route(
+        self,
+        node: &TransportNode,
+        to: &str,
+    ) -> Option<(Vec<u8>, rekindle_records::port::PeerTarget)> {
+        match self {
+            Self::Answered => route::answered_route(node, to),
+            Self::Named => route::cached_route(node, to),
+        }
+    }
+}
+
 /// `datagram` over the peer's freshly fetched route; the blob it went
 /// into is put in `sent_into` (review of cut 1, 1b: never the cache
 /// sampled again after the send).
@@ -142,6 +169,7 @@ async fn refresh_and_send(
     host: &dyn FriendHost,
     to: &str,
     datagram: &[u8],
+    admit: Admit,
     sent_into: &parking_lot::Mutex<Option<Vec<u8>>>,
 ) -> bool {
     let Some(blob) = route::fetch_from_profile(host, to).await else {
@@ -150,6 +178,9 @@ async fn refresh_and_send(
     let Ok(node) = host.node() else {
         return false;
     };
+    if admit == Admit::Answered && route::awaits_answer(host, &node, to, &blob) {
+        return false;
+    }
     let Some(target) = route::import(&node, to, &blob) else {
         return false;
     };
@@ -176,20 +207,21 @@ async fn resolve_and_send(
     to: &str,
     datagram: &[u8],
     kind: DmTypeId,
+    admit: Admit,
 ) -> Option<Vec<u8>> {
     let wait = !matches!(kind, DmTypeId::DmVideoFragment | DmTypeId::Typing);
     let sent_into = parking_lot::Mutex::new(None);
     let resolved = node
         .liveness()
         .resolve(to, wait, || {
-            refresh_and_send(host, to, datagram, &sent_into)
+            refresh_and_send(host, to, datagram, admit, &sent_into)
         })
         .await;
     match resolved {
         Resolve::Led(true) => sent_into.into_inner(),
         Resolve::Led(false) | Resolve::NotResolved => None,
         Resolve::Landed => {
-            let (blob, target) = route::cached_route(node, to)?;
+            let (blob, target) = admit.cached_route(node, to)?;
             node.sender()
                 .send_direct(&target, datagram.to_vec())
                 .await
@@ -298,10 +330,16 @@ pub(crate) async fn route_send(
     to: &str,
     frame: &DmFrame,
 ) -> Result<bool, FriendError> {
-    route_send_datagram(host, to, &frame::wire(frame)?, frame.type_id).await
+    Ok(
+        route_send_datagram_into(host, to, &frame::wire(frame)?, frame.type_id, Admit::Named)
+            .await?
+            .is_some(),
+    )
 }
 
-/// [`route_send`] of a datagram already wired (a `friend_handshake` row's).
+/// An outbox row's send of a datagram already wired (a `friend_handshake`
+/// row's, a stream hint): as [`route_send`], but never on an evicted route
+/// before an answer re-admits it ([`Admit::Answered`]).
 ///
 /// # Errors
 /// The node is not up.
@@ -311,9 +349,11 @@ pub(super) async fn route_send_datagram(
     datagram: &[u8],
     kind: DmTypeId,
 ) -> Result<bool, FriendError> {
-    Ok(route_send_datagram_into(host, to, datagram, kind)
-        .await?
-        .is_some())
+    Ok(
+        route_send_datagram_into(host, to, datagram, kind, Admit::Answered)
+            .await?
+            .is_some(),
+    )
 }
 
 /// [`route_send_datagram`], answering the route blob the datagram went
@@ -323,10 +363,20 @@ async fn route_send_datagram_into(
     to: &str,
     datagram: &[u8],
     kind: DmTypeId,
+    admit: Admit,
 ) -> Result<Option<Vec<u8>>, FriendError> {
     let datagram = datagram.to_vec();
     let node = host.node()?;
-    let failure = match route::cached_route(&node, to) {
+    // A read already named the evicted blob: the row waits for the probe's
+    // answer rather than reading the same blob again.
+    if admit == Admit::Answered {
+        let named = node.peers().read().named_evicted(to);
+        if let Some(blob) = named {
+            route::awaits_answer(host, &node, to, &blob);
+            return Ok(None);
+        }
+    }
+    let failure = match admit.cached_route(&node, to) {
         Some((blob, target)) => match node.sender().send_direct(&target, datagram.clone()).await {
             Ok(()) => {
                 tracing::debug!(peer_tag = %tag(to), ?kind, "frame sent via veilid");
@@ -347,7 +397,7 @@ async fn route_send_datagram_into(
         },
         None => None,
     };
-    if let Some(blob) = resolve_and_send(host, &node, to, &datagram, kind).await {
+    if let Some(blob) = resolve_and_send(host, &node, to, &datagram, kind, admit).await {
         tracing::debug!(peer_tag = %tag(to), ?kind, "frame sent via veilid (after inline route refresh)");
         return Ok(Some(blob));
     }
@@ -398,7 +448,7 @@ pub(crate) async fn send_once(
     body: &DirectBody,
 ) -> Result<Option<Vec<u8>>, FriendError> {
     let (frame, _) = framed(host, to, body).await?;
-    route_send_datagram_into(host, to, &frame::wire(&frame)?, frame.type_id).await
+    route_send_datagram_into(host, to, &frame::wire(&frame)?, frame.type_id, Admit::Named).await
 }
 
 /// One send of `frame`; one that no route took is a visible failure (a
