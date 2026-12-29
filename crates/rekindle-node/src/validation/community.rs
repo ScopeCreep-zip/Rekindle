@@ -524,3 +524,7 @@ fn blob_hash(hash: &str, what: &str) -> Checked {
         ))
     }
 }
+
+#[cfg(test)]
+#[path = "community_tests.rs"]
+mod tests;

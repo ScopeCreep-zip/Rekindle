@@ -13,9 +13,9 @@ use std::sync::Arc;
 use crate::error::VoiceError;
 use crate::mcu_loop;
 use crate::media_crypto::{MediaKeys, MediaScope};
-use crate::session_deps::{MediaKeySource, VoiceSessionDeps};
+use crate::session_deps::{DepsHandle, MediaKeySource, VoiceSessionDeps};
 
-pub fn start_mcu_loop(deps: &Arc<dyn VoiceSessionDeps>) -> Result<(), VoiceError> {
+pub fn start_mcu_loop(deps: &DepsHandle) -> Result<(), VoiceError> {
     // Self-skip key for the mixer must be the same identity we sign
     // with — the pseudonym for community voice — so the host doesn't
     // mix its own packets back. (MCU only runs for community channels.)

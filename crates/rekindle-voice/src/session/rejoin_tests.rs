@@ -21,8 +21,9 @@ use rekindle_secrets::media_sender_key::keyring::{ChannelSenderKeyStore, Channel
 
 use crate::session_deps::{
     AudioPrefs, CallMediaKeys, MediaKeySource, VoiceIdentity, VoiceLoopScopes, VoicePeer,
-    VoiceSessionDeps, VoiceSessionEvent, VoiceSessionStartup, VoiceShutdownOpts,
+    VoiceSessionDeps, VoiceSessionStartup, VoiceShutdownOpts,
 };
+use crate::session_event::VoiceSessionEvent;
 use crate::signaling::MediaKeyOutbox;
 use crate::transport::{VoicePacket, VoiceTransport};
 use crate::{VoiceError, VoiceFrameSender};

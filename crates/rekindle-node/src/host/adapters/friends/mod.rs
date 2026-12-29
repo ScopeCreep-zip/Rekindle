@@ -4,6 +4,7 @@
 //! (`presence`) and the maintenance task (`maintenance`) run over it too.
 
 pub(crate) mod creator_round;
+pub(crate) mod holds;
 mod inbox_watch;
 mod maintenance;
 mod participant;
@@ -15,7 +16,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use rekindle_ipc::protocol::{friend, FriendRequest, IpcRequest};
 use rekindle_records::lease::LeaseId;
 use rekindle_transport::operations::friend::watch_retry::WatchTarget;
 use rekindle_transport::operations::friend::{
@@ -25,12 +25,10 @@ use rekindle_transport::{Session, TransportNode};
 use rekindle_types::epoch::Epoch;
 use rekindle_types::friend_store::FriendStore;
 use rekindle_types::hybrid_time::{HybridTime, ReceivedTime, TimeScope};
-use rekindle_types::intent::IntentKind;
 use rekindle_types::subscription_events::SubscriptionEvent;
 use zeroize::Zeroizing;
 
 use crate::daemon::dispatch::DaemonContext;
-use crate::host::backend_hold::HoldRefused;
 
 pub(crate) use maintenance::{
     start as start_maintenance, start_prekeys as start_prekey_maintenance,
@@ -490,47 +488,7 @@ impl FriendHost for HostFriends {
     }
 
     async fn hold_backend_intent(&self, held: BackendHold) -> Result<(), FriendError> {
-        let (action, cancel, kind) = match held {
-            BackendHold::SessionReset { peer } => (
-                IpcRequest::from(friend::ResetAccept {
-                    public_key: peer.clone(),
-                }),
-                Some(IpcRequest::from(friend::ResetDecline { public_key: peer })),
-                IntentKind::AcceptSessionReset,
-            ),
-            // Nothing was asked of the friend: Cancel only drops the hold
-            // (ruling Q1).
-            BackendHold::SessionReinitiate { peer } => (
-                IpcRequest::from(friend::Reinitiate { public_key: peer }),
-                None,
-                IntentKind::ReinitiateSession,
-            ),
-            // The review is on the friend as we know them and the new key
-            // it names; the commit acts on that key only (owner ruling R1,
-            // finding 79 review M2).
-            BackendHold::IdentityRotation { peer, new_identity } => {
-                tracing::debug!(peer = %peer, new_identity = %new_identity, "identity rotation held");
-                (
-                    IpcRequest::from(friend::RotationAccept {
-                        public_key: peer.clone(),
-                        new_key: new_identity.clone(),
-                    }),
-                    Some(IpcRequest::from(friend::RotationDecline {
-                        public_key: peer,
-                        new_key: new_identity,
-                    })),
-                    IntentKind::AcceptIdentityRotation,
-                )
-            }
-        };
-        crate::host::backend_hold::raise(&self.ctx, action, cancel, kind, same_hold)
-            .await
-            .map(|_| ())
-            .map_err(|refused| match refused {
-                HoldRefused::Locked => FriendError::Locked,
-                HoldRefused::Select(why) => FriendError::Failed(why),
-                HoldRefused::Gate(why) => FriendError::Conflict(why),
-            })
+        holds::raise(self, held).await
     }
 
     fn own_prekey_lease(&self) -> Option<LeaseId> {
@@ -560,46 +518,5 @@ impl FriendHost for HostFriends {
 
     fn rng(&self) -> &dyn rekindle_utils::RandomSource {
         self.ctx.rng.as_ref()
-    }
-}
-
-/// Drop the backend hold on `peer`'s reset request: a direct
-/// `SessionResetAccept` or `SessionResetDecline` answered it, so the held
-/// review would act on a request that is gone (plan audit D-4).
-pub(crate) fn release_reset_hold(ctx: &DaemonContext, peer: &str) {
-    let Ok(identity) = ctx.require_owner() else {
-        return;
-    };
-    let action = IpcRequest::from(friend::ResetAccept {
-        public_key: peer.to_string(),
-    });
-    ctx.intents.retain_held(|held_by, held_action| {
-        !(held_by.conn.is_none() && held_by.identity == identity && same_hold(held_action, &action))
-    });
-}
-
-/// Whether `a` and `b` are the same backend hold: the same kind for the
-/// same friend.
-fn same_hold(a: &IpcRequest, b: &IpcRequest) -> bool {
-    match (a, b) {
-        (
-            IpcRequest::Friend(FriendRequest::ResetAccept(friend::ResetAccept { public_key: x })),
-            IpcRequest::Friend(FriendRequest::ResetAccept(friend::ResetAccept { public_key: y })),
-        )
-        | (
-            IpcRequest::Friend(FriendRequest::RotationAccept(friend::RotationAccept {
-                public_key: x,
-                ..
-            })),
-            IpcRequest::Friend(FriendRequest::RotationAccept(friend::RotationAccept {
-                public_key: y,
-                ..
-            })),
-        )
-        | (
-            IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { public_key: x })),
-            IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { public_key: y })),
-        ) => x == y,
-        _ => false,
     }
 }

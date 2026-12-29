@@ -2,7 +2,8 @@
 //! and chain record, decision 67 item 2) fits Veilid's message cap with the
 //! `'D'` tag at its worst case.
 
-use super::tests::{datagram_len, dht_key, pre_key_init, ROUTE_BLOB_LEN};
+use super::body_samples::dht_key;
+use super::tests::{datagram_len, pre_key_init, ROUTE_BLOB_LEN};
 use super::*;
 use rekindle_types::dht_layout::MAX_APP_MESSAGE_LEN;
 

@@ -26,7 +26,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use rekindle_lifecycle::{ScopeClosed, SessionScope};
-use rekindle_voice::{VoiceSessionDeps, VoiceShutdownOpts};
+use rekindle_voice::{DepsHandle, VoiceShutdownOpts};
 pub use route_heal::heal_call_routes;
 
 use crate::state::AppState;
@@ -81,7 +81,7 @@ pub async fn start_session(
 ) -> Result<(), String> {
     let pool = state.db.current()?;
     let adapter = VoiceAdapter::new(state.clone(), app.clone(), pool);
-    let deps: Arc<dyn VoiceSessionDeps> = adapter;
+    let deps: DepsHandle = adapter;
     rekindle_voice::session::start_session(&deps, channel_id, community_id)
         .await
         .map_err(|e| e.to_string())
@@ -111,7 +111,7 @@ pub async fn reannounce_voice_route(state: &Arc<AppState>) {
         return;
     };
     let adapter = VoiceAdapter::new(Arc::clone(state), app_handle, pool);
-    let deps: Arc<dyn VoiceSessionDeps> = adapter;
+    let deps: DepsHandle = adapter;
     rekindle_voice::session::reannounce_voice_route(&deps).await;
 }
 
@@ -135,7 +135,7 @@ pub async fn shutdown_voice(state: &AppState, opts: &VoiceShutdownOpts) {
     // teardown (`VoiceSessionDeps::end_channel_session`), so the Leave
     // button, which calls the crate directly, ends it as well.
     let adapter = VoiceAdapter::new(Arc::clone(&state_arc), app_handle, pool);
-    let deps: Arc<dyn VoiceSessionDeps> = adapter;
+    let deps: DepsHandle = adapter;
     rekindle_voice::session::shutdown_voice(&deps, opts).await;
     if opts.stop_devices {
         // The session is gone, whichever call owned its media (plan CE2).

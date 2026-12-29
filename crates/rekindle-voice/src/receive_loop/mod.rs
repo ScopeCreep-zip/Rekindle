@@ -4,7 +4,7 @@
 //! using Opus (with FEC/PLC fallback), mixes with `AudioMixer`, and
 //! pushes to the playback channel on a 20 ms tick.
 //!
-//! Parameterized over `Arc<dyn VoiceSessionDeps>` for AppState lookups
+//! Parameterized over `DepsHandle` for AppState lookups
 //! (MEK, active calls, stage gate, member-name resolution).
 //! Pre-Phase-14 this lived in `src-tauri/services/voice/receive_loop.rs`
 //! (463 LoC).
@@ -25,7 +25,8 @@ use crate::liveness::MediaLiveness;
 use crate::media_crypto::{FrameOpener, MediaKeys, MediaScope, OpenError};
 use crate::mixer::AudioMixer;
 use crate::receiver_report::SenderEcho;
-use crate::session_deps::{MediaKeySource, VoiceSessionDeps, VoiceSessionEvent};
+use crate::session_deps::{DepsHandle, MediaKeySource};
+use crate::session_event::VoiceSessionEvent;
 use crate::transport::VoicePacket;
 
 pub struct VoiceReceiveParams {
@@ -33,7 +34,7 @@ pub struct VoiceReceiveParams {
     pub playback_tx: Option<mpsc::Sender<Vec<f32>>>,
     /// Cancelled when the loop's session scope shuts down.
     pub stop: tokio_util::sync::CancellationToken,
-    pub deps: Arc<dyn VoiceSessionDeps>,
+    pub deps: DepsHandle,
     pub our_public_key: String,
     pub deafened_flag: Arc<AtomicBool>,
     pub speaker_ref_tx: broadcast::Sender<Vec<f32>>,
@@ -102,7 +103,7 @@ struct VoiceReceiveLoop {
     packet_rx: mpsc::Receiver<VoicePacket>,
     playback_tx: mpsc::Sender<Vec<f32>>,
     stop: tokio_util::sync::CancellationToken,
-    deps: Arc<dyn VoiceSessionDeps>,
+    deps: DepsHandle,
     our_key_bytes: Vec<u8>,
     deafened_flag: Arc<AtomicBool>,
     speaker_ref_tx: broadcast::Sender<Vec<f32>>,

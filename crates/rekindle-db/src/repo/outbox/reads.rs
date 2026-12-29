@@ -393,3 +393,7 @@ pub fn stored_state(
     )
     .optional()
 }
+
+#[cfg(test)]
+#[path = "reads_tests.rs"]
+mod tests;

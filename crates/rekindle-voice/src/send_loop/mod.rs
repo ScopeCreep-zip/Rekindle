@@ -4,7 +4,7 @@
 //! encodes with Opus, optionally MEK-encrypts (community voice), and
 //! sends via `VoiceTransport`. Owns the transport for the run.
 //!
-//! Parameterized over `Arc<dyn VoiceSessionDeps>` so the loop body
+//! Parameterized over `DepsHandle` so the loop body
 //! lives in the crate while AppState lookups (community MEK, stage
 //! gate, etc.) flow through the deps trait. Pre-Phase-14 this lived in
 //! `src-tauri/services/voice/send_loop.rs` (351 LoC).
@@ -27,7 +27,8 @@ use crate::liveness::MediaLiveness;
 use crate::media_crypto::{FrameSealer, MediaKeys, MediaScope};
 use crate::receiver_report::VoiceReceiverReport;
 use crate::send_loop::quality::PeerLink;
-use crate::session_deps::{MediaKeySource, VoiceSessionDeps, VoiceSessionEvent};
+use crate::session_deps::{DepsHandle, MediaKeySource};
+use crate::session_event::VoiceSessionEvent;
 use crate::transport::{OutboundFrame, VoiceTransport};
 use crate::VoiceMode;
 
@@ -36,7 +37,7 @@ pub struct VoiceSendParams {
     pub transport: Arc<tokio::sync::Mutex<VoiceTransport>>,
     /// Cancelled when the loop's session scope shuts down.
     pub stop: tokio_util::sync::CancellationToken,
-    pub deps: Arc<dyn VoiceSessionDeps>,
+    pub deps: DepsHandle,
     pub public_key: String,
     pub noise_suppression: bool,
     pub echo_cancellation: bool,
@@ -68,7 +69,7 @@ struct VoiceSendLoop {
     capture_rx: mpsc::Receiver<Vec<f32>>,
     transport: Arc<tokio::sync::Mutex<VoiceTransport>>,
     stop: tokio_util::sync::CancellationToken,
-    deps: Arc<dyn VoiceSessionDeps>,
+    deps: DepsHandle,
     public_key: String,
     codec: OpusCodec,
     processor: AudioProcessor,

@@ -1,7 +1,6 @@
-//! Stream-record and group-DM bodies hold their shapes on decode (split
-//! from `tests.rs` for the file-size rule).
+//! Stream-record and group-DM bodies hold their shapes on decode.
 
-use super::tests::{dht_key, roster, s};
+use super::body_samples::{dht_key, roster, s};
 use super::*;
 
 /// A StreamRecord whose key is empty, too long or not a record key is

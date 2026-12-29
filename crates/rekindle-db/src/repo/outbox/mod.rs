@@ -541,6 +541,8 @@ pub use receipts::{
 pub use takeover::take_over_dependents;
 
 #[cfg(test)]
+mod fixture;
+#[cfg(test)]
 mod tests;
 
 /// Store a row of `stream` (`<kind>:<scope>`) for a test.

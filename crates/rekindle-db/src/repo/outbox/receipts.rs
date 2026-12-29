@@ -330,3 +330,7 @@ pub fn reschedule_queued(
     )?;
     Ok(n > 0)
 }
+
+#[cfg(test)]
+#[path = "receipts_tests.rs"]
+mod tests;

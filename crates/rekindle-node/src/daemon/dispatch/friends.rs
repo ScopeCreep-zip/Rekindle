@@ -16,7 +16,7 @@ use rekindle_types::dto::friends::FriendGroupCreated;
 
 use super::{state_error, DaemonContext};
 use crate::daemon::DaemonState;
-use crate::host::adapters::friends::{release_reset_hold, HostFriends};
+use crate::host::adapters::friends::{holds, HostFriends};
 use crate::host::gate::Acknowledged;
 
 /// Why a friend operation did not run, as every frontend is told.
@@ -249,7 +249,7 @@ impl Handle<ResetAccept> for Friends<'_> {
         let key_change = self.acknowledged.key_change;
         let accepted = ops::session_reset::accept(&self.host, &r.public_key, key_change).await;
         if accepted.is_ok() {
-            release_reset_hold(self.ctx, &r.public_key);
+            holds::release_reset(self.ctx, &r.public_key);
         }
         answered(accepted)
     }
@@ -259,7 +259,7 @@ impl Handle<ResetDecline> for Friends<'_> {
     async fn handle(&self, r: ResetDecline) -> Answer<ResetDecline> {
         // The request is answered whether or not the decline reaches them.
         let declined = ops::session_reset::decline(&self.host, &r.public_key).await;
-        release_reset_hold(self.ctx, &r.public_key);
+        holds::release_reset(self.ctx, &r.public_key);
         answered(declined)
     }
 }

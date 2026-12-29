@@ -21,7 +21,7 @@ use rekindle_media_stats::{LinkState, LinkTracker, QualityScore, ReceptionMetric
 
 use super::VoiceSendLoop;
 use crate::receiver_report::VoiceReceiverReport;
-use crate::session_deps::{SendLinkStats, VoiceSessionEvent};
+use crate::session_event::{SendLinkStats, VoiceSessionEvent};
 
 /// Q8 rate as a whole percent, for log lines a human reads live.
 fn q8_pct(q8: u8) -> u32 {

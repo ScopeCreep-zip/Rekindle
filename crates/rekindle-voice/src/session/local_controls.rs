@@ -10,7 +10,8 @@ use std::sync::Arc;
 use rekindle_codec::community::envelope::{CommunityEnvelope, ControlPayload};
 
 use crate::error::VoiceError;
-use crate::session_deps::{VoiceSessionDeps, VoiceSessionEvent, VoiceShutdownOpts};
+use crate::session_deps::{DepsHandle, VoiceSessionDeps, VoiceShutdownOpts};
+use crate::session_event::VoiceSessionEvent;
 
 /// Local user clicked Mute. Flips the engine's muted flag + emits
 /// `UserMuted` so other frontends mirror the state. Infallible —
@@ -291,7 +292,7 @@ pub async fn change_audio_devices<D: VoiceSessionDeps + ?Sized>(
 /// loop, flips the transport mode, and (if we're the new host)
 /// starts the MCU mixing loop on the shared transport.
 pub async fn set_voice_mode(
-    deps: &Arc<dyn VoiceSessionDeps>,
+    deps: &DepsHandle,
     mode: &str,
     host_pseudonym: Option<String>,
 ) -> Result<(), VoiceError> {
