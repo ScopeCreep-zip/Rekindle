@@ -10,7 +10,8 @@ use rekindle_types::dht_layout::member_record::GOV_HEAD;
 use rekindle_types::intent::{HeldReview, IntentKind, IntentProof};
 use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(180);
 

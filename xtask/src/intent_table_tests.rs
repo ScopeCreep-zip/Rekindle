@@ -18,22 +18,12 @@ fn the_three_sources_parse() {
              pub enum ModerationRequest { Kick { target: String }, BanList }";
     let transfer = r#"pub enum TransferRequest { #[serde(rename = "TransferList")] List, Stop { id: String } }"#;
     let servers = r#"pub enum ServersRequest { #[serde(rename = "ServersView")] View, #[serde(rename = "RecentServerRemove")] RecentRemove { game_id: u32 } }"#;
-    let carriers = [
-        (
-            "Transfer",
-            "TransferRequest",
-            "transfer.rs",
-            transfer.to_string(),
-        ),
-        (
-            "Servers",
-            "ServersRequest",
-            "servers.rs",
-            servers.to_string(),
-        ),
+    let domains = [
+        ("transfer.rs".to_string(), transfer.to_string()),
+        ("servers.rs".to_string(), servers.to_string()),
     ];
     assert_eq!(
-        ipc_requests(ipc, &[community.to_string()], &carriers).unwrap(),
+        ipc_requests(ipc, &[community.to_string()], &domains).unwrap(),
         names(&[
             "Unlock",
             "Lock",
@@ -49,25 +39,87 @@ fn the_three_sources_parse() {
     assert_eq!(table_names(table).unwrap(), names(&["login", "Lock"]));
 }
 
-/// Every carrier the list names must exist on `IpcRequest`, and each
-/// expands to its own sub-enum's leaves, never the carrier's name.
+/// A variant that carries a type expands to that type's leaves, never to
+/// its own name, and a type no file declares fails by name.
 #[test]
-fn a_second_carrier_expands_and_a_missing_one_fails() {
+fn a_domain_expands_and_an_undeclared_one_fails() {
     let community = "pub enum CommunityRequest { Moderation(ModerationRequest) } \
              pub enum ModerationRequest { Kick { target: String } }";
     let servers = r#"pub enum ServersRequest { #[serde(rename = "ServersView")] View }"#;
-    let carriers = [(
-        "Servers",
-        "ServersRequest",
-        "servers.rs",
-        servers.to_string(),
-    )];
-    let with = "pub enum IpcRequest { Community(CommunityRequest), Servers(ServersRequest) }";
-    let leaves = ipc_requests(with, &[community.to_string()], &carriers).unwrap();
+    let domains = [("servers.rs".to_string(), servers.to_string())];
+    let ipc = "pub enum IpcRequest { Community(CommunityRequest), Servers(ServersRequest) }";
+    let leaves = ipc_requests(ipc, &[community.to_string()], &domains).unwrap();
     assert_eq!(leaves, names(&["Kick", "ServersView"]));
-    let without = "pub enum IpcRequest { Community(CommunityRequest), Lock }";
-    let missing = ipc_requests(without, &[community.to_string()], &carriers).unwrap_err();
-    assert!(missing.to_string().contains("no `IpcRequest::Servers`"));
+    let undeclared = ipc_requests(ipc, &[community.to_string()], &[]).unwrap_err();
+    assert!(undeclared.to_string().contains("ServersRequest"));
+    let no_community = "pub enum IpcRequest { Servers(ServersRequest), Lock }";
+    let missing = ipc_requests(no_community, &[community.to_string()], &domains).unwrap_err();
+    assert!(missing.to_string().contains("no `IpcRequest::Community`"));
+}
+
+/// A domain whose requests are types gives the name each `request!`
+/// states, in the order `domain!` lists them; one it lists and no
+/// `request!` declares fails by name.
+#[test]
+fn a_domain_of_request_types_gives_the_names_they_state() {
+    let community = "pub enum CommunityRequest { Moderation(ModerationRequest) } \
+             pub enum ModerationRequest { Kick { target: String } }";
+    let ipc = "pub enum IpcRequest { Community(CommunityRequest), Lobby(LobbyRequest) }";
+    let lobby = r#"
+        request! {
+            /// Leave "this" lobby.
+            #[derive(Debug)]
+            Leave { group_id: String },
+            "LobbyLeave", Write, Authenticated, Some(ImWrite) => ()
+        }
+        request! {
+            /// The lobby shown.
+            Get,
+            "LobbyGet", Query, Authenticated, None => Option<LobbyView>
+        }
+        domain! {
+            /// A lobby request.
+            LobbyRequest in Lobby { Get, Leave }
+        }
+    "#;
+    let domains = [("lobby.rs".to_string(), lobby.to_string())];
+    let leaves = ipc_requests(ipc, &[community.to_string()], &domains).unwrap();
+    assert_eq!(leaves, names(&["Kick", "LobbyGet", "LobbyLeave"]));
+    let unlisted = lobby.replace("{ Get, Leave }", "{ Get, Leave, Close }");
+    let domains = [("lobby.rs".to_string(), unlisted)];
+    let missing = ipc_requests(ipc, &[community.to_string()], &domains).unwrap_err();
+    assert!(missing.to_string().contains("`Close`"));
+    // A request with fields of the Host's own, after the `;`, is named the
+    // same way; one declared without `request!` has no name and fails.
+    let with_own = format!(
+        "{}{}",
+        lobby.replace("{ Get, Leave }", "{ Get, Leave, Close }"),
+        r#"
+        request! {
+            /// Close it.
+            Close { group_id: String; resolved: Option<Run> },
+            "LobbyClose", Write, Authenticated, None => ()
+        }
+        "#
+    );
+    let domains = [("lobby.rs".to_string(), with_own)];
+    let leaves = ipc_requests(ipc, &[community.to_string()], &domains).unwrap();
+    assert_eq!(
+        leaves,
+        names(&["Kick", "LobbyGet", "LobbyLeave", "LobbyClose"])
+    );
+    let outside = format!(
+        "{}{}",
+        lobby.replace("{ Get, Leave }", "{ Get, Leave, Close }"),
+        r#"
+        pub struct Close;
+        impl Request for Close { const NAME: &'static str = "LobbyClose"; }
+        request!(@facts Close, "LobbyClose", Write, Authenticated, None => ());
+        "#
+    );
+    let domains = [("lobby.rs".to_string(), outside)];
+    let refused = ipc_requests(ipc, &[community.to_string()], &domains).unwrap_err();
+    assert!(refused.to_string().contains("`Close`"));
 }
 
 /// Mutations: an unclassified command, an unclassified request, a

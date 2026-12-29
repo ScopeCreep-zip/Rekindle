@@ -19,7 +19,8 @@ use rekindle_ipc::protocol::{
 };
 use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, Events, PASSPHRASE};
 use crate::moderation::listed;
 
 /// Why the creator kicks the member.

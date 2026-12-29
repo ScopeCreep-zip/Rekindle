@@ -9,7 +9,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::moderation::listed;
 
 /// The role ids node `i` lists for the community.

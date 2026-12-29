@@ -13,7 +13,7 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 
-use crate::harness::Community;
+use crate::community::Community;
 use crate::moderation::listed;
 
 /// Whether node `reader`'s merged governance state, the state its outbox

@@ -11,7 +11,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_node::host::adapters::governance::projection::GovernanceProjected;
 use rekindle_node::host::{EndReason, OwnRecordKeys, ShellHooks, UnlockedView};
 
-use crate::harness::{start_with, Community, COMMUNITY_NAME};
+use crate::community::{Community, COMMUNITY_NAME};
+use crate::harness::start_with;
 use crate::shell_node::SimMode;
 
 /// The communities whose records the Host handed to the shell, in order;

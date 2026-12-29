@@ -17,7 +17,8 @@ use rekindle_types::read_position::MessageRef;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SocialEvent, SubscriptionEvent};
 use serde_json::Value;
 
-use crate::harness::{eventually, Community, Events, Refused};
+use crate::community::Community;
+use crate::harness::{eventually, Events, Refused};
 
 const LIMIT: Duration = Duration::from_secs(180);
 /// Long enough for a governance change to reach the other member.

@@ -14,7 +14,8 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::Fault;
 use rekindle_types::presence::SessionStatus;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The 15-minute rule plus the expiry's 30 s check and SimDht latency.
 const STALE_BOUND: Duration = Duration::from_mins(16);

@@ -10,7 +10,7 @@ use rekindle_ipc::protocol::{IpcRequest, ReadingRequest};
 use rekindle_types::read_position::{MessageRef, Seen};
 use rekindle_types::subscription_events::{ConversationRef, UnreadContext, UnreadIn};
 
-use crate::harness::Community;
+use crate::community::Community;
 
 const LIMIT: Duration = Duration::from_secs(180);
 const BEA: usize = 1;

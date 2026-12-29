@@ -7,7 +7,8 @@ use std::time::Duration;
 use rekindle_ipc::protocol::LifecycleRequest;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The pseudonyms node `i` lists as the community's members.
 async fn members(community: &Community, i: usize) -> Vec<String> {

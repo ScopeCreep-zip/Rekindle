@@ -25,8 +25,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_types::governance::OpHash;
 use rekindle_types::id::PseudonymKey;
 
+use crate::community::Community;
 use crate::equivocation::{create_role, forged_fork, shows};
-use crate::harness::Community;
 
 /// The time a gossiped op takes to reach every member and be read.
 const SEEN: Duration = Duration::from_secs(60);

@@ -252,7 +252,7 @@ async fn community_create_recovers_from_first_card_offline_and_a_peer_joins() {
     assert!(held
         .iter()
         .any(|line| line.contains(&member) && line.contains("subkey=0")));
-    let mut community = crate::harness::Community {
+    let mut community = crate::community::Community {
         sim,
         nodes,
         anchor,

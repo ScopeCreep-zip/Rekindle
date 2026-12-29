@@ -18,7 +18,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::member_record::KEY_DROP;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 fn holds_a_key(held: &serde_json::Value) -> bool {
     !(held.is_null()

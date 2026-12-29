@@ -8,7 +8,7 @@
 //! join completes as a full walk's would (it lists the community and holds
 //! its key).
 
-use crate::harness::Community;
+use crate::community::Community;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_joiner_resumes_from_its_inviters_checkpoint() {

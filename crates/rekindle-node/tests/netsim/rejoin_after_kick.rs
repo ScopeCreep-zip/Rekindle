@@ -23,7 +23,8 @@ use rekindle_types::dht_layout::member_record;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 use crate::moderation::listed;
 
 const LIMIT: Duration = Duration::from_secs(180);

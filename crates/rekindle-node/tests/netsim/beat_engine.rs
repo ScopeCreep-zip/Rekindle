@@ -13,7 +13,8 @@ use rekindle_governance_runtime::member_card::{read_beat, MemberRecordRef};
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::presence::SessionStatus;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::watch_ring::creator_record;
 
 /// The creator's beat as node `reader` reads it now.

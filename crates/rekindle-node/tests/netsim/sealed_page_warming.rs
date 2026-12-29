@@ -18,7 +18,8 @@ use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
 use rekindle_ipc::protocol::{ChannelRequest, CommunityRequest, IpcRequest};
 use rekindle_types::dht_layout::member_record::GOV_HEAD;
 
-use crate::harness::{Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::PASSPHRASE;
 use crate::watch_ring::creator_record;
 
 /// Two keepalive windows: 300 s plus up to 60 s of jitter each

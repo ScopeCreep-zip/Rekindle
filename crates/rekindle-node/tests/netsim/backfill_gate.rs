@@ -11,7 +11,8 @@ use rekindle_netsim::Fault;
 use rekindle_types::governance::AutoModAction;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, SimNode};
 use crate::moderation::listed;
 
 const LIMIT: Duration = Duration::from_secs(180);

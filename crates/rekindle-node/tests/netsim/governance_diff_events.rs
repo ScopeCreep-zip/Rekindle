@@ -12,7 +12,8 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{ChannelRequest, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::subscription_events::{GovernanceEvent, MembershipEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events};
+use crate::community::Community;
+use crate::harness::{eventually, Events};
 
 /// Why the creator times the member out.
 const REASON: &str = "s9 timeout";

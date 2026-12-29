@@ -7,7 +7,8 @@ use rekindle_ipc::protocol::ActivityRequest;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::game_server::GameServerInfo;
 
-use crate::harness::{eventually, Community, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 

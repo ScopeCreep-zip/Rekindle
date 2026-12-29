@@ -11,7 +11,8 @@ use rekindle_types::dto::skin_run::{ShellOp, SkinRun};
 use rekindle_types::dto::transfer::{TransferRow, TransferState, TransferTarget};
 use rekindle_types::subscription_events::{SubscriptionEvent, TransferEvent};
 
-use crate::harness::{eventually, Community, Events, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, Events, PASSPHRASE};
 
 const LIMIT: Duration = Duration::from_secs(240);
 const RESTART_DOWN: Duration = Duration::from_secs(30);

@@ -26,7 +26,7 @@ use crate::store::conversation::Conversation;
 use crate::store::InVoice;
 
 /// How far a key moves a border, in thousandths of the stage.
-const BORDER: u16 = 30;
+const RESIZE_STEP: u16 = 30;
 
 /// What the longer arms of [`App::act`] do, each on its own.
 impl App {
@@ -215,7 +215,7 @@ impl App {
                 self.on_pane(|pane| LayoutOp::Resize {
                     pane,
                     side,
-                    step: BORDER,
+                    step: RESIZE_STEP,
                 });
             }
             Action::EdgeLeft | Action::EdgeDown | Action::EdgeUp | Action::EdgeRight => {

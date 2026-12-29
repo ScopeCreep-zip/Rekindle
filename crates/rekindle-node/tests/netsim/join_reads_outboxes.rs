@@ -21,7 +21,7 @@
 
 use std::time::Duration;
 
-use crate::harness::Community;
+use crate::community::Community;
 
 /// The bound: a catch-up's chain read, not a later post's hint.
 const LIMIT: Duration = Duration::from_secs(30);

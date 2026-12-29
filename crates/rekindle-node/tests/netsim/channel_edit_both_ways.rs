@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest};
 
-use crate::harness::{eventually, Community, Refused};
+use crate::community::Community;
+use crate::harness::{eventually, Refused};
 
 const LIMIT: Duration = Duration::from_secs(180);
 

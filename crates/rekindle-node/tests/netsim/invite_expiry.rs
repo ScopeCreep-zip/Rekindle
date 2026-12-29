@@ -12,7 +12,8 @@ use rekindle_ipc::protocol::LifecycleRequest;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Refused};
+use crate::community::Community;
+use crate::harness::{eventually, Refused};
 
 const TTL: u64 = 120;
 

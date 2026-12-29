@@ -16,7 +16,8 @@ use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
 use rekindle_types::dht_layout::member_record::OUTBOX;
 use rekindle_types::id::PseudonymKey;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// A page create, its set and the head set, never a get fanout's deadline.
 const FIRST_APPEND: Duration = Duration::from_secs(5);

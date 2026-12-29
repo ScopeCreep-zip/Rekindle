@@ -19,7 +19,8 @@ use rekindle_types::dht_layout::member_record;
 use rekindle_types::governance::{GovernanceEntry, GovernanceOp, InviteProof, OpRef};
 use rekindle_types::id::PseudonymKey;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::scenarios::{signed, vld0};
 
 /// The `OpRef` of the `InviteCreated` with `code_hash` in node 0's store.

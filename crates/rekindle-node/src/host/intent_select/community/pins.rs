@@ -1,8 +1,8 @@
 //! The selection of a pin and search request (plans D3.3, E3.1).
 
 use super::{
-    channel_name, community, members, DaemonContext, Escalation, IntentKind, IpcResponse,
-    PinRequest, Reversibility, Selection, Subject,
+    channel_subject, community, DaemonContext, Escalation, IntentKind, IpcResponse, PinRequest,
+    Reversibility, Selection, Subject,
 };
 use rekindle_types::intent::AttachmentFacts;
 
@@ -23,14 +23,7 @@ pub(super) fn selection(
             channel_id: channel,
             ..
         } => {
-            let (id, community_name) = community(ctx, target)?;
-            s.subject = Subject::Channel {
-                name: channel_name(ctx, &id, channel),
-                community_name,
-                id: channel.clone(),
-            };
-            s.notifies = members(ctx, &id);
-
+            channel_subject(ctx, target, channel, s)?;
             if matches!(request, PinRequest::MessagePin { .. }) {
                 s.reversibility = Reversibility::ReversibleByInverse(IntentKind::UnpinMessage);
             }
@@ -77,22 +70,5 @@ pub(super) fn selection(
         } => channel_subject(ctx, target, channel, s)?,
         _ => {}
     }
-    Ok(())
-}
-
-/// The channel `channel` of `target` as the subject, reaching its members.
-fn channel_subject(
-    ctx: &DaemonContext,
-    target: &str,
-    channel: &str,
-    s: &mut Selection,
-) -> Result<(), IpcResponse> {
-    let (id, community_name) = community(ctx, target)?;
-    s.subject = Subject::Channel {
-        name: channel_name(ctx, &id, channel),
-        community_name,
-        id: channel.to_owned(),
-    };
-    s.notifies = members(ctx, &id);
     Ok(())
 }

@@ -19,7 +19,7 @@ use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
 use rekindle_netsim::Fault;
 use rekindle_records::port::RouteClass;
 
-use crate::harness::Community;
+use crate::community::Community;
 
 /// Veilid 0.5.8 `route_spec_store/mod.rs:46` `ROUTE_MIN_IDLE_TIME_MS`.
 const ROUTE_MIN_IDLE: Duration = Duration::from_secs(30);

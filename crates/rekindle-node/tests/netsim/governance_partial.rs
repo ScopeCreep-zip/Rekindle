@@ -15,7 +15,8 @@ use rekindle_ipc::protocol::{ChannelRequest, CommunityRequest, IpcRequest};
 use rekindle_netsim::{Fault, Writes};
 use rekindle_types::dht_layout::member_record;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::invite_unpublished::creator_record;
 
 /// How many of `community`'s members list a channel named `name`, each.

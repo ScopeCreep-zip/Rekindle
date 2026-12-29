@@ -13,7 +13,8 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 use crate::moderation::listed;
 
 /// Why the creator kicks the member (A/B R5-2).

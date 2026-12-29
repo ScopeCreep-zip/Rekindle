@@ -20,7 +20,8 @@ use std::time::Duration;
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::member_record::OUTBOX;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::invite_unpublished::creator_record;
 
 /// The posts the author queues.

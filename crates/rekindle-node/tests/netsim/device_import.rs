@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::IpcRequest;
 
+use crate::community::Community;
 use crate::devices::{device_status, lists, sees_role, self_assign, self_assignable_role, unlock};
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::harness::{eventually, PASSPHRASE};
 
 const P: usize = 1;
 const FRESH: usize = 2;

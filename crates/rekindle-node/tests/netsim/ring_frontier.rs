@@ -16,8 +16,9 @@ use rekindle_types::dht_layout::member_record::{BEAT, FRONTIER, GOV_HEAD, OUTBOX
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 use tracing::Instrument as _;
 
+use crate::community::Community;
 use crate::events;
-use crate::harness::{eventually, Community, Events};
+use crate::harness::{eventually, Events};
 use crate::ring_census::member_watchers;
 use crate::watch_ring::creator_record;
 

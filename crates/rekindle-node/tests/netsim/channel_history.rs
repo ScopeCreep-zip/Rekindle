@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest, CommunityRequest, IpcRequest};
 
-use crate::harness::{eventually, Community, Refused};
+use crate::community::Community;
+use crate::harness::{eventually, Refused};
 
 impl Community {
     /// The general channel's id as node `i` lists it.

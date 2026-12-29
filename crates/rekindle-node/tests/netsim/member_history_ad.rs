@@ -6,7 +6,8 @@
 
 use std::time::Duration;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// Two ad checks (`AD_CHECK`, 150 s: one may pass before node 1 holds the
 /// community key or the post) and the forced read at SimDht latency.

@@ -35,7 +35,8 @@ use rekindle_node::host::adapters::governance::MemberCallError;
 use rekindle_records::port::RouteClass;
 use rekindle_types::dht_layout::member_record::ROUTES;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const ANSWERED: &str = "RequestMEK answered";
 

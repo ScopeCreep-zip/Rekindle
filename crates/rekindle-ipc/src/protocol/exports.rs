@@ -24,7 +24,7 @@ pub use super::node::NodeRequest;
 pub use super::outbox::OutboxRequest;
 pub use super::quick_wipe::QuickWipeRequest;
 pub use super::reading::ReadingRequest;
-pub use super::request::{answer, read, Handle, Refusal, Request, Unread};
+pub use super::request::{answer, read, Handle, NoAnswer, Refusal, Request};
 pub use super::response::{BusPayload, IpcResponse};
 pub use super::servers::ServersRequest;
 pub use super::skin::SkinRequest;

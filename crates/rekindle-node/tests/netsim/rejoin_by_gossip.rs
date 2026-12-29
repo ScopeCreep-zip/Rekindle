@@ -33,7 +33,8 @@ use rekindle_netsim::Fault;
 use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::id::PseudonymKey;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::moderation::listed;
 
 const LIMIT: Duration = Duration::from_secs(180);

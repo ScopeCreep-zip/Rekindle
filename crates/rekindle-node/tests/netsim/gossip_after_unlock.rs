@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::IpcRequest;
 
-use crate::harness::{Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::PASSPHRASE;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn no_gossip_send_runs_before_the_overlay_after_an_unlock() {

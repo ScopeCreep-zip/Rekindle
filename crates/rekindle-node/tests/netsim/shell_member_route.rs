@@ -15,8 +15,9 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::member_record::FRONTIER;
 
+use crate::community::Community;
 use crate::equivocation::{create_role, shows, unlock};
-use crate::harness::{eventually, start_with, Community};
+use crate::harness::{eventually, start_with};
 use crate::shell_node::SimMode;
 
 /// A community of `n` whose node `shell` is a desktop-mode member; every

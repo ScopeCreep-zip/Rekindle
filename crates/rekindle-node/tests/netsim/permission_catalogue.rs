@@ -8,7 +8,8 @@ use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
 use rekindle_types::permissions::PERMISSION_CATALOGUE;
 use rekindle_types::subscription_events::GovernanceEvent;
 
-use crate::harness::{eventually, start_with, Community};
+use crate::community::Community;
+use crate::harness::{eventually, start_with};
 use crate::shell_node::SimMode;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

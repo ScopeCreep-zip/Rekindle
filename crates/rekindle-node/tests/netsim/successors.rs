@@ -26,7 +26,8 @@ use rekindle_types::governance::{
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::permissions::MANAGE_COMMUNITY;
 
-use crate::harness::{eventually, Community, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, SimNode};
 use crate::scenarios::{signed, vld0, ForgedLog};
 
 /// The `OpRef` and `issued_at` of the first op in node 0's store whose

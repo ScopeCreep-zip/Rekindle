@@ -16,7 +16,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::governance::OpHash;
 use rekindle_types::permissions::KICK_MEMBERS;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 async fn op_set(community: &Community, i: usize) -> BTreeSet<OpHash> {
     (community.nodes[i].host.governance())

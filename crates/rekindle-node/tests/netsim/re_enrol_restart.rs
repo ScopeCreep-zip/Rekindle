@@ -20,10 +20,11 @@ use rekindle_types::intent::IntentProof;
 use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
 use super::{community_key, review, wait_for_review, LIMIT};
+use crate::community::Community;
 use crate::data_root;
 use crate::devices::unlock;
 use crate::equivocation::{create_role, shows};
-use crate::harness::{eventually, Community};
+use crate::harness::eventually;
 
 const ARI: usize = 0;
 const DEE: usize = 1;

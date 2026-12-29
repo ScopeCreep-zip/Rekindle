@@ -11,7 +11,8 @@ use rekindle_netsim::Fault;
 use rekindle_types::config::VOICE_LEAVE_HANDOFF;
 use rekindle_types::subscription_events::{SubscriptionEvent, VoiceEvent, VoiceScope};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::voice_leave_member::LeavingMember;
 
 fn leave(channel: &str) -> CommunityEnvelope {

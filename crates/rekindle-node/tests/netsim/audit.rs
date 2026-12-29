@@ -8,7 +8,8 @@ use rekindle_ipc::protocol::{AuditRequest, MemberRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use serde_json::Value;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 fn audit_log(community: &Community) -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Audit(AuditRequest::AuditLog {

@@ -9,7 +9,8 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{IpcRequest, PinRequest};
 use rekindle_netsim::Fault;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(240);
 

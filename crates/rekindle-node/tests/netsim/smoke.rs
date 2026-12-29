@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::harness::Community;
+use crate::community::Community;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn two_hosts_unlock_create_invite_join_and_post() {

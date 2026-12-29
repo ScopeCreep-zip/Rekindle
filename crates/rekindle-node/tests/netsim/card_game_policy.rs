@@ -12,7 +12,8 @@ use rekindle_types::subscription_events::{
     GameActivity, PresenceEvent, PresenceSnapshot, SubscriptionEvent,
 };
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::pair::LIMIT;
 
 /// The writer's settle window plus one card write and its watch delivery.

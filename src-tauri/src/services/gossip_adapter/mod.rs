@@ -27,3 +27,11 @@ impl GossipAdapter {
         Self { state }
     }
 }
+
+/// Record a gossip frame this node signed or relayed as seen, so its copy
+/// coming back is a duplicate. The one write into the desktop's seen set:
+/// the mesh's send path and the Host's own signed frames both go through it.
+pub(crate) fn note_seen(state: &AppState, community_id: &str, sender: &str, dedup_key: &str) {
+    let now = tokio::time::Instant::now().into_std();
+    (state.dedup_cache.lock()).check_and_insert(community_id, sender, dedup_key, now);
+}

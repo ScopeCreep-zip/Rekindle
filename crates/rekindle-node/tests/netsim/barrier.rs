@@ -17,8 +17,9 @@ use rekindle_netsim::{Fault, Writes};
 use rekindle_types::display_catch_up::{PendingGovKind, PendingGovOp, PendingGovState};
 use rekindle_types::governance::GovernanceEntry;
 
+use crate::community::Community;
 use crate::equivocation::{create_role, shows, unlock};
-use crate::harness::{eventually, Community};
+use crate::harness::eventually;
 use crate::invite_unpublished::creator_record;
 
 const SEEN: Duration = Duration::from_secs(180);

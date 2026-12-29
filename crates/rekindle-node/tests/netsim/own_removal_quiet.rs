@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 /// The kicked node's gossip sends for the community so far, and the sends
 /// the gossip worker's backstop refused for it (a sender that did not

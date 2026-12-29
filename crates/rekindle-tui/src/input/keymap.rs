@@ -244,7 +244,7 @@ struct PresetFile {
     keys: KeyTables,
 }
 
-const DEFAULT: &str = include_str!("../../keymaps/default.toml");
+const DEFAULT_KEYMAP: &str = include_str!("../../keymaps/default.toml");
 
 /// What a preset changes in the default keys.
 const fn differences(preset: KeymapPreset) -> Option<&'static str> {
@@ -265,7 +265,7 @@ impl Keymap {
             bindings: Vec::new(),
             start: Start::default(),
         };
-        for text in std::iter::once(DEFAULT).chain(differences(preset)) {
+        for text in std::iter::once(DEFAULT_KEYMAP).chain(differences(preset)) {
             match toml::from_str::<PresetFile>(text) {
                 Ok(file) => {
                     keymap.start = file.start;

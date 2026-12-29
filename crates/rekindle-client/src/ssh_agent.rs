@@ -29,7 +29,7 @@ const RSA_SHA2_512: u32 = 4;
 /// The largest answer read, and the most keys in one: far above what an agent
 /// holds, so that a broken one cannot use up memory.
 const MAX_ANSWER: usize = 1024 * 1024;
-const MAX_KEYS: usize = 1024;
+const MAX_IDENTITIES: usize = 1024;
 
 /// How long the agent has to list its keys.
 const LIST_DEADLINE: Duration = Duration::from_secs(3);
@@ -156,7 +156,7 @@ impl SshAgent {
         let answer = self.ask(REQUEST_IDENTITIES, &[], LIST_DEADLINE).await?;
         let mut left = answered(&answer, IDENTITIES_ANSWER)?;
         let count = take_number(&mut left)?;
-        if count > MAX_KEYS {
+        if count > MAX_IDENTITIES {
             return Err(AgentError::Invalid);
         }
         let mut keys = Vec::new();

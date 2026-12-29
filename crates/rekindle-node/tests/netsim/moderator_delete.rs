@@ -11,7 +11,8 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::permissions::MANAGE_MESSAGES;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(180);
 

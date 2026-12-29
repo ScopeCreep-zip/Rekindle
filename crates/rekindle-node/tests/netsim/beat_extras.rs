@@ -11,7 +11,7 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, SettingsRequest};
 use rekindle_types::presence::{PresenceSharingPolicy, SessionStatus, ShareScope};
 
 use crate::beat_engine::{reads_state, set_status, AT_ONCE};
-use crate::harness::Community;
+use crate::community::Community;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_beat_seals_extras_as_the_hosts_sharing_consent_lets_them_out() {

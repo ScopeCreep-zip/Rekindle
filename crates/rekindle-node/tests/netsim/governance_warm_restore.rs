@@ -11,7 +11,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse};
 use rekindle_ipc::protocol::{LifecycleRequest, MemberRequest};
 use rekindle_netsim::Fault;
 
-use crate::harness::{Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::PASSPHRASE;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_unlock_with_the_network_cut_answers_from_the_cache() {

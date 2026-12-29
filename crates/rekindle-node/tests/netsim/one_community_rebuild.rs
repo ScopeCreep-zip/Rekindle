@@ -9,7 +9,8 @@ use rekindle_ipc::protocol::{ChannelRequest, LifecycleRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 fn rebuilt(event: &SubscriptionEvent, community: &str) -> bool {
     matches!(

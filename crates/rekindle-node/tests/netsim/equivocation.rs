@@ -26,7 +26,8 @@ use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::governance::OpHash;
 use rekindle_types::id::RoleId;
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 const SEEN: Duration = Duration::from_secs(180);
 

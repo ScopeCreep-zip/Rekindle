@@ -18,7 +18,8 @@ use std::time::Duration;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest};
 
-use crate::harness::{eventually, Community, Refused, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, Refused, PASSPHRASE};
 
 const LIMIT: Duration = Duration::from_secs(180);
 /// Device A, `p`'s first device.

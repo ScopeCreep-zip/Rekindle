@@ -9,7 +9,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::governance::AutoModAction;
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
-use crate::harness::{eventually, Community, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 

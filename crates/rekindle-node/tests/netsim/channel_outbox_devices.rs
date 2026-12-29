@@ -16,8 +16,9 @@ use rekindle_types::dht_layout::member_record::OUTBOX;
 use rekindle_types::id::PseudonymKey;
 
 use crate::channel_history::messages;
+use crate::community::Community;
 use crate::devices::{device_status, enrol, unlock};
-use crate::harness::{eventually, Community};
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(180);
 /// Device A, `p`'s first device.

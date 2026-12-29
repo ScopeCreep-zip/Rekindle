@@ -15,7 +15,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, Mem
 use rekindle_types::dto::community::KeyState;
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 /// The community key generation node `i` holds, or 0 before it holds one.
 async fn community_generation(community: &Community, i: usize) -> u64 {

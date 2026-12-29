@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 
-use crate::harness::Community;
+use crate::community::Community;
 
 /// The registry's subkey count (`REGISTRY_SLOTS`, one row per member).
 const REGISTRY_SLOTS: u32 = 255;

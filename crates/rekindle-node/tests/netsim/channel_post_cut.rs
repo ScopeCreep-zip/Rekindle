@@ -20,7 +20,8 @@ use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent
 use serde_json::Value;
 
 use crate::channel_history::messages;
-use crate::harness::{eventually, Community, Events, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, Events, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 

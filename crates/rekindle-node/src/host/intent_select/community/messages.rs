@@ -1,9 +1,6 @@
 //! The selection of a channel message and channel key request (plans D3.3, E3.1).
 
-use super::{
-    channel_name, community, members, ChannelMessageRequest, DaemonContext, IpcResponse, Selection,
-    Subject,
-};
+use super::{channel_subject, ChannelMessageRequest, DaemonContext, IpcResponse, Selection};
 
 /// `selection` for the channel message and channel key requests.
 pub(super) fn selection(
@@ -20,7 +17,7 @@ pub(super) fn selection(
         | ChannelMessageRequest::MekRotate {
             community: target,
             channel,
-        } => select_channel(ctx, target, channel, s)?,
+        } => channel_subject(ctx, target, channel, s)?,
         ChannelMessageRequest::ChannelMessageEdit { channel, .. }
         | ChannelMessageRequest::ChannelMessageDelete { channel, .. } => {
             select_channel_post(ctx, channel, s)?;
@@ -43,21 +40,5 @@ pub(in crate::host::intent_select) fn select_channel_post(
     let target =
         crate::host::adapters::governance::channel_messages::community_of_channel(ctx, channel)
             .ok_or_else(|| IpcResponse::error(404, "channel not found"))?;
-    select_channel(ctx, &target, channel, s)
-}
-
-fn select_channel(
-    ctx: &DaemonContext,
-    target: &str,
-    channel: &str,
-    s: &mut Selection,
-) -> Result<(), IpcResponse> {
-    let (id, community_name) = community(ctx, target)?;
-    s.subject = Subject::Channel {
-        name: channel_name(ctx, &id, channel),
-        community_name,
-        id: channel.to_owned(),
-    };
-    s.notifies = members(ctx, &id);
-    Ok(())
+    channel_subject(ctx, &target, channel, s)
 }

@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The community key generation node `i` holds, or 0 before it holds one.
 async fn community_generation(community: &Community, i: usize) -> u64 {

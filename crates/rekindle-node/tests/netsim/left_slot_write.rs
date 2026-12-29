@@ -37,7 +37,8 @@ use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
 use rekindle_types::governance::{GovernanceEntry, SlotHead};
 use rekindle_types::id::PseudonymKey;
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 use crate::moderation::listed;
 
 const LIMIT: Duration = Duration::from_secs(120);

@@ -15,7 +15,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::id::PseudonymKey;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// Whether node `i`'s merged state holds `pseudonym` as a member.
 pub(crate) fn holds_member(community: &Community, i: usize, pseudonym: &str) -> bool {

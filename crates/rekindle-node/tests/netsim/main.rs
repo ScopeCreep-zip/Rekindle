@@ -32,6 +32,7 @@ mod channel_post_first_append;
 mod co_creators;
 mod code_request_durable;
 mod code_route_silent_death;
+mod community;
 mod community_block_drops;
 mod community_info_counts;
 mod community_policy;

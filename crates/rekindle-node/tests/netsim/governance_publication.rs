@@ -14,7 +14,8 @@ use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::member_record;
 use rekindle_types::subscription_events::{GovernanceEvent, OpPublicationState, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, Events, PASSPHRASE};
 use crate::invite_unpublished::creator_record;
 
 const LIMIT: Duration = Duration::from_secs(240);

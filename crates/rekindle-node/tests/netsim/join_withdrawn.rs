@@ -18,7 +18,8 @@ use rekindle_types::display_catch_up::PendingGovKind;
 use rekindle_types::join_refusal::JoinRefusal;
 use rekindle_types::subscription_events::{GovernanceEvent, MembershipEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events};
+use crate::community::Community;
+use crate::harness::{eventually, Events};
 
 /// The `JoinWithdrawn` events about `anchor` that `events` holds.
 fn withdrawn(events: &Events, anchor: &str) -> usize {

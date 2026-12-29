@@ -66,6 +66,11 @@ const PROCESS_STARTS: &[(&str, &str)] = &[
         "xtask/src/veilid_deviations.rs",
         "xtask, for today's date; it has no node",
     ),
+    (
+        "crates/rekindle-node/src/host/test_fixtures.rs",
+        "a test's Host: it claims the test's temp root, as the daemon claims its own, and is \
+         compiled only under `test` or the dev-only `test-fixtures` feature",
+    ),
 ];
 
 /// `(path prefix, why the simulator never runs it)`.

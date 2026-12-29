@@ -15,7 +15,8 @@ use rekindle_types::intent::IntentProof;
 use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
 use super::{community_key, review, wait_for_review, LIMIT};
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn re_enrol_from_a_cloned_root_retires_the_original_key() {

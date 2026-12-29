@@ -13,7 +13,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse};
 use rekindle_types::intent::Escalation;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events};
+use crate::community::Community;
+use crate::harness::{eventually, Events};
 use crate::moderation::listed;
 
 const LIMIT: Duration = Duration::from_secs(180);

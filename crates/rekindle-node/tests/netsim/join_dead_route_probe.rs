@@ -18,7 +18,8 @@ use rekindle_netsim::{Fault, Writes, RELEASES_PEER_ROUTE};
 use rekindle_records::port::RouteClass;
 use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::join_alone::holds_member;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::IpcRequest;
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 /// What a stage that outlived its unlock logs (live R1-2).
 const STRAYS: [&str; 3] = [

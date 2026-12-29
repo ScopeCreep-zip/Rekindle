@@ -12,7 +12,8 @@ use std::time::Duration;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 fn lifecycle(request: LifecycleRequest) -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Lifecycle(request))

@@ -13,7 +13,7 @@ const MODIFIERS: [(&str, KeyModifiers); 4] = [
 ];
 
 /// The keys with a name of their own.
-const NAMED: [(&str, KeyCode); 14] = [
+const KEY_NAMES: [(&str, KeyCode); 14] = [
     ("space", KeyCode::Char(' ')),
     ("enter", KeyCode::Enter),
     ("esc", KeyCode::Esc),
@@ -129,7 +129,7 @@ impl Key {
         let mut characters = rest.chars();
         let code = match (characters.next(), characters.next()) {
             (Some(typed), None) => KeyCode::Char(typed),
-            _ => NAMED
+            _ => KEY_NAMES
                 .iter()
                 .find_map(|(name, code)| (*name == rest).then_some(*code))
                 .or_else(|| {
@@ -185,7 +185,7 @@ impl fmt::Display for Key {
             }
             KeyCode::Char(typed) if typed != ' ' => write!(f, "{}", typed.to_ascii_uppercase()),
             code => {
-                let name = NAMED.iter().find(|(_, named)| *named == code);
+                let name = KEY_NAMES.iter().find(|(_, named)| *named == code);
                 f.write_str(&capitalised(name.map_or("?", |(name, _)| name)))
             }
         }

@@ -20,7 +20,7 @@ use rekindle_types::dht_layout::member_record::{FRONTIER, GOV_HEAD};
 use rekindle_types::invite::InviteLink;
 use rekindle_types::join_refusal::JoinRefusal;
 
-use crate::harness::Community;
+use crate::community::Community;
 use crate::invite_unpublished::creator_record;
 
 fn seeds() -> u64 {

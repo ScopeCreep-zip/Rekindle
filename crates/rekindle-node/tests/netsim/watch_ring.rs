@@ -15,7 +15,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_types::dht_layout::community_anchor;
 use rekindle_types::dht_layout::member_record::{BEAT, GOV_HEAD};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::ring_census;
 
 /// One line per node: its `CommunityDetail.member_count`, its roster's

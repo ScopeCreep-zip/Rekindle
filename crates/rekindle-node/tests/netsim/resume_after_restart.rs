@@ -14,7 +14,8 @@ use rekindle_ipc::protocol::ChannelRequest;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 const LIMIT: Duration = Duration::from_secs(180);
 

@@ -13,7 +13,8 @@ use rekindle_types::dto::onboarding::{
 };
 use rekindle_types::presence::OnboardingAnswer;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The role ids node `i` lists for member `pseudonym`.
 async fn member_roles(community: &Community, i: usize, pseudonym: &str) -> Vec<String> {

@@ -15,7 +15,8 @@ use rekindle_ipc::protocol::{
 use rekindle_ipc::protocol::{MemberRequest, SettingsRequest};
 use rekindle_netsim::{Fault, Writes};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::invite_unpublished::creator_record;
 use crate::onboarding::{first_option_answer, prompt};
 

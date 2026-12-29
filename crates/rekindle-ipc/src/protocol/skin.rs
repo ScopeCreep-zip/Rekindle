@@ -186,22 +186,22 @@ impl std::fmt::Debug for ExportSchema {
     }
 }
 
-/// Run the action a skin node's trigger names (plan SK2-A4, design §2.2).
-/// A feature action runs as its own request through the intent gate, and
-/// any other is the window's shell's to run: both answer a
-/// [`SkinPressed`]. `window` is the calling window's label (lead decision
-/// 48: each window has its own selection, a chat window its own peer).
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct RunAction {
-    pub window: String,
-    pub node: String,
-    #[serde(with = "rekindle_types::wire_json")]
-    pub action: SkinAction,
-    /// What the Host resolved the action to, when that is not a feature.
-    /// Never on the wire: only the Host's own resolution sets it, over
-    /// whatever was there.
-    #[serde(skip)]
-    resolved: Option<SkinRun>,
+request! {
+    /// Run the action a skin node's trigger names (plan SK2-A4, design §2.2).
+    /// A feature action runs as its own request through the intent gate, and
+    /// any other is the window's shell's to run: both answer a
+    /// [`SkinPressed`]. `window` is the calling window's label (lead decision
+    /// 48: each window has its own selection, a chat window its own peer).
+    RunAction {
+        window: String,
+        node: String,
+        #[serde(with = "rekindle_types::wire_json")]
+        action: SkinAction;
+        /// What the Host resolved the action to, when that is not a feature:
+        /// only the Host's own resolution sets it, over whatever was there.
+        resolved: Option<SkinRun>,
+    },
+    "RunSkinAction", Write, Authenticated, None => SkinPressed
 }
 
 impl RunAction {
@@ -230,8 +230,6 @@ impl RunAction {
         self.resolved.as_ref()
     }
 }
-
-request!(@facts RunAction, "RunSkinAction", Write, Authenticated, None => SkinPressed);
 
 /// A node's name by its length only.
 impl std::fmt::Debug for RunAction {

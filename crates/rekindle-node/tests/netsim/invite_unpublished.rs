@@ -22,7 +22,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::{community_anchor, member_record};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The creator's member record `M`, where its op log lives.
 pub(crate) fn creator_record(community: &Community) -> String {

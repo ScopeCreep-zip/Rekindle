@@ -17,7 +17,8 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_node::host::ShellHooks;
 
 use crate::beat_engine::AT_ONCE;
-use crate::harness::{eventually, start_with, Community};
+use crate::community::Community;
+use crate::harness::{eventually, start_with};
 use crate::shell_node::{BareShell, SimMode};
 
 const VOICE: &str = "0123456789abcdef0123456789abcdef";

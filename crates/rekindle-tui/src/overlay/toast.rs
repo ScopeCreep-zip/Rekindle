@@ -16,8 +16,8 @@ use crate::theme::ThemeManager;
 const STAYS: Duration = Duration::from_secs(4);
 /// The same news within this time is one.
 const SAME: Duration = Duration::from_secs(2);
-const MOST: usize = 3;
-const WIDTH: u16 = 44;
+const MOST_TOASTS: usize = 3;
+const TOAST_WIDTH: u16 = 44;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -74,7 +74,7 @@ impl Toasts {
             level,
             since: now,
         });
-        self.0.truncate(MOST);
+        self.0.truncate(MOST_TOASTS);
     }
 
     /// Take away the ones whose time is over. Returns when the next one goes.
@@ -98,7 +98,7 @@ impl Toasts {
     }
 
     pub fn draw(&self, theme: &ThemeManager, screen: Rect, buffer: &mut Buffer) {
-        let width = WIDTH.min(screen.width.saturating_sub(2));
+        let width = TOAST_WIDTH.min(screen.width.saturating_sub(2));
         let mut y = screen.y + 1;
         for toast in &self.0 {
             let text = toast.text.as_str();

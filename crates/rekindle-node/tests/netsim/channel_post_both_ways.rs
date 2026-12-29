@@ -8,7 +8,8 @@ use rekindle_types::history_place::{HistoryCursor, HistoryPlace};
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
 use crate::channel_history::messages;
-use crate::harness::{eventually, Community, Events, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, Events, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 

@@ -16,8 +16,9 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 
+use crate::community::Community;
 use crate::equivocation::unlock;
-use crate::harness::{eventually, Community};
+use crate::harness::eventually;
 use crate::moderation::listed;
 use crate::scenarios::seat_moderator;
 

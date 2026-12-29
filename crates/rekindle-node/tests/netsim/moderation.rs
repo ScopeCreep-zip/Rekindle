@@ -9,7 +9,8 @@ use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest, MemberRequ
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use serde_json::Value;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// Node `i`'s view of `pseudonym` in the member list, if listed.
 pub(crate) async fn listed(community: &Community, i: usize, pseudonym: &str) -> Option<Value> {

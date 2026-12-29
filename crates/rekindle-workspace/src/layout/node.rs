@@ -15,7 +15,7 @@ pub(super) const MAX_WEIGHT: u64 = 1 << 20;
 /// The whole stage, as the measure of a split's part of it.
 pub(super) const STAGE: u64 = 1 << 32;
 /// Resize steps and dragged shares are thousandths.
-pub(super) const STEPS: u64 = 1000;
+pub(super) const STEPS_PER_STAGE: u64 = 1000;
 /// Shares are scaled up to at least this sum before a border moves, so a
 /// small step is not lost to rounding. Twice this is below [`MAX_WEIGHT`].
 const RESIZE_UNITS: u64 = 500_000;
@@ -286,7 +286,8 @@ impl Node {
             }
             let both = parts[before].0 + parts[after].0;
             let smallest = (units * scale / SMALLEST_PART).min(both / 2);
-            let first = (both * share.min(STEPS) / STEPS).clamp(smallest, both - smallest);
+            let first = (both * share.min(STEPS_PER_STAGE) / STEPS_PER_STAGE)
+                .clamp(smallest, both - smallest);
             parts[before].0 = first;
             parts[after].0 = both - first;
         })
@@ -416,7 +417,7 @@ impl Node {
 /// `part` of it. At least one, so a key press is never lost.
 fn in_units(step: u64, units: u64, part: u64) -> u64 {
     let stage_steps = u128::from(step) * u128::from(STAGE) * u128::from(units);
-    let moved = stage_steps / (u128::from(STEPS) * u128::from(part.max(1)));
+    let moved = stage_steps / (u128::from(STEPS_PER_STAGE) * u128::from(part.max(1)));
     u64::try_from(moved).unwrap_or(u64::MAX).max(1)
 }
 

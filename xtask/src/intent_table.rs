@@ -12,22 +12,13 @@ use anyhow::{anyhow, Context, Result};
 
 const INVOKE: &str = "src-tauri/src/invoke.rs";
 const IPC_PROTOCOL: &str = "crates/rekindle-ipc/src/protocol/mod.rs";
+/// Each domain's file: an `IpcRequest` variant that carries one type stands
+/// for every request that type declares, and the type is found here by its
+/// name. No list of domains is kept: `IpcRequest` is the list.
+const IPC_DOMAINS: &str = "crates/rekindle-ipc/src/protocol";
 const IPC_COMMUNITY: &str = "crates/rekindle-ipc/src/protocol/community";
-const IPC_TRANSFER: &str = "crates/rekindle-ipc/src/protocol/transfer.rs";
-const IPC_SERVERS: &str = "crates/rekindle-ipc/src/protocol/servers.rs";
-const IPC_LOBBY: &str = "crates/rekindle-ipc/src/protocol/lobby.rs";
-const IPC_GROUP_DM: &str = "crates/rekindle-ipc/src/protocol/group_dm.rs";
-const IPC_GROUP_CALL: &str = "crates/rekindle-ipc/src/protocol/group_calls.rs";
-/// The `IpcRequest` variants that each carry one sub-enum in its own file
-/// (variant, sub-enum, file): the variant stands for every leaf of the
-/// sub-enum, each named on the wire by its `#[serde(rename)]`.
-const CARRIERS: &[(&str, &str, &str)] = &[
-    ("Transfer", "TransferRequest", IPC_TRANSFER),
-    ("Servers", "ServersRequest", IPC_SERVERS),
-    ("Lobby", "LobbyRequest", IPC_LOBBY),
-    ("GroupDm", "GroupDmRequest", IPC_GROUP_DM),
-    ("GroupCall", "GroupCallRequest", IPC_GROUP_CALL),
-];
+/// The one variant whose type carries domain enums of its own.
+const COMMUNITY: &str = "Community";
 const TABLE: &str = "crates/rekindle-types/src/intent/table";
 
 /// The command names in `invoke.rs`'s domain lists.
@@ -45,18 +36,91 @@ fn tauri_commands(src: &str) -> Vec<String> {
         .collect()
 }
 
-/// The variant names of `pub enum {name}` in `src`.
-fn enum_variants(src: &str, name: &str, path: &str) -> Result<Vec<String>> {
-    let file = syn::parse_file(src).with_context(|| format!("parsing {path}"))?;
+/// `pub enum {name}` in `file`.
+fn enum_named<'a>(file: &'a syn::File, name: &str) -> Option<&'a syn::ItemEnum> {
+    file.items.iter().find_map(|item| match item {
+        syn::Item::Enum(e) if e.ident == name => Some(e),
+        _ => None,
+    })
+}
+
+/// The type a variant carries, when it carries exactly one.
+fn carried_type(variant: &syn::Variant) -> Option<String> {
+    match &variant.fields {
+        syn::Fields::Unnamed(fields) if fields.unnamed.len() == 1 => match &fields.unnamed[0].ty {
+            syn::Type::Path(path) => path.path.segments.last().map(|s| s.ident.to_string()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The tokens of each `{name}! { … }` item in `file`, without the
+/// attributes (doc comments included) they begin with.
+fn macro_bodies(file: &syn::File, name: &str) -> Vec<Vec<proc_macro2::TokenTree>> {
+    use proc_macro2::TokenTree;
     file.items
         .iter()
-        .find_map(|item| match item {
-            syn::Item::Enum(e) if e.ident == name => {
-                Some(e.variants.iter().map(|v| v.ident.to_string()).collect())
-            }
+        .filter_map(|item| match item {
+            syn::Item::Macro(m) if m.mac.path.is_ident(name) => Some(&m.mac.tokens),
             _ => None,
         })
-        .ok_or_else(|| anyhow!("no `enum {name}` in {path}"))
+        .map(|tokens| {
+            let mut body = Vec::new();
+            let mut trees = tokens.clone().into_iter();
+            while let Some(tree) = trees.next() {
+                let attribute =
+                    body.is_empty() && matches!(&tree, TokenTree::Punct(p) if p.as_char() == '#');
+                if attribute {
+                    // The `[…]` of `#[…]`.
+                    trees.next();
+                } else {
+                    body.push(tree);
+                }
+            }
+            body
+        })
+        .collect()
+}
+
+/// The request types `domain! { {name} in Variant { A, B } }` lists in
+/// `file`, in wire order.
+fn domain_requests(file: &syn::File, name: &str) -> Option<Vec<String>> {
+    use proc_macro2::TokenTree;
+    macro_bodies(file, "domain").into_iter().find_map(|body| {
+        let declares = matches!(body.first(), Some(TokenTree::Ident(i)) if i == name);
+        let listed = body.iter().find_map(|tree| match tree {
+            TokenTree::Group(group) => Some(group.stream()),
+            _ => None,
+        })?;
+        declares.then(|| {
+            listed
+                .into_iter()
+                .filter_map(|tree| match tree {
+                    TokenTree::Ident(request) => Some(request.to_string()),
+                    _ => None,
+                })
+                .collect()
+        })
+    })
+}
+
+/// The wire name `request! { Name { … }, "WireName", … }` states for
+/// `request` in `file`: the first string after the type. `request!` is the
+/// one way a request is declared, so a type declared any other way has no
+/// name here and fails the gate.
+fn request_name(file: &syn::File, request: &str) -> Option<String> {
+    use proc_macro2::{TokenStream, TokenTree};
+    macro_bodies(file, "request").into_iter().find_map(|body| {
+        let declares = matches!(body.first(), Some(TokenTree::Ident(i)) if i == request);
+        let wire = body.into_iter().find_map(|tree| match tree {
+            TokenTree::Literal(literal) => {
+                syn::parse2::<syn::LitStr>(TokenStream::from(TokenTree::Literal(literal))).ok()
+            }
+            _ => None,
+        })?;
+        declares.then(|| wire.value())
+    })
 }
 
 /// A variant's wire name: its `#[serde(rename = "…")]`, else its ident.
@@ -76,38 +140,50 @@ fn wire_name(variant: &syn::Variant) -> Result<String> {
     Ok(name)
 }
 
-/// The leaf names of `pub enum {name}` in `src` (the file `path`): each
-/// variant's wire name, which `IpcRequest::name` answers (`TransferList`,
-/// `ServersView`, …).
-fn carrier_leaves(src: &str, name: &str, path: &str) -> Result<Vec<String>> {
-    let file = syn::parse_file(src).with_context(|| format!("parsing {path}"))?;
-    let e = file
-        .items
-        .iter()
-        .find_map(|item| match item {
-            syn::Item::Enum(e) if e.ident == name => Some(e),
-            _ => None,
-        })
-        .ok_or_else(|| anyhow!("no `enum {name}` in {path}"))?;
-    e.variants.iter().map(wire_name).collect()
+/// The leaf names the domain type `name` declares, which
+/// `IpcRequest::name` answers (`TransferList`, `LobbyHost`, …). A domain is
+/// declared in one of `domains` (path, source) in one of two forms: an enum
+/// whose variants are named on the wire by `#[serde(rename)]`, or
+/// `domain!` over types that `request!` names.
+fn domain_leaves(name: &str, domains: &[(String, String)]) -> Result<Vec<String>> {
+    for (path, src) in domains {
+        let file = syn::parse_file(src).with_context(|| format!("parsing {path}"))?;
+        if let Some(e) = enum_named(&file, name) {
+            return e.variants.iter().map(wire_name).collect();
+        }
+        if let Some(requests) = domain_requests(&file, name) {
+            return requests
+                .iter()
+                .map(|request| {
+                    request_name(&file, request).ok_or_else(|| {
+                        anyhow!(
+                            "`{name}` lists `{request}`, which no `request!` in {path} declares"
+                        )
+                    })
+                })
+                .collect();
+        }
+    }
+    Err(anyhow!(
+        "no `enum {name}` and no `domain! {{ {name} … }}` in {IPC_DOMAINS}"
+    ))
 }
 
-/// The leaf names of `pub enum IpcRequest`: its `Community` variant stands
-/// for every leaf of every domain sub-enum `CommunityRequest` carries, and
-/// each `carriers` variant `(variant, sub-enum, file, source)` for every
-/// leaf of its sub-enum, which `IpcRequest::name` answers. `community` is
-/// each file of `IPC_COMMUNITY`.
+/// The leaf names of `pub enum IpcRequest`. A variant that carries one type
+/// stands for every request of that type: `Community` for every leaf of
+/// every domain enum `CommunityRequest` carries (`community` is each file
+/// of `IPC_COMMUNITY`), any other for the leaves its domain declares in
+/// one of `domains`. Every other variant is a request itself.
 fn ipc_requests(
     protocol: &str,
     community: &[String],
-    carriers: &[(&str, &str, &str, String)],
+    domains: &[(String, String)],
 ) -> Result<Vec<String>> {
-    let top = enum_variants(protocol, "IpcRequest", IPC_PROTOCOL)?;
-    let carried = || std::iter::once("Community").chain(carriers.iter().map(|c| c.0));
-    for carrier in carried() {
-        if !top.iter().any(|v| v == carrier) {
-            return Err(anyhow!("no `IpcRequest::{carrier}` in {IPC_PROTOCOL}"));
-        }
+    let protocol = syn::parse_file(protocol).with_context(|| format!("parsing {IPC_PROTOCOL}"))?;
+    let top = enum_named(&protocol, "IpcRequest")
+        .ok_or_else(|| anyhow!("no `enum IpcRequest` in {IPC_PROTOCOL}"))?;
+    if !top.variants.iter().any(|v| v.ident == COMMUNITY) {
+        return Err(anyhow!("no `IpcRequest::{COMMUNITY}` in {IPC_PROTOCOL}"));
     }
     let mut enums = Vec::new();
     for src in community {
@@ -125,16 +201,7 @@ fn ipc_requests(
     };
     let mut nested = Vec::new();
     for domain in &find("CommunityRequest")?.variants {
-        let sub = match &domain.fields {
-            syn::Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
-                match &fields.unnamed[0].ty {
-                    syn::Type::Path(path) => path.path.segments.last().map(|s| s.ident.to_string()),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
-        .ok_or_else(|| {
+        let sub = carried_type(domain).ok_or_else(|| {
             anyhow!(
                 "`CommunityRequest::{}` does not carry one domain enum",
                 domain.ident
@@ -142,24 +209,22 @@ fn ipc_requests(
         })?;
         nested.extend(find(&sub)?.variants.iter().map(|v| v.ident.to_string()));
     }
-    for (_, sub, path, src) in carriers {
-        nested.extend(carrier_leaves(src, sub, path)?);
+    let mut own = Vec::new();
+    for variant in top.variants.iter().filter(|v| v.ident != COMMUNITY) {
+        match carried_type(variant) {
+            Some(domain) => nested.extend(domain_leaves(&domain, domains)?),
+            None => own.push(variant.ident.to_string()),
+        }
     }
-    Ok(top
-        .into_iter()
-        .filter(|v| !carried().any(|c| c == v))
-        .chain(nested)
-        .collect())
+    Ok(own.into_iter().chain(nested).collect())
 }
 
-/// Every `.rs` file of `IPC_COMMUNITY`, in name order.
-fn community_sources(root: &Path) -> Result<Vec<String>> {
-    let dir = root.join(IPC_COMMUNITY);
+/// Every `.rs` file directly in `dir` (a path under the root), in name
+/// order: its path and its source.
+fn sources(root: &Path, dir: &str) -> Result<Vec<(String, String)>> {
     let mut paths = Vec::new();
-    for entry in std::fs::read_dir(&dir).with_context(|| format!("reading {IPC_COMMUNITY}"))? {
-        let path = entry
-            .with_context(|| format!("reading {IPC_COMMUNITY}"))?
-            .path();
+    for entry in std::fs::read_dir(root.join(dir)).with_context(|| format!("reading {dir}"))? {
+        let path = entry.with_context(|| format!("reading {dir}"))?.path();
         if path.extension().is_some_and(|x| x == "rs") {
             paths.push(path);
         }
@@ -167,7 +232,11 @@ fn community_sources(root: &Path) -> Result<Vec<String>> {
     paths.sort();
     paths
         .iter()
-        .map(|p| std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display())))
+        .map(|p| {
+            let src =
+                std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+            Ok((p.display().to_string(), src))
+        })
         .collect()
 }
 
@@ -260,13 +329,17 @@ pub(crate) fn check_intent_table(root: &Path) -> Result<()> {
     let read = |rel: &str| {
         std::fs::read_to_string(root.join(rel)).with_context(|| format!("reading {rel}"))
     };
-    let carriers = CARRIERS
-        .iter()
-        .map(|&(variant, sub, path)| Ok((variant, sub, path, read(path)?)))
-        .collect::<Result<Vec<_>>>()?;
+    let community: Vec<String> = sources(root, IPC_COMMUNITY)?
+        .into_iter()
+        .map(|(_, src)| src)
+        .collect();
     let problems = compare(
         &tauri_commands(&read(INVOKE)?),
-        &ipc_requests(&read(IPC_PROTOCOL)?, &community_sources(root)?, &carriers)?,
+        &ipc_requests(
+            &read(IPC_PROTOCOL)?,
+            &community,
+            &sources(root, IPC_DOMAINS)?,
+        )?,
         &table_parts(root)?,
     );
     if problems.is_empty() {

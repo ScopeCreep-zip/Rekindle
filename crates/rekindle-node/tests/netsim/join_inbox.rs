@@ -8,7 +8,8 @@ use rekindle_records::port::{OpenIntent, RouteClass};
 use rekindle_types::dht_layout::join_inbox::{OPENED, OWNER_SUBKEY, OWNER_SUBKEY_COUNT};
 use rekindle_types::invite::JoinInboxCapability;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(180);
 

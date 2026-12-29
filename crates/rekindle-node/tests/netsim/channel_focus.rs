@@ -13,7 +13,8 @@ use rekindle_types::presence::{
 use rekindle_types::subscription_events::{PresenceEvent, SubscriptionEvent};
 
 use crate::beat_engine::{reads_state, set_status, AT_ONCE};
-use crate::harness::{eventually, Community, COMMUNITY_NAME};
+use crate::community::{Community, COMMUNITY_NAME};
+use crate::harness::eventually;
 
 fn field_request(community: &str, field: PresencePolicyField) -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Settings(

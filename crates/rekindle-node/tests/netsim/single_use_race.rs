@@ -14,7 +14,8 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_netsim::{Fault, Writes};
 
-use crate::harness::{eventually, Community, Refused};
+use crate::community::Community;
+use crate::harness::{eventually, Refused};
 
 /// Node `i`'s merged member count.
 async fn member_count(community: &Community, i: usize) -> u64 {

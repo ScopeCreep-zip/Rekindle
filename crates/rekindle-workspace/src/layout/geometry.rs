@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::node::{Node, Split, STEPS};
+use super::node::{Node, Split, STEPS_PER_STAGE};
 use super::{Axis, Border, Layout, PaneId, Side};
 
 /// A cell of the screen, as `(x, y)`.
@@ -250,7 +250,7 @@ fn share_at(node: &Node, area: Area, hidden: &[PaneId], border: Border, cell: Ce
     let cells = u32::from(along(cell, axis).saturating_sub(start)) + 1;
     let both = u64::from(both.max(1));
     // The nearest share, as placing the border takes the nearest cell.
-    let share = (u64::from(cells).min(both) * STEPS + both / 2) / both;
+    let share = (u64::from(cells).min(both) * STEPS_PER_STAGE + both / 2) / both;
     u16::try_from(share).ok()
 }
 

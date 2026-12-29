@@ -13,7 +13,8 @@ use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, UnreadRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::member_record::BEAT;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::ring_census::member_watchers;
 use crate::watch_ring::creator_record;
 

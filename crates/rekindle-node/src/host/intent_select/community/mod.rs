@@ -189,6 +189,23 @@ pub(super) fn members(ctx: &DaemonContext, community_id: &str) -> Notifies {
     Notifies::Members(u32::try_from(ctx.communities.member_count(community_id)).unwrap_or(u32::MAX))
 }
 
+/// The channel `channel` of `target` as the subject, reaching its members.
+fn channel_subject(
+    ctx: &DaemonContext,
+    target: &str,
+    channel: &str,
+    s: &mut Selection,
+) -> Result<(), IpcResponse> {
+    let (id, community_name) = community(ctx, target)?;
+    s.subject = Subject::Channel {
+        name: channel_name(ctx, &id, channel),
+        community_name,
+        id: channel.to_owned(),
+    };
+    s.notifies = members(ctx, &id);
+    Ok(())
+}
+
 pub(super) fn channel_name(ctx: &DaemonContext, community_id: &str, channel_id: &str) -> String {
     let parsed = hex::decode(channel_id)
         .ok()

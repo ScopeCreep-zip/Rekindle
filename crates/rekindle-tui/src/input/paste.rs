@@ -11,7 +11,7 @@ use tokio::time::Instant;
 
 /// The longest time between two characters of one paste. Slower bursts occur
 /// on Windows.
-const GAP: Duration = Duration::from_millis(if cfg!(windows) { 60 } else { 8 });
+const PASTE_GAP: Duration = Duration::from_millis(if cfg!(windows) { 60 } else { 8 });
 /// How many characters in a row are a paste.
 const FEWEST: usize = 3;
 /// How long after a paste Enter still belongs to it.
@@ -61,7 +61,7 @@ impl Burst {
     /// When [`Self::release`] has something, if no key comes before.
     #[must_use]
     pub fn due(&self) -> Option<Instant> {
-        self.last.map(|last| last + GAP)
+        self.last.map(|last| last + PASTE_GAP)
     }
 
     /// Give on what is held.

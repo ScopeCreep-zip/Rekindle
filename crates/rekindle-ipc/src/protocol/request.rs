@@ -118,10 +118,10 @@ pub async fn answer<R: Request, H: Handle<R> + Sync>(handler: &H, request: R) ->
 ///
 /// # Errors
 /// The response is not a success, or its value is not `R::Answer`.
-pub fn read<R: Request>(response: IpcResponse) -> Result<R::Answer, Unread> {
+pub fn read<R: Request>(response: IpcResponse) -> Result<R::Answer, NoAnswer> {
     match response {
-        IpcResponse::Ok { data, .. } => serde_json::from_value(data).map_err(|_| Unread::Shape),
-        other => Err(Unread::Response(Box::new(other))),
+        IpcResponse::Ok { data, .. } => serde_json::from_value(data).map_err(|_| NoAnswer::Shape),
+        other => Err(NoAnswer::Response(Box::new(other))),
     }
 }
 
@@ -138,7 +138,27 @@ pub fn read<R: Request>(response: IpcResponse) -> Result<R::Answer, Unread> {
 ///
 /// A request that may carry a secret leaves `#[derive(Debug)]` out and
 /// writes its `Debug` by hand.
+///
+/// Fields after a `;` are the Host's own: private, never on the wire
+/// (`#[serde(skip)]`), and absent (`Default`) in a request as a client
+/// sends it. Only code in the request's module can set one.
 macro_rules! request {
+    (
+        $(#[$meta:meta])*
+        $name:ident {
+            $($(#[$field_meta:meta])* $field:ident : $ty:ty),+ ;
+            $($(#[$own_meta:meta])* $own:ident : $own_ty:ty),+ $(,)?
+        },
+        $wire:literal, $lane:ident, $clearance:ident, $agent:expr => $answer:ty
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, serde::Serialize, serde::Deserialize)]
+        pub struct $name {
+            $($(#[$field_meta])* pub $field: $ty,)+
+            $($(#[$own_meta])* #[serde(skip)] $own: $own_ty,)+
+        }
+        request!(@facts $name, $wire, $lane, $clearance, $agent => $answer);
+    };
     (
         $(#[$meta:meta])*
         $name:ident { $($(#[$field_meta:meta])* $field:ident : $ty:ty),+ $(,)? },
@@ -256,7 +276,7 @@ pub(crate) use domain;
 
 /// Why [`read`] gave no answer.
 #[derive(Debug)]
-pub enum Unread {
+pub enum NoAnswer {
     /// A refusal, or a review the gate holds.
     Response(Box<IpcResponse>),
     /// A success whose value is not the request's answer: the two ends

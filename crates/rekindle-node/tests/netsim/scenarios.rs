@@ -21,7 +21,8 @@ use rekindle_types::governance::{GovernanceEntry, GovernanceOp, InviteProof, OpH
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::permissions::{ADMINISTRATOR, KICK_MEMBERS};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::moderation::listed;
 
 /// `bytes` as a `VLD0:` key text, as Veilid prints a public or opaque key.

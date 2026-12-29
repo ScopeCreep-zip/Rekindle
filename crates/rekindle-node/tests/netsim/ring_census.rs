@@ -15,7 +15,7 @@ use std::time::Duration;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
 use rekindle_types::dht_layout::member_record::{BEAT, SUBKEY_COUNT};
 
-use crate::harness::Community;
+use crate::community::Community;
 
 /// How long a ring scenario may run on the wall clock.
 pub const WALL_LIMIT: Duration = Duration::from_mins(70);
