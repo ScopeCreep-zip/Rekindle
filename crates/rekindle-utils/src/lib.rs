@@ -1,3 +1,4 @@
+pub mod atomic_file;
 pub mod hash;
 pub mod idle;
 pub mod random;
@@ -22,10 +23,7 @@ pub mod config_layers;
 #[cfg(feature = "paths")]
 pub mod paths;
 
-// Re-export at crate root for convenience: `rekindle_utils::timestamp_ms()`
 pub use hash::blake3_hex;
 pub use idle::IdleSource;
 pub use random::{OsRandom, RandomSource};
-pub use time::{
-    timestamp_ms, timestamp_ms_i64, timestamp_secs, timestamp_secs_i64, Clock, SystemClock,
-};
+pub use time::{Clock, SystemClock};

@@ -69,6 +69,12 @@ pub fn group_dm_block(friend: &crate::friend::FriendState) -> Option<String> {
 }
 
 impl Friend {
+    /// What we call them: the name we gave them, else their own.
+    #[must_use]
+    pub fn shown_name(&self) -> &str {
+        self.nickname.as_deref().unwrap_or(&self.display_name)
+    }
+
     /// The buddy list's view of `friend`.
     #[must_use]
     pub fn of(friend: &crate::friend::FriendState) -> Self {
@@ -105,6 +111,14 @@ pub struct PendingRequest {
     pub display_name: String,
     pub message: String,
     pub received_at: i64,
+}
+
+/// A new friend group: what `FriendGroupCreate` answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendGroupCreated {
+    /// The id the group actions take.
+    pub group_id: i64,
 }
 
 /// A blocked identity.

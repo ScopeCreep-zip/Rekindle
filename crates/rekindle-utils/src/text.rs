@@ -26,6 +26,22 @@ pub fn abbreviate(s: &str, head: usize, tail: usize) -> String {
     format!("{}…{}", prefix(s, head), &s[tail_start..])
 }
 
+/// How `s` begins, on one line: its first `max_chars` characters, with an
+/// ellipsis when there are more. Each run of whitespace becomes one space
+/// first, so that blank lines take none of them. `None` when `s` is blank.
+#[must_use]
+pub fn excerpt(s: &str, max_chars: usize) -> Option<String> {
+    let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty() {
+        return None;
+    }
+    let cut = prefix(&line, max_chars);
+    if cut.len() < line.len() {
+        return Some(format!("{}…", cut.trim_end()));
+    }
+    Some(line)
+}
+
 /// Strip control characters and ANSI escape sequences from untrusted text.
 ///
 /// Allows \n and \t (needed for message formatting). Strips:

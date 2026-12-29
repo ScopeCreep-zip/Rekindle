@@ -7,7 +7,6 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::intent::{IntentId, IntentProof};
 use tauri::State;
-use tauri_plugin_opener::OpenerExt as _;
 
 use crate::host_call;
 use crate::state::SharedState;
@@ -23,14 +22,18 @@ pub async fn intent_commit(
     app: tauri::AppHandle,
     state: State<'_, SharedState>,
 ) -> Result<Done<serde_json::Value>, CommandError> {
-    let done: Done<serde_json::Value> =
-        host_call::call(&state, IpcRequest::IntentCommit { intent_id, proof }).await?;
-    if state.pending_link_opens.lock().remove(&intent_id) {
-        if let Some(url) = done.value.as_str() {
-            app.opener()
-                .open_url(url, None::<&str>)
-                .map_err(|e| CommandError::internal(e.to_string()))?;
+    let commit = IpcRequest::IntentCommit { intent_id, proof };
+    let done: Done<serde_json::Value> = match host_call::call(&state, commit).await {
+        Ok(done) => done,
+        Err(CommandError::IntentRequired(again)) => {
+            state.held_links.held_again(intent_id, again.intent_id);
+            return Err(CommandError::IntentRequired(again));
         }
+        // A refused proof leaves the review held: it may be committed again.
+        Err(refused) => return Err(refused),
+    };
+    if let Some(url) = state.held_links.committed(intent_id, &done.value) {
+        crate::held_links::open(&app, &url)?;
     }
     Ok(done)
 }
@@ -43,7 +46,7 @@ pub async fn intent_cancel(
     intent_id: IntentId,
     state: State<'_, SharedState>,
 ) -> Result<Done<CommandError>, CommandError> {
-    state.pending_link_opens.lock().remove(&intent_id);
+    state.held_links.dropped(intent_id);
     let done: Done<serde_json::Value> =
         host_call::call(&state, IpcRequest::IntentCancel { intent_id }).await?;
     Ok(Done {

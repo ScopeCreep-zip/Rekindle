@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::history_place::HistoryPlace;
 use crate::message::{DeliveryRetry, SendState};
 
 /// A member as we show them.
@@ -69,6 +70,8 @@ pub enum GroupDmEvent {
         body: String,
         /// The author's clock, milliseconds.
         timestamp: i64,
+        /// Where it stands in the group, as its history lists it.
+        place: HistoryPlace,
         reply_to: Option<String>,
     },
     /// Our own message to the group, exactly as stored, once it is
@@ -106,6 +109,8 @@ pub enum GroupDmEvent {
         group_id: String,
         member: GroupDmMember,
         through_seq: u64,
+        /// Where the stored gap row stands in the group.
+        place: HistoryPlace,
     },
 }
 

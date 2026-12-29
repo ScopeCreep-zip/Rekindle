@@ -1,14 +1,20 @@
 //! Reading `outbox` rows: what is due, a stream's rows, one row, and when
 //! the engine next has work (plan E2.5, D22).
 
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::message::SendState;
 use rusqlite::{params, Connection, OptionalExtension as _};
 
 use super::Row;
+use crate::repo::chain_entries::sql_seq;
 
 const COLS: &str = "o.stream, o.stream_seq, o.client_id, o.kind, o.payload, o.state, o.attempts, \
                     o.next_at, o.deadline, o.wedge_reason, \
-                    (SELECT e.timestamp FROM messages e WHERE e.id = o.echo_id), o.depends_on";
+                    (SELECT e.timestamp FROM messages e WHERE e.id = o.echo_id), o.depends_on, \
+                    (SELECT e.tick FROM messages e WHERE e.id = o.echo_id), \
+                    (SELECT s.epoch FROM outbox_streams s \
+                     WHERE s.owner_key = o.owner_key AND s.stream = o.stream)";
 
 /// Whether the failed row `h` still holds its stream: any failed row
 /// does, except on a `dm` stream (D22 corrected 2026-10-23: a DM is never
@@ -127,6 +133,13 @@ pub(super) fn parse_state(stored: &str, column: usize) -> rusqlite::Result<SendS
 fn read_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let stored: String = row.get(5)?;
     let state = parse_state(&stored, 5)?;
+    let written = match row.get::<_, Option<u32>>(12)? {
+        Some(tick) => Some(HybridTime {
+            wall_ms: crate::row::get_u64(row, 10)?,
+            tick,
+        }),
+        None => None,
+    };
     Ok(Row {
         stream: row.get(0)?,
         stream_seq: row.get(1)?,
@@ -138,8 +151,9 @@ fn read_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         next_at: row.get(7)?,
         deadline: row.get(8)?,
         wedge_reason: row.get(9)?,
-        sent_at: row.get(10)?,
+        written,
         depends_on: row.get(11)?,
+        epoch: crate::repo::time_floors::epoch_at(row, 13)?,
     })
 }
 
@@ -284,25 +298,28 @@ pub fn get(conn: &Connection, owner_key: &str, client_id: &str) -> rusqlite::Res
     .optional()
 }
 
-/// The row at `stream_seq` of `stream` (a peer acknowledges by it).
+/// The row at `place` of `stream` (a peer acknowledges by it); `None` too
+/// when the stream is numbered in another epoch.
 ///
 /// # Errors
 /// The query failed.
-pub fn get_by_seq(
+pub fn get_at(
     conn: &Connection,
     owner_key: &str,
     stream: &str,
-    stream_seq: i64,
+    place: StreamPlace,
 ) -> rusqlite::Result<Option<Row>> {
-    conn.query_row(
-        &format!(
-            "SELECT {COLS} FROM outbox o WHERE o.owner_key = ?1 AND o.stream = ?2 \
-             AND o.stream_seq = ?3"
-        ),
-        params![owner_key, stream, stream_seq],
-        read_row,
-    )
-    .optional()
+    let row = conn
+        .query_row(
+            &format!(
+                "SELECT {COLS} FROM outbox o WHERE o.owner_key = ?1 AND o.stream = ?2 \
+                 AND o.stream_seq = ?3"
+            ),
+            params![owner_key, stream, sql_seq(place.seq)?],
+            read_row,
+        )
+        .optional()?;
+    Ok(row.filter(|row| row.epoch == Some(place.epoch)))
 }
 
 /// The channel posts waiting for their channel's key (`awaiting_key`, plan

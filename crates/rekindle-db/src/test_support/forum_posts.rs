@@ -7,7 +7,6 @@ use crate::{CallError, Db};
 pub struct Counts {
     pub ops: i64,
     pub head_seq: i64,
-    pub threads: i64,
     pub pending_posts: i64,
     pub post_streams: i64,
 }
@@ -22,7 +21,6 @@ pub async fn counts(db: &Db, anchor: &str) -> Result<Counts, CallError> {
         conn.query_row(
             "SELECT (SELECT count(*) FROM governance_ops WHERE community_id = ?1),
                     (SELECT sum(head_seq) FROM governance_heads WHERE community_id = ?1),
-                    (SELECT count(*) FROM community_threads WHERE community_id = ?1),
                     (SELECT count(*) FROM outbox WHERE kind = 'channel_post'),
                     (SELECT count(*) FROM outbox_streams WHERE stream LIKE 'channel_post:%')",
             [&anchor],
@@ -30,9 +28,8 @@ pub async fn counts(db: &Db, anchor: &str) -> Result<Counts, CallError> {
                 Ok(Counts {
                     ops: row.get(0)?,
                     head_seq: row.get(1)?,
-                    threads: row.get(2)?,
-                    pending_posts: row.get(3)?,
-                    post_streams: row.get(4)?,
+                    pending_posts: row.get(2)?,
+                    post_streams: row.get(3)?,
                 })
             },
         )

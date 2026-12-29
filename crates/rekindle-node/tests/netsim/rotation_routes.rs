@@ -39,12 +39,14 @@ async fn a_rotation_after_an_unlock_reaches_members_outside_the_ring_by_m6() {
     tokio::time::sleep(Duration::from_secs(120)).await;
     let rotator = &community.nodes[0];
     let key = rotator.public_key.clone().expect("an identity");
-    rotator.ok(IpcRequest::Lock).await;
     rotator
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    rotator
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let cached = || {
         rotator

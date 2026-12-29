@@ -15,16 +15,17 @@ use rekindle_types::dht_layout::member_record::OUTBOX;
 use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::id::{PseudonymKey, RoleId};
 use rekindle_types::permissions::SEND_MESSAGES;
+use rekindle_types::read_position::MessageRef;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 use serde_json::Value;
 
-use crate::harness::{eventually, Community, Events, SimNode};
+use crate::harness::{eventually, messages, Community, Events, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 
 async fn post_row(community: &Community, reader: usize, id: &str) -> Option<Value> {
     community
-        .history(reader, None, 100)
+        .history(reader, 100)
         .await
         .ok()?
         .into_iter()
@@ -35,20 +36,17 @@ async fn judged_row(community: &Community, id: &str, thread: Option<&str>) -> Op
     let Some(thread_id) = thread else {
         return post_row(community, 1, id).await;
     };
-    community.nodes[1]
+    let page = community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Rich(
             RichRequest::ThreadMessages {
                 community: community.anchor.clone(),
                 thread_id: thread_id.into(),
                 limit: 100,
-                before_timestamp: None,
+                before: None,
             },
         )))
-        .await
-        .as_array()?
-        .iter()
-        .find(|row| row["serverMessageId"] == id)
-        .cloned()
+        .await;
+    (messages(&page).into_iter()).find(|row| row["serverMessageId"] == id)
 }
 
 fn message_id(post: &Value) -> &str {
@@ -234,8 +232,11 @@ async fn held_post_publishes_history_rows(thread: bool, seed: u64) {
                 RichRequest::ThreadCreate {
                     community: anchor.clone(),
                     channel_id: channel.clone(),
-                    name: "Admission".into(),
-                    starter_message_id: message_id(&starter).into(),
+                    name: Some("Admission".into()),
+                    starter: MessageRef {
+                        author: community.pseudonym(0).await,
+                        message_id: message_id(&starter).into(),
+                    },
                     forum_tag: None,
                     auto_archive_seconds: None,
                 },
@@ -250,7 +251,7 @@ async fn held_post_publishes_history_rows(thread: bool, seed: u64) {
                             community: anchor.clone(),
                             thread_id: thread_id.clone(),
                             limit: 100,
-                            before_timestamp: None,
+                            before: None,
                         },
                     )))
                     .await
@@ -302,6 +303,8 @@ async fn held_post_publishes_history_rows(thread: bool, seed: u64) {
                     community: anchor.clone(),
                     thread_id: thread_id.clone(),
                     body: "body waits for its signed cut".into(),
+                    also_to_channel: false,
+                    draft: None,
                 },
             )))
             .await

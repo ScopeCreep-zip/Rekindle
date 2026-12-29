@@ -109,7 +109,7 @@ async fn a_new_session_holds_no_withdrawal() {
     let dir = tempfile::tempdir().unwrap();
     let (host, _) = holding_c1(&dir).await;
     withdraw_c1(&host).await;
-    host.ctx.journal.begin();
+    crate::host::test_fixtures::next_session(&host);
     assert_eq!(standing_about_c1(&host).len(), 0);
     host.shutdown().await.unwrap();
 }
@@ -201,7 +201,7 @@ async fn a_held_withdrawal_answers_its_windows_reads_from_the_held_view() {
     use crate::daemon::dispatch::channel_message::handle_read;
     use crate::daemon::dispatch::community::handle_members;
     use crate::daemon::DaemonState;
-    use rekindle_ipc::protocol::{ChannelMessageRequest, IpcResponse};
+    use rekindle_ipc::protocol::IpcResponse;
 
     let dir = tempfile::tempdir().unwrap();
     let (host, _) = holding_c1(&dir).await;
@@ -235,29 +235,26 @@ async fn a_held_withdrawal_answers_its_windows_reads_from_the_held_view() {
         Some(members_held),
         "the members as held: {members}"
     );
-    let read = |request| handle_read(&host.ctx, DaemonState::Operational, request);
-    let page = super::own_removal::data(
-        read(ChannelMessageRequest::ChannelMessages {
-            channel: channel.clone(),
-            limit: 50,
-        })
-        .await,
-    );
+    let read = |before| handle_read(&host.ctx, DaemonState::Operational, &channel, before, 50);
+    let page = super::own_removal::data(read(None).await);
     assert_eq!(
-        page,
+        page["messages"],
         serde_json::json!([]),
         "an empty page for a held channel"
     );
-    let older = super::own_removal::data(
-        read(ChannelMessageRequest::ChannelMessagesBefore {
-            community: "c1".into(),
-            channel: channel.clone(),
-            before_timestamp: u64::MAX,
-            limit: 50,
-        })
-        .await,
-    );
-    assert_eq!(older, serde_json::json!([]), "an empty older page");
+    let cursor: rekindle_types::history_place::HistoryCursor =
+        serde_json::from_value(serde_json::json!({
+            "epoch": page["epoch"],
+            "place": {
+                "time": { "wallMs": 1, "tick": 0 },
+                "author": "a",
+                "streamPlace": null,
+                "row": 1,
+            },
+        }))
+        .expect("a cursor");
+    let older = super::own_removal::data(read(Some(cursor)).await);
+    assert_eq!(older, page, "an empty older page of the same epoch");
 
     host.join_withdrawal_dismissed("c1");
     assert!(

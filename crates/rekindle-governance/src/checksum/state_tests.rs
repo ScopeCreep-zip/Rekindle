@@ -55,18 +55,7 @@ fn role() -> RoleState {
 }
 
 fn thread() -> ThreadState {
-    ThreadState {
-        parent_channel_id: ChannelId([1; 16]),
-        name: "t".into(),
-        thread_type: "public".into(),
-        invited: Vec::new(),
-        forum_tag: None,
-        auto_archive_seconds: 0,
-        creator: pk(),
-        created: s(),
-        archived: None,
-        unarchived: None,
-    }
+    crate::fixture::thread_by(&pk(), ChannelId([1; 16]))
 }
 
 fn event() -> EventState {

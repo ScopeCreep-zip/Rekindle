@@ -15,7 +15,11 @@ fn an_export_carries_no_device_scoped_entry_and_the_live_vault_keeps_it() {
 
     let copy = dir.path().join("b/alice.vault");
     VaultStore::import_files(&copy, &bytes, &header).unwrap();
-    let (opened, _) = VaultStore::open(&copy, "pp").unwrap();
+    let (opened, _) = VaultStore::open(
+        &copy,
+        &rekindle_types::unlock::UnlockProof::passphrase("pp"),
+    )
+    .unwrap();
     assert_eq!(opened.get(&VaultKey::DeviceVaultSecret).unwrap(), None);
     assert_eq!(opened.get(&op_key).unwrap(), None);
     assert_eq!(

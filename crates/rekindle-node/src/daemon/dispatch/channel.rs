@@ -5,8 +5,7 @@ use rekindle_governance_runtime::channels::NewChannel;
 use rekindle_types::display::ChannelOverviewDisplay;
 
 use crate::daemon::DaemonState;
-use rekindle_ipc::protocol::IpcResponse;
-use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest};
+use rekindle_ipc::protocol::{ChannelRequest, IpcResponse};
 
 use super::{state_error, DaemonContext};
 
@@ -89,26 +88,6 @@ pub(crate) async fn route_channels(
         | ChannelRequest::CategoryReorder { .. }) => {
             super::channel_admin::route(ctx, state, request).await
         }
-    }
-}
-
-/// `route` for the channel message and channel key requests.
-pub(crate) async fn route_messages(
-    ctx: &DaemonContext,
-    state: DaemonState,
-    request: ChannelMessageRequest,
-) -> IpcResponse {
-    match request {
-        ChannelMessageRequest::ChannelSend {
-            community,
-            channel,
-            body,
-            reply_to,
-        } => {
-            super::channel_message::handle_send(ctx, state, &community, &channel, &body, reply_to)
-                .await
-        }
-        other => unreachable!("{} is not a channel request", other.name()),
     }
 }
 

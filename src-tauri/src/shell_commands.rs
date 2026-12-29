@@ -32,10 +32,7 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("audit_verify", HostCall::Request("AuditVerify")),
     ("audit_export", HostCall::Request("AuditExport")),
     ("lifecycle_current", HostCall::Request("Status")),
-    (
-        "send_channel_message",
-        HostCall::Request("ChannelMessageSend"),
-    ),
+    ("send_channel_message", HostCall::Request("ChannelSend")),
     (
         "edit_channel_message",
         HostCall::Request("ChannelMessageEdit"),
@@ -73,10 +70,6 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("get_poll_results", HostCall::Request("PollResults")),
     ("vote_poll", HostCall::Request("PollVote")),
     ("get_channel_messages", HostCall::Request("ChannelMessages")),
-    (
-        "get_older_channel_messages",
-        HostCall::Request("ChannelMessagesBefore"),
-    ),
     ("intent_commit", HostCall::Request("IntentCommit")),
     ("intent_cancel", HostCall::Request("IntentCancel")),
     ("undo", HostCall::Request("Undo")),
@@ -256,10 +249,10 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("group_dm_typing", HostCall::Request("GroupDmTyping")),
     ("group_dm_list", HostCall::Request("GroupDmList")),
     ("group_dm_messages", HostCall::Request("GroupDmMessages")),
-    ("group_dm_mark_read", HostCall::Request("GroupDmMarkRead")),
     ("send_typing", HostCall::Request("DmTyping")),
     ("get_message_history", HostCall::Request("DmHistory")),
-    ("mark_read", HostCall::Request("DmMarkRead")),
+    ("mark_read", HostCall::Request("MarkRead")),
+    ("mark_unread", HostCall::Request("MarkUnread")),
     (
         "add_friend_from_code",
         HostCall::Request("FriendAddFromCode"),
@@ -278,12 +271,11 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("add_game_server", HostCall::Request("GameServerAdd")),
     ("remove_game_server", HostCall::Request("GameServerRemove")),
     ("get_game_servers", HostCall::Request("GameServerList")),
-    ("mark_channel_read", HostCall::Request("ChannelMarkRead")),
     (
         "set_members_on_screen",
         HostCall::Request("MembersOnScreen"),
     ),
-    ("get_unread_counts", HostCall::Request("UnreadCounts")),
+    ("get_unread_counts", HostCall::Request("UnreadList")),
     ("get_audit_log", HostCall::Request("AuditLog")),
     (
         "get_community_default_notification_level",

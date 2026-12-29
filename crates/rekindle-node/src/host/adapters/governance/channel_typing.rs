@@ -4,7 +4,7 @@
 //! (`ChannelTyping { typing }`), like the DM path's draft report
 //! (`rekindle_transport::operations::dm::typing`). The session state is the
 //! same `rekindle_events::typing::TypingSessions` on the Host's friend
-//! stores, keyed by `TypingContext::Channel`: the first report sends a start
+//! stores, keyed by `ConversationRef::Channel`: the first report sends a start
 //! at once and arms the idle timer, a report `TYPING_REFRESH_MS` (3 s) after
 //! the last send re-sends it, and the stop (`ttlMs = 0`) goes out on a
 //! cleared composer, on our message, or `TYPING_IDLE_MS` after the last
@@ -35,7 +35,7 @@ use rekindle_transport::operations::typing;
 use rekindle_types::channel_keys::current_key;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::key_format::pseudonym_hex;
-use rekindle_types::subscription_events::TypingContext;
+use rekindle_types::subscription_events::ConversationRef;
 
 use super::HostGovernance;
 use crate::host::adapters::friends::HostFriends;
@@ -43,14 +43,6 @@ use crate::host::adapters::friends::HostFriends;
 /// The lifetime our channel typing start asks of its receivers (plan E3.4
 /// S9): twice the re-send interval, so one lost re-send does not lapse it.
 pub const CHANNEL_TYPING_TTL_MS: u32 = 6_000;
-
-/// The typing context of `channel_id` in `community_id`.
-fn context(community_id: &str, channel_id: &str) -> TypingContext {
-    TypingContext::Channel {
-        community: community_id.to_owned(),
-        channel: channel_id.to_owned(),
-    }
-}
 
 /// What one composer report puts on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +58,7 @@ enum Draft {
 }
 
 /// The decision for one composer report at `now_ms`, over `sessions`.
-fn decide(sessions: &mut TypingSessions, ctx: TypingContext, typing: bool, now_ms: u64) -> Draft {
+fn decide(sessions: &mut TypingSessions, ctx: ConversationRef, typing: bool, now_ms: u64) -> Draft {
     if !typing {
         return if sessions.end(&ctx) {
             Draft::Stopped
@@ -96,7 +88,7 @@ impl HostGovernance {
     ) -> Result<(), GovernanceRuntimeError> {
         let friends = HostFriends::of(&self.ctx);
         let now = friends.clock().now_ms();
-        let ctx = context(community_id, channel_id);
+        let ctx = ConversationRef::channel(community_id, channel_id);
         let (draft, sent_before) = {
             let mut sessions = friends.stores().typing_out.lock();
             let sent_before = sessions.last_sent(&ctx);
@@ -125,10 +117,10 @@ impl HostGovernance {
     pub(crate) fn resend_waiting_channel_typing(&self, community_id: &str) {
         let friends = HostFriends::of(&self.ctx);
         let waiting = (friends.stores().typing_out.lock()).take_waiting(|ctx| {
-            matches!(ctx, TypingContext::Channel { community, .. } if community == community_id)
+            matches!(ctx, ConversationRef::Channel { community, .. } if community == community_id)
         });
         for ctx in waiting {
-            if let TypingContext::Channel { channel, .. } = ctx {
+            if let ConversationRef::Channel { channel, .. } = ctx {
                 if let Err(e) = self.report_channel_draft(community_id, &channel, true) {
                     tracing::debug!(community = %community_id, error = %e, "channel typing start still not sent");
                 }
@@ -140,7 +132,7 @@ impl HostGovernance {
     /// and sends the stop, with no report from the window.
     pub(crate) fn end_channel_typing(&self, community_id: &str, channel_id: &str) {
         let ended = (HostFriends::of(&self.ctx).stores().typing_out.lock())
-            .end(&context(community_id, channel_id));
+            .end(&ConversationRef::channel(community_id, channel_id));
         if ended {
             if let Err(e) = self.send_typing_frame(community_id, channel_id, 0) {
                 tracing::debug!(community = %community_id, error = %e, "channel typing stop not sent");
@@ -158,7 +150,6 @@ impl HostGovernance {
         &self,
         community_id: &str,
         sender: &str,
-        lamport_ts: u64,
         pseudonym_key: &str,
         tag: &[u8; CHANNEL_TAG_LEN],
         ttl_ms: u32,
@@ -167,9 +158,7 @@ impl HostGovernance {
             tracing::debug!(community = %community_id, "typing frame from traffic we do not take");
             return;
         }
-        let admitted = (self.ctx.subscriptions.read().as_ref())
-            .is_none_or(|sub| sub.admit(community_id, sender, lamport_ts));
-        if admitted {
+        if self.meter_admits(community_id, sender) {
             self.on_typing_frame(community_id, sender, pseudonym_key, tag, ttl_ms);
         }
     }
@@ -222,7 +211,7 @@ impl HostGovernance {
         let name = self.typist_name(community_id, sender);
         typing::channel_frame(
             &friends,
-            context(community_id, &channel),
+            ConversationRef::channel(community_id, &channel),
             sender,
             name,
             ttl_ms,
@@ -300,7 +289,7 @@ impl HostGovernance {
         friends
             .scope()
             .spawn_or_drop("channel typing idle stop", async move {
-                let ctx = context(&community, &channel);
+                let ctx = ConversationRef::channel(&community, &channel);
                 loop {
                     let now = owned.clock().now_ms();
                     let lapse = owned.stores().typing_out.lock().idle(&ctx, now);

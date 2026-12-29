@@ -80,7 +80,7 @@ async fn late_completion_is_noop() {
         o.pump().await.unwrap();
         settle_tasks().await;
         assert!(o
-            .acknowledge(&at.stream, at.stream_seq, PeerAck::Delivered)
+            .acknowledge(&at.stream, at_seq(at.stream_seq), PeerAck::Delivered)
             .await
             .unwrap());
         // Within its deadline the tick leaves it to the append.

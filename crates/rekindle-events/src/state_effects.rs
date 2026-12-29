@@ -6,9 +6,10 @@
 //!
 //! Pure state mutation — no I/O, no logging, no event emission.
 
+use rekindle_types::attention::Unread;
 use rekindle_types::subscription_events::{
-    FriendEvent, MembershipEvent, PresenceEvent, SubscriptionEvent, TypingContext, TypingEvent,
-    UnreadContext, VoiceEvent, VoiceScope,
+    ConversationRef, FriendEvent, MembershipEvent, PresenceEvent, SubscriptionEvent, TypingEvent,
+    UnreadContext, UnreadIn, VoiceEvent, VoiceScope,
 };
 
 use crate::state::SubscriptionState;
@@ -26,15 +27,18 @@ pub fn apply(
         // ── Unread: friend requests ─────────────────────────────
         SubscriptionEvent::Friend(FriendEvent::RequestReceived { .. }) => {
             state.friend_requests = state.friend_requests.saturating_add(1);
-            extra.push(SubscriptionEvent::UnreadChanged {
+            extra.push(SubscriptionEvent::UnreadChanged(UnreadIn {
                 context: UnreadContext::FriendRequests,
-                count: state.friend_requests,
-            });
+                unread: Unread {
+                    direct: state.friend_requests,
+                    ..Unread::default()
+                },
+            }));
         }
 
         // ── Typing: channel ─────────────────────────────────────
         SubscriptionEvent::Typing(TypingEvent::Started {
-            context: TypingContext::Channel { community, channel },
+            context: ConversationRef::Channel { community, channel },
             who,
             ..
         }) => {

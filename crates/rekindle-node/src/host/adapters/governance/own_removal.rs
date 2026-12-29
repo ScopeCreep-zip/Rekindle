@@ -395,9 +395,8 @@ impl HostGovernance {
     /// the vault's keys back into the caches; on the daemon the community
     /// activated as a join activates it (subscription and gossip mesh,
     /// presence), first, as the unlock sets up the overlays apart from the
-    /// login stage, so the member posts at once (the mesh holds the message
-    /// Lamport clock); then the community brought up as the login stage
-    /// brings each one up (records, watches, keepalive, hydration, the full
+    /// login stage; then the community brought up as the login stage brings
+    /// each one up (records, watches, keepalive, hydration, the full
     /// anti-entropy sweep, rebuild, catch-up).
     async fn restore_unremoved(&self, community_id: &str) {
         self.restore_stored_meks().await;

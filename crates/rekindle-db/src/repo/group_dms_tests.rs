@@ -162,29 +162,33 @@ fn an_entry_read_again_after_a_reset_is_not_stored_twice() {
         conversation_type: ConversationType::GroupDm,
         sender_key: &a,
         body: "hello",
-        timestamp: 10,
-        is_read: false,
+        time: rekindle_types::hybrid_time::HybridTime::unordered(10),
         message_id: "m-1",
         reply_to: None,
         send_state: SendState::Delivered,
-        stream_seq: Some(1),
+        stream_place: Some(rekindle_types::epoch::StreamPlace {
+            epoch: rekindle_types::epoch::Epoch::restored(1),
+            seq: 1,
+        }),
         expire_seconds: 0,
         expire_at: None,
     };
-    let (first, _) = crate::repo::received_dm::insert_received(&conn, &dm, 10, 60_000).unwrap();
+    let (first, _) = crate::repo::received_dm::insert_received(&conn, &dm).unwrap();
     assert!(first.inserted);
     assert!(put_chain(&conn, OWNER, G, &a, "VLD0:y", S).unwrap());
-    let (again, _) = crate::repo::received_dm::insert_received(&conn, &dm, 20, 60_000).unwrap();
+    let (again, _) = crate::repo::received_dm::insert_received(&conn, &dm).unwrap();
     assert!(!again.inserted, "the same author and message id");
     assert_eq!(again.id, first.id);
-    let (rows, unread): (i64, i64) = conn
+    let rows: i64 = conn
         .query_row(
-            "SELECT COUNT(*), SUM(is_read = 0) FROM messages WHERE owner_key = ?1 AND sender_key = ?2",
+            "SELECT COUNT(*) FROM messages WHERE owner_key = ?1 AND sender_key = ?2",
             params![OWNER, a],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .unwrap();
-    assert_eq!((rows, unread), (1, 1), "one row, unread once");
+    let group = rekindle_types::subscription_events::ConversationRef::group(G);
+    let unread = crate::repo::read_positions::unread(&conn, OWNER, &group).unwrap();
+    assert_eq!((rows, unread.direct), (1, 1), "one row, unread once");
 }
 
 #[test]

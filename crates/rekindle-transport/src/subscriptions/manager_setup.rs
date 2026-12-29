@@ -15,8 +15,6 @@ impl SubscriptionManager {
     /// Called for each community during resume and on community join.
     pub fn setup_community(&self, membership: &CommunityMembership) {
         info!(community = %membership.community_name, governance = %membership.anchor, "sub: setup_community");
-        // The mesh first: it holds the community's message Lamport clock, so
-        // a send works at once.
         self.meshes
             .write()
             .entry(membership.anchor.clone())

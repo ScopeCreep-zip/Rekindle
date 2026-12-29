@@ -42,8 +42,9 @@ fn row(state: SendState, reason: Option<&str>) -> OutboxRow {
         next_at: 0,
         deadline: 0,
         wedge_reason: reason.map(str::to_owned),
-        sent_at: None,
+        written: None,
         depends_on: None,
+        epoch: None,
     }
 }
 

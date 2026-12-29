@@ -8,14 +8,19 @@
 use async_trait::async_trait;
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId};
 
+use rekindle_types::draft::SentDraft;
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::message::SendState;
+use rekindle_types::subscription_events::ConversationContext;
 
 pub(crate) use super::outbox_payload::decode_payload;
 pub use super::outbox_payload::payload;
 use super::send;
 use crate::operations::friend::{FriendError, FriendHost};
 
-/// Our message to commit with its local echo.
+/// Our message to commit with its local echo. The outbox gives it its time,
+/// where it gives it its stream number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutgoingDm {
     /// The id every attempt carries (`messages.message_id`).
@@ -25,38 +30,38 @@ pub struct OutgoingDm {
     /// Our identity key, the echo's sender.
     pub sender: String,
     pub body: String,
-    pub timestamp: i64,
     pub reply_to: Option<String>,
     /// The timer the message carries (plan E7.1; 0 = none): our copy
     /// expires at its stored time + this.
     pub expire_seconds: u32,
+    /// The draft it was typed as, emptied with the commit.
+    pub draft: Option<SentDraft>,
 }
 
 /// The Host's outbox, as the 1:1 operations use it.
 #[async_trait]
 pub trait DmOutbox: Send + Sync {
-    /// Commit `dm` with its echo at the end of our stream to `to`, in one
-    /// transaction; its stream seq.
+    /// Commit `dm` with its echo at the end of our stream in
+    /// `conversation`, in one transaction; its stream seq.
     ///
     /// # Errors
-    /// The storage failed; nothing was committed.
-    async fn enqueue(&self, to: &str, dm: OutgoingDm) -> Result<i64, FriendError>;
-    /// Commit `dm` with its echo (a `group_dm` message under the group's
-    /// id) at the end of our stream to `group_id` (plan E2.6), in one
-    /// transaction; its stream seq.
-    ///
-    /// # Errors
-    /// The storage failed; nothing was committed.
-    async fn enqueue_group(&self, group_id: &str, dm: OutgoingDm) -> Result<i64, FriendError>;
-    /// Commit a group control entry (`payload`, [`payload`]; a
-    /// `GroupDmRename`) with no echo at the end of our stream to
-    /// `group_id`: it rides our group chain like a message; its stream seq.
-    ///
-    /// # Errors
-    /// The storage failed; nothing was committed.
-    async fn enqueue_group_control(
+    /// `StaleDraft` when its draft is not the one stored any more, or the
+    /// storage failed; nothing was committed.
+    async fn enqueue(
         &self,
-        group_id: &str,
+        conversation: ConversationContext,
+        dm: OutgoingDm,
+    ) -> Result<i64, FriendError>;
+    /// Commit a control entry (`payload`, [`payload`]) with no echo at the
+    /// end of our stream in `conversation`: it rides our chain there like a
+    /// message (a `StreamRecord` waits for the peer's `DmAck`, a
+    /// `GroupDmRename` reaches every member); its stream seq.
+    ///
+    /// # Errors
+    /// The storage failed; nothing was committed.
+    async fn enqueue_control(
+        &self,
+        conversation: ConversationContext,
         client_id: String,
         payload: Vec<u8>,
     ) -> Result<i64, FriendError>;
@@ -65,18 +70,6 @@ pub trait DmOutbox: Send + Sync {
     ///
     /// # Errors
     /// The storage failed; nothing was committed.
-    /// Commit a control frame (`payload`, [`payload`]) with no echo at
-    /// the end of our `dm` stream to `to` (a `StreamRecord`): it waits for
-    /// the peer's `DmAck` like a message; its stream seq.
-    ///
-    /// # Errors
-    /// The storage failed; nothing was committed.
-    async fn enqueue_control(
-        &self,
-        to: &str,
-        client_id: String,
-        payload: Vec<u8>,
-    ) -> Result<i64, FriendError>;
     async fn enqueue_handshake(
         &self,
         to: &str,
@@ -152,11 +145,11 @@ pub trait DmOutbox: Send + Sync {
     /// # Errors
     /// The storage failed.
     async fn retry(&self, client_id: &str) -> Result<bool, FriendError>;
-    /// `from` holds entry `stream_seq` of our stream to them (`DmAck`).
+    /// `from` holds the entry at `place` of our stream to them (`DmAck`).
     ///
     /// # Errors
     /// The storage failed.
-    async fn acknowledge(&self, from: &str, stream_seq: i64) -> Result<bool, FriendError>;
+    async fn acknowledge(&self, from: &str, place: StreamPlace) -> Result<bool, FriendError>;
     /// `from` applied our chain to them through chain seq `through` (a
     /// cumulative `DmAck`): every entry it carried is delivered, row or
     /// none; how many changed.
@@ -168,12 +161,12 @@ pub trait DmOutbox: Send + Sync {
         from: &str,
         through: u64,
     ) -> Result<usize, FriendError>;
-    /// `from` read our stream to them through `stream_seq` (`ReadUpTo`):
-    /// every entry at or below it becomes `read`; how many changed.
+    /// `from` read our stream to them through `place` (`ReadUpTo`): every
+    /// entry of its epoch at or below it becomes `read`; how many changed.
     ///
     /// # Errors
     /// The storage failed.
-    async fn read_up_to(&self, from: &str, stream_seq: i64) -> Result<usize, FriendError>;
+    async fn read_up_to(&self, from: &str, place: StreamPlace) -> Result<usize, FriendError>;
     /// Entry `client_id` of `from`'s stream was committed here: `true` the
     /// first time, `false` for a resend already applied.
     ///
@@ -249,16 +242,35 @@ pub enum Attempt {
 /// One `dm` row of our stream to a peer, as [`attempt`] takes it.
 #[derive(Debug, Clone, Copy)]
 pub struct RowAttempt<'a> {
+    /// Its local number, which names its chain entry.
     pub stream_seq: i64,
+    /// Its place in our stream, which its frame carries.
+    pub stream_place: Option<StreamPlace>,
     /// The row's state: `sent` for a chain entry means its append landed,
     /// and a later attempt does not append it again (live A/B finding 42);
     /// it is hinted again, on the dm backoff, until the peer's ack (live
     /// A/B finding 64).
     pub state: SendState,
-    /// When the entry was written (its echo's time; now for a row with
-    /// none).
-    pub sent_at: Option<i64>,
+    /// When the entry was written: its echo's time, `None` for a row with
+    /// none ([`Self::time`]).
+    pub written: Option<HybridTime>,
     pub payload: &'a [u8],
+}
+
+impl RowAttempt<'_> {
+    /// The time its frame carries: when it was written, or, for a control
+    /// that no conversation shows, `now_ms`.
+    pub(crate) fn time(&self, now_ms: u64) -> HybridTime {
+        self.written
+            .unwrap_or_else(|| HybridTime::unordered(now_ms))
+    }
+
+    /// The place its frame carries. Every `dm` and `group_dm` stream has an
+    /// epoch; a row without one could never be acknowledged or read.
+    pub(crate) fn place(&self) -> Result<StreamPlace, Attempt> {
+        self.stream_place
+            .ok_or_else(|| Attempt::Wedged("the row's stream has no epoch".into()))
+    }
 }
 
 /// A row framed for the wire, or how its attempt already ended.
@@ -282,7 +294,7 @@ enum Framed {
 /// Once on the chain a row counts as sent whether or not its hint left; a
 /// row already on it ([`landed`]) is not appended again, only hinted again
 /// until its ack ([`rehint`]).
-/// Every attempt's frame carries `sent_at`, so the peer orders it by that
+/// Every attempt's frame carries when it was written, so the peer orders it by that
 /// and not by the attempt that reached them (E2.B F3). The outcomes of a
 /// prefix of `rows`, in order: the rows after the first that stays behind
 /// (`rekindle_outbox::holds_back`) are not attempted.
@@ -394,7 +406,7 @@ async fn record_call(
 /// (`dm::ack`), so a lost one is asked for again only by this resend. It is
 /// framed afresh (the landed frame again would be dropped as a duplicate
 /// before the peer applies and acks it, `frame::open`) under the same
-/// stream seq and `sent_at`, and is not appended again: the entry is on the
+/// stream seq and time, and is not appended again: the entry is on the
 /// chain. An acked row is gone from the outbox (`Outbox::acknowledge`), so
 /// it is never hinted again. It stays sent whatever the hint does.
 async fn rehint(host: &dyn FriendHost, to: &str, row: &RowAttempt<'_>) {
@@ -508,11 +520,8 @@ async fn frame_row(
     assign: bool,
 ) -> Result<Framed, Attempt> {
     let body = decode_payload(row.payload).map_err(|e| Attempt::Wedged(format!("payload: {e}")))?;
-    let seq = u64::try_from(row.stream_seq).unwrap_or(0);
-    let sent_at_ms = row
-        .sent_at
-        .and_then(|t| u64::try_from(t).ok())
-        .unwrap_or_else(|| host.clock().now_ms());
+    let place = row.place()?;
+    let time = row.time(host.clock().now_ms());
     super::stream::published_first(host, to, &body)
         .await
         .map_err(attempt_of)?;
@@ -526,7 +535,11 @@ async fn frame_row(
             .map_err(attempt_of)?
             .unwrap_or(0),
     };
-    let framed = frame_at(host, to, &body, (seq, chain_seq), sent_at_ms).await;
+    let at = super::frame::Position {
+        stream_place: Some(place),
+        chain_seq,
+    };
+    let framed = frame_at(host, to, &body, at, time).await;
     match framed {
         Ok(Framed::Entry { hint, type_id, .. }) if assign => {
             let chain = super::chain_seq::seal(host, to, chain_seq, hint.clone())
@@ -550,14 +563,10 @@ async fn frame_at(
     host: &dyn FriendHost,
     to: &str,
     body: &DirectBody,
-    (stream_seq, chain_seq): (u64, u64),
-    sent_at_ms: u64,
+    at: super::frame::Position,
+    time: HybridTime,
 ) -> Result<Framed, Attempt> {
-    let at = super::frame::Position {
-        stream_seq,
-        chain_seq,
-    };
-    let frame = send::stream_frame(host, to, body, at, sent_at_ms)
+    let frame = send::stream_frame(host, to, body, at, time)
         .await
         .map_err(attempt_of)?;
     let datagram = super::frame::wire(&frame).map_err(|e| Attempt::Wedged(e.to_string()))?;

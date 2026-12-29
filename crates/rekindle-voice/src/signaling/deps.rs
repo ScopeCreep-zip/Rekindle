@@ -337,13 +337,6 @@ pub trait VoiceSignalingDeps: Send + Sync + 'static {
     /// Fire-and-forget: failures log.
     async fn persist_hand_raise(&self, community_id: String, channel_id: String, raised: bool);
 
-    /// Next message-clock value. Used to tag gossip envelopes
-    /// (SpeakRequest, SpeakResponse, StageUpdate).
-    fn next_lamport(
-        &self,
-        community_id: &str,
-    ) -> Result<u64, rekindle_types::lamport::LamportError>;
-
     /// Look up a channel's current stage_speakers list. Used by
     /// `respond_to_speak_request` to compose the StageUpdate that
     /// adds the newly-granted speaker. Returns empty Vec if the

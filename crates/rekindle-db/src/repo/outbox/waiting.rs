@@ -8,35 +8,16 @@
 use rekindle_types::message::SendState;
 use rusqlite::{params, Connection};
 
-use super::{insert_row, next_seq, place_echo, project, NewRow};
+use super::{project, NewRow};
 
-/// Store `row` at the end of its stream, `awaiting_key`, with our channel
-/// post `message_id`, already written `awaiting_key`, as its echo at the
-/// row's seq (`place_echo`). Returns the row's `stream_seq`.
-///
-/// # Errors
-/// The write failed, or no waiting post is `message_id`; nothing is stored.
-pub fn enqueue_waiting_for_message(
-    conn: &Connection,
-    row: &NewRow<'_>,
-    message_id: &str,
-) -> rusqlite::Result<i64> {
-    let tx = conn.unchecked_transaction()?;
-    let echo_id: i64 = tx.query_row(
-        "SELECT id FROM messages WHERE owner_key = ?1 AND message_id = ?2 \
-         AND conversation_type = 'channel' AND send_state = 'awaiting_key'",
-        params![row.owner_key, message_id],
-        |r| r.get(0),
-    )?;
-    let seq = next_seq(&tx, row)?;
-    place_echo(&tx, echo_id, seq)?;
-    insert_row(&tx, row, seq, Some(echo_id))?;
+/// Hold `row`, just stored in the caller's transaction, until its channel's
+/// key comes.
+pub(super) fn hold(tx: &Connection, row: &NewRow<'_>) -> rusqlite::Result<()> {
     tx.execute(
         "UPDATE outbox SET state = 'awaiting_key' WHERE owner_key = ?1 AND client_id = ?2",
         params![row.owner_key, row.client_id],
     )?;
-    tx.commit()?;
-    Ok(seq)
+    Ok(())
 }
 
 /// Release the waiting post `client_id` to its stream: `queued`, due at

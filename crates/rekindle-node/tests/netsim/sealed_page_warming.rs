@@ -109,10 +109,10 @@ async fn an_author_keeps_its_own_pages_warm_across_a_restart() {
         .await;
     community.nodes.insert(0, restarted);
     community.nodes[0]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     tokio::time::sleep(TWO_WINDOWS).await;
     let made = community.sim.store_traffic(2).await;

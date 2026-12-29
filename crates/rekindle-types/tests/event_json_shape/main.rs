@@ -34,11 +34,15 @@ mod system;
 mod transfer;
 mod typing;
 mod voice;
+mod workspace;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use rekindle_types::subscription_events::{EventCategory, SubscriptionEvent, UnreadContext};
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::history_place::HistoryPlace;
+use rekindle_types::hybrid_time::HybridTime;
+use rekindle_types::subscription_events::{EventCategory, SubscriptionEvent};
 use serde_json::{Map, Value};
 
 // ── Deterministic sample values ─────────────────────────────────────────
@@ -72,6 +76,26 @@ pub fn text(s: &str) -> String {
     s.to_owned()
 }
 
+/// The place of message `seq` of `author`, written at `wall_ms`.
+pub fn place(author: char, wall_ms: u64, seq: u64) -> HistoryPlace {
+    let in_stream = StreamPlace {
+        epoch: Epoch::restored(1_700_000_000_000),
+        seq,
+    };
+    HistoryPlace::of(
+        HybridTime::unordered(wall_ms),
+        pk(author),
+        Some(in_stream),
+        0,
+    )
+}
+
+/// The place of our own row `row`, which is in no stream: a gap marker or a
+/// timer notice.
+pub fn row_place(author: char, wall_ms: u64, row: i64) -> HistoryPlace {
+    HistoryPlace::of(HybridTime::unordered(wall_ms), pk(author), None, row)
+}
+
 /// A sample id paired with its event.
 pub type Sample = (String, SubscriptionEvent);
 
@@ -84,13 +108,6 @@ struct Family {
     names: &'static [&'static str],
     nested: &'static [&'static str],
 }
-
-const UNREAD_NAMES: &[&str] = &["unreadChanged"];
-const UNREAD_NESTED: &[&str] = &[
-    "UnreadContext.channel",
-    "UnreadContext.dm",
-    "UnreadContext.friendRequests",
-];
 
 const INTENT_PENDING_NAMES: &[&str] = &["intentPending"];
 const HELD_REVIEWS_NAMES: &[&str] = &["heldReviews"];
@@ -173,8 +190,13 @@ const FAMILIES: &[Family] = &[
     },
     Family {
         tag: "unreadChanged",
-        names: UNREAD_NAMES,
-        nested: UNREAD_NESTED,
+        names: workspace::UNREAD_NAMES,
+        nested: workspace::UNREAD_NESTED,
+    },
+    Family {
+        tag: "workspace",
+        names: workspace::NAMES,
+        nested: workspace::NESTED,
     },
     Family {
         tag: "intentPending",
@@ -194,14 +216,6 @@ struct Classified {
     tag: &'static str,
     variant: &'static str,
     nested: Vec<&'static str>,
-}
-
-fn unread_context_name(context: &UnreadContext) -> &'static str {
-    match context {
-        UnreadContext::Channel { .. } => "UnreadContext.channel",
-        UnreadContext::Dm { .. } => "UnreadContext.dm",
-        UnreadContext::FriendRequests => "UnreadContext.friendRequests",
-    }
 }
 
 /// Exhaustive over `SubscriptionEvent`: a new family does not compile
@@ -245,10 +259,15 @@ fn classify(event: &SubscriptionEvent) -> Classified {
             transfer::variant_name(e),
             transfer::nested_names(e),
         ),
-        SubscriptionEvent::UnreadChanged { context, .. } => (
+        SubscriptionEvent::UnreadChanged(count) => (
             "unreadChanged",
             "unreadChanged",
-            vec![unread_context_name(context)],
+            vec![workspace::unread_context_name(&count.context)],
+        ),
+        SubscriptionEvent::Workspace(e) => (
+            "workspace",
+            workspace::variant_name(e),
+            workspace::nested_names(e),
         ),
         SubscriptionEvent::IntentPending { .. } => ("intentPending", "intentPending", vec![]),
         SubscriptionEvent::HeldReviews(_) => ("heldReviews", "heldReviews", vec![]),
@@ -258,27 +277,6 @@ fn classify(event: &SubscriptionEvent) -> Classified {
         variant,
         nested,
     }
-}
-
-fn unread_samples() -> Vec<Sample> {
-    let ev = |suffix: &str, context: UnreadContext, count: u32| {
-        (
-            format!("unreadChanged.unreadChanged.{suffix}"),
-            SubscriptionEvent::UnreadChanged { context, count },
-        )
-    };
-    vec![
-        ev(
-            "channel",
-            UnreadContext::Channel {
-                community: community(),
-                channel: channel(),
-            },
-            3,
-        ),
-        ev("dm", UnreadContext::Dm { peer_key: pk('b') }, 7),
-        ev("friendRequests", UnreadContext::FriendRequests, 1),
-    ]
 }
 
 fn all_samples() -> Vec<Sample> {
@@ -298,7 +296,8 @@ fn all_samples() -> Vec<Sample> {
     all.extend(network::samples());
     all.extend(system::samples());
     all.extend(transfer::samples());
-    all.extend(unread_samples());
+    all.extend(workspace::unread_samples());
+    all.extend(workspace::samples());
     all.push((
         "intentPending.intentPending".to_owned(),
         SubscriptionEvent::IntentPending {
@@ -470,6 +469,10 @@ fn variant_names_match_the_serde_tags() {
         if c.tag == "unreadChanged" || c.tag == "intentPending" || c.tag == "heldReviews" {
             continue;
         }
+        // A variant without fields is its bare name.
+        if inner.as_str() == Some(c.variant) {
+            continue;
+        }
         let inner = inner.as_object().expect("struct variant object");
         assert_eq!(inner.len(), 1, "{id}: one inner tag");
         assert!(
@@ -567,6 +570,11 @@ fn system_family_is_covered() {
 #[test]
 fn unread_changed_is_covered() {
     check_family("unreadChanged");
+}
+
+#[test]
+fn workspace_family_is_covered() {
+    check_family("workspace");
 }
 
 #[test]

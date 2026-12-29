@@ -5,9 +5,10 @@
 use std::collections::HashMap;
 
 use rekindle_channel::deps::{
-    ChannelInfoSnapshot, MemberMentionView, PseudonymCredentials, RoleSnapshot, ThreadStateSnapshot,
+    ChannelInfoSnapshot, MemberMentionView, PseudonymCredentials, RoleSnapshot,
 };
 use rekindle_channel::error::ChannelError;
+use rekindle_governance::state::ThreadState;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
 use rekindle_types::id::{PseudonymKey, ThreadId};
 
@@ -65,22 +66,10 @@ impl HostChannel {
         &self,
         community_id: &str,
         thread_id: &str,
-    ) -> Option<ThreadStateSnapshot> {
-        let gov = self.gov.governance_state(community_id)?;
+    ) -> Option<ThreadState> {
         let id: [u8; 16] = hex::decode(thread_id).ok()?.try_into().ok()?;
-        let thread = gov.threads.get(&ThreadId(id))?;
-        Some(ThreadStateSnapshot {
-            thread_id: thread_id.to_string(),
-            parent_channel_id_hex: hex::encode(thread.parent_channel_id.0),
-            name: thread.name.clone(),
-            thread_type: thread.thread_type.clone(),
-            invited: thread.invited.clone(),
-            forum_tag: thread.forum_tag.clone(),
-            auto_archive_seconds: thread.auto_archive_seconds,
-            created_lamport: thread.created.lamport,
-            archived_op: thread.archived.map(|stamp| hex::encode(stamp.hash.0)),
-            creator_pseudonym_hex: hex::encode(thread.creator.0),
-        })
+        let mut gov = self.gov.governance_state(community_id)?;
+        gov.threads.remove(&ThreadId(id))
     }
 
     pub(super) fn member_profile_impl(
@@ -159,7 +148,7 @@ impl HostChannel {
         )
     }
 
-    pub(super) fn mark_last_send_at_impl(&self, community_id: &str, channel_id: &str, now: i64) {
+    pub(super) fn mark_last_send_at(&self, community_id: &str, channel_id: &str, now: i64) {
         if let Some(community) = self.ctx().communities.map().write().get_mut(community_id) {
             community
                 .channel_last_send_at

@@ -12,6 +12,7 @@ import type { SkinLayoutSnapshot } from "../commands/dto_skin_tree";
 import type { TransferEvent } from "../commands/dto_transfer";
 import type { SettingsTabRequest } from "../commands/types";
 import { Channel, invoke } from "../invoke";
+import { type NodeTimestamp, observeNodeTime } from "../node_time";
 import type { ChatEvent, GroupDmEvent } from "./chat_events";
 import type { AnyCommunityEvent } from "./community_subscription_events";
 import type {
@@ -34,8 +35,10 @@ interface Cursor {
 }
 
 /// What the backend sends on a window's event channel
-/// (`src-tauri/src/event_router.rs::OutboundEnvelope`).
-interface OutboundEnvelope {
+/// (`src-tauri/src/event_router.rs::WindowFrame`).
+interface WindowFrame {
+  /// The node's time when it sent this.
+  now: NodeTimestamp;
   /// The host's cursor for a journaled event, else null.
   cursor: Cursor | null;
   /// The logical channel the payload belongs to (`chat-event`, …), or
@@ -161,8 +164,9 @@ export function startEventStream(reload?: () => void): Promise<void> {
   if (stream) return stream;
   const from = readCursor();
   let last = from;
-  const channel = new Channel<OutboundEnvelope>();
+  const channel = new Channel<WindowFrame>();
   channel.onmessage = (envelope) => {
+    observeNodeTime(envelope.now);
     if (envelope.channel === STREAM_CHANNEL) {
       if (envelope.cursor === null) {
         // invalidSession: what this window holds may be stale.

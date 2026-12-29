@@ -207,10 +207,10 @@ impl SimNode {
     /// their profile before adding a friend.
     pub async fn unlock_new_identity(&mut self, name: &str) {
         let created = self
-            .ok(IpcRequest::IdentityCreate {
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Create {
                 display_name: Some(name.into()),
                 passphrase: PASSPHRASE.into(),
-            })
+            }))
             .await;
         let view: rekindle_types::dto::identity::IdentityView =
             serde_json::from_value(created).expect("the opened identity");
@@ -233,7 +233,9 @@ impl SimNode {
 
     /// Whether the unlocked identity's profile and mailbox are published.
     async fn records_held(&self) -> bool {
-        let shown = self.ok(IpcRequest::IdentityShow).await;
+        let shown = self
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Show))
+            .await;
         ["profileDhtKey", "mailboxDhtKey"]
             .iter()
             .all(|field| shown[field].as_str().is_some_and(|key| !key.is_empty()))
@@ -512,6 +514,7 @@ impl Community {
                     channel: "general".into(),
                     body: body.into(),
                     reply_to: None,
+                    draft: None,
                 },
             )))
             .await
@@ -533,38 +536,34 @@ impl Community {
             .expect("a general channel")
     }
 
-    /// Node `i`'s page of the general channel (`get_channel_messages`, or
-    /// `get_older_channel_messages` with `before`).
-    pub async fn history(
+    /// Node `i`'s newest messages of the general channel.
+    pub async fn history(&self, i: usize, limit: u32) -> Result<Vec<serde_json::Value>, Refused> {
+        self.page(i, None, limit).await.map(|page| messages(&page))
+    }
+
+    /// Node `i`'s page of the general channel, before `before` when given.
+    pub async fn page(
         &self,
         i: usize,
-        before: Option<u64>,
+        before: Option<rekindle_types::history_place::HistoryCursor>,
         limit: u32,
-    ) -> Result<Vec<serde_json::Value>, Refused> {
+    ) -> Result<serde_json::Value, Refused> {
         let channel = self.general_id(i).await;
-        let request = match before {
-            None => CommunityRequest::Messages(ChannelMessageRequest::ChannelMessages {
-                channel,
-                limit,
-            }),
-            Some(before_timestamp) => {
-                CommunityRequest::Messages(ChannelMessageRequest::ChannelMessagesBefore {
-                    community: self.anchor.clone(),
-                    channel,
-                    before_timestamp,
-                    limit,
-                })
-            }
+        let request = ChannelMessageRequest::ChannelMessages {
+            channel,
+            limit,
+            before,
         };
-        let page = self.nodes[i].call(IpcRequest::Community(request)).await?;
-        Ok(page.as_array().cloned().unwrap_or_default())
+        self.nodes[i]
+            .call(IpcRequest::Community(CommunityRequest::Messages(request)))
+            .await
     }
 
     /// Whether node `i`'s `get_channel_messages` page holds `body` within
     /// `limit`.
     pub async fn history_holds(&self, i: usize, body: &str, limit: Duration) -> bool {
         eventually(&self.sim, limit, || async {
-            self.history(i, None, 100)
+            self.history(i, 100)
                 .await
                 .is_ok_and(|page| page.iter().any(|m| m["body"] == body))
         })
@@ -581,6 +580,7 @@ impl Community {
                     ChannelMessageRequest::ChannelMessages {
                         channel: channel.clone(),
                         limit: 100,
+                        before: None,
                     },
                 )))
                 .await
@@ -588,4 +588,14 @@ impl Community {
         })
         .await
     }
+}
+
+/// The messages of a history page (`HistoryPage`) as the bus answers it.
+///
+/// # Panics
+/// If the answer is a reset.
+pub fn messages(page: &serde_json::Value) -> Vec<serde_json::Value> {
+    (page["messages"].as_array())
+        .unwrap_or_else(|| panic!("not a page of messages: {}", page["status"]))
+        .clone()
 }

@@ -63,7 +63,7 @@ async fn banned_post_not_backfilled() {
         community.history_holds(2, "from ann", LIMIT).await,
         "cat's backfill reads the channel record"
     );
-    let page = community.history(2, None, 100).await.expect("cat's page");
+    let page = community.history(2, 100).await.expect("cat's page");
     assert!(
         !page.iter().any(|m| m["body"] == "from bea, banned"),
         "the banned author's backfilled post is not shown"

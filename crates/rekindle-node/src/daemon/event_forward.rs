@@ -100,7 +100,15 @@ pub(crate) async fn run_forwarder(ctx: std::sync::Arc<crate::daemon::dispatch::D
             ctx.publish_event(event);
             std::future::ready(())
         },
-        |_| journal.resync(),
+        |_| match ctx.clock.begin_host_epoch() {
+            Ok(begun) => journal.resync(begun.epoch),
+            // Going on in the old epoch would hide the events that were lost.
+            Err(e) => {
+                tracing::error!(error = %e, "no epoch to go on in after the lag");
+                ctx.shutdown
+                    .request(crate::daemon::shutdown::ExitReason::EpochNotStored);
+            }
+        },
     )
     .await;
 }

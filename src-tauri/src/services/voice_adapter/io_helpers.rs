@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use crate::state::AppState;
 use crate::state_helpers;
-use rekindle_db::Db;
 
 pub(super) fn restart_audio_devices_impl(state: &AppState) -> Result<(), String> {
     let mut ve = state.voice_engine.lock();
@@ -72,34 +71,6 @@ pub(super) fn broadcast_media_capabilities_impl(
 pub(super) fn local_media_capabilities(state: &Arc<AppState>) -> rekindle_video::MediaCapabilities {
     crate::services::community::video_session::reported_local_caps(state)
         .unwrap_or_else(rekindle_video::MediaCapabilities::interim_default)
-}
-
-pub(super) fn log_voice_membership_impl(
-    state: &Arc<AppState>,
-    pool: &Db,
-    community_id: &str,
-    channel_id: &str,
-    joined: bool,
-) {
-    let owner = state_helpers::owner_key_or_default(state);
-    let pseudo = state_helpers::my_pseudonym_key(state, community_id).unwrap_or_default();
-    if joined {
-        crate::services::community::analytics::log_voice_join(
-            pool,
-            &owner,
-            community_id,
-            channel_id,
-            &pseudo,
-        );
-    } else {
-        crate::services::community::analytics::log_voice_leave(
-            pool,
-            &owner,
-            community_id,
-            channel_id,
-            &pseudo,
-        );
-    }
 }
 
 /// Ship a signed receiver report back to the peer whose stream it

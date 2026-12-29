@@ -16,6 +16,8 @@ use rekindle_codec::capnp_codec::direct::{
 use rekindle_crypto::CryptoError;
 use rekindle_db::ratchet::{self, RatchetError};
 use rekindle_db::repo::unprocessed::UnprocessedKey;
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::HybridTime;
 
 use super::admission;
 use super::replay::Sighting;
@@ -34,8 +36,8 @@ pub struct Opened {
     /// The message's kind: the frame's typeId, or a PreKeyInit's first
     /// payload's.
     pub type_id: DmTypeId,
-    /// The sender's clock when they sent it, milliseconds.
-    pub sent_at_ms: u64,
+    /// When the sender wrote it, as they gave it.
+    pub time: HybridTime,
     pub body: DirectBody,
     /// Its `unprocessed` row, until the apply deletes it; `None` for a
     /// sealed frame.
@@ -43,9 +45,9 @@ pub struct Opened {
     /// A sealed frame's nonce, as the replay guard remembers it; `None`
     /// for a ratchet message.
     pub nonce: Option<Nonce>,
-    /// The entry's seq on the sender's outbox stream (plan E2.5); 0 for a
-    /// sealed frame or a frame on no stream.
-    pub stream_seq: u64,
+    /// The entry's place in the sender's outbox stream (plan E2.5); `None`
+    /// for a sealed frame or a frame on no stream.
+    pub stream_place: Option<StreamPlace>,
     /// The entry's seq on the sender's dm chain to us (finding 71 refined);
     /// 0 for a frame on no chain.
     pub chain_seq: u64,
@@ -283,8 +285,8 @@ pub(super) fn open_sealed(
     Ok(Opened {
         sender_hex,
         type_id,
-        sent_at_ms: content.sent_at_ms,
-        stream_seq: 0,
+        time: HybridTime::unordered(content.sent_at_ms),
+        stream_place: None,
         chain_seq: 0,
         body,
         unprocessed: None,
@@ -409,8 +411,8 @@ async fn open_ephemeral(
     Ok(Opened {
         sender_hex,
         type_id,
-        sent_at_ms: content.sent_at_ms,
-        stream_seq: content.stream_seq,
+        time: content.time,
+        stream_place: content.stream_place,
         chain_seq: content.chain_seq,
         body,
         unprocessed: None,
@@ -557,8 +559,8 @@ pub(crate) fn replayed(row: &rekindle_db::repo::unprocessed::Unprocessed) -> Opt
     Some(Opened {
         sender_hex,
         type_id,
-        sent_at_ms: content.sent_at_ms,
-        stream_seq: content.stream_seq,
+        time: content.time,
+        stream_place: content.stream_place,
         chain_seq: content.chain_seq,
         body,
         unprocessed: Some(row.key),

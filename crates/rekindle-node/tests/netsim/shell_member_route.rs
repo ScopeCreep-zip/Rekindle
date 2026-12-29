@@ -222,7 +222,9 @@ async fn a_re_unlock_on_the_shell_runs_the_post_rebuild_follow_up_again() {
     );
     // Under the follow-up's least delay, so its task is still waiting.
     tokio::time::sleep(Duration::from_secs(1)).await;
-    community.nodes[1].ok(IpcRequest::Logout).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Logout))
+        .await;
     unlock(&community, 1).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
 

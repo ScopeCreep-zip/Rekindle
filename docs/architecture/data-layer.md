@@ -49,8 +49,8 @@ through one implementation, `rekindle_node::host::identity`
 (`list`, `create`, `unlock`, `lock`, `delete`, `remove`, `rename`,
 `rotate`, `export`, `import`, `verify_passphrase`):
 
-- `{pk}.vault` and its 64-byte header `{pk}.vault.hdr` (Argon2id
-  parameters and salt): the identity's secrets, sealed by its passphrase
+- `{pk}.vault` and its header `{pk}.vault.hdr` (what opens it): the
+  identity's secrets, opened by its passphrase or an enrolled SSH key
   (`rekindle-vault`).
 - `{pk}.db`: its SQLCipher database, keyed by the vault-derived
   `AppDbKey`; it opens only after an unlock. Every connection runs WAL
@@ -110,15 +110,26 @@ groups them by concern.
 
 ### Messaging
 
-- **`messages`** — chat messages for both 1:1 DMs and community
-  channels. Indexed by `(owner_key, conversation_id, timestamp)`.
-  Carries `message_id` (channel messages), `mek_generation`,
-  `lamport_ts`, `automod_blurred` flag, `forwarded_from_author`, and a
-  `flags` bitmask. A row with a client id (`message_id`, every DM) is
+- **`messages`** — chat messages of 1:1 DMs, group DMs and community
+  channels, in one order: the time their writer signed (`timestamp`,
+  `tick`), then `sender_key`, then the place in the sender's stream
+  (`stream_epoch`, `stream_seq`). Carries `message_id`,
+  `mek_generation`, `automod_blurred`, `forwarded_from_author`,
+  `mentions_me`, and a `flags` bitmask. A row with a client id (`message_id`, every DM) is
   deduplicated by `(sender_key, message_id)`, so two messages in one
   millisecond are both kept; a row without one by `(conversation_type,
   sender_key, timestamp)`.
-- **`pending_messages`** — offline retry queue (max 20 retries).
+- **`read_positions`** + **`read_runs`** — which messages of each channel,
+  thread, DM and group were seen, as runs of each author's stream numbers.
+  Unread counts are queries over the messages no run holds.
+- **`drafts`** — unsent text, one for each conversation, saved against a
+  revision and emptied in the transaction that queues the message.
+- **`time_floors`** — the newest time and epoch of each community, DM and
+  group, so neither is given out twice; **`history_epochs`** lists every
+  epoch the history was served in, which tells a known page cursor from
+  one of another history.
+- **`outbox`** + **`outbox_streams`** — each send not yet settled, and the
+  last number and the epoch of each stream.
 - **`pending_friend_requests`** — incoming friend requests awaiting
   user action; carries the requester's profile / route / mailbox info
   and optional `invite_id` (no prekeys: the accepter reads the
@@ -126,8 +137,6 @@ groups them by concern.
 - **`outgoing_invites`** — sent invites tracked by `invite_id` with
   status (`pending` / `responded` / `accepted` / `rejected` /
   `cancelled` / `expired`).
-- **`message_delivery`** — per-message per-recipient delivery
-  tracking for community channel messages.
 
 ### Communities
 
@@ -155,17 +164,22 @@ groups them by concern.
   overrides for a role or member.
 - **`channel_slowmode_state`** — per-channel slowmode timestamp
   state.
-- **`channel_read_state`** — per-channel last-read Lamport.
 - **`channel_pins`** — pinned messages per channel.
-- **`community_threads`** + **`thread_messages`** — forum-style
-  sub-conversations.
-- **`community_events`**, **`event_rsvps`**, **`community_event_rsvps`**
-  — scheduled events.
+- **`thread_messages`** — thread replies, ordered as `messages` are. The
+  thread itself is merged governance state (`ThreadState`);
+  **`followed_threads`** says which ones the user follows.
+- **`community_events`**, **`event_rsvps`** — scheduled events.
 - **`community_invites`** — locally-cached invite codes for invites
   we created.
 - **`game_servers`** — community game-server favourites.
 - **`peer_reliability`** — Mutual Aid topology metrics (architecture
   §14.5): per-peer per-community success / failure counts.
+
+### Sessions
+
+- **`workspaces`** — the user's sessions: their tabs and panes, and where
+  the terminals place them, as JSON. Generation 1 is the last copy that
+  could be read back, so a damaged one never replaces a good one.
 
 ### Governance and Audit
 
@@ -269,13 +283,12 @@ in lock-step.
 
 - `idx_friends_group_id` on `friends(owner_key, group_id)`
 - `idx_messages_conversation` on `messages(owner_key, conversation_id, timestamp)`
-- `idx_messages_unread` on `messages(owner_key, conversation_id, is_read)` where `is_read = 0`
+- `idx_messages_stream_seq` on `messages(owner_key, conversation_id, sender_key, stream_epoch, stream_seq)` where `stream_seq IS NOT NULL`
 - `idx_messages_dedup` UNIQUE on `messages(owner_key, conversation_id, conversation_type, sender_key, timestamp)` where `message_id IS NULL`
 - `idx_messages_message_id` UNIQUE on `messages(owner_key, conversation_id, sender_key, message_id)` where `message_id IS NOT NULL`
 - `idx_channels_community_id` on `channels(owner_key, community_id)`
 - `idx_community_members_community` on `community_members(owner_key, community_id, pseudonym_key)`
-- `idx_pending_recipient` on `pending_messages(owner_key, recipient_key)`
-- `idx_thread_messages_thread` on `thread_messages(owner_key, community_id, thread_id, timestamp)`
+- `idx_thread_messages_thread` on `thread_messages(owner_key, community_id, thread_id, timestamp, tick)`
 - `idx_member_leaves_recent` on `community_member_leaves(owner_key, community_id, left_at)`
 - `idx_voice_session_events_channel` on `voice_session_events(owner_key, community_id, channel_id, occurred_at)`
 
@@ -345,7 +358,7 @@ crates the plan's E phase empties.
 
 The vault is **double-encrypted**:
 
-`master = Argon2id(passphrase, salt)` (64 bytes), and three keys are
+The master key is 32 random bytes, and three keys are
 `blake3::derive_key` of it under registered labels
 (`rekindle_types::domains`):
 
@@ -355,13 +368,20 @@ The vault is **double-encrypted**:
    independently (AAD `namespace ‖ 0x00 ‖ key`), keyed under
    `rekindle-vault-entry-v1`.
 3. The **app-db key** (`AppDbKey`, `rekindle-vault-app-db-v1`) keys the
-   identity's own SQLCipher database (`state/{pk}.db`), so one passphrase
-   unlocks both.
+   identity's own SQLCipher database (`state/{pk}.db`), so opening the
+   vault opens both.
 
-The Argon2id parameters and the 32-byte salt live in the 64-byte header
-`state/{pk}.vault.hdr`, plaintext (neither is secret) and readable
-before decryption; `VaultStore::create` writes it and `open` never
-creates one. The vault itself is `state/{pk}.vault` (per identity, so
+The header `state/{pk}.vault.hdr` holds the master key sealed once for
+each factor: the passphrase (stretched with Argon2id) and up to 16 SSH
+keys. It is 396 bytes, 236 more for each SSH key, and 60 more while the
+master key is being replaced. It is readable before decryption, and none
+of it is secret. Its layout is in the module doc of
+`rekindle-vault/src/header.rs`. `VaultStore::create` writes it and `open`
+never creates one. A factor is added by replacing the header whole.
+Taking one away also replaces the master key and encrypts the vault, the
+device vault and the identity database again (`store/rekey.rs`,
+`rekindle_db::open_rekeying`); an unlock finishes that if it was
+interrupted. The names of the enrolled SSH keys are vault entries. The vault itself is `state/{pk}.vault` (per identity, so
 multi-account works without collisions).
 
 The identity database, not the vault, holds the 1:1 ratchet sessions and
@@ -468,9 +488,9 @@ and invitations.
 
 ### Personal Sync Record (DFLT, encrypted, architecture §28.4)
 
-Lazy-created on first opt-in to multi-device. Subkeys hold the device
-list, read state per channel, sync preferences, paired device public
-keys, and sync manifest. Reconciled by the cross-device sync service.
+Lazy-created on first opt-in to multi-device. Subkeys hold the sync
+manifest, finished onboardings, preferences, the device list, and 28 pages
+of what was read ([`sync.md`](sync.md)). Reconciled by the cross-device sync service.
 
 ### Community Records
 

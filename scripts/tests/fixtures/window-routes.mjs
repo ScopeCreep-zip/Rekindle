@@ -131,7 +131,12 @@ export async function mountLobbyRoute(t) {
     emitLobby(lobby, id = groupId) {
       stream({
         index: index++,
-        message: { channel: "chat-event", payload: { groupDm: { lobby: { groupId: id, lobby } } }, cursor: null },
+        message: {
+          nowMs: 1_700_000_000_000,
+          channel: "chat-event",
+          payload: { groupDm: { lobby: { groupId: id, lobby } } },
+          cursor: null,
+        },
       });
     },
   };

@@ -26,10 +26,10 @@ pub mod stream;
 mod typing;
 
 pub use chat::{
-    client_id_text, discard_send, history, inbox, mark_read, parse_client_id, retry_peer,
-    retry_send, send_dm,
+    client_id_text, discard_send, history, inbox, parse_client_id, retry_peer, retry_send, send_dm,
+    NewText,
 };
-pub(crate) use chat::{mint_client_id, publish_dm_unread, NewDmFields};
+pub(crate) use chat::{commit, mint_client_id, with, ReceivedText};
 pub use frame::wire;
 pub use outgoing::{send_friend_accept, send_friend_request};
 pub(crate) use send::framed;
@@ -62,11 +62,6 @@ pub fn unwire(datagram: &[u8]) -> Option<&[u8]> {
         _ => None,
     }
 }
-
-/// How far past our receive time a received message's claimed time may
-/// stand (`ENVELOPE_MAX_FUTURE_SKEW_MS`, the envelopes' allowed skew).
-pub(crate) const MAX_FUTURE_SKEW_MS: i64 =
-    rekindle_types::message::ENVELOPE_MAX_FUTURE_SKEW_MS.cast_signed();
 
 #[cfg(test)]
 #[path = "mod_tests.rs"]

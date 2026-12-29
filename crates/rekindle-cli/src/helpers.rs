@@ -177,7 +177,7 @@ pub fn resolve_display_name(provided: Option<&str>) -> anyhow::Result<String> {
 #[path = "helpers/prove.rs"]
 mod prove;
 
-pub use prove::{offer_passphrase, send, set_passphrase_file, set_proof_flags};
+pub use prove::{ask, offer_passphrase, send, set_passphrase_file, set_proof_flags};
 
 /// Send `request` (proving it when the host asks) and print its answer:
 /// the whole command for a family with one request per subcommand
@@ -192,6 +192,18 @@ pub async fn send_and_print(
 ) -> anyhow::Result<()> {
     let value = send(client, request).await?;
     crate::output::format::print_structured(&value, mode)
+}
+
+/// Ask `request` (proving it when the Host asks) and print its own answer.
+///
+/// # Errors
+/// The request failed or was refused, or its answer could not be printed.
+pub async fn ask_and_print<R: rekindle_ipc::protocol::Request>(
+    client: &rekindle_client::DaemonClient,
+    request: R,
+    mode: crate::output::OutputMode,
+) -> anyhow::Result<()> {
+    crate::output::format::print_structured(&ask(client, request).await?, mode)
 }
 
 #[cfg(test)]

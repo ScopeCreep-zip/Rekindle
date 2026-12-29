@@ -28,7 +28,7 @@ fn counts_are_per_owner_and_per_container() {
 
     assert_eq!(unsent(&conn, OWNER).unwrap(), 0);
     crate::repo::outbox::queue_for_test(&conn, OWNER, "dm:r", "m1", b"{}");
-    crate::repo::outbox::enqueue_with_echo(
+    crate::repo::outbox::append(
         &conn,
         &crate::repo::outbox::NewRow {
             owner_key: OWNER,
@@ -39,6 +39,7 @@ fn counts_are_per_owner_and_per_container() {
             next_at: 0,
             deadline: 1,
             depends_on: None,
+            epoch: None,
         },
         None,
     )

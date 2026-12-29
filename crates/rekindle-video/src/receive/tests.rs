@@ -356,67 +356,58 @@ fn media_capabilities_maps_to_event() {
     );
 }
 
-#[test]
-fn topology_change_higher_lamport_accepted() {
+/// The reasons of the relay changes accepted, of `(sender, wall ms, reason)`
+/// received in this order for one stream.
+fn accepted_changes(received: &[(&str, u64, &str)]) -> Vec<String> {
     let deps = MockDeps::new();
     let reassembly = VideoReassemblyState::new();
-    handle_video_payload(
-        &deps,
-        &reassembly,
-        "c1",
-        "peer1",
-        ControlPayload::TopologyChange {
-            channel_id: "11111111111111111111111111111111".into(),
-            stream_id: [1u8; 16],
-            relay_host_pseudonym: None,
-            reason: "switch".into(),
-            lamport: 5,
-        },
-        0,
-    );
+    for (sender, wall_ms, reason) in received {
+        handle_video_payload(
+            &deps,
+            &reassembly,
+            "c1",
+            sender,
+            ControlPayload::TopologyChange {
+                channel_id: "11111111111111111111111111111111".into(),
+                stream_id: [1u8; 16],
+                relay_host_pseudonym: None,
+                reason: (*reason).into(),
+                time: rekindle_types::hybrid_time::HybridTime {
+                    wall_ms: *wall_ms,
+                    tick: 0,
+                },
+            },
+            0,
+        );
+    }
     let calls = deps.calls.lock();
-    assert_eq!(calls.events.len(), 1);
-    assert!(matches!(calls.events[0], VideoEvent::TopologyChange { .. }));
+    (calls.events.iter())
+        .filter_map(|event| match event {
+            VideoEvent::TopologyChange { reason, .. } => Some(reason.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
-fn topology_change_lower_lamport_rejected() {
-    let deps = MockDeps::new();
-    let reassembly = VideoReassemblyState::new();
-    // Accept high lamport first.
-    handle_video_payload(
-        &deps,
-        &reassembly,
-        "c1",
-        "peer1",
-        ControlPayload::TopologyChange {
-            channel_id: "11111111111111111111111111111111".into(),
-            stream_id: [2u8; 16],
-            relay_host_pseudonym: None,
-            reason: "switch".into(),
-            lamport: 10,
-        },
-        0,
-    );
-    let events_after_first = deps.calls.lock().events.len();
-    // Lower lamport should be silently dropped.
-    handle_video_payload(
-        &deps,
-        &reassembly,
-        "c1",
-        "peer1",
-        ControlPayload::TopologyChange {
-            channel_id: "11111111111111111111111111111111".into(),
-            stream_id: [2u8; 16],
-            relay_host_pseudonym: None,
-            reason: "stale".into(),
-            lamport: 5,
-        },
-        0,
-    );
-    let events_after_second = deps.calls.lock().events.len();
+fn a_relay_change_older_than_the_last_is_dropped() {
     assert_eq!(
-        events_after_first, events_after_second,
-        "stale lamport TopologyChange should be dropped"
+        accepted_changes(&[
+            ("peer1", 10, "switch"),
+            ("peer1", 5, "stale"),
+            ("peer2", 10, "same moment, higher sender"),
+            ("peer1", 10, "same moment, lower sender"),
+            ("peer1", 11, "later"),
+        ]),
+        ["switch", "same moment, higher sender", "later"]
     );
+}
+
+#[test]
+fn two_racing_relay_changes_end_the_same_whatever_order_they_arrive_in() {
+    let (one, other) = (("peer1", 10, "one"), ("peer2", 10, "other"));
+    for received in [[one, other], [other, one]] {
+        let last = accepted_changes(&received).pop();
+        assert_eq!(last.as_deref(), Some("other"));
+    }
 }

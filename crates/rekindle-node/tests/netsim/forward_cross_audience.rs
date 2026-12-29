@@ -115,7 +115,7 @@ fn forward_seen(events: &Events, source: &str) -> Option<(String, String, Option
 
 /// The `field` of message `id` in member `i`'s history.
 async fn history_field(community: &Community, i: usize, id: &str, field: &str) -> Option<String> {
-    let page = community.history(i, None, 100).await.ok()?;
+    let page = community.history(i, 100).await.ok()?;
     page.iter()
         .find(|m| m["serverMessageId"] == id)
         .and_then(|m| m[field].as_str().map(str::to_owned))

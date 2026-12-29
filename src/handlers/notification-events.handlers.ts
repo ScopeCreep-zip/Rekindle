@@ -1,4 +1,5 @@
 import { subscribeNotificationEvents, type UnlistenFn } from "../ipc/channels";
+import { nodeNowMs } from "../ipc/node_time";
 import { callsState } from "../stores/calls.store";
 import { communityState } from "../stores/community.store";
 import { setNotificationState } from "../stores/notification.store";
@@ -65,7 +66,7 @@ export function subscribeNotificationHandler(): Promise<UnlistenFn> {
           communityId: data.communityId,
           channelId: data.channelId,
           soundRef: data.soundRef,
-          timestamp: Date.now(),
+          timestamp: nodeNowMs(),
           read: false,
         },
       ]);
@@ -83,7 +84,7 @@ export function subscribeNotificationHandler(): Promise<UnlistenFn> {
                 type: "system",
                 title: data.title,
                 body: data.body,
-                timestamp: Date.now(),
+                timestamp: nodeNowMs(),
                 read: false,
               },
             ]
@@ -97,7 +98,7 @@ export function subscribeNotificationHandler(): Promise<UnlistenFn> {
           type: "system",
           title: "Update Available",
           body: `Version ${version} is available`,
-          timestamp: Date.now(),
+          timestamp: nodeNowMs(),
           read: false,
         },
       ]);

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmFrame, DmTypeId, GroupCallMember};
-use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, GroupCallRequest, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_transport::operations::dm::{self, ring as transport};
 use rekindle_types::dto::group_ring::GroupRingLegState;
@@ -91,10 +91,13 @@ async fn authenticated_leave_before_accept_keeps_the_leg_left() {
     );
     let member = key(&nodes[1]);
     let (accept_route, accept) = seal_join(&nodes[1], &nodes[0], &id, member.clone(), false).await;
-    sim.fault(Fault::DropNextApp {
+    // Every Accept of Bea's is lost until she has left: her outbox sends it
+    // again within half a second, and one that arrived would be a join the
+    // caller rightly shows.
+    sim.fault(Fault::DropApps {
         from: 1,
         to: 0,
-        matches: |bytes| has_kind(bytes, DmTypeId::GroupCallAccept),
+        matches: Some(|bytes| has_kind(bytes, DmTypeId::GroupCallAccept)),
     });
     join(&nodes[1], &id).await;
     assert!(
@@ -117,6 +120,13 @@ async fn authenticated_leave_before_accept_keeps_the_leg_left() {
         })
         .await
     );
+    // Her leave discarded her Accept's work; the copy sealed above now
+    // arrives late, after the leave.
+    sim.fault(Fault::DropApps {
+        from: 1,
+        to: 0,
+        matches: None,
+    });
     let (relay_route, relay) = seal_join(&nodes[0], &nodes[2], &id, member.clone(), true).await;
     assert!(accept_route.statement(accept).await);
     assert!(relay_route.statement(relay).await);
@@ -199,7 +209,7 @@ async fn unlock_sweeps_suppressed_legs_that_expired_while_locked() {
     let caller = &nodes[0];
     for member in &nodes[1..] {
         caller
-            .ok(IpcRequest::FriendRemove {
+            .ask(friend::Remove {
                 public_key: key(member),
             })
             .await;
@@ -217,13 +227,15 @@ async fn unlock_sweeps_suppressed_legs_that_expired_while_locked() {
         }
     };
     assert_eq!(count().await, 2);
-    caller.ok(IpcRequest::Lock).await;
+    caller
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     tokio::time::sleep(Duration::from_secs(33)).await;
     caller
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key(caller),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     assert!(!caller.host.owns_group_ring(&id).await);
     assert!(
@@ -436,7 +448,7 @@ async fn participant_notice_retry_rechecks_the_call_after_end() {
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn ending_or_invalidating_a_call_retires_all_pending_participant_controls() {
-    use rekindle_ipc::protocol::GroupDmRequest;
+    use rekindle_ipc::protocol::group_dm;
 
     for invalidate in [false, true] {
         let (sim, nodes, group) = held_group(15649 + u64::from(invalidate)).await;
@@ -484,9 +496,9 @@ async fn ending_or_invalidating_a_call_retires_all_pending_participant_controls(
         assert!(pending.iter().all(|row| row.ends_with(":1")));
         if invalidate {
             nodes[1]
-                .ok(IpcRequest::GroupDm(GroupDmRequest::Leave {
+                .ask(group_dm::Leave {
                     group_id: group.clone(),
-                }))
+                })
                 .await;
             assert!(
                 eventually(&sim, Duration::from_secs(12), || async {

@@ -30,21 +30,17 @@ export interface LobbyView {
   close: LobbyVerdict;
 }
 
-interface LobbyAcknowledgement {
-  status: "ok";
-}
-
 export const lobbyCommands = {
   /** Open a lobby in `groupId` for the game we are shown in (the Host picks it). */
-  lobbyHost: (groupId: string) => hostInvoke<LobbyAcknowledgement>("lobby_host", { groupId }),
+  lobbyHost: (groupId: string) => hostInvoke<null>("lobby_host", { groupId }),
   lobbyJoin: (groupId: string, lobbyId: string) =>
-    hostInvoke<LobbyAcknowledgement>("lobby_join", { groupId, lobbyId }),
+    hostInvoke<null>("lobby_join", { groupId, lobbyId }),
   lobbyLeave: (groupId: string, lobbyId: string) =>
-    hostInvoke<LobbyAcknowledgement>("lobby_leave", { groupId, lobbyId }),
+    hostInvoke<null>("lobby_leave", { groupId, lobbyId }),
   lobbyClose: (groupId: string, lobbyId: string) =>
-    hostInvoke<LobbyAcknowledgement>("lobby_close", { groupId, lobbyId }),
+    hostInvoke<null>("lobby_close", { groupId, lobbyId }),
   /** Launch for every member (TrustChanging: the review names the group and host:port); null lets the Host take our server. */
   lobbyLaunch: (groupId: string, lobbyId: string, server: string | null) =>
-    hostInvoke<LobbyAcknowledgement>("lobby_launch", { groupId, lobbyId, server }),
+    hostInvoke<null>("lobby_launch", { groupId, lobbyId, server }),
   lobbyGet: (groupId: string) => hostInvoke<LobbyView | null>("lobby_get", { groupId }),
 };

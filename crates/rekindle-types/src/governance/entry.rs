@@ -281,7 +281,9 @@ pub enum GovernanceEntry {
     ThreadCreated {
         thread_id: ThreadId,
         parent_channel_id: ChannelId,
-        name: String,
+        /// The title its creator gave it, if any.
+        name: Option<String>,
+        starter: ThreadStarter,
         /// "public" | "private" | "announcement" | "forum_post"
         thread_type: String,
         /// Explicit invitees for private threads.
@@ -560,6 +562,14 @@ pub enum GovernanceEntry {
     /// key and the endorsement of its new one, signed by the new key at
     /// its seq 0.
     DeviceReEnrol(super::device::DeviceReEnrol),
+}
+
+/// The message a thread is about. A message id is its author's own, so both
+/// name it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ThreadStarter {
+    pub author: PseudonymKey,
+    pub message_id: String,
 }
 
 /// The exact value of a member's slot in one channel record, as a

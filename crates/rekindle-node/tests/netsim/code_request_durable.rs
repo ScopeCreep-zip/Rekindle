@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_records::port::{RecordSchema, RouteClass};
 use rekindle_route::liveness::{HINT_WINDOW, REPORT_ROTATE_AGE};
@@ -36,8 +36,7 @@ fn requested(event: &FriendEvent) -> Option<&str> {
 /// `owner`'s friend code, and the code slot its Host issued once its
 /// profile was held.
 async fn issue(sim: &Netsim, owner: &SimNode) -> (FriendCodeView, String) {
-    let code: FriendCodeView =
-        serde_json::from_value(owner.ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: FriendCodeView = owner.ask(friend::Code).await;
     (code, only_slot(sim, owner.index).await)
 }
 
@@ -58,7 +57,7 @@ async fn only_slot(sim: &Netsim, node: usize) -> String {
 
 async fn add(requester: &SimNode, code: &FriendCodeView) {
     requester
-        .ok(IpcRequest::FriendAddFromCode {
+        .ask(friend::AddFromCode {
             code: code.url.clone(),
             message: "hi".to_string(),
         })
@@ -238,10 +237,10 @@ async fn a_restart_does_not_refill_the_roll_budget() {
             .unwrap_or_else(|| panic!("roll {n} is within the budget"));
     }
     let ann = nodes.remove(1).restart(&sim, Duration::from_secs(30)).await;
-    ann.ok(IpcRequest::Unlock {
+    ann.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: key(&ann),
-        passphrase: crate::harness::PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(crate::harness::PASSPHRASE.into()),
+    }))
     .await;
     let slot = only_slot(&sim, 1).await;
     assert!(
@@ -269,12 +268,11 @@ async fn a_block_moves_the_profile_and_publishes_a_fresh_slot_on_it() {
     }
     let (before, slot) = issue(&sim, &nodes[1]).await;
     nodes[1]
-        .ok(IpcRequest::FriendBlock {
+        .ask(friend::Block {
             public_key: key(&nodes[0]),
         })
         .await;
-    let after: FriendCodeView =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendCode).await).expect("the code");
+    let after: FriendCodeView = nodes[1].ask(friend::Code).await;
     assert_ne!(
         after.profile_key, before.profile_key,
         "the block moved the profile"

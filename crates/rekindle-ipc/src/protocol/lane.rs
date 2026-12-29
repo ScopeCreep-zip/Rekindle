@@ -42,7 +42,7 @@ impl IpcRequest {
     }
 
     fn class(&self) -> (&'static str, Lane, SecurityLevel) {
-        use Lane::{Exclusive, Query, Write};
+        use Lane::{Query, Write};
         use SecurityLevel::{Admin, Authenticated, Open};
         match self {
             Self::GroupCall(request) => (
@@ -54,64 +54,17 @@ impl IpcRequest {
                 },
                 Authenticated,
             ),
-            Self::Unlock { .. } => ("Unlock", Exclusive, Open),
-            Self::Lock => ("Lock", Exclusive, Open),
-            Self::Logout => ("Logout", Exclusive, Open),
-            Self::Status => ("Status", Query, Open),
-            Self::Shutdown => ("Shutdown", Exclusive, Authenticated),
-
-            Self::IdentityCreate { .. } => ("IdentityCreate", Exclusive, Open),
-            Self::IdentityList => ("IdentityList", Query, Open),
-            Self::IdentityShow => ("IdentityShow", Query, Authenticated),
-            Self::IdentityExport { .. } => ("IdentityExport", Query, Admin),
-            Self::IdentityImport { .. } => ("IdentityImport", Exclusive, Open),
-            Self::IdentityRotate { .. } => ("IdentityRotate", Exclusive, Admin),
-            Self::IdentityDelete { .. } => ("IdentityDelete", Exclusive, Open),
-            Self::IdentityWipe => ("IdentityWipe", Exclusive, Open),
-            Self::QuickWipeArm { .. } => ("QuickWipeArm", Write, Admin),
-            Self::QuickWipeDisarm => ("QuickWipeDisarm", Write, Admin),
-            Self::QuickWipeTrigger => ("QuickWipeTrigger", Exclusive, Authenticated),
-            Self::IdentitySafetyNumber { .. } => ("IdentitySafetyNumber", Query, Authenticated),
-            Self::IdentityMarkVerified { .. } => ("IdentityMarkVerified", Write, Authenticated),
-            Self::IdentityClearVerification { .. } => {
-                ("IdentityClearVerification", Write, Authenticated)
-            }
+            Self::Identity(request) => request.class(),
+            Self::Factor(request) => request.class(),
+            Self::Node(request) => request.class(),
+            Self::QuickWipe(request) => request.class(),
             // The gate checks who may commit (plan D3.3); the held request
             // runs in its own lane.
             Self::IntentCommit { .. } => ("IntentCommit", Write, Open),
             Self::IntentListHeld => ("IntentListHeld", Query, Authenticated),
             Self::IntentCancel { .. } => ("IntentCancel", Write, Open),
 
-            Self::FriendAddFromCode { .. } => ("FriendAddFromCode", Write, Authenticated),
-            Self::FriendAccept { .. } => ("FriendAccept", Write, Authenticated),
-            Self::FriendReject { .. } => ("FriendReject", Write, Authenticated),
-            Self::FriendRemove { .. } => ("FriendRemove", Write, Authenticated),
-            Self::FriendList => ("FriendList", Query, Authenticated),
-            Self::FriendRequests => ("FriendRequests", Query, Authenticated),
-            Self::FriendCancelRequest { .. } => ("FriendCancelRequest", Write, Authenticated),
-            Self::FriendRetryHandshake { .. } => ("FriendRetryHandshake", Write, Authenticated),
-            Self::FriendAddFromInvite { .. } => ("FriendAddFromInvite", Write, Authenticated),
-            Self::FriendInviteCreate => ("FriendInviteCreate", Write, Authenticated),
-            Self::FriendCode => ("FriendCode", Query, Authenticated),
-            Self::FriendTokenRotate => ("FriendTokenRotate", Write, Authenticated),
-            Self::FriendInviteList => ("FriendInviteList", Query, Authenticated),
-            Self::FriendInviteCancel { .. } => ("FriendInviteCancel", Write, Authenticated),
-            Self::FriendBlock { .. } => ("FriendBlock", Write, Authenticated),
-            Self::FriendUnblock { .. } => ("FriendUnblock", Write, Authenticated),
-            Self::FriendBlockedList => ("FriendBlockedList", Query, Authenticated),
-            Self::FriendSetNickname { .. } => ("FriendSetNickname", Write, Authenticated),
-            Self::FriendGroupCreate { .. } => ("FriendGroupCreate", Write, Authenticated),
-            Self::FriendGroupRename { .. } => ("FriendGroupRename", Write, Authenticated),
-            Self::FriendGroupMove { .. } => ("FriendGroupMove", Write, Authenticated),
-            Self::FriendGroupDelete { .. } => ("FriendGroupDelete", Write, Authenticated),
-            Self::SessionResetStart { .. } => ("SessionResetStart", Write, Authenticated),
-            Self::SessionReinitiate { .. } => ("SessionReinitiate", Write, Authenticated),
-            Self::SessionResetAccept { .. } => ("SessionResetAccept", Write, Authenticated),
-            Self::SessionResetDecline { .. } => ("SessionResetDecline", Write, Authenticated),
-            Self::IdentityRotationAccept { .. } => ("IdentityRotationAccept", Write, Authenticated),
-            Self::IdentityRotationDecline { .. } => {
-                ("IdentityRotationDecline", Write, Authenticated)
-            }
+            Self::Friend(request) => request.class(),
 
             #[cfg(all(feature = "webdriver-test", debug_assertions))]
             Self::WebdriverPostSkippingLocalPermission { .. } => {
@@ -132,16 +85,14 @@ impl IpcRequest {
             Self::Servers(request) => request.class(),
             Self::Lobby(request) => request.class(),
 
-            Self::DmSend { .. } => ("DmSend", Write, Authenticated),
-            Self::DmTyping { .. } => ("DmTyping", Write, Authenticated),
-            Self::DmInbox { .. } => ("DmInbox", Query, Authenticated),
-            Self::DmHistory { .. } => ("DmHistory", Query, Authenticated),
-            Self::DmMarkRead { .. } => ("DmMarkRead", Write, Authenticated),
-            Self::OutboxRetry { .. } => ("OutboxRetry", Write, Authenticated),
-            Self::OutboxDiscard { .. } => ("OutboxDiscard", Write, Authenticated),
+            Self::Dm(request) => request.class(),
+            Self::Reading(request) => request.class(),
+            Self::Following(request) => request.class(),
+            Self::Draft(request) => request.class(),
+            Self::Workspace(request) => request.class(),
+            Self::Outbox(request) => request.class(),
             Self::GroupDm(request) => request.class(),
-            Self::DisappearingSet { .. } => ("DisappearingSet", Write, Authenticated),
-            Self::DisappearingGet { .. } => ("DisappearingGet", Query, Authenticated),
+            Self::Disappearing(request) => request.class(),
 
             Self::Undo { .. } => ("Undo", Write, Authenticated),
             Self::Subscribe { .. } => ("Subscribe", Query, Authenticated),
@@ -174,26 +125,7 @@ impl IpcRequest {
             Self::GameInviteSend { .. } => ("GameInviteSend", Write, Authenticated),
             Self::ProfileSetAvatar { .. } => ("ProfileSetAvatar", Write, Authenticated),
             Self::AvatarGet { .. } => ("AvatarGet", Query, Authenticated),
-            Self::SkinList => ("SkinList", Query, Authenticated),
-            Self::SkinImport { .. } => ("SkinImport", Write, Authenticated),
-            Self::SkinRemove { .. } => ("SkinRemove", Write, Authenticated),
-            Self::SkinSelect { .. } => ("SkinSelect", Write, Authenticated),
-            Self::SkinSetLogin { .. } => ("SkinSetLogin", Write, Authenticated),
-            Self::SkinKeep { .. } => ("SkinKeep", Write, Authenticated),
-            // The login window applies the device login skin before unlock
-            // (plaintext by design, threat model Z16).
-            Self::SkinGet { .. } => ("SkinGet", Query, Open),
-            Self::SkinFile { .. } => ("SkinFile", Query, Open),
-            Self::SkinFrames => ("SkinFrames", Query, Open),
-            Self::SkinValidateDraft { .. } => ("SkinValidateDraft", Query, Authenticated),
-            Self::SkinDraftStart { .. } => ("SkinDraftStart", Query, Authenticated),
-            Self::SkinExportDraft { .. } => ("SkinExportDraft", Write, Authenticated),
-            Self::SkinDraftCheck { .. } => ("SkinDraftCheck", Query, Authenticated),
-            Self::SkinExportSchema { .. } => ("SkinExportSchema", Write, Authenticated),
-            Self::RunSkinAction { .. } => ("RunSkinAction", Write, Authenticated),
-            Self::SkinSelectionSet { .. } => ("SkinSelectionSet", Write, Authenticated),
-            // The login window reports its device skin before unlock.
-            Self::SkinApplyFailed { .. } => ("SkinApplyFailed", Write, Open),
+            Self::Skin(request) => request.class(),
             Self::GamePresenceSet { .. } => ("GamePresenceSet", Write, Authenticated),
             Self::GamePresenceClear => ("GamePresenceClear", Write, Authenticated),
 

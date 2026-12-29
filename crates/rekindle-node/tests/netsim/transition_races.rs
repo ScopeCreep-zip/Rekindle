@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{group_dm, IpcRequest, IpcResponse};
 
 use crate::group_dm::{own_chain, view};
 use crate::harness::{eventually, prove, start, SimNode};
@@ -36,16 +36,13 @@ async fn a_group_accept_across_a_leave_makes_no_chain() {
     let (sim, nodes) = named(3, 603).await;
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     assert!(
         eventually(&sim, LIMIT, || async {
             view(&nodes[1], &gid).await.is_some_and(|v| v.pending)
@@ -54,7 +51,7 @@ async fn a_group_accept_across_a_leave_makes_no_chain() {
         "Bea holds the invite"
     );
     let accept_group = || {
-        IpcRequest::GroupDm(GroupDmRequest::Accept {
+        IpcRequest::from(group_dm::Accept {
             group_id: gid.clone(),
         })
     };
@@ -66,9 +63,9 @@ async fn a_group_accept_across_a_leave_makes_no_chain() {
     };
     nodes[1].ok(accept_group()).await;
     nodes[1]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Leave {
+        .ask(group_dm::Leave {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     let again = nodes[1]
         .call(IpcRequest::IntentCommit {

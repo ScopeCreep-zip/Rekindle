@@ -240,8 +240,8 @@ fn ranges(n: usize) -> Vec<HistoryRange> {
     (0..n)
         .map(|i| HistoryRange {
             channel_id: ChannelId([u8::try_from(i % 255).unwrap() + 1; 16]),
-            oldest_lamport: u64::MAX - 1,
-            newest_lamport: u64::MAX,
+            oldest_ms: u64::MAX - 1,
+            newest_ms: u64::MAX,
         })
         .collect()
 }

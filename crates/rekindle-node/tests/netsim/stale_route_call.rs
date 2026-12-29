@@ -18,7 +18,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::Fault;
 
 use crate::harness::{eventually, start};
@@ -31,10 +31,9 @@ async fn a_first_contact_over_a_dead_route_is_called_again_over_the_profiles() {
         node.unlock_new_identity(name).await;
     }
     let invite: rekindle_types::dto::friends::InviteCreated =
-        serde_json::from_value(nodes[0].ok(IpcRequest::FriendInviteCreate).await)
-            .expect("the invite");
+        nodes[0].ask(friend::InviteCreate).await;
     nodes[1]
-        .ok(IpcRequest::FriendAddFromInvite { invite: invite.url })
+        .ask(friend::AddFromInvite { invite: invite.url })
         .await;
     let ola = key(&nodes[1]);
     assert!(

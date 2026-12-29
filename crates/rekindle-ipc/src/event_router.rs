@@ -164,7 +164,7 @@ impl EventRouter {
         {
             return true;
         }
-        match event.community() {
+        match event.scope().community() {
             Some(community) => self
                 .by_community
                 .get(&(category, community.to_string()))

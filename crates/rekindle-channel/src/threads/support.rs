@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 
 use rekindle_codec::community::channel_record::{ChannelMessage, ChannelRecordEntry};
-use rekindle_types::channel_keys::KeyScope;
 use rekindle_types::id::ChannelId;
 
 use crate::deps::{ChannelMessagingDeps, OutboxItem, PendingThreadReply};
@@ -36,18 +35,6 @@ pub(super) fn parent_thread_type<D: ChannelMessagingDeps>(
     } else {
         "public".to_string()
     })
-}
-
-/// The text scope a thread's replies are sealed under: its parent
-/// channel's (plan E3.3 "Channel tag": a thread is a stream of its parent's
-/// key, tagged by its own id).
-pub(super) fn thread_scope<D: ChannelMessagingDeps>(
-    deps: &D,
-    community_id: &str,
-    parent_channel_id: &str,
-) -> Option<KeyScope> {
-    let channel = ChannelId::from_hex(parent_channel_id)?;
-    Some(deps.keys().scope_for_text(community_id, channel))
 }
 
 pub(super) struct ThreadReplies {
@@ -124,8 +111,13 @@ pub(super) async fn thread_activity<D: ChannelMessagingDeps>(
     let last_activity = replies
         .verified
         .iter()
-        .map(|(item, _)| item.committed_at / 1000)
-        .chain(replies.pending.iter().map(|reply| reply.sent_at_ms / 1000))
+        .map(|(item, _)| item.time.wall_ms / 1000)
+        .chain(
+            replies
+                .pending
+                .iter()
+                .map(|reply| reply.time.wall_ms / 1000),
+        )
         .max()
         .unwrap_or(created_at);
     let revived = archived_op.is_some_and(|op| {
@@ -140,11 +132,4 @@ pub(super) async fn thread_activity<D: ChannelMessagingDeps>(
             .unwrap_or(u32::MAX),
         revived,
     })
-}
-
-pub(super) fn uuid_simple() -> String {
-    // Lightweight v4-like 16-byte hex for thread message IDs. Matches
-    // `uuid::Uuid::new_v4().simple()` output length so existing
-    // src-tauri callers + DB rows can swap in cleanly.
-    hex::encode(rekindle_utils::random::id_bytes_16())
 }

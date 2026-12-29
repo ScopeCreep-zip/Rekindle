@@ -43,7 +43,12 @@ fn gossip_pipeline_meets_100_per_second_target() {
         )
         .unwrap();
         let dedup_key = message_dedup_key(&signed);
-        cache.check_and_insert(community_id, &signed.sender_pseudonym, &dedup_key);
+        cache.check_and_insert(
+            community_id,
+            &signed.sender_pseudonym,
+            &dedup_key,
+            std::time::Instant::now(),
+        );
     }
     let elapsed = started.elapsed();
     // u32 -> f64 round-trip is exact; ENVELOPE_COUNT is a small const

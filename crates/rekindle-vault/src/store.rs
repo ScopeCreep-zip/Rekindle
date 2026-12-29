@@ -1,29 +1,59 @@
 use std::path::{Path, PathBuf};
 
-use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
 use parking_lot::Mutex;
-use rand::RngCore;
 use rekindle_secrets::locked::LockedBox;
 use rekindle_types::domains;
+use rekindle_types::unlock::UnlockProof;
 use rusqlite::{params, Connection, OptionalExtension};
 use zeroize::Zeroizing;
 
 use crate::error::VaultError;
 use crate::key::VaultKey;
-use crate::schema;
+use crate::{schema, seal};
 
 mod export;
+mod keyslots;
+mod rekey;
+
+use keyslots::Keyslots;
 
 /// The SQLCipher key of the identity's database (plan D1), derived from the
-/// vault passphrase, so unlocking the vault opens the database too.
+/// vault's master key, so unlocking the vault opens the database too.
 /// Held in locked memory (plan E7.1, roadmap 5.2).
-pub struct AppDbKey(LockedBox<32>);
+pub struct AppDbKey {
+    key: LockedBox<32>,
+    previous: Option<LockedBox<32>>,
+}
 
 impl AppDbKey {
     /// The raw key, for `PRAGMA key`.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8; 32] {
-        self.0.expose()
+        self.key.expose()
+    }
+
+    /// The key the database may still be under, while the vault's master key
+    /// is being replaced. The database is encrypted again under
+    /// [`Self::as_bytes`], then [`VaultStore::settle`] ends the change.
+    #[must_use]
+    pub fn previous(&self) -> Option<&[u8; 32]> {
+        self.previous.as_ref().map(LockedBox::expose)
+    }
+
+    /// The key the database is to be moved to, while the vault's master key
+    /// is being replaced; `None` when nothing is under way.
+    #[must_use]
+    pub fn moving_to(&self) -> Option<Zeroizing<[u8; 32]>> {
+        self.previous
+            .as_ref()
+            .map(|_| Zeroizing::new(*self.key.expose()))
+    }
+
+    fn replacing(self, old: Self) -> Self {
+        Self {
+            key: self.key,
+            previous: Some(old.key),
+        }
     }
 }
 
@@ -35,17 +65,20 @@ impl std::fmt::Debug for AppDbKey {
 
 /// SQLCipher + per-entry AES-256-GCM keystore.
 ///
-/// One `VaultStore` is one `.vault` file plus its `.hdr` (Argon2id
-/// parameters and salt, [`crate::header`]). [`VaultStore::create`] makes a
-/// new one; [`VaultStore::open`] never creates anything.
+/// One `VaultStore` is one `.vault` file plus its `.hdr` (its keyslots,
+/// [`crate::header`]). [`VaultStore::create`] makes a new one;
+/// [`VaultStore::open`] never creates anything.
 pub struct VaultStore {
+    /// The keyslots; `None` for a device vault, which has no header. Locked
+    /// before `conn` when both are needed.
+    keyslots: Mutex<Option<Keyslots>>,
     conn: Mutex<Connection>,
     /// Locked for the store's lifetime (plan E7.1, roadmap 5.2).
     entry_key: LockedBox<32>,
     path: PathBuf,
 }
 
-/// The three keys a passphrase unlocks.
+/// The three keys a master key gives.
 struct Keys {
     sqlcipher: Zeroizing<[u8; 32]>,
     entry: LockedBox<32>,
@@ -65,9 +98,11 @@ impl VaultStore {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let header = crate::header::VaultHeader::fresh();
-        crate::header::write_new(path, &header)?;
-        let created = Self::open_with(path, passphrase, &header).and_then(|opened| {
+        let made = crate::header::VaultHeader::create(passphrase)?;
+        crate::header::write_new(path, &made.header)?;
+        let sealing = made.sealing;
+        let created = Self::open_with(path, made.header, made.master).and_then(|opened| {
+            opened.0.put(&VaultKey::KeyslotSealingKey, &*sealing)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -82,32 +117,58 @@ impl VaultStore {
         created
     }
 
-    /// Open the existing vault at `path`. Nothing is created.
+    /// Open the existing vault at `path` by one of its factors. Nothing is
+    /// created.
     ///
     /// # Errors
     /// [`VaultError::NotFound`], [`VaultError::HeaderMissing`],
-    /// [`VaultError::WrongPassphrase`], or I/O, KDF and SQLite failures.
-    pub fn open(path: &Path, passphrase: &str) -> Result<(Self, AppDbKey), VaultError> {
+    /// [`VaultError::WrongPassphrase`], [`VaultError::NoSuchKey`],
+    /// [`VaultError::Duress`], [`VaultError::Tampered`],
+    /// [`VaultError::Damaged`], or I/O, KDF and SQLite failures.
+    pub fn open(path: &Path, proof: &UnlockProof) -> Result<(Self, AppDbKey), VaultError> {
         if !path.exists() {
             return Err(VaultError::NotFound);
         }
         let header = crate::header::read(path)?;
-        Self::open_with(path, passphrase, &header)
+        let master = keyslots::master_key(proof, &header)?;
+        Self::open_with(path, header, master)
+    }
+
+    /// Whether `proof` opens the vault at `path`, from its header
+    /// alone: the vault itself is neither opened nor changed, so this is safe
+    /// beside a store that is open, also while its keys are being replaced.
+    ///
+    /// # Errors
+    /// As [`Self::open`], without the failures of the vault file.
+    pub fn proves(path: &Path, proof: &UnlockProof) -> Result<(), VaultError> {
+        if !path.exists() {
+            return Err(VaultError::NotFound);
+        }
+        keyslots::master_key(proof, &crate::header::read(path)?).map(drop)
     }
 
     fn open_with(
         path: &Path,
-        passphrase: &str,
-        header: &crate::header::VaultHeader,
+        header: crate::header::VaultHeader,
+        master: LockedBox<32>,
     ) -> Result<(Self, AppDbKey), VaultError> {
-        // The duress derivation first, the real one second, always both
-        // (plan E7.1): an open takes the same time armed or not.
-        let duress = crate::duress::matches(passphrase, header)?;
-        let keys = derive_keys(passphrase, header)?;
-        if duress {
-            return Err(VaultError::Duress);
-        }
-        Ok((Self::keyed(path, &keys.sqlcipher, keys.entry)?, keys.app_db))
+        let keys = derive_keys(&master);
+        let opened = match header.previous(&master)? {
+            // A change of the master key was interrupted.
+            Some(old) => Self::resume_keys(path, derive_keys(&old), keys),
+            None => {
+                Self::keyed(path, &keys.sqlcipher, keys.entry).map(|store| (store, keys.app_db))
+            }
+        };
+        // The master key is the right one, so a file it does not open is not
+        // the vault it was.
+        let (store, app_db_key) = opened.map_err(|e| match e {
+            VaultError::WrongPassphrase => VaultError::Damaged,
+            e => e,
+        })?;
+        store.check_generation(header.generation())?;
+        *store.keyslots.lock() = Some(Keyslots { header, master });
+        Ok((store, app_db_key))
     }
 
     /// Open (or, with `create`, make) the store at `path` under keys that
@@ -123,13 +184,7 @@ impl VaultStore {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let sqlcipher =
-            Zeroizing::new(blake3::derive_key(domains::DEVICE_VAULT_SQLCIPHER_KEY, key));
-        let entry = LockedBox::new_with(|buf| {
-            let mut hasher = blake3::Hasher::new_derive_key(domains::DEVICE_VAULT_ENTRY_KEY);
-            hasher.update(key);
-            hasher.finalize_xof().fill(buf);
-        });
+        let (sqlcipher, entry) = raw_keys(key);
         let opened = Self::keyed(path, &sqlcipher, entry);
         if create {
             match &opened {
@@ -154,29 +209,16 @@ impl VaultStore {
         sqlcipher: &[u8; 32],
         entry_key: LockedBox<32>,
     ) -> Result<Self, VaultError> {
-        // A concurrent first open could key before SQLCipher's own
-        // initialization ends (finding DB1b; `rekindle_asql::init_sqlite`).
-        rekindle_asql::init_sqlite();
-        let conn = Connection::open(path)?;
-        let key_pragma = format!("x'{}'", hex::encode(sqlcipher));
-        // Keying, then the first read, which makes SQLCipher decrypt the
-        // header. A key that does not decrypt it surfaces as NOMEM or
-        // NOTADB (`VaultError::WrongPassphrase` says why).
-        conn.pragma_update(None, "key", key_pragma)
-            .and_then(|()| conn.pragma_update(None, "cipher_page_size", 4096_i64))
-            .and_then(|()| {
-                conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
-                    r.get::<_, i64>(0)
-                })
-            })
-            .map_err(VaultError::Sqlite)
-            .and_then(|_| schema::ensure(&conn))
-            .map_err(wrong_key_or)?;
-        Ok(Self {
+        Ok(Self::over(connect(path, sqlcipher)?, entry_key, path))
+    }
+
+    fn over(conn: Connection, entry_key: LockedBox<32>, path: &Path) -> Self {
+        Self {
+            keyslots: Mutex::new(None),
             conn: Mutex::new(conn),
             entry_key,
             path: path.to_path_buf(),
-        })
+        }
     }
 
     /// Remove the vault at `path` and its header. Missing files are not an
@@ -217,8 +259,8 @@ impl VaultStore {
         written
     }
 
-    /// On-disk path of this vault file (the SQLCipher database — the salt
-    /// sidecar lives at `{path}.salt`).
+    /// On-disk path of this vault file (the SQLCipher database; its header
+    /// is at `{path}.hdr`).
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -258,7 +300,7 @@ impl VaultStore {
     ) -> Result<(), VaultError> {
         let namespace = vault_key.namespace();
         let key = vault_key.key();
-        let (nonce, ct) = seal_aes_gcm(self.entry_key.expose(), &aad(namespace, &key), value)?;
+        let (nonce, ct) = seal::seal(self.entry_key.expose(), &aad(namespace, &key), value)?;
         conn.execute(
             "INSERT OR REPLACE INTO entries (namespace, key, nonce, ciphertext) VALUES (?1, ?2, ?3, ?4)",
             params![namespace, key.as_ref(), nonce, ct],
@@ -280,7 +322,7 @@ impl VaultStore {
             )
             .optional()?;
         match row {
-            Some((nonce, ct)) => Ok(Some(open_aes_gcm(
+            Some((nonce, ct)) => Ok(Some(seal::open(
                 self.entry_key.expose(),
                 &aad(namespace, &key),
                 &nonce,
@@ -339,6 +381,45 @@ impl VaultStore {
     }
 }
 
+/// The page key and the entry key of a store that needs no KDF, from its
+/// random 32-byte key.
+pub(crate) fn raw_keys(key: &[u8; 32]) -> (Zeroizing<[u8; 32]>, LockedBox<32>) {
+    let sqlcipher = Zeroizing::new(blake3::derive_key(domains::DEVICE_VAULT_SQLCIPHER_KEY, key));
+    let entry = LockedBox::new_with(|buf| {
+        let mut hasher = blake3::Hasher::new_derive_key(domains::DEVICE_VAULT_ENTRY_KEY);
+        hasher.update(key);
+        hasher.finalize_xof().fill(buf);
+    });
+    (sqlcipher, entry)
+}
+
+/// A connection to the store at `path`, keyed and read once.
+fn connect(path: &Path, sqlcipher: &[u8; 32]) -> Result<Connection, VaultError> {
+    // A concurrent first open could key before SQLCipher's own
+    // initialization ends (finding DB1b; `rekindle_asql::init_sqlite`).
+    rekindle_asql::init_sqlite();
+    let conn = Connection::open(path)?;
+    // Keying, then the first read, which makes SQLCipher decrypt the
+    // header. A key that does not decrypt it surfaces as NOMEM or
+    // NOTADB (`VaultError::WrongPassphrase` says why).
+    conn.pragma_update(None, "key", raw_key(sqlcipher))
+        .and_then(|()| conn.pragma_update(None, "cipher_page_size", 4096_i64))
+        .and_then(|()| {
+            conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+                r.get::<_, i64>(0)
+            })
+        })
+        .map_err(VaultError::Sqlite)
+        .and_then(|_| schema::ensure(&conn))
+        .map_err(wrong_key_or)?;
+    Ok(conn)
+}
+
+/// A raw key, as SQLCipher's `key` and `rekey` pragmas take it.
+fn raw_key(key: &[u8; 32]) -> String {
+    format!("x'{}'", hex::encode(key))
+}
+
 /// Write `bytes` to a new owner-only file at `path`, synced.
 fn write_private_new(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
     use std::io::Write;
@@ -372,68 +453,24 @@ fn aad(namespace: &str, key: &str) -> Vec<u8> {
     out
 }
 
-fn derive_keys(passphrase: &str, header: &crate::header::VaultHeader) -> Result<Keys, VaultError> {
-    let master = header.stretch(passphrase, &header.salt)?;
-    let derive = |label: &str| Zeroizing::new(blake3::derive_key(label, &master));
+fn derive_keys(master: &LockedBox<32>) -> Keys {
+    let derive = |label: &str| Zeroizing::new(blake3::derive_key(label, master.expose()));
     // The two keys that outlive the unlock go straight into locked memory.
     let locked = |label: &str| {
         LockedBox::new_with(|buf| {
             let mut hasher = blake3::Hasher::new_derive_key(label);
-            hasher.update(&master);
+            hasher.update(master.expose());
             hasher.finalize_xof().fill(buf);
         })
     };
-    Ok(Keys {
+    Keys {
         sqlcipher: derive(domains::VAULT_SQLCIPHER_KEY),
         entry: locked(domains::VAULT_ENTRY_KEY),
-        app_db: AppDbKey(locked(domains::VAULT_APP_DB_KEY)),
-    })
-}
-
-fn seal_aes_gcm(
-    key: &[u8; 32],
-    aad: &[u8],
-    plaintext: &[u8],
-) -> Result<(Vec<u8>, Vec<u8>), VaultError> {
-    use aes_gcm::aead::Payload;
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| VaultError::Aead(e.to_string()))?;
-    let mut nonce = Nonce::default();
-    rand::rngs::OsRng.fill_bytes(&mut nonce);
-    let ct = cipher
-        .encrypt(
-            &nonce,
-            Payload {
-                msg: plaintext,
-                aad,
-            },
-        )
-        .map_err(|e| VaultError::Aead(e.to_string()))?;
-    Ok((nonce.to_vec(), ct))
-}
-
-fn open_aes_gcm(
-    key: &[u8; 32],
-    aad: &[u8],
-    nonce: &[u8],
-    ct: &[u8],
-) -> Result<Zeroizing<Vec<u8>>, VaultError> {
-    use aes_gcm::aead::Payload;
-    if nonce.len() != 12 {
-        return Err(VaultError::Aead(format!(
-            "nonce length {} (expected 12)",
-            nonce.len()
-        )));
+        app_db: AppDbKey {
+            key: locked(domains::VAULT_APP_DB_KEY),
+            previous: None,
+        },
     }
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|e| VaultError::Aead(e.to_string()))?;
-    let pt = cipher
-        .decrypt(
-            nonce
-                .try_into()
-                .map_err(|_| VaultError::Aead("invalid AES-GCM nonce".into()))?,
-            Payload { msg: ct, aad },
-        )
-        .map_err(|e| VaultError::Aead(e.to_string()))?;
-    Ok(Zeroizing::new(pt))
 }
 
 /// A keying-phase error: a page that will not decrypt under this key is

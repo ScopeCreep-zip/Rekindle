@@ -119,7 +119,9 @@ async fn a_write_held_while_catching_up_is_signed_once_a_ring_peer_answers() {
     let community = Community::of(3, 1818).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::Partition {
         a: vec![0],
         b: vec![1, 2],
@@ -201,7 +203,9 @@ async fn a_leave_while_catching_up_takes_effect_at_once_and_survives_a_restart()
         "a member holds the community"
     );
 
-    community.nodes[2].ok(IpcRequest::Lock).await;
+    community.nodes[2]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::Partition {
         a: vec![2],
         b: vec![0, 1],
@@ -260,7 +264,9 @@ async fn a_fresh_creator_and_joiner_pass_the_barrier_and_their_first_write_signs
     let picked = crate::devices::self_assignable_role(&community, "picked").await;
     tokio::time::sleep(Duration::from_secs(60)).await;
     for i in [0, 1] {
-        community.nodes[i].ok(IpcRequest::Lock).await;
+        community.nodes[i]
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+            .await;
         unlock(&community, i).await;
         let barrier = community.nodes[i]
             .host
@@ -318,7 +324,9 @@ async fn a_re_unlock_in_one_app_session_re_arms_the_barrier_on_the_shell() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     let p = community.pseudonym(1).await;
 
-    community.nodes[1].ok(IpcRequest::Logout).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Logout))
+        .await;
     community.sim.fault(Fault::Partition {
         a: vec![1],
         b: vec![0, 2],
@@ -370,7 +378,9 @@ async fn a_re_unlock_in_one_app_session_re_arms_the_barrier_on_the_shell() {
 async fn an_invite_while_catching_up_is_refused_at_once_and_made_once_passed() {
     let community = Community::of(3, 1821).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::Partition {
         a: vec![0],
         b: vec![1, 2],

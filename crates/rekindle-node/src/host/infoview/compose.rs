@@ -3,6 +3,7 @@
 
 use rekindle_governance_runtime::GovernanceRuntimeError;
 use rekindle_ipc::protocol::IpcResponse;
+use rekindle_types::attention::Unread;
 use rekindle_types::dto::friends::{group_label, Friend};
 use rekindle_types::dto::infoview::{
     InfoviewAction, InfoviewCommunityRow, InfoviewPlayingRow, InfoviewSection, InfoviewServerRow,
@@ -12,6 +13,7 @@ use rekindle_types::event::EventInfo;
 use rekindle_types::friend::UserStatus;
 use rekindle_types::friend::{FriendState, FriendshipState};
 use rekindle_types::game_server::GameServerInfo;
+use rekindle_types::subscription_events::ConversationRef;
 
 use crate::daemon::dispatch::{adapter, runtime_refused, DaemonContext};
 
@@ -82,23 +84,31 @@ async fn activity(ctx: &DaemonContext) -> Result<InfoviewSection, IpcResponse> {
     })
 }
 
-/// Our communities, each with its per-channel unread counts summed here.
+/// Our communities, each with what is unread in its channels.
 async fn communities(ctx: &DaemonContext) -> Result<InfoviewSection, IpcResponse> {
-    let host = adapter(ctx);
+    let (db, owner) = (ctx.require_db()?, ctx.require_owner()?);
+    let waiting = db
+        .call(move |conn| rekindle_db::repo::read_positions::waiting(conn, &owner))
+        .await
+        .map_err(|e| IpcResponse::error(500, format!("unread counts not read: {e}")))?;
     let mut rows = Vec::new();
     for overview in crate::daemon::dispatch::community::overviews(ctx)? {
-        let counts = host
-            .unread_counts(&overview.anchor)
-            .await
-            .map_err(|e| runtime_refused(&e, "unread counts"))?;
+        let unread: Unread = waiting
+            .iter()
+            .filter(|(of, _)| {
+                matches!(of, ConversationRef::Channel { community, .. }
+                    if *community == overview.anchor)
+            })
+            .map(|(_, unread)| *unread)
+            .sum();
         let next_event = if overview.removed.is_some() {
             None
         } else {
             events(ctx, &overview.anchor).await?.into_iter().next()
         };
         rows.push(InfoviewCommunityRow {
-            unread: counts.iter().map(|c| c.unread_count).sum(),
-            mentions: counts.iter().map(|c| c.mention_count).sum(),
+            unread: unread.messages.saturating_add(unread.mentions),
+            mentions: unread.mentions,
             next_event,
             action: InfoviewAction::OpenCommunity {
                 community: overview.anchor.clone(),

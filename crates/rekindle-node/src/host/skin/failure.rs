@@ -17,7 +17,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::IpcResponse;
 use rekindle_types::dto::skin_library::SkinApplyFailure;
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
@@ -74,26 +74,25 @@ impl ToldFailures {
     }
 }
 
-/// The router's arm for `SkinApplyFailed`. Answered before unlock too
-/// (the login window's device skin); a trial needs an unlocked identity.
-pub(crate) async fn report(ctx: &DaemonContext, request: IpcRequest) -> IpcResponse {
-    let IpcRequest::SkinApplyFailed {
-        window,
-        skin,
-        cause,
-    } = request
-    else {
-        unreachable!("{} is not SkinApplyFailed", request.name());
-    };
+/// `skin::ApplyFailed`: `window` could not apply `skin` because of `cause`.
+/// Answered before unlock too (the login window's device skin); a trial
+/// needs an unlocked identity. Answers the Host's words for the failure.
+///
+/// # Errors
+/// 400 for a failure that names no skin and is not a load timeout, or the
+/// shown skin cannot be read.
+pub(crate) async fn report(
+    ctx: &DaemonContext,
+    window: String,
+    skin: Option<String>,
+    cause: SkinApplyFailure,
+) -> Result<String, IpcResponse> {
     let skin = match skin {
         Some(skin) => skin,
         None if matches!(cause, SkinApplyFailure::LoadTimeout { .. }) => {
-            match super::serve::resolved(ctx).await {
-                Ok(skin) => skin,
-                Err(response) => return response,
-            }
+            super::serve::resolved(ctx).await?
         }
-        None => return IpcResponse::error(400, "skin failure has no skin id"),
+        None => return Err(IpcResponse::error(400, "skin failure has no skin id")),
     };
     // Every reporting window shows the Host's words for its failure.
     let notice = cause.notice();
@@ -105,7 +104,7 @@ pub(crate) async fn report(ctx: &DaemonContext, request: IpcRequest) -> IpcRespo
         tracing::debug!(%window, %skin, ?cause, "another report of a skin apply failure");
     }
     let Some((first, reverted)) = recorded else {
-        return IpcResponse::ok(&notice);
+        return Ok(notice);
     };
     if first {
         tracing::warn!(%window, %skin, ?cause, "a window could not apply a skin");
@@ -121,5 +120,5 @@ pub(crate) async fn report(ctx: &DaemonContext, request: IpcRequest) -> IpcRespo
         reverted,
         notify_settings: first,
     }));
-    IpcResponse::ok(&notice)
+    Ok(notice)
 }

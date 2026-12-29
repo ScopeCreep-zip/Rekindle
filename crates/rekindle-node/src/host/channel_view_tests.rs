@@ -51,7 +51,7 @@ async fn a_member_denied_view_neither_stores_nor_receives_the_post() {
     (host.ctx.communities).set_governance_state("c1", closed());
     let mut events = host.ctx.journal.subscribe(None);
     let got = HostChannel::new(&host.ctx)
-        .ingest(post("m2", "behind the overwrite"))
+        .ingest(post("m2", 1, "behind the overwrite"))
         .await
         .unwrap();
     assert_eq!(got, Ingested::Withheld);
@@ -66,7 +66,7 @@ async fn an_allowed_member_stores_and_receives_the_post() {
     (host.ctx.communities).set_governance_state("c1", with_channel());
     let mut events = host.ctx.journal.subscribe(None);
     let got = HostChannel::new(&host.ctx)
-        .ingest(post("m2", "open to all"))
+        .ingest(post("m2", 1, "open to all"))
         .await
         .unwrap();
     assert!(matches!(got, Ingested::Stored { .. }), "{got:?}");
@@ -80,7 +80,7 @@ async fn a_later_view_grant_makes_the_withheld_post_readable() {
     let (host, owner) = reader(&dir).await;
     (host.ctx.communities).set_governance_state("c1", closed());
     let channel = HostChannel::new(&host.ctx);
-    let got = channel.ingest(post("m2", "granted later")).await.unwrap();
+    let got = channel.ingest(post("m2", 1, "granted later")).await.unwrap();
     assert_eq!(got, Ingested::Withheld);
     // The grant is a view gained, which re-reads every outbox; the re-read
     // hands the same entry to the ingest again.
@@ -88,7 +88,7 @@ async fn a_later_view_grant_makes_the_withheld_post_readable() {
     assert!(view_gained(Some(&prev), &next, "", 0));
     (host.ctx.communities).set_governance_state("c1", next);
     let mut events = host.ctx.journal.subscribe(None);
-    let got = channel.ingest(post("m2", "granted later")).await.unwrap();
+    let got = channel.ingest(post("m2", 1, "granted later")).await.unwrap();
     assert!(matches!(got, Ingested::Stored { .. }), "{got:?}");
     assert!(stored(&host, &owner, "granted later").await);
     assert!(published(&channel_events(&mut events).await, "m2"));

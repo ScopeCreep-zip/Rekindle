@@ -100,7 +100,7 @@ fn invite_max_uses_is_refused_outside_one_to_a_hundred() {
 
 #[test]
 fn skin_subcommands_parse_to_their_requests() {
-    use rekindle_ipc::protocol::IpcRequest;
+    use rekindle_ipc::protocol::{skin, IpcRequest, SkinRequest};
 
     use super::SkinCmd;
 
@@ -108,33 +108,38 @@ fn skin_subcommands_parse_to_their_requests() {
         Some(Command::Skin(cmd)) => crate::skin::request(&cmd).unwrap(),
         _ => panic!("{args:?} is not a skin command"),
     };
-    assert!(matches!(request(&["skin", "list"]), IpcRequest::SkinList));
+    assert!(matches!(
+        request(&["skin", "list"]),
+        IpcRequest::Skin(SkinRequest::List(skin::List))
+    ));
     assert!(matches!(
         request(&["skin", "select", "builtin:symbiosis"]),
-        IpcRequest::SkinSelect { ref id } if id == "builtin:symbiosis"
+        IpcRequest::Skin(SkinRequest::Select(skin::Select { ref id })) if id == "builtin:symbiosis"
     ));
     assert!(matches!(
         request(&["skin", "remove", "pkg:ab"]),
-        IpcRequest::SkinRemove { ref id } if id == "pkg:ab"
+        IpcRequest::Skin(SkinRequest::Remove(skin::Remove { ref id })) if id == "pkg:ab"
     ));
     assert!(matches!(
         request(&["skin", "set-login", "pkg:ab"]),
-        IpcRequest::SkinSetLogin { ref id } if id == "pkg:ab"
+        IpcRequest::Skin(SkinRequest::SetLogin(skin::SetLogin { ref id })) if id == "pkg:ab"
     ));
     assert!(matches!(
         request(&["skin", "keep", "pkg:ab"]),
-        IpcRequest::SkinKeep { ref id, keep: true } if id == "pkg:ab"
+        IpcRequest::Skin(SkinRequest::Keep(skin::Keep { ref id, keep: true })) if id == "pkg:ab"
     ));
     assert!(matches!(
         request(&["skin", "keep", "pkg:ab", "--revert"]),
-        IpcRequest::SkinKeep { ref id, keep: false } if id == "pkg:ab"
+        IpcRequest::Skin(SkinRequest::Keep(skin::Keep { ref id, keep: false })) if id == "pkg:ab"
     ));
     let file =
         std::env::temp_dir().join(format!("rekindle-cli-skin-{}.rkskin", std::process::id()));
     std::fs::write(&file, b"pk").unwrap();
     let imported = request(&["skin", "import", file.to_str().unwrap()]);
     std::fs::remove_file(&file).unwrap();
-    assert!(matches!(imported, IpcRequest::SkinImport { ref bytes } if bytes == b"pk"));
+    assert!(
+        matches!(imported, IpcRequest::Skin(SkinRequest::Import(skin::Import { ref bytes })) if bytes == b"pk")
+    );
     let Some(Command::Skin(missing @ SkinCmd::Import { .. })) =
         parse(&["skin", "import", "/nope/x.rkskin"]).command
     else {

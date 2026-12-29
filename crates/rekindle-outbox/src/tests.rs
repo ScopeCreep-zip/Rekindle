@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
+use rekindle_types::epoch::{Epoch, StreamPlace};
 use rekindle_types::message::SendState;
 use rekindle_utils::random::RandomSource;
 use rekindle_utils::time::Clock;
@@ -16,6 +17,21 @@ use crate::*;
 
 mod reask;
 mod signaling;
+
+/// The epoch the fake numbers every stream in.
+const EPOCH: Epoch = Epoch::restored(1);
+
+/// The place of number `seq` in the fake's epoch.
+fn at_seq(seq: i64) -> StreamPlace {
+    StreamPlace {
+        epoch: EPOCH,
+        seq: u64::try_from(seq).unwrap(),
+    }
+}
+
+fn seq_of(place: StreamPlace) -> i64 {
+    i64::try_from(place.seq).unwrap()
+}
 
 struct FixedClock(AtomicI64);
 impl Clock for FixedClock {
@@ -170,8 +186,9 @@ impl OutboxDeps for Fake {
             next_at: row.next_at,
             deadline: row.deadline,
             wedge_reason: None,
-            sent_at: None,
+            written: None,
             depends_on,
+            epoch: Some(EPOCH),
         });
         Ok(stream_seq)
     }
@@ -239,11 +256,15 @@ impl OutboxDeps for Fake {
             .find(|r| r.client_id == client_id)
             .cloned())
     }
-    async fn row_at(&self, stream: &str, seq: i64) -> Result<Option<OutboxRow>, OutboxError> {
+    async fn row_at(
+        &self,
+        stream: &str,
+        place: StreamPlace,
+    ) -> Result<Option<OutboxRow>, OutboxError> {
         let s = self.store.lock();
         Ok(s.rows
             .iter()
-            .find(|r| r.stream == stream && r.stream_seq == seq)
+            .find(|r| r.stream == stream && r.place() == Some(place))
             .cloned())
     }
     async fn update(&self, client_id: &str, u: &RowUpdate) -> Result<Option<Moved>, OutboxError> {
@@ -304,9 +325,10 @@ impl OutboxDeps for Fake {
         &self,
         st: &str,
         _: &str,
-        up_to: i64,
+        up_to: StreamPlace,
     ) -> Result<Vec<(i64, String)>, OutboxError> {
-        Ok(self.ack_range(st, (0, up_to), PeerAck::Read))
+        assert_eq!(up_to.epoch, EPOCH, "the fake numbers one epoch");
+        Ok(self.ack_range(st, (0, seq_of(up_to)), PeerAck::Read))
     }
     async fn deliver(
         &self,
@@ -316,7 +338,7 @@ impl OutboxDeps for Fake {
     ) -> Result<Vec<(i64, String)>, OutboxError> {
         // The fake's chain seq is the stream seq.
         let r = match cover {
-            Cover::Seq(s) => (s, s),
+            Cover::At(place) => (seq_of(place), seq_of(place)),
             Cover::ChainThrough(t) => (1, t),
         };
         Ok(self.ack_range(st, r, PeerAck::Delivered))

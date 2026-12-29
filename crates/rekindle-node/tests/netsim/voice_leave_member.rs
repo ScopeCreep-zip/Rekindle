@@ -116,6 +116,9 @@ impl VoiceSessionDeps for LeavingMember {
     fn sign_media_session_key(&self, _: &str, _: &str, _: &[u8]) -> Option<Vec<u8>> {
         unreachable!("not on the leave path")
     }
+    fn clock(&self) -> Arc<dyn rekindle_utils::Clock> {
+        unreachable!("not on the leave path")
+    }
     fn voice_self_identity(&self, _: Option<&str>) -> String {
         unreachable!("not on the leave path")
     }

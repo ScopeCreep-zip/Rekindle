@@ -2,7 +2,7 @@
 //!
 //! Most methods delegate to `HostGovernance` through
 //! `GovernanceRuntimeDeps` rather than reaching into `DaemonContext`
-//! themselves. Identity, Lamport counter, membership and the online
+//! themselves. Identity, membership and the online
 //! roster are all questions that adapter already answers, and answering
 //! them a second way here is how two adapters over one context drift
 //! apart — the failure this branch exists to remove. What stays local

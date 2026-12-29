@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use rekindle_governance::state::{GovernanceState, RoleState};
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{skin, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_skin::import::walk::color;
 use rekindle_skin::role_tag::{self, SkinGrounds};
@@ -18,19 +18,18 @@ use rekindle_skin::serve;
 use rekindle_skin::{builtin, draft, validate};
 use rekindle_types::dto::skin::{OriginalLicence, SkinBase, SkinContrast, SkinCredits};
 use rekindle_types::dto::skin_draft::SkinDraft;
-use rekindle_types::dto::skin_library::{SkinApplied, SkinEntry, SkinFrames, SkinServed};
 use rekindle_types::id::RoleId;
 use rekindle_types::subscription_events::{
     GovernanceEvent, StreamFrame, SubscriptionEvent, SystemEvent,
 };
 
-use super::skin_requests::{data, run, stand_in};
+use super::skin_requests::{ask, run, stand_in};
 use super::{create_ann, offline_host, status_of};
 
 const UNKNOWN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-fn file(path: String) -> IpcRequest {
-    IpcRequest::SkinFile { path }
+fn file(path: String) -> skin::File {
+    skin::File { path }
 }
 
 #[tokio::test]
@@ -43,10 +42,7 @@ async fn the_login_skin_serves_fresh_css_and_immutable_images() {
         .helper
         .set(stand_in(&dir, &Ok(canonical.clone())))
         .unwrap();
-    let applied: SkinApplied = data(
-        host.call(Caller::shell(), IpcRequest::SkinGet { id: None })
-            .await,
-    );
+    let applied = ask(&host, skin::Get { id: None }).await;
     let a = canonical.address();
     assert_eq!(applied.id, builtin::DEFAULT);
     assert_eq!(applied.tokens_href, serve::tokens_href(&a));
@@ -57,19 +53,13 @@ async fn the_login_skin_serves_fresh_css_and_immutable_images() {
         .first()
         .expect("the built-in serves shared art");
     let image_path = image_href.strip_prefix(serve::origin()).unwrap();
-    let image: SkinServed = data(
-        host.call(Caller::shell(), file(image_path.to_owned()))
-            .await,
-    );
+    let image = ask(&host, file(image_path.to_owned())).await;
     assert_eq!(image.cache_control, serve::Cache::Immutable.header());
     // The TUI's palette subset rides the same answer (plan E7.7.2).
     let resolved = serve::stylesheet(&canonical.bytes, &a).unwrap();
     assert_eq!(applied.palette, resolved.palette);
     assert!(applied.palette.iter().any(|c| c.role == "accent.primary"));
-    let css: SkinServed = data(
-        host.call(Caller::shell(), file(format!("/{a}/tokens.css")))
-            .await,
-    );
+    let css = ask(&host, file(format!("/{a}/tokens.css"))).await;
     assert!(css.content_type.starts_with("text/css"));
     assert_eq!(css.cache_control, serve::Cache::NoStore.header());
     assert!(String::from_utf8(css.bytes)
@@ -81,7 +71,7 @@ async fn the_login_skin_serves_fresh_css_and_immutable_images() {
         format!("/{a}/../{a}/tokens.css"),
         format!("/{a}/manifest.json"),
     ] {
-        let answer = host.call(Caller::shell(), file(bad.clone())).await;
+        let answer = host.call(Caller::shell(), file(bad.clone()).into()).await;
         assert_eq!(status_of(&answer), Some(404), "{bad}");
     }
 }
@@ -100,20 +90,16 @@ async fn a_library_skin_is_announced_and_served_no_store() {
         .helper
         .set(stand_in(&dir, &Ok(library.clone())))
         .unwrap();
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinImport {
-            bytes: library.bytes.clone(),
-        },
-    )
-    .await;
-    let entry: SkinEntry = data(answer);
+    let import = skin::Import {
+        bytes: library.bytes.clone(),
+    };
+    let entry = ask(&host, import).await;
     let mut events = host.ctx.journal.subscribe(None);
     run(
         &host,
-        IpcRequest::SkinSelect {
+        IpcRequest::from(skin::Select {
             id: entry.id.clone(),
-        },
+        }),
     )
     .await;
     let announced = loop {
@@ -135,24 +121,23 @@ async fn a_library_skin_is_announced_and_served_no_store() {
     assert_eq!(announced.id, entry.id);
     let a = library.address();
     assert_eq!(announced.tokens_href, serve::tokens_href(&a));
-    let got: SkinApplied = data(
-        host.call(Caller::shell(), IpcRequest::SkinGet { id: None })
-            .await,
-    );
+    let got = ask(&host, skin::Get { id: None }).await;
     assert_eq!(got, announced);
-    let css: SkinServed = data(
-        host.call(Caller::shell(), file(format!("/{a}/tokens.css")))
-            .await,
-    );
+    let css = ask(&host, file(format!("/{a}/tokens.css"))).await;
     assert_eq!(css.cache_control, "no-store");
     let path = format!("/{a}/tokens.css");
     assert_eq!(host.skin_file(&path).await.unwrap(), css);
 
     // Locked, the library is out of reach.
-    let lock = host.call(Caller::shell(), IpcRequest::Lock).await;
+    let lock = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        )
+        .await;
     assert!(matches!(lock, IpcResponse::Ok { .. }), "{lock:?}");
     let answer = host
-        .call(Caller::shell(), file(format!("/{a}/tokens.css")))
+        .call(Caller::shell(), file(format!("/{a}/tokens.css")).into())
         .await;
     assert_eq!(status_of(&answer), Some(404));
     assert!(matches!(
@@ -179,10 +164,10 @@ async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
         .helper
         .set(stand_in(&lying_dir, &Ok(other)))
         .unwrap();
-    let get = |id: &str| IpcRequest::SkinGet {
+    let get = |id: &str| skin::Get {
         id: Some(id.to_owned()),
     };
-    let refused = lying.call(Caller::shell(), get(&xglow)).await;
+    let refused = lying.call(Caller::shell(), get(&xglow).into()).await;
     assert!(matches!(refused, IpcResponse::Error { .. }), "{refused:?}");
 
     let honest_dir = tempfile::tempdir().unwrap();
@@ -193,18 +178,14 @@ async fn one_hosts_helper_cannot_change_the_builtins_another_host_serves() {
         .helper
         .set(stand_in(&honest_dir, &Ok(canonical.clone())))
         .unwrap();
-    let applied: SkinApplied = data(honest.call(Caller::shell(), get(&xglow)).await);
+    let applied = ask(&honest, get(&xglow)).await;
     let a = canonical.address();
     assert_eq!(applied.tokens_href, serve::tokens_href(&a));
-    let css: SkinServed = data(
-        honest
-            .call(Caller::shell(), file(format!("/{a}/tokens.css")))
-            .await,
-    );
+    let css = ask(&honest, file(format!("/{a}/tokens.css"))).await;
     assert_eq!(css.cache_control, serve::Cache::NoStore.header());
     // What the process keeps is the committed pack, so the lying host now
     // serves XGlow's own bytes too, never its helper's answer.
-    let again: SkinApplied = data(lying.call(Caller::shell(), get(&xglow)).await);
+    let again = ask(&lying, get(&xglow)).await;
     assert_eq!(again.tokens_href, serve::tokens_href(&a));
 }
 
@@ -224,7 +205,9 @@ async fn skin_frames_are_the_shown_skins_validated_layouts() {
             footprint_cap: rekindle_skin::helper::FOOTPRINT_BYTES,
         })
         .unwrap();
-    let refused = cold.call(Caller::shell(), IpcRequest::SkinFrames).await;
+    let refused = cold
+        .call(Caller::shell(), IpcRequest::from(skin::Frames))
+        .await;
     assert!(matches!(refused, IpcResponse::Error { code: 500, .. }));
 
     let dir = tempfile::tempdir().unwrap();
@@ -235,7 +218,7 @@ async fn skin_frames_are_the_shown_skins_validated_layouts() {
         .helper
         .set(stand_in(&dir, &Ok(canonical.clone())))
         .unwrap();
-    let shown: SkinFrames = data(host.call(Caller::shell(), IpcRequest::SkinFrames).await);
+    let shown = ask(&host, skin::Frames).await;
     assert_eq!(shown.id, builtin::DEFAULT);
     assert!(
         !shown.windows.is_empty(),
@@ -262,22 +245,18 @@ async fn a_shown_skin_without_layouts_has_no_frames() {
         .helper
         .set(stand_in(&dir, &Ok(library.clone())))
         .unwrap();
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinImport {
-            bytes: library.bytes.clone(),
-        },
-    )
-    .await;
-    let entry: SkinEntry = data(answer);
+    let import = skin::Import {
+        bytes: library.bytes.clone(),
+    };
+    let entry = ask(&host, import).await;
     run(
         &host,
-        IpcRequest::SkinSelect {
+        IpcRequest::from(skin::Select {
             id: entry.id.clone(),
-        },
+        }),
     )
     .await;
-    let shown: SkinFrames = data(host.call(Caller::shell(), IpcRequest::SkinFrames).await);
+    let shown = ask(&host, skin::Frames).await;
     assert_eq!(shown.id, entry.id);
     assert!(shown.windows.is_empty(), "{:?}", shown.windows);
 }
@@ -341,16 +320,12 @@ async fn role_colours_are_resent_readable_on_an_imported_skin() {
         .helper
         .set(stand_in(&dir, &Ok(library.clone())))
         .unwrap();
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinImport {
-            bytes: library.bytes.clone(),
-        },
-    )
-    .await;
-    let entry: SkinEntry = data(answer);
+    let import = skin::Import {
+        bytes: library.bytes.clone(),
+    };
+    let entry = ask(&host, import).await;
     let mut events = host.ctx.journal.subscribe(None);
-    run(&host, IpcRequest::SkinSelect { id: entry.id }).await;
+    run(&host, IpcRequest::from(skin::Select { id: entry.id })).await;
     let (community, roles) = loop {
         let frame = tokio::time::timeout(std::time::Duration::from_secs(5), events.next())
             .await

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{skin, IpcRequest, IpcResponse};
 use rekindle_ipc::Caller;
 use rekindle_types::dto::infoview::{
     InfoviewAction, InfoviewEvent, InfoviewSection, InfoviewSubject, InfoviewView, JoinSource,
@@ -453,10 +453,10 @@ pub(super) async fn get_selection(host: &Host, window: &str) -> InfoviewView {
 }
 
 fn select(window: &str, selection: Option<SkinSelection>) -> IpcRequest {
-    IpcRequest::SkinSelectionSet {
+    IpcRequest::from(skin::SelectionSet {
         window: window.to_owned(),
         selection,
-    }
+    })
 }
 
 /// The Info popup asks `Selection`: it gets its launcher's selected

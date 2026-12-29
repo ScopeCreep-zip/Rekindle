@@ -10,7 +10,7 @@
 //! roster.
 
 use rekindle_dm::Roster;
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::Fault;
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
@@ -28,16 +28,13 @@ async fn a_leave_on_the_previous_admissions_session_is_applied_after_a_re_admiss
         befriend(&sim, &nodes[i], &nodes[0]).await;
     }
     let (bea, cat, dan) = (key(&nodes[1]), key(&nodes[2]), key(&nodes[3]));
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "one room".to_owned(),
-                members: vec![bea.clone(), cat.clone()],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "one room".to_owned(),
+            members: vec![bea.clone(), cat.clone()],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..3] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
         accept(node, &gid).await;
@@ -47,9 +44,7 @@ async fn a_leave_on_the_previous_admissions_session_is_applied_after_a_re_admiss
     // the session Cat's first admission opened, and waits.
     let rendezvous = crate::group_dm_readmission_rejected::rendezvous_of(&nodes[0], &gid);
     crate::group_dm_readmission_rejected::silent(&sim, 1, &rendezvous);
-    nodes[1]
-        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
-        .await;
+    nodes[1].ok(Departure::Leave.request(gid.clone())).await;
     // The creator names Cat at a new generation in the roster it signs
     // when it adds Dan; Cat, still holding the room, applies it.
     creator_edits(&nodes[0], &gid, |roster| {

@@ -1,6 +1,7 @@
 import { Dialog } from "@kobalte/core/dialog";
-import { type Component, createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, createSignal, Show } from "solid-js";
 import { handleAcceptIncomingCall, handleDeclineIncomingCall } from "../../actions/calls.actions";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import { commands } from "../../ipc/commands";
 import { callsState } from "../../stores/calls.store";
 import { returnFocusToOpener } from "../../utils/dialog_focus";
@@ -17,24 +18,13 @@ const IncomingCallModal: Component = () => {
     return callsState.incomingCalls[0];
   };
 
-  const [now, setNow] = createSignal(Date.now());
+  const now = useNodeNow(() => Boolean(head()));
   // W13-fix.3 — inline expand-on-click for the decline-with-reason
   // menu. Replaces a Kobalte DropdownMenu nested inside the modal
   // Dialog whose Portal collided with the Dialog overlay's z-index,
   // making clicks on the menu items invisible to the user. Inline
   // section = no portal conflict.
   const [showDeclineOptions, setShowDeclineOptions] = createSignal(false);
-  let interval: ReturnType<typeof setInterval> | undefined;
-
-  createEffect(() => {
-    if (head()) {
-      interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
-        if (interval) clearInterval(interval);
-        interval = undefined;
-      });
-    }
-  });
 
   const remainingSeconds = (): number => {
     const entry = head();

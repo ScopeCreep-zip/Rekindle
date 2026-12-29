@@ -110,7 +110,8 @@ Commands are registered in `src-tauri/src/invoke.rs` via
 | Module | Approx commands | Highlights |
 | -------- | --------- | ----------- |
 | `auth.rs` | 6 | `create_identity`, `login`, `logout`, `list_identities`, `delete_identity`, `get_identity` |
-| `chat.rs` | 5 | `send_message`, `resend_message`, `send_typing`, `get_message_history`, `mark_read` |
+| `chat.rs` | 5 | `send_message`, `outbox_retry`, `outbox_discard`, `send_typing`, `get_message_history` |
+| `reading.rs` | 3 | `mark_read`, `mark_unread`, `get_unread_counts`, for channels, threads, DMs and groups alike |
 | `friends.rs` | 23 | Add / remove / accept / reject, groups, invites, block / unblock |
 | `dm.rs` | 3 | `send_dm_video_frame`, `register_dm_video_channel`, `unregister_dm_video_channel` |
 | `calls.rs` | 12 | `start_dm_call`, `accept_dm_call`, `decline_dm_call`, `end_dm_call`, `send_call_media_state`, `send_call_reaction`, `mute_caller_temp`, `start_group_call`, `accept_group_call`, `decline_group_call`, `end_group_call`, `get_missed_calls` |
@@ -120,7 +121,7 @@ Commands are registered in `src-tauri/src/invoke.rs` via
 | `game.rs` | 4 | `get_game_status`, `get_game_name`, `launch_game` (Host `GameLaunch`), `get_installed_games` |
 | `relay.rs` | 4 | Strand Relay volunteer / revoke / list (received / volunteered) |
 | `search.rs` | 1 | `search_messages` — FTS5 over `messages_fts` / `thread_messages_fts` |
-| `sync.rs` | 10 | Personal sync record, pairing, read / write manifest / read_state / preferences / paired_devices |
+| `sync.rs` | 10 | Personal sync record, pairing, read / write manifest / preferences / paired_devices. What was read is shared without a command (`services/cross_device_sync/read_state.rs`) |
 | `push_relay.rs` | 3 | Register / unregister / list push relay |
 | `settings.rs` | 3 | Get / set preferences, `check_for_updates` (stub — auto-updater not yet wired) |
 | `vault.rs` | several | Vault unlock / lock, passphrase change, audit verify / export |

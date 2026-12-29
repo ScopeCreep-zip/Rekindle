@@ -43,6 +43,7 @@ macro_rules! auth_commands {
 macro_rules! event_commands {
     ($next:ident [$($done:tt)*] $($rest:ident)*) => { $next!([$($done)*
         commands::event::subscribe_events,
+        commands::event::node_time,
     ] $($rest)*) };
 }
 
@@ -61,7 +62,14 @@ macro_rules! chat_commands {
         commands::chat::outbox_discard,
         commands::chat::send_typing,
         commands::chat::get_message_history,
-        commands::chat::mark_read,
+    ] $($rest)*) };
+}
+
+macro_rules! reading_commands {
+    ($next:ident [$($done:tt)*] $($rest:ident)*) => { $next!([$($done)*
+        commands::reading::mark_read,
+        commands::reading::mark_unread,
+        commands::reading::get_unread_counts,
     ] $($rest)*) };
 }
 
@@ -85,7 +93,6 @@ macro_rules! group_dm_commands {
         commands::group_dm::group_dm_typing,
         commands::group_dm::group_dm_list,
         commands::group_dm::group_dm_messages,
-        commands::group_dm::group_dm_mark_read,
     ] $($rest)*) };
 }
 
@@ -227,7 +234,6 @@ macro_rules! community_commands {
         commands::community::set_presence_policy_field,
         commands::community::update_community_profile,
         commands::community::set_community_display_name,
-        commands::community::get_older_channel_messages,
         commands::community::set_channel_topic,
         commands::community::set_channel_forum_tags,
         commands::community::reorder_channels,
@@ -280,9 +286,7 @@ macro_rules! community_commands {
         commands::community::add_game_server,
         commands::community::remove_game_server,
         commands::community::get_game_servers,
-        commands::community::mark_channel_read,
         commands::community::set_members_on_screen,
-        commands::community::get_unread_counts,
     ] $($rest)*) };
 }
 
@@ -487,6 +491,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         event_commands
         intent_commands
         chat_commands
+        reading_commands
         group_dm_commands
         friends_commands
         community_commands

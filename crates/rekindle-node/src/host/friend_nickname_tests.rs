@@ -2,7 +2,7 @@
 //! `FriendSetNickname` is Routine, so it runs unreviewed, stores the
 //! nickname, announces it, and offers an undo that puts the old one back.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::friend::{FriendState, FriendshipState};
 
@@ -42,10 +42,10 @@ async fn a_friend_nickname_is_stored_announced_and_undone() {
         }
     };
 
-    let set = IpcRequest::FriendSetNickname {
+    let set = IpcRequest::from(friend::SetNickname {
         public_key: bob.clone(),
         nickname: Some("Raid lead".into()),
-    };
+    });
     let rekindle_ipc::protocol::IpcResponse::Ok { undo, .. } =
         host.call(Caller::shell(), set).await
     else {

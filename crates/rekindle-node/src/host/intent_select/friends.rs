@@ -1,11 +1,10 @@
-//! The selection of a friend, session-reset, verification or 1:1 request
-//! (plans E2.1, E2.3): the person it is about, by our nickname and their
-//! key fingerprint. An action toward a peer whose verified key changed is
-//! held on `VerifiedKeyChanged` until the user acknowledges it.
+//! The selection of a friend, session-reset or verification request (plans
+//! E2.1, E2.3): the person it is about, by our nickname and their key
+//! fingerprint. An action toward a peer whose verified key changed is held
+//! on `VerifiedKeyChanged` until the user acknowledges it.
 
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
-use rekindle_transport::operations::dm;
+use rekindle_ipc::protocol::{friend, FriendRequest, IpcResponse};
 use rekindle_transport::operations::friend::verification;
 use rekindle_types::intent::{Fact, IntentKind, Notifies, Reversibility, Subject};
 
@@ -13,18 +12,18 @@ use super::unavailable;
 use crate::daemon::dispatch::DaemonContext;
 use crate::host::adapters::friends::HostFriends;
 
-/// Fill `s` for a friend, session-reset or DM request.
+/// Fill `s` for a friend, session-reset or verification request.
 ///
 /// # Errors
 /// The invite does not open, a key is not hex, the friend cannot be read,
 /// or no session reset from this friend is pending.
 pub(super) async fn selection(
     ctx: &DaemonContext,
-    request: &IpcRequest,
+    request: &FriendRequest,
     s: &mut Selection,
 ) -> Result<(), IpcResponse> {
     match request {
-        IpcRequest::FriendAddFromCode { code, .. } => {
+        FriendRequest::AddFromCode(friend::AddFromCode { code, .. }) => {
             let code = rekindle_types::friend_code::FriendCode::parse(code)
                 .map_err(|e| IpcResponse::error(400, e.to_string()))?;
             s.subject = person(ctx, code.public_key.as_str()).await?;
@@ -32,7 +31,7 @@ pub(super) async fn selection(
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::CancelRequest);
             s.notifies = Notifies::Subject;
         }
-        IpcRequest::FriendAddFromInvite { invite } => {
+        FriendRequest::AddFromInvite(friend::AddFromInvite { invite }) => {
             let blob =
                 rekindle_transport::operations::friend::open_invite(invite, ctx.clock.now_ms())
                     .map_err(|e| IpcResponse::error(400, e.to_string()))?;
@@ -50,77 +49,87 @@ pub(super) async fn selection(
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::CancelRequest);
             s.notifies = Notifies::Subject;
         }
-        IpcRequest::FriendCancelRequest { public_key } => {
+        FriendRequest::CancelRequest(friend::CancelRequest { public_key }) => {
             s.subject = person(ctx, public_key).await?;
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::AddFriend);
         }
-        IpcRequest::FriendRetryHandshake { public_key } => {
+        FriendRequest::RetryHandshake(friend::RetryHandshake { public_key }) => {
             // Our accept goes to them again: they are told.
             s.subject = person(ctx, public_key).await?;
             s.notifies = Notifies::Subject;
         }
-        IpcRequest::FriendInviteCreate => {
+        FriendRequest::InviteCreate(_) => {
             s.subject = Subject::Named {
                 name: "a friend invite link".into(),
             };
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::CancelInvite);
         }
-        IpcRequest::FriendTokenRotate => {
+        FriendRequest::TokenRotate(_) => {
             // Every code already shared stops working; friends are untouched.
             s.subject = Subject::Named {
                 name: "your friend code".into(),
             };
             s.reversibility = Reversibility::Never;
         }
-        IpcRequest::FriendInviteCancel { invite_id } => {
+        FriendRequest::InviteCancel(friend::InviteCancel { invite_id }) => {
             s.subject = Subject::Named {
                 name: invite_id.clone(),
             };
         }
-        IpcRequest::FriendBlock { public_key, .. } => {
+        FriendRequest::Block(friend::Block { public_key, .. }) => {
             s.subject = person(ctx, public_key).await?;
             s.facts.push(Fact::SessionDeleted);
             s.facts.push(Fact::PendingMessagesDropped);
             // Unblocking lets them ask again; the friendship needs them.
             s.reversibility = Reversibility::NeedsOthers;
         }
-        IpcRequest::FriendUnblock { public_key } => {
+        FriendRequest::Unblock(friend::Unblock { public_key }) => {
             s.subject = person(ctx, public_key).await?;
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::BlockUser);
         }
-        IpcRequest::FriendSetNickname { public_key, .. }
-        | IpcRequest::FriendGroupMove { public_key, .. } => {
+        FriendRequest::SetNickname(friend::SetNickname { public_key, .. })
+        | FriendRequest::GroupMove(friend::GroupMove { public_key, .. }) => {
             s.subject = person(ctx, public_key).await?;
-            s.reversibility = if matches!(request, IpcRequest::FriendSetNickname { .. }) {
+            s.reversibility = if matches!(
+                request,
+                FriendRequest::SetNickname(friend::SetNickname { .. })
+            ) {
                 Reversibility::Undoable
             } else {
                 Reversibility::ReversibleByInverse(IntentKind::MoveFriendToGroup)
             };
         }
-        IpcRequest::FriendGroupCreate { name } | IpcRequest::FriendGroupRename { name, .. } => {
+        FriendRequest::GroupCreate(friend::GroupCreate { name })
+        | FriendRequest::GroupRename(friend::GroupRename { name, .. }) => {
             s.subject = Subject::Named { name: name.clone() };
-            s.reversibility = if matches!(request, IpcRequest::FriendGroupCreate { .. }) {
+            s.reversibility = if matches!(
+                request,
+                FriendRequest::GroupCreate(friend::GroupCreate { .. })
+            ) {
                 Reversibility::ReversibleByInverse(IntentKind::DeleteFriendGroup)
             } else {
                 Reversibility::ReversibleByInverse(IntentKind::RenameFriendGroup)
             };
         }
-        IpcRequest::FriendGroupDelete { group_id } => {
+        FriendRequest::GroupDelete(friend::GroupDelete { group_id }) => {
             s.subject = Subject::Named {
                 name: format!("friend group {group_id}"),
             };
         }
-        IpcRequest::SessionResetStart { public_key }
-        | IpcRequest::SessionReinitiate { public_key } => {
+        FriendRequest::ResetStart(friend::ResetStart { public_key })
+        | FriendRequest::Reinitiate(friend::Reinitiate { public_key }) => {
             s.subject = person(ctx, public_key).await?;
             s.facts.push(Fact::SessionKeptUntilReplaced);
-            if matches!(request, IpcRequest::SessionReinitiate { .. }) {
+            if matches!(
+                request,
+                FriendRequest::Reinitiate(friend::Reinitiate { .. })
+            ) {
                 s.facts.push(Fact::UnopenedMessagesLost);
             }
             s.notifies = Notifies::Subject;
         }
-        IpcRequest::SessionResetAccept { public_key }
-        | IpcRequest::SessionResetDecline { public_key } => {
+        FriendRequest::ResetAccept(friend::ResetAccept { public_key })
+        | FriendRequest::ResetDecline(friend::ResetDecline { public_key }) => {
             s.subject = person(ctx, public_key).await?;
             let safety_number =
                 rekindle_transport::operations::friend::session_reset::pending_safety_number(
@@ -132,18 +141,21 @@ pub(super) async fn selection(
                 })?;
             s.facts.push(Fact::SafetyNumber { safety_number });
             s.notifies = Notifies::Subject;
-            if matches!(request, IpcRequest::SessionResetAccept { .. }) {
+            if matches!(
+                request,
+                FriendRequest::ResetAccept(friend::ResetAccept { .. })
+            ) {
                 s.escalations.extend(key_change(ctx, public_key).await?);
             }
         }
-        IpcRequest::IdentityRotationAccept {
+        FriendRequest::RotationAccept(friend::RotationAccept {
             public_key,
             new_key,
-        }
-        | IpcRequest::IdentityRotationDecline {
+        })
+        | FriendRequest::RotationDecline(friend::RotationDecline {
             public_key,
             new_key,
-        } => {
+        }) => {
             // The key acted on is the new one the request names: its
             // fingerprint is the token (finding 79, research batch 13),
             // and the apply refuses it if the pending rotation is another
@@ -169,73 +181,58 @@ pub(super) async fn selection(
                 old_safety_number,
                 new_safety_number,
             });
-            if matches!(request, IpcRequest::IdentityRotationAccept { .. }) {
+            if matches!(
+                request,
+                FriendRequest::RotationAccept(friend::RotationAccept { .. })
+            ) {
                 // The old session and verification are dropped; reversing
                 // it needs the friend to rotate again.
                 s.facts.push(Fact::SessionDeleted);
                 s.reversibility = Reversibility::NeedsOthers;
             }
         }
-        IpcRequest::IdentityMarkVerified { peer }
-        | IpcRequest::IdentityClearVerification { peer } => {
+        FriendRequest::MarkVerified(friend::MarkVerified { peer })
+        | FriendRequest::ClearVerification(friend::ClearVerification { peer }) => {
             s.subject = person(ctx, peer).await?;
             let safety_number = verification::safety_number(&HostFriends::of(ctx), peer)
                 .ok_or_else(|| unavailable("the safety number", "no identity is unlocked"))?;
             s.facts.push(Fact::SafetyNumber { safety_number });
             s.reversibility = Reversibility::ReversibleByInverse(
-                if matches!(request, IpcRequest::IdentityMarkVerified { .. }) {
+                if matches!(
+                    request,
+                    FriendRequest::MarkVerified(friend::MarkVerified { .. })
+                ) {
                     IntentKind::ClearVerification
                 } else {
                     IntentKind::MarkVerified
                 },
             );
         }
-        IpcRequest::FriendAccept { public_key, .. } => {
+        FriendRequest::Accept(friend::Accept { public_key, .. }) => {
             s.subject = person(ctx, public_key).await?;
             s.facts.push(Fact::PresenceVisible);
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::RemoveFriend);
             s.notifies = Notifies::Subject;
         }
-        IpcRequest::FriendReject { public_key } => {
+        FriendRequest::Reject(friend::Reject { public_key }) => {
             s.subject = person(ctx, public_key).await?;
             s.notifies = Notifies::Subject;
         }
-        IpcRequest::FriendRemove { public_key } => {
+        FriendRequest::Remove(friend::Remove { public_key }) => {
             s.subject = person(ctx, public_key).await?;
             s.facts.push(Fact::SessionDeleted);
             s.facts.push(Fact::PendingMessagesDropped);
             s.reversibility = Reversibility::NeedsOthers;
             s.notifies = Notifies::Subject;
         }
-        IpcRequest::DmSend { peer_key, .. }
-        | IpcRequest::GameInviteSend {
-            public_key: peer_key,
-            ..
-        } => {
-            s.subject = person(ctx, peer_key).await?;
-            s.notifies = Notifies::Subject;
-            s.escalations.extend(key_change(ctx, peer_key).await?);
-        }
-        IpcRequest::OutboxRetry { client_id } => {
-            // A direct message's peer: the retry is reviewed as its send
-            // was, escalated on their unacknowledged key change (R-4).
-            let peer = if ctx.require_owner().is_ok() {
-                dm::retry_peer(&HostFriends::of(ctx), client_id)
-                    .await
-                    .map_err(|e| unavailable("the send to retry", e))?
-            } else {
-                None
-            };
-            if let Some(peer) = peer {
-                s.subject = person(ctx, &peer).await?;
-                s.notifies = Notifies::Subject;
-                s.escalations.extend(key_change(ctx, &peer).await?);
-            }
-        }
-        IpcRequest::OutboxDiscard { .. } => {
-            s.reversibility = Reversibility::Never;
-        }
-        _ => {}
+        // Reads: not intents (`COMMAND_TABLE`), so the gate never selects
+        // them.
+        FriendRequest::List(_)
+        | FriendRequest::Requests(_)
+        | FriendRequest::InviteList(_)
+        | FriendRequest::BlockedList(_)
+        | FriendRequest::Code(_)
+        | FriendRequest::SafetyNumber(friend::SafetyNumber { .. }) => {}
     }
     Ok(())
 }
@@ -243,7 +240,7 @@ pub(super) async fn selection(
 /// `VerifiedKeyChanged` while the key we verified for `peer` changed and
 /// the change is unacknowledged (`signal_identities::verified_key_changed`);
 /// nothing while locked (the request then fails on its own).
-async fn key_change(
+pub(super) async fn key_change(
     ctx: &DaemonContext,
     peer: &str,
 ) -> Result<Option<rekindle_types::intent::Escalation>, IpcResponse> {

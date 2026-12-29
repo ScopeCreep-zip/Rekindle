@@ -7,15 +7,17 @@
 //! function or a `QueryEngine` method. There are no catch-all variants — the
 //! match in `daemon::dispatch` is exhaustive without a wildcard arm.
 //!
-//! [RC-16] `Unlock`, `IdentityCreate`, `IdentityExport`, `IdentityImport` and
-//! `IdentityRotate` contain secrets — their
-//! `Debug` impls redact sensitive fields.
+//! A request that carries a secret (a passphrase, a proof, an archive)
+//! writes its own `Debug`, in its domain's file, and prints [`REDACTED`]
+//! there.
 
 use serde::{Deserialize, Serialize};
 
 use super::message::AgentType;
-use rekindle_types::passphrase::Passphrase;
 use rekindle_types::preferences::MediaDeviceChoice;
+
+/// What a request's `Debug` prints where a secret is.
+const REDACTED: &str = "***REDACTED***";
 
 // ── IPC Request ─────────────────────────────────────────────────────────
 
@@ -26,160 +28,28 @@ use rekindle_types::preferences::MediaDeviceChoice;
 ///
 /// Variant naming: `{Domain}{Verb}` — e.g., `ChannelCreate`, `FriendRemove`.
 /// This convention makes the exhaustive match self-documenting.
-///
-/// [RC-16] Variants containing secrets (`Unlock`, `IdentityCreate`) have
-/// custom `Debug` impls that redact sensitive fields.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum IpcRequest {
-    // ── Lifecycle ──────────────────────────────────────────────────
-    /// Unlock `identity` (a public key from `IdentityList`) with its
-    /// passphrase: open its vault and database, resume its session,
-    /// transition to Operational.
-    Unlock {
-        identity: String,
-        passphrase: Passphrase,
-    },
-    /// Lock the daemon (zeroize signing key, transition to Locked).
-    Lock,
-    /// Log out: announce offline, then lock and deselect the identity.
-    Logout,
-    /// Query daemon status (always available, any state).
-    /// Returns `StatusSnapshot` with compact status, subscription health,
-    /// and full diagnostic checks. Renderers decide display depth.
-    Status,
-    /// Graceful shutdown: drain connections, stop transport, exit.
-    /// Returns Ok before the process exits so the client gets confirmation.
-    Shutdown,
+    // ── Identities and the node ────────────────────────────────────
+    /// The identities on this device: creating one, listing them, unlocking
+    /// one and locking it, its public data, its archive, rotating its key
+    /// and deleting it.
+    Identity(IdentityRequest),
+    /// An identity's factors besides its passphrase: what an SSH key signs to
+    /// open it, and the SSH keys that do.
+    Factor(FactorRequest),
+    /// What the node serves of itself: its status, stopping it, and the
+    /// factory reset.
+    Node(NodeRequest),
+    /// The quick wipe: arming it with a duress passphrase and a panic
+    /// shortcut, disarming it, and the shortcut's trigger.
+    QuickWipe(QuickWipeRequest),
 
-    // ── Identity ──────────────────────────────────────────────────
-    /// Create a new identity and unlock it (plan E1.1): its vault and
-    /// database under `passphrase`, then the unlock, whose own-records stage
-    /// publishes its DHT records once the network has a route. Without a
-    /// name it is `User_` and its key's first eight characters. Answers the
-    /// opened identity (`dto::identity::IdentityView`).
-    IdentityCreate {
-        display_name: Option<String>,
-        passphrase: Passphrase,
-    },
-    /// The identities on this device (the registry; no unlock needed).
-    IdentityList,
-    /// Show the unlocked identity (pubkey, display name, DHT keys).
-    IdentityShow,
-    /// Export the unlocked identity as an archive (base64): its registry
-    /// entry, vault and header, sealed by the vault's passphrase.
-    IdentityExport { passphrase: Passphrase },
-    /// Install an identity from an exported archive (base64); it is
-    /// opened with `passphrase` to verify it, and stays locked.
-    IdentityImport {
-        archive: String,
-        passphrase: Passphrase,
-    },
-    /// Rotate the unlocked identity's Ed25519 keypair: friends are told,
-    /// then the identity is locked and moved to its new key.
-    IdentityRotate { passphrase: Passphrase },
-    /// Delete `identity`. Protected: the host's intent gate asks for its
-    /// passphrase (plan D3.3).
-    IdentityDelete { identity: String },
-    /// Factory reset: delete every identity and Veilid storage. Protected.
-    IdentityWipe,
-    /// Arm the quick wipe (plan E7.1, Protected `ArmQuickWipe`): the
-    /// duress passphrase goes into the vault header, the optional panic
-    /// shortcut into `app_settings.panic_shortcut`.
-    QuickWipeArm {
-        duress_passphrase: Passphrase,
-        shortcut: Option<String>,
-    },
-    /// Disarm the quick wipe (Protected `DisarmQuickWipe`).
-    QuickWipeDisarm,
-    /// The panic shortcut's wipe (Routine `TriggerQuickWipe`, no review);
-    /// 409 while no shortcut is armed. Window-only in shell mode.
-    QuickWipeTrigger,
-    /// Our safety number with `peer` and whether we verified their key
-    /// (`dto::friends::SafetyNumberView`, plan E2.3).
-    IdentitySafetyNumber { peer: String },
-    /// Mark `peer`'s identity key verified, after comparing the safety
-    /// number out of band; acknowledges an unacknowledged key change.
-    IdentityMarkVerified { peer: String },
-    /// Withdraw `peer`'s verification.
-    IdentityClearVerification { peer: String },
-
-    // ── Friends (plan E2.1) ───────────────────────────────────────
-    /// Send a friend request to `public_key` (they become a pending friend).
-    /// Their name is the Host's (plan audit U-7), never the caller's.
-    /// Send a friend request to the identity a friend code names
-    /// (`rekindle://add/<key>/<profile>/<token>`, plan E2.5 D17).
-    FriendAddFromCode { code: String, message: String },
-    /// Accept the pending request from `public_key` (named by the request).
-    FriendAccept { public_key: String },
-    /// Reject the pending request from `public_key`.
-    FriendReject { public_key: String },
-    /// Remove a friend.
-    FriendRemove { public_key: String },
-    /// The buddy list (`dto::friends::Friend`).
-    FriendList,
-    /// The requests waiting for our answer.
-    FriendRequests,
-    /// Cancel the request we sent `public_key`.
-    FriendCancelRequest { public_key: String },
-    /// Retry the first contact with `public_key` that failed (plan E2.4,
-    /// B7): our accept, or our reset accept when that was the one pending,
-    /// from a fresh slot of their prekey record.
-    FriendRetryHandshake { public_key: String },
-    /// Add the friend an invite link names (reviewed with their key's
-    /// fingerprint).
-    FriendAddFromInvite { invite: String },
-    /// Make a tracked friend invite link.
-    FriendInviteCreate,
-    /// Our open invites.
-    FriendInviteList,
-    /// Cancel an open invite.
-    FriendInviteCancel { invite_id: String },
-    /// Our friend code, its parts and its QR (`dto::friends::FriendCodeView`,
-    /// plan E2.5 D17).
-    FriendCode,
-    /// Mint a new friend-request token: codes carrying the old one stop
-    /// working and friends are untouched (`dto::friends::FriendCodeView`).
-    FriendTokenRotate,
-    /// Block `public_key` (our profile moves to a new key).
-    FriendBlock { public_key: String },
-    /// Unblock `public_key`.
-    FriendUnblock { public_key: String },
-    /// Everyone we blocked.
-    FriendBlockedList,
-    /// Set (or clear) our nickname for a friend.
-    FriendSetNickname {
-        public_key: String,
-        nickname: Option<String>,
-    },
-    /// Create a friend group.
-    FriendGroupCreate { name: String },
-    /// Rename a friend group.
-    FriendGroupRename { group_id: i64, name: String },
-    /// Move a friend into a group, or out of any with `None`.
-    FriendGroupMove {
-        public_key: String,
-        group_id: Option<i64>,
-    },
-    /// Delete a friend group; its friends fall back to no group.
-    FriendGroupDelete { group_id: i64 },
-    /// Reset our secure session with a friend (safety-number checked).
-    SessionResetStart { public_key: String },
-    /// Re-initiate our secure session with a friend whose retry requests
-    /// are exhausted (plan E2.5 last stage, ruling Q1): the backend holds
-    /// it for the user's review, and commit runs the same reset.
-    SessionReinitiate { public_key: String },
-    /// Accept the session reset a friend asked for.
-    SessionResetAccept { public_key: String },
-    /// Decline the session reset a friend asked for.
-    SessionResetDecline { public_key: String },
-    /// Accept the identity rotation a friend (by their current key) sent:
-    /// they move to the new key (owner ruling R1). `new_key` is the key the
-    /// review named; a rotation replaced since is refused, never accepted
-    /// unreviewed (finding 79 review, M2).
-    IdentityRotationAccept { public_key: String, new_key: String },
-    /// Decline a friend's identity rotation to `new_key`: it is dropped,
-    /// nothing moves; a rotation replaced since is refused as above.
-    IdentityRotationDecline { public_key: String, new_key: String },
+    // ── Friends (plans E2.1, E2.3) ────────────────────────────────
+    /// Requests and invites, the buddy list and its groups, blocking,
+    /// session resets, a friend's identity rotation, and whether we
+    /// verified their key.
+    Friend(FriendRequest),
 
     // ── Communities (plan E3.1) ──────────────────────────────────
     /// A community-domain request: communities, channels, categories,
@@ -202,38 +72,20 @@ pub enum IpcRequest {
     },
 
     // ── DMs ───────────────────────────────────────────────────────
-    /// Send a direct message.
-    DmSend {
-        peer_key: String,
-        body: String,
-        /// The parent message's client id (a UUID) when this is a reply.
-        reply_to: Option<String>,
-    },
-    /// The draft to a peer changed: `typing` is whether it holds text. The
-    /// Host decides what goes out (the start, its refresh, the idle stop;
-    /// plan E2.3).
-    DmTyping { peer_key: String, typing: bool },
-    /// The latest message of each direct conversation.
-    DmInbox { limit: u32 },
-    /// The newest `limit` messages with `peer_key` before `before` (ms).
-    DmHistory {
-        peer_key: String,
-        limit: u32,
-        before: Option<i64>,
-    },
-    /// Mark everything from `peer_key` read; `rendered_through` is the
-    /// client id of the newest of their messages the focused window
-    /// rendered, for our read marker (plan E2.5).
-    DmMarkRead {
-        peer_key: String,
-        rendered_through: Option<String>,
-    },
-    /// Retry an outbox row by its client id (plan E2.5): queued again
-    /// under the same id, and no new row is stored.
-    OutboxRetry { client_id: String },
-    /// Discard a failed outbox row: it settles failed and leaves its
-    /// stream.
-    OutboxDiscard { client_id: String },
+    /// Direct messages with one friend: sending, the typing report, the
+    /// inbox and a conversation's history.
+    Dm(DmRequest),
+    /// What was read of a channel, a thread, a DM or a group.
+    Reading(ReadingRequest),
+    /// The threads the user follows.
+    Following(FollowingRequest),
+    /// The unsent text of a conversation.
+    Draft(DraftRequest),
+    /// The user's sessions: what is open, and where the terminals place it.
+    Workspace(WorkspaceRequest),
+    /// What the user does with a send that failed (plan E2.5): retry it, or
+    /// discard it.
+    Outbox(OutboxRequest),
 
     // ── Group DMs (plan E2.6) ──────────────────────────────────────
     /// Create, answer, rename, invite into, send to, read and leave a
@@ -242,15 +94,8 @@ pub enum IpcRequest {
     /// A group DM's game lobby (plan E7.2 G6): host, join, leave, close,
     /// launch and the lobby the group shows.
     Lobby(LobbyRequest),
-    /// Set the disappearing-message timer of `conversation` (a friend's
-    /// key: our DM; a group's 32-hex id: the group DM) to `seconds`
-    /// (0 = off, at most four weeks; plan E7.1). Every other member is
-    /// told and every window shows the notice.
-    DisappearingSet { conversation: String, seconds: u32 },
-    /// The disappearing-message timer `conversation` (as
-    /// `DisappearingSet` names it) carries now (0 = off; plan E7.1), with
-    /// the presets the chat window's timer control offers.
-    DisappearingGet { conversation: String },
+    /// The disappearing-message timer of a DM or a group DM (plan E7.1).
+    Disappearing(DisappearingRequest),
 
     // ── Intents (plan D3.3, ADR 0019) ──────────────────────────────
     /// Commit a held action with the proof its review asked for.
@@ -406,94 +251,10 @@ pub enum IpcRequest {
     },
     /// Our own or a friend's avatar (WebP bytes), from the database.
     AvatarGet { public_key: String },
-    /// The skins (plan E7.7.2): the built-ins and the identity's library,
-    /// with the identity's choice and the device login skin.
-    SkinList,
-    /// Import a `rekindle-skin/1` package: validated in
-    /// `rekindle-skin-helper`, stored as its canonical package `pkg:<hash>`.
-    SkinImport { bytes: Vec<u8> },
-    /// Remove `pkg:<hash>` from the library; the identity's skin in use is
-    /// refused.
-    SkinRemove { id: String },
-    /// The identity's skin: a built-in or a library package (a dedicated
-    /// preference setter until E6.8's `PatchPreferences` absorbs it).
-    SkinSelect { id: String },
-    /// The device login skin, visible before unlock: a built-in, or a
-    /// stripped render-only copy of a library package.
-    SkinSetLogin { id: String },
-    /// Settle the "Keep this skin?" trial of `pkg:<hash>` (plan E7.7.2
-    /// "Apply"): `keep` makes it the identity's skin, otherwise the skin
-    /// chosen before it comes back now. Without one the Host reverts it
-    /// `rekindle_types::dto::skin_library::SKIN_TRIAL_MS` after the select.
-    SkinKeep { id: String, keep: bool },
-    /// What a window applies (`SkinApplied`): `id`, or with `None` the
-    /// resolution (the identity's choice while unlocked, else the device
-    /// login skin). Answered before unlock for the login skin only.
-    SkinGet { id: Option<String> },
-    /// One file of the `skin://` scheme by its URL path
-    /// (`/{package}/{file}`, `rekindle_skin::serve`): a built-in, the
-    /// device login copy, or (unlocked) a library package.
-    SkinFile { path: String },
-    /// The shown skin's window frame layouts with each tile's 1-bit mask
-    /// (plan SK0 S3): the shell cuts its windows to their silhouettes
-    /// from these, computed in Rust, never from the webview.
-    SkinFrames,
-    /// The skin editor (plan E7.7.5): the Host's report on a draft, every
-    /// declared pair's ratio and pass/fail, the suggested passing colours
-    /// and the draft's token stylesheet (a read; nothing is stored).
-    SkinValidateDraft {
-        #[serde(with = "rekindle_types::wire_json")]
-        draft: rekindle_types::dto::skin_draft::SkinDraft,
-    },
-    /// "Start from the current skin": `id`'s active variant as a draft, or
-    /// with `None` the skin this device shows now.
-    SkinDraftStart { id: Option<String> },
-    /// Export a draft: built, validated in `rekindle-skin-helper` (refused
-    /// while any check fails, naming it) and written to `path`, a file the
-    /// user chose; answers the package's address.
-    SkinExportDraft {
-        #[serde(with = "rekindle_types::wire_json")]
-        draft: rekindle_types::dto::skin_draft::SkinDraft,
-        path: String,
-    },
-    /// Region import: the draft's whole package (its source's assets and
-    /// imported regions) through `rekindle-skin-helper`, refused with the
-    /// rule it breaks; answers the package's address (nothing is stored).
-    SkinDraftCheck {
-        #[serde(with = "rekindle_types::wire_json")]
-        draft: rekindle_types::dto::skin_draft::SkinDraft,
-    },
-    /// The JSON Schema of a skin token file for DTCG tools (Figma plugins,
-    /// Style Dictionary), written to `path`, a file the user chose.
-    SkinExportSchema { path: String },
-    /// Run the action a skin node's trigger names (plan SK2-A4, design
-    /// §2.2): a feature action runs as its own request through the intent
-    /// gate; any other answers `dto::skin_run::SkinRun`.
-    /// `window` is the calling window's label (lead decision 48: each
-    /// window has its own selection, a chat window its own peer).
-    RunSkinAction {
-        window: String,
-        node: String,
-        #[serde(with = "rekindle_types::wire_json")]
-        action: rekindle_types::dto::skin_action::SkinAction,
-    },
-    /// Set or clear what the window labelled `window` has selected, the
-    /// selection a selection-dependent skin action acts on.
-    SkinSelectionSet {
-        window: String,
-        #[serde(with = "rekindle_types::wire_json")]
-        selection: Option<rekindle_types::dto::skin_run::SkinSelection>,
-    },
-    /// The window labelled `window` could not apply `skin` and kept the
-    /// one it shows; the Host logs it, tells the window and Settings, and
-    /// reverts `skin` if it is on trial. Sent before unlock too.
-    SkinApplyFailed {
-        window: String,
-        /// Absent if the desktop timed out before receiving the selected skin.
-        skin: Option<String>,
-        #[serde(with = "rekindle_types::wire_json")]
-        cause: rekindle_types::dto::skin_library::SkinApplyFailure,
-    },
+    /// Skins (plan E7.7.2): the library, the identity's and the device's
+    /// choice, what a window applies, the editor's drafts, and the actions a
+    /// skin's nodes run.
+    Skin(SkinRequest),
     /// Set game presence info.
     GamePresenceSet {
         game_name: String,
@@ -576,15 +337,29 @@ pub enum IpcRequest {
 mod capability;
 mod community;
 mod debug;
+pub mod disappearing;
+pub mod dm;
+mod drafts;
+pub mod factor;
+mod following;
+pub mod friend;
 mod group_calls;
-mod group_dm;
+pub mod group_dm;
+pub mod identity;
 mod lane;
-mod lobby;
+pub mod lobby;
+pub mod node;
+pub mod outbox;
+pub mod quick_wipe;
+mod reading;
+mod request;
 mod response;
 mod servers;
+pub mod skin;
 mod transfer;
 #[cfg(test)]
 mod variant_names;
+mod workspace;
 
 mod exports;
 pub use exports::*;

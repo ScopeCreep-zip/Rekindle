@@ -71,13 +71,11 @@ fn a_symlink_is_removed_not_followed() {
     assert!(outside.join("keep").exists(), "the link's target survives");
 }
 
-/// Keys first (research cross-check 2026-11-19 §5, NIST SP 800-88
-/// cryptographic erase): a sweep that stops at the first path it cannot
-/// remove has already destroyed every vault header, so no passphrase opens
-/// what is left.
+/// A path that cannot be removed keeps nothing else: `config/`, which comes
+/// before the identities, loses everything but the stuck file.
 #[cfg(unix)]
 #[test]
-fn an_interrupted_sweep_has_already_destroyed_the_vault_headers() {
+fn a_path_that_cannot_be_removed_does_not_keep_the_others() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().expect("tempdir");
     let (root, bus) = populated(dir.path());
@@ -90,9 +88,11 @@ fn an_interrupted_sweep_has_already_destroyed_the_vault_headers() {
     std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o500)).expect("chmod");
     let swept = super::sweep_root(&root, &bus);
     std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o700)).expect("chmod");
-    assert!(swept.is_err(), "config/ was not removable");
-    assert!(
-        !header.exists(),
-        "the vault header went before anything else"
-    );
+    let error = swept.expect_err("config/ was not removable");
+    assert_eq!((error.path, error.others), (stuck.join("f"), 0));
+    assert!(!root.user_config().exists(), "beside the stuck directory");
+    assert!(!header.exists(), "the vault header");
+    assert!(!root.identity_db("pk").exists(), "the identity");
+    assert!(!root.skins().exists(), "skins/");
+    assert!(!bus.join("bus.pub").exists(), "bus.pub");
 }

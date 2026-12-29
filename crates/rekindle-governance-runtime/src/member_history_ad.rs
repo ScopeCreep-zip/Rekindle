@@ -31,12 +31,12 @@ use rekindle_utils::random::RandomSource;
 use crate::member_card::{read_pinned, write_subkey, MemberRecordRef, OwnRecord};
 
 /// The ranges an ad of `ranges` carries: the most recently active channels
-/// first (by newest lamport, ties by channel), at most
+/// first (by newest message, ties by channel), at most
 /// [`HISTORY_AD_MAX_RANGES`].
 #[must_use]
 pub fn advertised(mut ranges: Vec<HistoryRange>) -> Vec<HistoryRange> {
     ranges.sort_by(|a, b| {
-        (b.newest_lamport.cmp(&a.newest_lamport)).then_with(|| a.channel_id.0.cmp(&b.channel_id.0))
+        (b.newest_ms.cmp(&a.newest_ms)).then_with(|| a.channel_id.0.cmp(&b.channel_id.0))
     });
     ranges.truncate(HISTORY_AD_MAX_RANGES);
     ranges

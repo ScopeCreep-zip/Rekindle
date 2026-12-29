@@ -6,7 +6,7 @@ import Titlebar from "../components/titlebar/Titlebar";
 import { startEventStream } from "../ipc/channels";
 import { subscribeLifecycleEvents } from "../ipc/channels/subscriptions";
 import { commands, type IdentitySummary } from "../ipc/commands";
-import { isCancelled } from "../ipc/commands/dto";
+import { isCancelled, type LifecycleState } from "../ipc/commands/dto";
 import { canUnlock, setLifecycleState } from "../stores/lifecycle.store";
 import { errorMessage } from "../utils/error";
 import { setWindowKind } from "../utils/window_kind";
@@ -49,18 +49,36 @@ const LoginWindow: Component = () => {
     }
   }
 
+  /** Go on to the buddy list. A session may begin in this window or in a
+   *  terminal, so both its answer and the Host's state lead here. */
+  async function enter(): Promise<void> {
+    try {
+      await commands.showBuddyList();
+    } catch (err) {
+      const msg = errorMessage(err);
+      console.error("Failed to open buddy list:", msg);
+      setError(msg);
+      setLoading(false);
+    }
+  }
+
+  function follow(state: LifecycleState): void {
+    setLifecycleState(state);
+    if (state === "operational" && !loading()) void enter();
+  }
+
   onMount(async () => {
     loadIdentities();
     // Seed the derived lifecycle view from the single backend authority,
     // then observe transitions — mirrors Briar's StartupViewModel. The
     // login button stays "Connecting…" until the node attaches (locked).
     try {
-      setLifecycleState(await commands.lifecycleCurrent());
+      follow(await commands.lifecycleCurrent());
     } catch {
       // lifecycle_current unavailable (very early boot) — the subscription
       // below resyncs on the first transition.
     }
-    const unlisten = await subscribeLifecycleEvents(setLifecycleState);
+    const unlisten = await subscribeLifecycleEvents(follow);
     void startEventStream();
     onCleanup(unlisten);
   });
@@ -93,14 +111,7 @@ const LoginWindow: Component = () => {
     const result = await handleLogin(sel.publicKey, passphrase());
 
     if (result.success) {
-      try {
-        await commands.showBuddyList();
-      } catch (err) {
-        const msg = errorMessage(err);
-        console.error("Failed to open buddy list:", msg);
-        setError(msg);
-        setLoading(false);
-      }
+      await enter();
     } else {
       setError(result.error);
       setLoading(false);
@@ -117,14 +128,7 @@ const LoginWindow: Component = () => {
     const result = await handleCreateIdentity(passphrase(), displayName() || undefined);
 
     if (result.success) {
-      try {
-        await commands.showBuddyList();
-      } catch (err) {
-        const msg = errorMessage(err);
-        console.error("Failed to open buddy list:", msg);
-        setError(msg);
-        setLoading(false);
-      }
+      await enter();
     } else {
       setError(result.error);
       setLoading(false);

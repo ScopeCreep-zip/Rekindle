@@ -1,5 +1,7 @@
+import { nodeNowMs, nodeNowSecs } from "../ipc/node_time";
+
 export function formatRelativeTime(timestampMs: number): string {
-  const now = Date.now();
+  const now = nodeNowMs();
   const diffMs = now - timestampMs;
   const diffSec = Math.floor(diffMs / 1000);
   if (diffSec < 60) return "just now";
@@ -14,8 +16,7 @@ export function formatRelativeTime(timestampMs: number): string {
 }
 
 export function formatTimeUntil(epochMs: number): string {
-  const now = Date.now();
-  const diffMs = epochMs - now;
+  const diffMs = epochMs - nodeNowMs();
   if (diffMs <= 0) return "expired";
   const minutes = Math.floor(diffMs / 60000);
   if (minutes < 60) return `${minutes}m`;
@@ -37,8 +38,7 @@ export function formatTimeUntil(epochMs: number): string {
  * a different unit and vocabulary.
  */
 export function formatEventCountdown(epochSecs: number): string {
-  const now = Math.floor(Date.now() / 1000);
-  const diff = epochSecs - now;
+  const diff = epochSecs - nodeNowSecs();
   if (diff <= 0) return "Started";
   if (diff < 3600) return `In ${Math.floor(diff / 60)}m`;
   if (diff < 86400) return `In ${Math.floor(diff / 3600)}h`;

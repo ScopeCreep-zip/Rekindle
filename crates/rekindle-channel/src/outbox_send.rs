@@ -1,7 +1,7 @@
 //! The `channel_post` stream's drain (plan E3.3): each queued post of one
 //! channel becomes an entry of our member record's channel outbox (`M`/4).
 //! Its body is read from our `messages` row and sealed now, at its
-//! position `{anchor, channel, author, streamSeq}` under the newest text
+//! position `{anchor, channel, author, streamPlace}` under the newest text
 //! generation held, so a key rotation while it waited cannot leave it under
 //! an old key; the entry carries that generation and the channel tag
 //! derived from the same key. A post whose channel key we do not hold yet
@@ -14,11 +14,13 @@
 //! downloaded file's possession an `AttachmentCached` entry (slice 7).
 
 use rekindle_codec::community::channel_record::{
-    ChannelAttachmentCached, ChannelDelete, ChannelEdit, ChannelForward, ChannelHandRaise,
-    ChannelPollClose, ChannelPollCreate, ChannelPollVote, ChannelRecordEntry,
+    ChannelAttachmentCached, ChannelBroadcast, ChannelDelete, ChannelEdit, ChannelForward,
+    ChannelHandRaise, ChannelMessage, ChannelPollClose, ChannelPollCreate, ChannelPollVote,
+    ChannelReaction, ChannelRecordEntry,
 };
 use rekindle_types::attachment::AttachmentBitmap;
 use rekindle_types::channel_keys::KeyScope;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::id::ChannelId;
 use rekindle_types::message::{ChannelPost, PostEntry};
 
@@ -27,13 +29,13 @@ use crate::error::ChannelError;
 use crate::mentions::resolve_outbound_mentions;
 use crate::outbox_chain::{seal_batch, OutboxCommit, OutboxWriter, PendingEntry};
 use crate::outbox_seal::{seal_entry_body, SealedEntryBody};
-use crate::send::{build_channel_message, BodyPosition, BuildChannelMessageParams};
+use crate::send::BodyPosition;
 
-/// One queued post of the stream and its frozen per-stream seq.
+/// One queued post of the stream and its frozen place in it.
 #[derive(Debug, Clone)]
 pub struct DrainPost {
     pub post: ChannelPost,
-    pub stream_seq: u64,
+    pub stream_place: StreamPlace,
 }
 
 /// What the drain did with one post, in queue order.
@@ -100,12 +102,11 @@ async fn stored_body<D: ChannelMessagingDeps>(
     })
 }
 
-/// The entry `post` writes, its body sealed at `stream_seq`.
+/// The entry `post` writes, its body sealed at its stream place.
 async fn pending_of<D: ChannelMessagingDeps>(
     deps: &D,
     writer: &OutboxWriter<'_>,
     item: &DrainPost,
-    committed_at: u64,
 ) -> Result<PendingEntry, DrainOutcome> {
     let post = &item.post;
     let (community_id, channel_id) = (post.community.as_str(), post.channel.as_str());
@@ -116,7 +117,7 @@ async fn pending_of<D: ChannelMessagingDeps>(
         anchor: writer.anchor,
         channel_id,
         author: &author,
-        stream_seq: item.stream_seq,
+        stream_place: item.stream_place,
     };
     // A thread's stream is sealed under its parent channel's text scope.
     let scope_channel = match &post.entry {
@@ -124,69 +125,57 @@ async fn pending_of<D: ChannelMessagingDeps>(
         _ => channel_id,
     };
     let sealed = seal_at(deps, community_id, scope_channel, at, body.text.as_bytes())?;
-    let timestamp_ms = i64::try_from(committed_at).unwrap_or(i64::MAX);
     let entry = match &post.entry {
         PostEntry::Message | PostEntry::Attachment { .. } | PostEntry::ThreadReply { .. } => {
-            let timestamp_ms = match &post.entry {
-                PostEntry::ThreadReply { sent_at_ms, .. } => {
-                    i64::try_from(*sent_at_ms).unwrap_or(i64::MAX)
-                }
-                _ => timestamp_ms,
-            };
             let (mentioned_pseudonyms, mentioned_roles, mention_flags) =
                 resolve_outbound_mentions(deps, community_id, &author_hex, &body.text);
-            let mut message = build_channel_message(BuildChannelMessageParams {
-                sequence: item.stream_seq,
+            let (attachment, attachment_flags) = match &post.entry {
+                PostEntry::Attachment { offer, flags } => (Some(offer.clone()), *flags),
+                _ => (None, 0),
+            };
+            let revives = match &post.entry {
+                PostEntry::ThreadReply { revives, .. } => revives.clone(),
+                _ => None,
+            };
+            ChannelRecordEntry::Message(ChannelMessage {
                 sender_pseudonym: author_hex,
                 ciphertext: sealed.ciphertext,
                 mek_generation: sealed.generation,
-                timestamp_ms,
-                lamport_ts: item.stream_seq,
-                message_id: post.message.clone(),
-                reply_to: body.reply_to.clone(),
-                mention_flag_bits: mention_flags,
+                reply_to: body.reply_to,
+                revives,
+                message_id: Some(post.message.clone()),
+                attachment,
+                flags: mention_flags | attachment_flags,
                 mentioned_pseudonyms,
                 mentioned_roles,
-            });
-            match &post.entry {
-                PostEntry::Attachment { offer, flags } => {
-                    message.attachment = Some(offer.clone());
-                    message.flags |= flags;
-                }
-                PostEntry::ThreadReply { revives, .. } => message.revives.clone_from(revives),
-                _ => {}
-            }
-            ChannelRecordEntry::Message(message)
+            })
         }
         PostEntry::Forward {
             original_channel,
             original_message,
             original_author,
         } => ChannelRecordEntry::Forward(ChannelForward {
-            sequence: item.stream_seq,
             sender_pseudonym: author_hex,
             original_message_id: original_message.clone(),
             original_channel_id: original_channel.clone(),
             original_author: original_author.clone(),
             content_snapshot: sealed.ciphertext,
             mek_generation: sealed.generation,
-            timestamp: committed_at,
-            lamport_ts: item.stream_seq,
             message_id: Some(post.message.clone()),
         }),
-        // An edit is ordered by its stream seq (rule E1, judged stale on
-        // the reader side).
-        PostEntry::Edit {
-            target, edited_at, ..
-        } => ChannelRecordEntry::Edit(ChannelEdit {
+        PostEntry::Broadcast { reply } => ChannelRecordEntry::Broadcast(ChannelBroadcast {
+            ciphertext: sealed.ciphertext,
+            mek_generation: sealed.generation,
+            message_id: post.message.clone(),
+            reply: reply.clone(),
+        }),
+        PostEntry::Edit { target, .. } => ChannelRecordEntry::Edit(ChannelEdit {
             message_id: target.clone(),
             ciphertext: sealed.ciphertext,
             mek_generation: sealed.generation,
-            edited_at: *edited_at,
-            lamport_ts: item.stream_seq,
         }),
-        // Our possession of a downloaded file: a full bitmap, ordered by
-        // its stream seq; no body, the tag still names its channel.
+        // Our possession of a downloaded file: a full bitmap; no body, the
+        // tag still names its channel.
         PostEntry::Cached {
             attachment_id,
             chunk_count,
@@ -195,20 +184,16 @@ async fn pending_of<D: ChannelMessagingDeps>(
             chunk_bitmap: AttachmentBitmap::full(*chunk_count).as_bytes().to_vec(),
             chunk_count: *chunk_count,
             author_pseudonym: author_hex,
-            lamport_ts: item.stream_seq,
         }),
-        // A reaction op (rule R1), ordered by its stream seq; no body.
         PostEntry::Reaction {
             target,
             emoji,
             added,
-        } => ChannelRecordEntry::Reaction(crate::reactions::build_reaction(
-            target.clone(),
-            emoji.clone(),
-            *added,
-            item.stream_seq,
-        )),
-        // Poll ops, ordered by their stream seq; no body.
+        } => ChannelRecordEntry::Reaction(ChannelReaction {
+            message_id: target.clone(),
+            expression: emoji.clone(),
+            added: *added,
+        }),
         PostEntry::PollCreate {
             nonce,
             target,
@@ -223,7 +208,6 @@ async fn pending_of<D: ChannelMessagingDeps>(
             answers: answers.clone(),
             multi_select: *multi_select,
             expires_at: *expires_at,
-            lamport: item.stream_seq,
         }),
         PostEntry::PollVote {
             poll_id,
@@ -231,7 +215,6 @@ async fn pending_of<D: ChannelMessagingDeps>(
         } => ChannelRecordEntry::PollVote(ChannelPollVote {
             poll_id: *poll_id,
             selected_answers: selected_answers.clone(),
-            lamport: item.stream_seq,
         }),
         PostEntry::PollClose {
             poll_id,
@@ -241,29 +224,26 @@ async fn pending_of<D: ChannelMessagingDeps>(
             counted,
         } => ChannelRecordEntry::PollClose(ChannelPollClose {
             poll_id: *poll_id,
-            lamport: item.stream_seq,
             close_id: *close_id,
             part: *part,
             parts: *parts,
             counted: crate::polls::counted_entries(counted),
         }),
-        PostEntry::HandRaise { raised } => ChannelRecordEntry::HandRaise(ChannelHandRaise {
-            raised: *raised,
-            lamport: item.stream_seq,
-        }),
+        PostEntry::HandRaise { raised } => {
+            ChannelRecordEntry::HandRaise(ChannelHandRaise { raised: *raised })
+        }
         // A delete carries no body; the entry still names its channel by
         // the tag of the key it was drained under.
-        PostEntry::Delete { target, deleted_at } => ChannelRecordEntry::Delete(ChannelDelete {
+        PostEntry::Delete { target } => ChannelRecordEntry::Delete(ChannelDelete {
             message_id: target.clone(),
-            deleted_at: *deleted_at,
-            lamport_ts: item.stream_seq,
         }),
     };
     let pending = PendingEntry {
         governance_cut: post.governance_cut.clone(),
         channel_tag: sealed.channel_tag,
-        stream_seq: item.stream_seq,
+        stream_place: item.stream_place,
         generation: sealed.generation,
+        time: post.time,
         entry,
     };
     // An entry no page holds alone can never be appended.
@@ -271,7 +251,6 @@ async fn pending_of<D: ChannelMessagingDeps>(
         None,
         writer.anchor,
         writer.author,
-        committed_at,
         std::slice::from_ref(&pending),
     ) {
         return Err(DrainOutcome::Failed(error.to_string()));
@@ -308,12 +287,11 @@ pub async fn drain_posts<D: ChannelMessagingDeps>(
     deps: &D,
     writer: &OutboxWriter<'_>,
     posts: &[DrainPost],
-    committed_at: u64,
 ) -> Vec<DrainOutcome> {
     let mut pending = Vec::with_capacity(posts.len());
     let mut stopped = None;
     for item in posts {
-        match pending_of(deps, writer, item, committed_at).await {
+        match pending_of(deps, writer, item).await {
             Ok(entry) => pending.push(entry),
             Err(outcome) => {
                 stopped = Some(outcome);
@@ -321,7 +299,7 @@ pub async fn drain_posts<D: ChannelMessagingDeps>(
             }
         }
     }
-    let report = writer.append(&pending, committed_at).await;
+    let report = writer.append(&pending).await;
     let mut outcomes: Vec<DrainOutcome> = report
         .committed
         .iter()

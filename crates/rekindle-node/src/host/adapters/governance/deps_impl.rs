@@ -30,7 +30,7 @@ impl GovernanceRuntimeDeps for HostGovernance {
     }
 
     fn clock(&self) -> std::sync::Arc<dyn rekindle_utils::Clock> {
-        std::sync::Arc::clone(&self.ctx.clock)
+        self.ctx.wall_clock()
     }
 
     fn rng(&self) -> std::sync::Arc<dyn rekindle_utils::RandomSource> {

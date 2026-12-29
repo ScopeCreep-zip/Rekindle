@@ -201,15 +201,22 @@ async fn the_shell_hears_the_unlock_and_its_end_in_order() {
     let recorder = Arc::new(Recorder::default());
     let host = offline_host_with(&dir, Some(recorder.clone())).await;
     let view = create_ann(&host).await;
-    let lock = host.call(Caller::shell(), IpcRequest::Lock).await;
+    let lock = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        )
+        .await;
     assert!(status_of(&lock).is_none(), "{lock:?}");
     let again = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: view.public_key,
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(status_of(&again).is_none(), "{again:?}");
@@ -289,10 +296,10 @@ async fn a_failed_shell_stage_leaves_nothing_unlocked() {
     let answer = host
         .call(
             Caller::shell(),
-            IpcRequest::IdentityCreate {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Create {
                 display_name: None,
                 passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+            }),
         )
         .await;
     assert_eq!(status_of(&answer), Some(500), "{answer:?}");
@@ -302,36 +309,48 @@ async fn a_failed_shell_stage_leaves_nothing_unlocked() {
     assert!(host.ctx.unlock_scope.read().is_none());
 }
 
-/// In the shell the window owns the identity lifecycle and the process: a
-/// bus client cannot lock, log out, create or shut down from under it.
+/// The app's process is the app's, and the session is nobody's: a bus client
+/// cannot stop the app, and locks and unlocks it like the window does. Two
+/// clients that lock both succeed.
 #[tokio::test]
-async fn the_shell_refuses_the_requests_the_window_owns() {
+async fn a_bus_client_locks_and_unlocks_the_app_and_cannot_stop_it() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
-    create_ann(&host).await;
+    let ann = create_ann(&host).await.public_key;
     let bus = Caller {
         conn: ConnId::Bus(7),
         clearance: SecurityLevel::Admin,
         verified_name: None,
         static_key: None,
     };
-    for request in [IpcRequest::Lock, IpcRequest::Logout, IpcRequest::Shutdown] {
-        let answer = host.call(bus.clone(), request).await;
-        assert_eq!(status_of(&answer), Some(409), "{answer:?}");
-    }
+    let answer = host
+        .call(
+            bus.clone(),
+            IpcRequest::from(rekindle_ipc::protocol::node::Shutdown),
+        )
+        .await;
+    assert_eq!(status_of(&answer), Some(409), "{answer:?}");
     assert_eq!(host.ctx.lifecycle.state(), DaemonState::Operational);
-}
 
-/// The window's own identity calls are not refused: the refusal guards the
-/// window against bus clients, not against itself.
-#[tokio::test]
-async fn the_shell_does_not_refuse_its_own_calls() {
-    let dir = tempfile::tempdir().unwrap();
-    let host = offline_host(&dir).await;
-    create_ann(&host).await;
-    let answer = host.call(Caller::shell(), IpcRequest::Lock).await;
-    assert!(status_of(&answer).is_none(), "{answer:?}");
-    assert_eq!(host.ctx.lifecycle.state(), DaemonState::Locked);
+    for _ in 0..2 {
+        let answer = host
+            .call(
+                bus.clone(),
+                IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+            )
+            .await;
+        assert_eq!(status_of(&answer), None, "{answer:?}");
+        assert_eq!(host.ctx.lifecycle.state(), DaemonState::Locked);
+    }
+    let unlock = IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
+        identity: ann,
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(
+            rekindle_test_fixtures::PASSPHRASE.into(),
+        ),
+    });
+    let answer = host.call(bus, unlock).await;
+    assert_eq!(status_of(&answer), None, "{answer:?}");
+    assert_eq!(host.ctx.lifecycle.state(), DaemonState::Operational);
 }
 
 /// A shell-mode stop does not wait out the worker deadline: the panic

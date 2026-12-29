@@ -3,36 +3,19 @@ use super::*;
 #[test]
 fn dedup_detects_duplicates() {
     let mut cache = DedupCache::new(10);
-    assert!(!cache.check_and_insert("c1", "s1", "msg1"));
-    assert!(cache.check_and_insert("c1", "s1", "msg1"));
-    assert!(!cache.check_and_insert("c1", "s1", "msg2"));
+    assert!(!cache.check_and_insert("c1", "s1", "msg1", std::time::Instant::now()));
+    assert!(cache.check_and_insert("c1", "s1", "msg1", std::time::Instant::now()));
+    assert!(!cache.check_and_insert("c1", "s1", "msg2", std::time::Instant::now()));
 }
 
 #[test]
 fn dedup_evicts_oldest_at_capacity() {
     let mut cache = DedupCache::new(2);
-    assert!(!cache.check_and_insert("c1", "s1", "a"));
-    assert!(!cache.check_and_insert("c1", "s1", "b"));
-    assert!(!cache.check_and_insert("c1", "s1", "c")); // evicts "a"
-    assert!(!cache.check_and_insert("c1", "s1", "a")); // "a" was evicted, no longer a dup
-}
-
-#[test]
-fn lamport_clock_increment_and_merge() {
-    let mut clock = LamportClock::new(0);
-    assert_eq!(clock.increment(), Ok(1));
-    assert_eq!(clock.increment(), Ok(2));
-    assert_eq!(clock.merge(10), 11);
-    assert_eq!(clock.merge(5), 12); // max(11, 5) + 1
-}
-
-#[test]
-fn lamport_clock_clamps_forged_future_timestamp() {
-    let mut clock = LamportClock::new(2);
-    assert_eq!(
-        clock.merge(u64::MAX),
-        2 + rekindle_gossip::lamport::MAX_LAMPORT_DRIFT + 1
-    );
+    assert!(!cache.check_and_insert("c1", "s1", "a", std::time::Instant::now()));
+    assert!(!cache.check_and_insert("c1", "s1", "b", std::time::Instant::now()));
+    assert!(!cache.check_and_insert("c1", "s1", "c", std::time::Instant::now())); // evicts "a"
+    assert!(!cache.check_and_insert("c1", "s1", "a", std::time::Instant::now()));
+    // "a" was evicted, no longer a dup
 }
 
 #[test]
@@ -117,60 +100,19 @@ fn rate_limiter_resets_after_window() {
 // ── Receiver-side admission ──────────────────────────────────
 
 #[test]
-fn admit_gossip_accepts_normal_traffic_and_advances_the_clock() {
-    let mut mesh = GossipMesh::new("c1".to_string());
-    let t0 = Instant::now();
-    assert_eq!(
-        mesh.admit_gossip_at("alice", 1, t0),
-        GossipAdmission::Accept
-    );
-    // The clock must actually move — the whole point of merging is
-    // that our next send is ordered after what we just received.
-    assert_eq!(mesh.clock.current(), 2, "merge(1) on a 0 clock → 2");
-    assert_eq!(
-        mesh.admit_gossip_at("alice", 9, t0),
-        GossipAdmission::Accept
-    );
-    assert_eq!(mesh.clock.current(), 10);
-}
-
-#[test]
 fn admit_gossip_rate_limits_a_flooding_sender() {
     let mut mesh = GossipMesh::new("c1".to_string());
     let t0 = Instant::now();
-    for i in 0..10 {
-        assert_eq!(
-            mesh.admit_gossip_at("flooder", i + 1, t0),
-            GossipAdmission::Accept
-        );
+    for _ in 0..10 {
+        assert_eq!(mesh.admit_gossip_at("flooder", t0), GossipAdmission::Accept);
     }
     assert_eq!(
-        mesh.admit_gossip_at("flooder", 11, t0),
+        mesh.admit_gossip_at("flooder", t0),
         GossipAdmission::RateLimited
     );
     // A different sender still gets through — the floor is
     // per-sender, so one flooder cannot mute the community.
-    assert_eq!(mesh.admit_gossip_at("bob", 11, t0), GossipAdmission::Accept);
-}
-
-#[test]
-fn admit_gossip_admits_forged_future_lamport_but_bounds_the_clock() {
-    let mut mesh = GossipMesh::new("c1".to_string());
-    let t0 = Instant::now();
-    assert_eq!(
-        mesh.admit_gossip_at("alice", 5, t0),
-        GossipAdmission::Accept
-    );
-    let before = mesh.clock.current();
-    assert_eq!(
-        mesh.admit_gossip_at("mallory", u64::MAX, t0),
-        GossipAdmission::Accept
-    );
-    assert_eq!(
-        mesh.clock.current(),
-        before + rekindle_gossip::lamport::MAX_LAMPORT_DRIFT + 1,
-        "one forged message moves the clock by at most the drift bound"
-    );
+    assert_eq!(mesh.admit_gossip_at("bob", t0), GossipAdmission::Accept);
 }
 
 #[test]

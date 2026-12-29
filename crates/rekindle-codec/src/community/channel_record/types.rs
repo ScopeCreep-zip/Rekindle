@@ -1,15 +1,19 @@
-//! Wire types stored in channel record pages, plus the serde helpers
-//! their field attributes reference.
+//! What an author writes on its channel outbox: the bodies a signed
+//! `OutboxEntry` carries.
+//!
+//! A body holds only what is its own. When it was written and its place in
+//! the author's stream are the signed entry's (`OutboxEntry::time` and
+//! `stream_place`), and are not repeated here: an author's ops are ordered by
+//! that place, a conversation by that time.
 
 use rekindle_types::base64_bytes;
+use rekindle_types::epoch::StreamPlace;
 use serde::{Deserialize, Serialize};
 
-/// A message entry written to a channel record subkey.
+/// A message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelMessage {
-    /// Message sequence number assigned by the sender.
-    pub sequence: u64,
     /// Sender's pseudonym public key (hex).
     pub sender_pseudonym: String,
     /// Encrypted message body (MEK-encrypted).
@@ -17,51 +21,36 @@ pub struct ChannelMessage {
     pub ciphertext: Vec<u8>,
     /// MEK generation used for encryption.
     pub mek_generation: u64,
-    /// Unix timestamp (milliseconds).
-    pub timestamp: u64,
     /// The message id of the message this one replies to, when it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,
     /// A thread reply's revival of a manually archived thread: the hex op
     /// hash of the `ThreadArchived` its author saw standing when it replied.
-    /// It revives exactly that archive, never a later one (plan E3.3;
-    /// architecture §4.6 "any new message ... implicitly unarchives it",
-    /// ordered causally since no cross-author clock exists, rule E1).
+    /// It revives exactly that archive, never a later one (architecture §4.6
+    /// "any new message ... implicitly unarchives it").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revives: Option<String>,
-    /// Lamport logical timestamp for causal ordering.
-    #[serde(default)]
-    pub lamport_ts: u64,
     /// Unique message ID (for deduplication).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
-    /// Lost Cargo: optional file attachment offer (architecture §28.9
-    /// line 3233 — offer travels embedded in the chat message). Serialized
-    /// as a missing key for plain messages so legacy peers parse correctly.
+    /// The file offered with the message (architecture §28.9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment: Option<rekindle_types::attachment::AttachmentOffer>,
-    /// Per `ChannelEntry::Message.flags` bitfield — VOICE_MESSAGE=0x10,
-    /// SUPPRESS_NOTIFICATIONS=0x20, etc. See `rekindle_types::channel::flags`.
-    /// Defaults to 0 for plain messages so legacy payloads parse unchanged.
+    /// VOICE_MESSAGE=0x10, SUPPRESS_NOTIFICATIONS=0x20, etc. See
+    /// `rekindle_types::channel::flags`.
     #[serde(default)]
     pub flags: u32,
-    /// Architecture §28.5 line 3105-3120 — cleartext mention metadata.
-    /// Receivers route notifications **before** decrypting the body
-    /// (mentions are visible to all gossip participants anyway, since
-    /// the message body — once decrypted — would name the same
-    /// pseudonyms in plaintext per spec line 3116). The
-    /// `@everyone` / `@here` cleartext signals live in `flags`
-    /// (`MENTION_EVERYONE = 0x40`, `MENTION_HERE = 0x80`) so
-    /// non-mention messages stay byte-for-byte identical to the legacy
-    /// wire shape. Reader-validates: peers reject those bits from
-    /// senders without `MENTION_EVERYONE` permission (§9.3).
+    /// Who the message mentions (architecture §28.5), so a reader can judge
+    /// its notifications. `@everyone` and `@here` are in `flags`; readers
+    /// refuse those bits from a sender without `MENTION_EVERYONE` (§9.3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mentioned_pseudonyms: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mentioned_roles: Vec<String>,
 }
 
-/// A durable reaction entry written to a channel record subkey.
+/// A reaction added or removed. Readers keep the author's latest for a
+/// message and expression.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelReaction {
@@ -71,11 +60,9 @@ pub struct ChannelReaction {
     pub expression: String,
     /// true = add, false = remove.
     pub added: bool,
-    /// Lamport logical timestamp for LWW merge.
-    pub lamport: u64,
 }
 
-/// A durable poll creation entry written to a channel record subkey.
+/// A poll its author attached to a message.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelPollCreate {
@@ -90,11 +77,9 @@ pub struct ChannelPollCreate {
     pub multi_select: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<u64>,
-    /// Lamport logical timestamp for author-bound LWW merge.
-    pub lamport: u64,
 }
 
-/// A durable poll vote entry written to a channel record subkey.
+/// A vote. The voter's latest on the poll counts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelPollVote {
@@ -102,15 +87,13 @@ pub struct ChannelPollVote {
     pub poll_id: [u8; 16],
     /// Selected answer indices.
     pub selected_answers: Vec<u8>,
-    /// Lamport logical timestamp for voter-local LWW merge.
-    pub lamport: u64,
 }
 
 /// A poll close entry on its author's channel outbox (plan E3.3). The
-/// close names, for each voter its author counted, the stream seq of that
+/// close names, for each voter its author counted, the stream place of that
 /// voter's vote, so readers count exactly those votes: a vote's validity
 /// against the close is the closer's view of each voter's stream, never a
-/// commit time (rule E1: no trusted clock; the departure-head pattern).
+/// time (the departure-head pattern).
 /// A close names more voters than one entry holds (one sealed page, plan
 /// E3.3 `EntryTooLarge`), so it is `parts` entries sharing `close_id`, each
 /// naming its share of the voters; readers apply it once every part is read.
@@ -119,8 +102,6 @@ pub struct ChannelPollVote {
 pub struct ChannelPollClose {
     /// Stable poll ID.
     pub poll_id: [u8; 16],
-    /// Lamport logical timestamp for close ordering.
-    pub lamport: u64,
     /// The close this part belongs to.
     pub close_id: [u8; 16],
     /// This part's index, below `parts`.
@@ -132,28 +113,24 @@ pub struct ChannelPollClose {
 }
 
 /// One voter's vote a poll close counts: the voter's pseudonym hex and the
-/// stream seq of the vote counted.
+/// place in the voter's stream of the vote counted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelPollCounted {
     pub voter: String,
-    pub stream_seq: u64,
+    pub stream_place: StreamPlace,
 }
 
-/// A durable hand-raise entry written to a channel record subkey.
+/// A hand raised or lowered on a voice stage. The author's latest stands.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelHandRaise {
     /// true = raise hand, false = lower hand.
     pub raised: bool,
-    /// Lamport logical timestamp for LWW merge.
-    pub lamport: u64,
 }
 
-/// Lost Cargo: a peer's advertisement of which chunks of an attachment
-/// it has cached locally (architecture §28.9 lines 3268-3274 + plan
-/// §1.J4 bitmap). Downloaders scan all member subkeys for these entries
-/// to find sources.
+/// Which chunks of an attachment the author holds (architecture §28.9).
+/// Downloaders read these to find sources; the author's latest stands.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelAttachmentCached {
@@ -165,22 +142,17 @@ pub struct ChannelAttachmentCached {
     /// length does not match `ceil(chunk_count / 8)`.
     pub chunk_count: u32,
     pub author_pseudonym: String,
-    /// Lamport logical timestamp for LWW per (author_pseudonym, attachment_id).
-    pub lamport_ts: u64,
 }
 
-/// A durable forwarded-message entry written to a channel record subkey.
+/// A message forwarded from another channel.
 ///
-/// Forwarding re-encrypts the source message body with the destination
-/// channel's MEK so destination members can decrypt without needing the
-/// source community's key. The `original_author` pseudonym is preserved
-/// for display attribution; cross-community pseudonyms use independent
-/// derivations so the value is NOT linkable across communities.
+/// The source's body is sealed again under this channel's key, so its
+/// members can read it without the source's. `original_author` is kept to
+/// name the author; pseudonyms are derived per community, so it does not
+/// link them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelForward {
-    /// Sequence number assigned by the forwarder for this dest-channel write.
-    pub sequence: u64,
     /// Forwarder's pseudonym public key (hex) in the destination community.
     pub sender_pseudonym: String,
     /// Source message id (string form, e.g. `"msg_<uuid>"`).
@@ -194,20 +166,34 @@ pub struct ChannelForward {
     pub content_snapshot: Vec<u8>,
     /// MEK generation used for `content_snapshot`.
     pub mek_generation: u64,
-    /// Unix timestamp (milliseconds) of the forward write.
-    pub timestamp: u64,
-    /// Lamport logical timestamp for causal ordering at the destination.
-    #[serde(default)]
-    pub lamport_ts: u64,
     /// Unique forward id (for deduplication on the destination channel).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
 }
 
+/// The author's own thread reply, shown in the thread's channel as well
+/// ("also send to channel"). It is an entry of its own because an entry is
+/// sealed for one stream, and a thread is another stream than its channel.
+///
+/// It carries no mentions: the reply in the thread does, and one reply alerts
+/// a member once.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelBroadcast {
+    /// The reply's body, sealed for the channel.
+    #[serde(with = "base64_bytes")]
+    pub ciphertext: Vec<u8>,
+    /// The text key generation `ciphertext` is sealed under.
+    pub mek_generation: u64,
+    /// This post's own id in the channel.
+    pub message_id: String,
+    /// The reply it shows.
+    pub reply: rekindle_types::thread::ThreadReplyRef,
+}
+
 /// The author's edit of its own message `message_id` (plan E3.3, rule E1):
-/// valid only from the message's author, and the latest by the author's
-/// seq (`lamport_ts`, which only rises per author) wins. The body is sealed
-/// at the edit entry's own position, not the message's.
+/// valid only from the message's author, whose latest wins. The body is
+/// sealed at the edit entry's own position, not the message's.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelEdit {
@@ -218,10 +204,6 @@ pub struct ChannelEdit {
     pub ciphertext: Vec<u8>,
     /// The text key generation `ciphertext` is sealed under.
     pub mek_generation: u64,
-    /// When the author edited it, in seconds.
-    pub edited_at: u64,
-    /// The author's seq: the edit's place among the author's entries.
-    pub lamport_ts: u64,
 }
 
 /// The author's tombstone of its own message `message_id` (plan E3.3, rule
@@ -233,18 +215,15 @@ pub struct ChannelEdit {
 pub struct ChannelDelete {
     /// The deleted message.
     pub message_id: String,
-    /// When the author deleted it, in seconds.
-    pub deleted_at: u64,
-    /// The author's seq.
-    pub lamport_ts: u64,
 }
 
-/// Any durable entry stored in a channel record page.
+/// The body of one entry of an author's channel outbox.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum ChannelRecordEntry {
     Message(ChannelMessage),
     Forward(ChannelForward),
+    Broadcast(ChannelBroadcast),
     AttachmentCached(ChannelAttachmentCached),
     Reaction(ChannelReaction),
     PollCreate(ChannelPollCreate),
@@ -253,21 +232,4 @@ pub enum ChannelRecordEntry {
     HandRaise(ChannelHandRaise),
     Edit(ChannelEdit),
     Delete(ChannelDelete),
-}
-
-impl ChannelRecordEntry {
-    pub fn lamport(&self) -> u64 {
-        match self {
-            Self::Message(message) => message.lamport_ts,
-            Self::Forward(forward) => forward.lamport_ts,
-            Self::AttachmentCached(cached) => cached.lamport_ts,
-            Self::Reaction(reaction) => reaction.lamport,
-            Self::PollCreate(create) => create.lamport,
-            Self::PollVote(vote) => vote.lamport,
-            Self::PollClose(close) => close.lamport,
-            Self::HandRaise(hand_raise) => hand_raise.lamport,
-            Self::Edit(edit) => edit.lamport_ts,
-            Self::Delete(delete) => delete.lamport_ts,
-        }
-    }
 }

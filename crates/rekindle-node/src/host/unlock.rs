@@ -21,9 +21,10 @@
 
 use std::sync::Arc;
 
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::{IpcResponse, Refusal};
 use rekindle_ipc::Caller;
 use rekindle_lifecycle::SessionScope;
+use rekindle_types::dto::identity::IdentityView;
 use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
 use super::identity::Unlocked;
@@ -45,18 +46,30 @@ const STAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Run the unlock pipeline for `unlocked` (its vault and database are in
 /// the host's stores already): Locked → Resuming → Operational. Answers the
-/// opened identity (`dto::identity::IdentityView`), or the error a failed
-/// stage gives, after the teardown took out everything it started.
+/// opened identity, or the refusal a failed stage gives, after the teardown
+/// took out everything it started.
+///
+/// # Errors
+/// A stage failed, or the lifecycle refused the transition.
 pub(crate) async fn run(
     ctx: &DaemonContext,
     caller: &Caller,
     unlocked: Unlocked,
     created: bool,
-) -> IpcResponse {
+) -> Result<IdentityView, Refusal> {
+    stages(ctx, caller, unlocked, created)
+        .await
+        .map_err(Refusal::of)
+}
+
+/// What an unlock gives: the identity it opened, or why it did not.
+type Opened = Result<IdentityView, IpcResponse>;
+
+async fn stages(ctx: &DaemonContext, caller: &Caller, unlocked: Unlocked, created: bool) -> Opened {
     if let Err(refused) = transition(ctx, DaemonState::Resuming) {
         drop(unlocked);
         super::identity::lock(&ctx.identity_stores()).await;
-        return refused;
+        return Err(refused);
     }
     // 1. Install, the caller's key, the scope.
     let installed = match super::unlocked::install(ctx, unlocked).await {
@@ -69,6 +82,10 @@ pub(crate) async fn run(
         }
     }
     let scope = begin_scope(ctx);
+    // The sessions need the identity's storage and nothing else.
+    if let Err(e) = super::workspace::start(ctx, &scope, &installed.view.public_key).await {
+        return fail(ctx, IpcResponse::error(500, e)).await;
+    }
     let ring_host = super::adapters::friends::HostFriends::of(ctx);
     if let Err(error) =
         super::adapters::calls::restore(&ring_host, &installed.view.public_key).await
@@ -340,24 +357,20 @@ pub(crate) async fn run(
     }
 
     // 6. Operational.
-    if let Err(refused) = transition(ctx, DaemonState::Operational) {
-        return refused;
-    }
-    IpcResponse::ok(&installed.view)
+    transition(ctx, DaemonState::Operational)?;
+    Ok(installed.view)
 }
 
 /// A stage failed after the install: tear down, return to Locked, answer
 /// `error`.
-async fn fail(ctx: &DaemonContext, error: IpcResponse) -> IpcResponse {
+async fn fail(ctx: &DaemonContext, error: IpcResponse) -> Opened {
     teardown(ctx, EndReason::Failed).await;
     settle_locked(ctx, error)
 }
 
-fn settle_locked(ctx: &DaemonContext, error: IpcResponse) -> IpcResponse {
-    match transition(ctx, DaemonState::Locked) {
-        Ok(()) => error,
-        Err(refused) => refused,
-    }
+fn settle_locked(ctx: &DaemonContext, error: IpcResponse) -> Opened {
+    transition(ctx, DaemonState::Locked)?;
+    Err(error)
 }
 
 /// Begin the unlock's scope. A panicking task shared the unlocked

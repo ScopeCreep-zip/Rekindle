@@ -259,6 +259,13 @@ impl DataRoot {
         self.state.join("layout-version")
     }
 
+    /// The last epoch the node began for itself, `state/host-epoch`
+    /// (`rekindle_db::host_epoch`).
+    #[must_use]
+    pub fn host_epoch(&self) -> PathBuf {
+        self.state.join("host-epoch")
+    }
+
     /// The user layer of `config.toml`.
     #[must_use]
     pub fn user_config(&self) -> PathBuf {

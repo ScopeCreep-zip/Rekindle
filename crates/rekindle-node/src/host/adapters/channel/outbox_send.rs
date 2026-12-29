@@ -2,7 +2,7 @@
 //! `governance_op` sender: one channel's due rows, in queue order, are
 //! drained onto our channel outbox (`M`/4) by
 //! [`rekindle_channel::outbox_send::drain_posts`], which seals each body
-//! now at its stream seq. A row settles `sent` once the head we published
+//! now at its stream place. A row settles `sent` once the head we published
 //! names its chain seq; a post whose channel key we do not hold yet, or a
 //! write that missed, is deferred and retried by the stream (this folds in
 //! the awaiting-key release and the user's Retry: both queue the row, and
@@ -30,11 +30,11 @@ use rekindle_channel::ChannelMessagingDeps as _;
 use rekindle_outbox::{AttemptOutcome, OutboxRow};
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::id::PseudonymKey;
-use rekindle_types::message::PollRef;
+use rekindle_types::message::{PollRef, SendState};
 
 use super::HostChannel;
 use crate::host::adapters::governance::removal_posts::REMOVED_NOT_DELIVERED;
-use crate::host::adapters::outbox::{post_of_row, StreamSender};
+use crate::host::adapters::outbox::{placed, post_of_row, StreamSender};
 
 /// One lock per outbox chain we write, by member record key: a community's
 /// drains, whatever their channel, append to it one at a time.
@@ -85,11 +85,9 @@ impl HostChannel {
     async fn drain_stream(&self, chains: &ChainLocks, rows: &[OutboxRow]) -> Vec<AttemptOutcome> {
         let mut posts = Vec::with_capacity(rows.len());
         for row in rows {
-            match post_of_row(row) {
-                Ok(post) => posts.push(DrainPost {
-                    post,
-                    stream_seq: u64::try_from(row.stream_seq).unwrap_or_default(),
-                }),
+            let placed = placed(row.place()).map_err(|error| error.to_string());
+            match post_of_row(row).and_then(|post| Ok((post, placed?))) {
+                Ok((post, stream_place)) => posts.push(DrainPost { post, stream_place }),
                 Err(reason) if posts.is_empty() => return vec![AttemptOutcome::Wedged(reason)],
                 Err(_) => break,
             }
@@ -127,8 +125,7 @@ impl HostChannel {
         // on this chain reads the head this one wrote.
         let chain = chains.of(&own.member_record);
         let one_append = chain.lock().await;
-        let now = self.ctx().clock.now_ms();
-        let drained = drain_posts(self, &writer, &posts, now).await;
+        let drained = drain_posts(self, &writer, &posts).await;
         drop(one_append);
         let landed = drained.iter().any(|d| matches!(d, DrainOutcome::Sent(_)));
         let outcomes = (posts.iter().zip(&drained))
@@ -154,7 +151,12 @@ impl HostChannel {
             DrainOutcome::Sent(seq) => {
                 tracing::info!(message = %post.message, chain_seq = seq, "channel post on our outbox");
                 if !change {
-                    self.emit_delivery_succeeded(&post.community, &post.channel, &post.message);
+                    self.emit_send_state(
+                        &post.community,
+                        &post.channel,
+                        &post.message,
+                        SendState::Sent,
+                    );
                 }
                 // The drained post is ours: a create's poll is derived from
                 // our pseudonym in this community and its nonce.
@@ -176,7 +178,12 @@ impl HostChannel {
             DrainOutcome::Failed(reason) => {
                 tracing::warn!(message = %post.message, %reason, "channel post cannot be written");
                 if !change {
-                    self.emit_delivery_failed(&post.community, &post.channel, &post.message);
+                    self.emit_send_state(
+                        &post.community,
+                        &post.channel,
+                        &post.message,
+                        SendState::Failed,
+                    );
                 }
                 AttemptOutcome::Superseded(reason.clone())
             }

@@ -36,11 +36,14 @@ pub fn invite_secrets() -> RecordSchema {
     RecordSchema::Dflt { owner_subkeys: 1 }
 }
 
-/// The personal cross-device sync record (architecture §28.4): 4 active
-/// subkeys (manifest, read state, preferences, device list), 12 reserved.
+/// The personal cross-device sync record (architecture §28.4): the manifest,
+/// finished onboardings, preferences and device list, then the pages of what
+/// was read.
 #[must_use]
 pub fn personal_sync() -> RecordSchema {
-    RecordSchema::Dflt { owner_subkeys: 16 }
+    RecordSchema::Dflt {
+        owner_subkeys: rekindle_types::cross_device_sync::SUBKEY_COUNT,
+    }
 }
 
 /// Our profile record.

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::RichRequest;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_types::read_position::MessageRef;
 use rekindle_types::subscription_events::{SocialEvent, SubscriptionEvent};
 
 use crate::harness::{eventually, Community, Events, SimNode};
@@ -39,8 +40,11 @@ async fn thread_reply_both_ways() {
         CommunityRequest::Rich(RichRequest::ThreadCreate {
             community: key.clone(),
             channel_id: channel.clone(),
-            name: "plans".into(),
-            starter_message_id: message_id(&starter),
+            name: None,
+            starter: MessageRef {
+                author: community.pseudonym(0).await,
+                message_id: message_id(&starter),
+            },
             forum_tag: None,
             auto_archive_seconds: None,
         }),
@@ -57,10 +61,15 @@ async fn thread_reply_both_ways() {
                 },
             )))
             .await
-            .is_ok_and(|v| v.to_string().contains(&thread))
+            .is_ok_and(|list| {
+                list[0]["id"] == thread.as_str() && list[0]["name"] == "start a thread"
+            })
     })
     .await;
-    assert!(listed, "bea lists ann's thread");
+    assert!(
+        listed,
+        "bea lists ann's thread, which has no title, by how its first message begins"
+    );
 
     let archive = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Rich(
@@ -139,9 +148,25 @@ async fn thread_reply_both_ways() {
             community: key.clone(),
             thread_id: thread.clone(),
             body: "count me in".into(),
+            also_to_channel: true,
+            draft: None,
         }),
     )
     .await;
+    // Slack's "also send to channel": ann finds the reply in the channel too,
+    // under bea, naming the thread it is from.
+    let copied = eventually(&community.sim, LIMIT, || async {
+        community.history(0, 100).await.is_ok_and(|page| {
+            page.iter().any(|m| {
+                m["body"] == "count me in" && m["broadcastOf"]["threadId"] == thread.as_str()
+            })
+        })
+    })
+    .await;
+    assert!(
+        copied,
+        "ann reads bea's reply in the channel, from its thread"
+    );
     let replied = eventually(&community.sim, LIMIT, || async {
         community.nodes[0]
             .call(IpcRequest::Community(CommunityRequest::Rich(
@@ -149,7 +174,7 @@ async fn thread_reply_both_ways() {
                     community: key.clone(),
                     thread_id: thread.clone(),
                     limit: 50,
-                    before_timestamp: None,
+                    before: None,
                 },
             )))
             .await
@@ -197,6 +222,8 @@ async fn thread_reply_both_ways() {
             community: key.clone(),
             thread_id: thread.clone(),
             body: "reopening".into(),
+            also_to_channel: false,
+            draft: None,
         }),
     )
     .await;
@@ -243,7 +270,7 @@ fn saw_reply_from(events: &Events, thread: &str, author: &str, text: &str) -> bo
             SubscriptionEvent::Social(SocialEvent::ThreadMessagePosted {
                 thread_id,
                 sender_pseudonym,
-                body: Some(body),
+                body,
                 ..
             }) if thread_id == thread && sender_pseudonym.eq_ignore_ascii_case(author) && body == text
         )
@@ -254,10 +281,23 @@ fn saw_own_reply(events: &Events, thread: &str, text: &str) -> bool {
     SimNode::saw(events, |event| {
         matches!(
             event,
-            SubscriptionEvent::Social(SocialEvent::ThreadMessagePosted { thread_id, body: Some(body), .. })
+            SubscriptionEvent::Social(SocialEvent::ThreadMessagePosted { thread_id, body, .. })
                 if thread_id == thread && body == text
         )
     })
+}
+
+/// How many times a reaction on `post` was said to be added, and removed.
+fn own_reactions(events: &Events, post: &str) -> (usize, usize) {
+    let added = events.matching(|e| {
+        matches!(e, SubscriptionEvent::Social(SocialEvent::ReactionAdded { message_id, .. })
+            if message_id == post)
+    });
+    let removed = events.matching(|e| {
+        matches!(e, SubscriptionEvent::Social(SocialEvent::ReactionRemoved { message_id, .. })
+            if message_id == post)
+    });
+    (added, removed)
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -270,19 +310,43 @@ async fn reaction_converges() {
         community.history_holds(1, "react to me", LIMIT).await,
         "bea reads ann's post"
     );
-    ask(
-        &community,
-        1,
+    let bea_events = community.nodes[1].events().await;
+    let (channel, post) = (community.general_id(1).await, message_id(&posted));
+    let add = || {
         CommunityRequest::Rich(RichRequest::ReactionAdd {
-            community: key,
-            channel_id: community.general_id(1).await,
-            message_id: message_id(&posted),
+            community: key.clone(),
+            channel_id: channel.clone(),
+            message_id: post.clone(),
             emoji: "tada".into(),
-        }),
-    )
-    .await;
+        })
+    };
+    ask(&community, 1, add()).await;
+    // The mesh never echoes a frame to its sender: bea's own frontends hear
+    // of each change she makes from her Host, the repeated one too.
+    let told = |counts| {
+        let told = own_reactions(&bea_events, &post);
+        std::future::ready(told == counts)
+    };
+    assert!(
+        eventually(&community.sim, LIMIT, || told((1, 0))).await,
+        "bea's frontends were told of one add: {:?}",
+        own_reactions(&bea_events, &post)
+    );
+    let remove = CommunityRequest::Rich(RichRequest::ReactionRemove {
+        community: key.clone(),
+        channel_id: channel.clone(),
+        message_id: post.clone(),
+        emoji: "tada".into(),
+    });
+    ask(&community, 1, remove).await;
+    ask(&community, 1, add()).await;
+    assert!(
+        eventually(&community.sim, LIMIT, || told((2, 1))).await,
+        "bea's frontends were told of two adds and a remove: {:?}",
+        own_reactions(&bea_events, &post)
+    );
     let reacted = eventually(&community.sim, LIMIT, || async {
-        community.history(0, None, 100).await.is_ok_and(|page| {
+        community.history(0, 100).await.is_ok_and(|page| {
             page.iter()
                 .any(|m| m["body"] == "react to me" && m["reactions"].to_string().contains("tada"))
         })

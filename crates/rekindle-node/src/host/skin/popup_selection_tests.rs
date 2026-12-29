@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{skin, IpcRequest, IpcResponse};
 use rekindle_types::dto::skin_action::{Capability as C, SkinAction as A};
 use rekindle_types::dto::skin_run::SkinSelection;
 use rekindle_types::dto::skin_signals::{DisableCause, SkinSignalSet};
@@ -83,11 +83,11 @@ fn press(skin: &SkinState, window: &str, action: A) -> Result<Resolved, IpcRespo
         community: read(shown.as_ref(), |id| views.get(id).cloned()),
         ..Reads::default()
     };
-    let request = IpcRequest::RunSkinAction {
-        window: window.into(),
-        node: "JoinButton".into(),
+    let request = IpcRequest::from(skin::RunAction::press(
+        window.into(),
+        "JoinButton".into(),
         action,
-    };
+    ));
     resolve(skin, &reads, request)
 }
 
@@ -112,7 +112,7 @@ fn a_popups_join_friend_press_launches_its_launchers_community_server() {
     let (skin, _) = with_popup();
     skin.selection.set(LAUNCHER, Some(community("c1")));
     match press(&skin, POPUP, A::JoinFriend) {
-        Ok(Resolved::Request(IpcRequest::GameLaunch {
+        Ok(Resolved::Feature(IpcRequest::GameLaunch {
             game_id: 4100,
             server: Some(server),
             source: JoinSource::Community,

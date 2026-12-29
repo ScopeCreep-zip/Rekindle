@@ -29,8 +29,10 @@ impl NativeCaptureSession {
     /// Build, start, and CONFIRM the pipeline: returns only after the
     /// first encoded sample (success) or a bus error / deadline
     /// (failure). Blocking — callers run it on a blocking thread.
+    /// `clock` is the node's: frames are stamped with it, as the audio is.
     pub fn start(
         config: &CaptureConfig,
+        clock: Arc<dyn rekindle_utils::Clock>,
         frame_tx: tokio::sync::mpsc::Sender<EncodedFrame>,
         preview_tx: tokio::sync::mpsc::Sender<PreviewFrame>,
         error_tx: tokio::sync::mpsc::Sender<String>,
@@ -213,7 +215,7 @@ impl NativeCaptureSession {
                         return Ok(gst::FlowSuccess::Ok);
                     };
                     let keyframe = !buffer.flags().contains(gst::BufferFlags::DELTA_UNIT);
-                    let capture_wall_ms = capture_wall_ms(sink, buffer);
+                    let capture_wall_ms = capture_wall_ms(clock.now_ms(), sink, buffer);
                     let Ok(map) = buffer.map_readable() else {
                         return Ok(gst::FlowSuccess::Ok);
                     };
@@ -425,13 +427,12 @@ pub(super) fn guard_frame_geometry(src_caps: &gst::Element) {
     });
 }
 
-/// The wall-clock time `buffer` was captured: now, less how long ago its
+/// The wall-clock time `buffer` was captured: `now`, less how long ago its
 /// timestamp was in the pipeline's running time. A live source stamps each
 /// buffer with its capture running time, and the encoder keeps it, so the
-/// difference is capture-to-here latency. Falls back to now when the
-/// buffer or sink has no running time.
-fn capture_wall_ms(sink: &gst_app::AppSink, buffer: &gst::BufferRef) -> u64 {
-    let now = rekindle_utils::timestamp_ms();
+/// difference is capture-to-here latency. It is `now` when the buffer or
+/// sink has no running time.
+fn capture_wall_ms(now: u64, sink: &gst_app::AppSink, buffer: &gst::BufferRef) -> u64 {
     let since_capture = buffer
         .pts()
         .zip(sink.current_running_time())

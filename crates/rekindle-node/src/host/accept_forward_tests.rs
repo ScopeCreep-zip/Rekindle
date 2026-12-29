@@ -35,8 +35,9 @@ async fn waiting_row(host: &Host, owner: [u8; 32], bob: [u8; 32], due: i64) {
                 next_at: due,
                 deadline: i64::MAX,
                 depends_on: None,
+                epoch: Some(super::test_fixtures::in_stream(1).epoch),
             };
-            rekindle_db::repo::outbox::enqueue_with_echo(conn, &row, None)?;
+            rekindle_db::repo::outbox::append(conn, &row, None)?;
             let backing_off = rekindle_db::repo::outbox::Update {
                 state: SendState::Queued,
                 attempts: 1,

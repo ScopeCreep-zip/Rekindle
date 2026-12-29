@@ -188,6 +188,7 @@ async fn unfriending_and_blocking_purge_their_entries() {
             next_at: 2,
             deadline: 9,
             depends_on: None,
+            epoch: None,
         };
         rekindle_db::repo::friends::mark_removing(conn, &o, &b, &row)
     })
@@ -301,7 +302,7 @@ async fn a_bio_change_first_after_unlock_makes_an_entry() {
     );
     assert_eq!(names(&wait_for(&host, 1).await), ["startedGame"]);
     // A new session: the worker drops what it holds in memory.
-    host.ctx.journal.begin();
+    crate::host::test_fixtures::next_session(&host);
     bio_changed(&host, &bob, "Quake").await;
     assert_eq!(
         names(&wait_for(&host, 2).await),

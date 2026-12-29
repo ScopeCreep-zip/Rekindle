@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use clap::Parser;
 use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest};
 use rekindle_types::dto::channel_message::ChannelMessageView;
+use rekindle_types::history_place::HistoryPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::message::SendState;
 
 use super::{change_request, history_text, outcome_line, ChannelTarget, MessageChangeOutcome};
@@ -141,6 +143,7 @@ fn view(body: &str) -> ChannelMessageView {
     ChannelMessageView {
         admission: None,
         id: 1,
+        place: HistoryPlace::of(HybridTime::unordered(0), ANN_PSEUDONYM, None, 1),
         sender_id: ANN_PSEUDONYM.into(),
         body: body.into(),
         decryption_failed: false,
@@ -149,11 +152,13 @@ fn view(body: &str) -> ChannelMessageView {
         timestamp: 0,
         is_own: false,
         server_message_id: Some(MSG.into()),
+        reply_to_id: None,
         reactions: None,
         pinned: None,
         poll: None,
         forwarded_from_author: None,
         forwarded_from_name: None,
+        broadcast_of: None,
         attachment: None,
         flags: 0,
         send_state: SendState::Delivered,

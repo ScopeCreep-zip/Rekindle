@@ -72,26 +72,13 @@ pub fn load(path: &Path) -> Result<Registry, RegistryError> {
     }
 }
 
-/// Write the registry atomically (a 0600 temp file, synced, renamed over).
+/// Replace the registry at `path`.
 ///
 /// # Errors
 /// I/O or serialization.
 pub fn save(path: &Path, registry: &Registry) -> Result<(), RegistryError> {
-    use std::io::Write;
     let json = serde_json::to_vec_pretty(registry)?;
-    let tmp = path.with_extension("json.tmp");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&tmp)?;
-    file.write_all(&json)?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&tmp, path)?;
+    rekindle_utils::atomic_file::replace(path, &json)?;
     Ok(())
 }
 

@@ -3,21 +3,18 @@
 //! parameters (every existing vault refusing its own passphrase) fails
 //! here, not at a user's unlock.
 
-use super::VaultHeader;
+use super::Stretch;
 
 #[test]
 fn the_passphrase_stretch_matches_its_known_answer() {
-    let header = VaultHeader {
+    let stretch = Stretch {
         m_cost_kib: 1024,
         t_cost: 2,
         p_cost: 1,
         output_len: 32,
-        salt: [7u8; 32],
-        duress_salt: [0u8; 32],
-        duress_tag: [0u8; 32],
     };
-    let out = header
-        .stretch("correct horse battery staple", &[7u8; 32])
+    let out = stretch
+        .run("correct horse battery staple", &[7u8; 32])
         .unwrap();
     assert_eq!(
         hex::encode(&*out),
@@ -28,10 +25,9 @@ fn the_passphrase_stretch_matches_its_known_answer() {
 #[test]
 fn the_vault_default_argon2id_cost_matches_its_known_answer() {
     // argon2-cffi's reference implementation, with RFC 9106 §4's
-    // memory-constrained parameters and the vault's 64-byte master length.
-    let header = VaultHeader::fresh();
-    let out = header
-        .stretch("correct horse battery staple", &[7; 32])
+    // memory-constrained parameters and the vault's 64-byte output length.
+    let out = Stretch::default()
+        .run("correct horse battery staple", &[7; 32])
         .unwrap();
     assert_eq!(
         hex::encode(&*out),

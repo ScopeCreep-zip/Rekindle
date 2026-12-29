@@ -1,4 +1,4 @@
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{quick_wipe, IpcRequest};
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::passphrase::Passphrase;
 use rekindle_types::preferences::{MediaDeviceChoice, Preferences};
@@ -153,18 +153,10 @@ pub async fn set_share_current_game(
     host_call::call(&state, IpcRequest::SetShareCurrentGame { enabled }).await
 }
 
-/// What arming or disarming the quick wipe answers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuickWipeState {
-    pub armed: bool,
-    #[serde(default)]
-    pub shortcut: Option<String>,
-}
-
-/// Arm the quick wipe (`IpcRequest::QuickWipeArm`, plan E7.1: Protected,
-/// the Host reviews it with exactly what a trigger destroys and asks for
-/// the identity's passphrase). The panic shortcut is parsed, and refused
+/// Arm the quick wipe (`quick_wipe::Arm`: Protected, the Host reviews it
+/// with exactly what a trigger destroys and asks for the identity's
+/// passphrase). It answers nothing: every window learns the armed state
+/// from the Host's `QuickWipeChanged`. The panic shortcut is parsed, and refused
 /// when this desktop cannot deliver it (`panic_shortcut::route`: a Wayland
 /// session without the GlobalShortcuts portal), before the Host sees it
 /// ([`arm_checked`]). The shell registers it when the arming commits, on the
@@ -176,11 +168,11 @@ pub async fn quick_wipe_arm(
     duress_passphrase: Passphrase,
     shortcut: Option<String>,
     state: State<'_, SharedState>,
-) -> Result<Done<QuickWipeState>, CommandError> {
+) -> Result<Done<()>, CommandError> {
     arm_checked(shortcut, crate::shortcuts::panic_route(), |shortcut| {
-        host_call::call(
+        host_call::ask(
             &state,
-            IpcRequest::QuickWipeArm {
+            quick_wipe::Arm {
                 duress_passphrase,
                 shortcut,
             },
@@ -205,11 +197,11 @@ async fn arm_checked<R, A, F>(
     shortcut: Option<String>,
     route: R,
     arm: A,
-) -> Result<Done<QuickWipeState>, CommandError>
+) -> Result<Done<()>, CommandError>
 where
     R: std::future::Future<Output = rekindle_node::host::panic_shortcut::PanicRoute>,
     A: FnOnce(Option<String>) -> F,
-    F: std::future::Future<Output = Result<Done<QuickWipeState>, CommandError>>,
+    F: std::future::Future<Output = Result<Done<()>, CommandError>>,
 {
     // The log names the kind of refusal only: never the chord, which is
     // the user's panic trigger.
@@ -234,14 +226,12 @@ where
     arm(shortcut).await
 }
 
-/// Disarm the quick wipe (`IpcRequest::QuickWipeDisarm`, Protected): the
-/// duress passphrase forgotten; the shell releases the panic shortcut when
-/// it commits, on the Host's `QuickWipeChanged`.
+/// Disarm the quick wipe (`quick_wipe::Disarm`, Protected): the duress
+/// passphrase forgotten; the shell releases the panic shortcut when it
+/// commits, on the Host's `QuickWipeChanged`.
 #[tauri::command]
-pub async fn quick_wipe_disarm(
-    state: State<'_, SharedState>,
-) -> Result<Done<QuickWipeState>, CommandError> {
-    host_call::call(&state, IpcRequest::QuickWipeDisarm).await
+pub async fn quick_wipe_disarm(state: State<'_, SharedState>) -> Result<Done<()>, CommandError> {
+    host_call::ask(&state, quick_wipe::Disarm).await
 }
 
 fn apply_auto_start(app: &tauri::AppHandle, enabled: bool) -> Result<(), String> {

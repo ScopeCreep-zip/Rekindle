@@ -1,7 +1,7 @@
 //! Gossip broadcast payload types.
 //!
 //! The outer [`SignedGossipEnvelope`] carries community routing metadata
-//! (community_id, sender_pseudonym, TTL, Lamport timestamp) and an Ed25519
+//! (community_id, sender_pseudonym, TTL) and an Ed25519
 //! signature. The inner [`GossipPayload`] is the deserialized content.
 
 mod envelope_into_event;

@@ -228,15 +228,17 @@ async fn a_member_joining_after_a_kick_and_rejoin_sees_the_rejoiner() {
 /// (`rebuild_ops`, `GovernanceRebuilt`), fetching only the deps it lacks.
 async fn restart(community: &Community, nodes: &[usize]) {
     for &i in nodes {
-        community.nodes[i].ok(IpcRequest::Lock).await;
+        community.nodes[i]
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+            .await;
     }
     for &i in nodes {
         let node = &community.nodes[i];
         let identity = node.public_key.clone().expect("an identity");
-        node.ok(IpcRequest::Unlock {
+        node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
         let events = node.events().await;
         let rebuilt = eventually(&community.sim, LIMIT, || async {

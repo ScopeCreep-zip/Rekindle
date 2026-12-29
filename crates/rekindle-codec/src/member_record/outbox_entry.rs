@@ -11,7 +11,9 @@
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::dht_layout::member_record::MAX_FRONTIER_REFS;
 use rekindle_types::domains;
+use rekindle_types::epoch::{Epoch, StreamPlace};
 use rekindle_types::governance::OpRef;
+use rekindle_types::hybrid_time::HybridTime;
 
 use super::{put_lp, sign, verify};
 use crate::capnp_codec::{bounds, capnp_err, pack, unpack_bounded};
@@ -30,13 +32,13 @@ pub struct OutboxEntry {
     /// for the chain's first entry.
     pub prev: Option<[u8; 32]>,
     pub channel_tag: [u8; CHANNEL_TAG_LEN],
-    /// The per-(author, tag) counter, frozen at creation: the body's AAD
-    /// position and the dedup key, never a cursor.
-    pub stream_seq: u64,
+    /// The per-(author, tag) number and its epoch, frozen at creation: the
+    /// body's AAD position and the dedup key, never a cursor.
+    pub stream_place: StreamPlace,
     /// The text key generation the tag and the body are under.
     pub generation: u64,
-    /// The author's clock at commit, in ms.
-    pub committed_at: u64,
+    /// When the author wrote the entry: its place in the conversation.
+    pub time: HybridTime,
     pub entry: ChannelRecordEntry,
     pub governance_cut: Vec<OpRef>,
 }
@@ -60,6 +62,7 @@ fn kind_of(entry: &ChannelRecordEntry) -> OutboxEntryKind {
     match entry {
         ChannelRecordEntry::Message(_) => OutboxEntryKind::Message,
         ChannelRecordEntry::Forward(_) => OutboxEntryKind::Forward,
+        ChannelRecordEntry::Broadcast(_) => OutboxEntryKind::Broadcast,
         ChannelRecordEntry::AttachmentCached(_) => OutboxEntryKind::AttachmentCached,
         ChannelRecordEntry::Reaction(_) => OutboxEntryKind::Reaction,
         ChannelRecordEntry::PollCreate(_) => OutboxEntryKind::PollCreate,
@@ -90,14 +93,20 @@ impl OutboxEntry {
         out.extend_from_slice(&at.chain_seq.to_be_bytes());
         put_lp(&mut out, self.prev.as_ref().map_or(&[][..], |p| &p[..]))?;
         out.extend_from_slice(&self.channel_tag);
-        out.extend_from_slice(&self.stream_seq.to_be_bytes());
+        out.extend_from_slice(&self.stream_place.epoch.get().to_be_bytes());
+        out.extend_from_slice(&self.stream_place.seq.to_be_bytes());
         out.extend_from_slice(&self.generation.to_be_bytes());
-        out.extend_from_slice(&self.committed_at.to_be_bytes());
+        out.extend_from_slice(&self.time.wall_ms.to_be_bytes());
+        out.extend_from_slice(&self.time.tick.to_be_bytes());
         out.extend_from_slice(&(kind as u16).to_be_bytes());
         put_lp(&mut out, sealed)?;
         if !self.governance_cut.is_empty() {
             let count = self.governance_cut.len();
-            if !matches!(kind, OutboxEntryKind::Message | OutboxEntryKind::Forward)
+            let is_post = matches!(
+                kind,
+                OutboxEntryKind::Message | OutboxEntryKind::Forward | OutboxEntryKind::Broadcast
+            );
+            if !is_post
                 || count > MAX_FRONTIER_REFS
                 || self
                     .governance_cut
@@ -138,9 +147,11 @@ impl OutboxEntry {
             let mut b = builder.init_root::<outbox_entry::Builder<'_>>();
             b.set_prev(self.prev.as_ref().map_or(&[][..], |p| &p[..]));
             b.set_channel_tag(&self.channel_tag);
-            b.set_stream_seq(self.stream_seq);
+            b.set_stream_epoch(self.stream_place.epoch.get());
+            b.set_stream_seq(self.stream_place.seq);
             b.set_generation(self.generation);
-            b.set_committed_at(self.committed_at);
+            b.set_wall_ms(self.time.wall_ms);
+            b.set_tick(self.time.tick);
             b.set_kind(kind);
             b.set_sealed(&sealed);
             b.set_sig(&sig);
@@ -198,9 +209,15 @@ pub fn decode_outbox_entry(
         governance_cut: cut.iter().map(read_op_ref).collect::<Result<_, _>>()?,
         prev,
         channel_tag,
-        stream_seq: b.get_stream_seq(),
+        stream_place: StreamPlace {
+            epoch: Epoch::restored(b.get_stream_epoch()),
+            seq: b.get_stream_seq(),
+        },
         generation: b.get_generation(),
-        committed_at: b.get_committed_at(),
+        time: HybridTime {
+            wall_ms: b.get_wall_ms(),
+            tick: b.get_tick(),
+        },
         entry,
     };
     verify(

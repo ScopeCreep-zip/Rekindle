@@ -17,8 +17,8 @@ fn a_member_history_ad_decodes_into_ads() {
     let key = MediaEncryptionKey::from_bytes([2; 32], 4);
     let range = HistoryRange {
         channel_id: ChannelId([0xAB; 16]),
-        oldest_lamport: 3,
-        newest_lamport: 9,
+        oldest_ms: 3,
+        newest_ms: 9,
     };
     let bytes = encode_history_ad(&[range], &key, at, &me, &OsRandom).unwrap();
     let ads = decode_member_history_ads(&bytes, &key, at, &me.verifying_key().to_bytes()).unwrap();
@@ -26,8 +26,8 @@ fn a_member_history_ad_decodes_into_ads() {
         ads,
         vec![HistoryAd {
             channel_id: "ab".repeat(16),
-            oldest_lamport: 3,
-            newest_lamport: 9,
+            oldest_ms: 3,
+            newest_ms: 9,
         }]
     );
     assert_eq!(select_best_peer(&[(0, &ads[0])], 5), Some(0));
@@ -37,8 +37,8 @@ fn a_member_history_ad_decodes_into_ads() {
 fn range_contains_endpoints() {
     let ad = HistoryAd {
         channel_id: "chan".into(),
-        oldest_lamport: 10,
-        newest_lamport: 20,
+        oldest_ms: 10,
+        newest_ms: 20,
     };
     assert!(ad.contains(10));
     assert!(ad.contains(15));
@@ -50,17 +50,17 @@ fn range_contains_endpoints() {
 fn select_best_peer_finds_covering_range() {
     let ad0 = HistoryAd {
         channel_id: "ch".into(),
-        oldest_lamport: 1,
-        newest_lamport: 50,
+        oldest_ms: 1,
+        newest_ms: 50,
     };
     let ad1 = HistoryAd {
         channel_id: "ch".into(),
-        oldest_lamport: 40,
-        newest_lamport: 100,
+        oldest_ms: 40,
+        newest_ms: 100,
     };
-    // Peer 1 covers lamport 75, peer 0 does not
+    // Peer 1 covers 75 ms, peer 0 does not
     assert_eq!(select_best_peer(&[(0, &ad0), (1, &ad1)], 75), Some(1));
-    // Peer 0 covers lamport 25, peer 1 does not
+    // Peer 0 covers 25 ms, peer 1 does not
     assert_eq!(select_best_peer(&[(0, &ad0), (1, &ad1)], 25), Some(0));
 }
 
@@ -68,15 +68,15 @@ fn select_best_peer_finds_covering_range() {
 fn select_best_peer_prefers_widest_range() {
     let narrow = HistoryAd {
         channel_id: "ch".into(),
-        oldest_lamport: 10,
-        newest_lamport: 20,
+        oldest_ms: 10,
+        newest_ms: 20,
     };
     let wide = HistoryAd {
         channel_id: "ch".into(),
-        oldest_lamport: 5,
-        newest_lamport: 30,
+        oldest_ms: 5,
+        newest_ms: 30,
     };
-    // Both cover lamport 15, but peer 1 has wider range
+    // Both cover 15 ms, but peer 1 has wider range
     assert_eq!(select_best_peer(&[(0, &narrow), (1, &wide)], 15), Some(1));
 }
 
@@ -84,8 +84,8 @@ fn select_best_peer_prefers_widest_range() {
 fn select_best_peer_returns_none_when_no_coverage() {
     let ad = HistoryAd {
         channel_id: "ch".into(),
-        oldest_lamport: 1,
-        newest_lamport: 50,
+        oldest_ms: 1,
+        newest_ms: 50,
     };
     assert_eq!(select_best_peer(&[(0, &ad)], 75), None);
 }
@@ -96,16 +96,16 @@ fn select_best_peer_empty_ads() {
 }
 
 #[test]
-fn select_deepest_peer_picks_smallest_oldest_lamport() {
+fn select_deepest_peer_picks_smallest_oldest_ms() {
     let shallow = HistoryAd {
         channel_id: "ch".into(),
-        oldest_lamport: 40,
-        newest_lamport: 100,
+        oldest_ms: 40,
+        newest_ms: 100,
     };
     let deep = HistoryAd {
         channel_id: "ch".into(),
-        oldest_lamport: 1,
-        newest_lamport: 50,
+        oldest_ms: 1,
+        newest_ms: 50,
     };
     assert_eq!(
         super::select_deepest_peer(&[(0, &shallow), (1, &deep)]),

@@ -1,4 +1,7 @@
 import { type Component, createEffect, createMemo, For, onCleanup, onMount, Show } from "solid-js";
+import { useShownMessages } from "../../hooks/useShownMessages";
+import type { ConversationRef } from "../../ipc/channels/chat_events";
+import type { MessageRef } from "../../ipc/commands/reading";
 import type { Message } from "../../stores/chat.store";
 import {
   bulkSelection,
@@ -13,6 +16,14 @@ import ChatAnnouncer from "./ChatAnnouncer";
 import MessageBubble from "./MessageBubble";
 
 interface MessageListProps {
+  /** What the list shows: the Host is told which of its messages were seen. */
+  conversation?: ConversationRef;
+  /** The Host has recorded messages this list showed. */
+  onRead?: () => void;
+  /** The scrolling area's class and accessible name, where they are not the
+   *  chat's own (a thread's panel). */
+  class?: string;
+  label?: string;
   communityId?: string;
   /** Channel id when this list is rendering a community channel — required for bulk-delete UI. */
   channelId?: string;
@@ -23,13 +34,11 @@ interface MessageListProps {
   memberNames?: Record<string, string>;
   myPseudonymKey?: string | null;
   threads?: Thread[];
-  onRetry?: (messageId: number) => void;
-  onDiscard?: (messageId: number) => void;
   onReply?: (message: Message) => void;
   onReaction?: (messageId: string, emoji: string) => void;
   onRemoveReaction?: (messageId: string, emoji: string) => void;
   onPin?: (messageId: string) => void;
-  onCreateThread?: (messageId: string) => void;
+  onCreateThread?: (starter: MessageRef) => void;
   onCreatePoll?: (messageId: string) => void;
   onOpenThread?: (thread: Thread) => void;
   onEdit?: (messageId: string, currentBody: string) => void;
@@ -100,16 +109,45 @@ const MessageList: Component<MessageListProps> = (props) => {
       );
       observer.observe(sentinelRef);
     }
+    containerRef?.addEventListener("scroll", rememberPlace, { passive: true });
   });
 
   onCleanup(() => {
     observer?.disconnect();
   });
 
+  const rowKey = (row: Message | undefined): string | undefined =>
+    row && `${row.senderId} ${row.serverMessageId ?? row.id}`;
+  let oldest: string | undefined;
+  let newest: string | undefined;
+  let place = { top: 0, height: 0 };
+
+  function rememberPlace(): void {
+    if (containerRef) place = { top: containerRef.scrollTop, height: containerRef.scrollHeight };
+  }
+
+  // A new last message is scrolled to. Older ones that land above keep the
+  // reader where they were.
   createEffect(() => {
-    // Re-scroll when messages change
-    props.messages.length;
-    scrollToBottom();
+    const rows = props.messages;
+    const first = rowKey(rows[0]);
+    const last = rowKey(rows[rows.length - 1]);
+    if (last !== newest) {
+      scrollToBottom();
+    } else if (first !== oldest && containerRef) {
+      containerRef.scrollTop = place.top + containerRef.scrollHeight - place.height;
+    }
+    oldest = first;
+    newest = last;
+    rememberPlace();
+  });
+
+  // After the scroll above: it looks at the frame that scroll leads to.
+  const reading = useShownMessages({
+    container: () => containerRef,
+    conversation: () => props.conversation,
+    messages: () => props.messages,
+    onRead: () => props.onRead?.(),
   });
 
   // O(1) lookup map for reply-to resolution instead of O(n) per message
@@ -121,11 +159,13 @@ const MessageList: Component<MessageListProps> = (props) => {
     return map;
   });
 
-  // O(1) lookup: starterMessageId → Thread
-  const threadByStarterMessage = createMemo(() => {
+  // O(1) lookup: the message a thread is about → Thread. A message id is its
+  // author's own, so both name it.
+  const starterKey = (author: string, messageId: string) => `${author} ${messageId}`;
+  const threadByStarter = createMemo(() => {
     const map = new Map<string, Thread>();
     for (const t of props.threads ?? []) {
-      map.set(t.starterMessageId, t);
+      map.set(starterKey(t.starter.author, t.starter.messageId), t);
     }
     return map;
   });
@@ -148,10 +188,12 @@ const MessageList: Component<MessageListProps> = (props) => {
   return (
     <>
       <LiveRegion
-        class="chat-message-area"
+        class={props.class ?? "chat-message-area"}
         announces={props.historyReady === undefined}
         ref={(el) => (containerRef = el)}
-        label={props.channelId ? "Channel messages" : "Direct message conversation"}
+        label={
+          props.label ?? (props.channelId ? "Channel messages" : "Direct message conversation")
+        }
       >
         {/* Sentinel for infinite scroll — triggers onLoadOlder when visible */}
         <div ref={sentinelRef} class="messages-scroll-sentinel">
@@ -216,7 +258,16 @@ const MessageList: Component<MessageListProps> = (props) => {
               );
             }
             const thread = () =>
-              msg.serverMessageId ? threadByStarterMessage().get(msg.serverMessageId) : undefined;
+              msg.serverMessageId
+                ? threadByStarter().get(starterKey(msg.senderId, msg.serverMessageId))
+                : undefined;
+            const fromThread = () => {
+              if (!msg.broadcastOf) return undefined;
+              const from = props.threads?.find((t) => t.id === msg.broadcastOf?.threadId);
+              if (!from) return {};
+              const onOpen = selectionActive() ? undefined : () => props.onOpenThread?.(from);
+              return { name: from.name, onOpen };
+            };
             const isSelectable = () => selectionActive() && Boolean(msg.serverMessageId);
             const isSelected = () => {
               const sel = selectionForChannel();
@@ -248,9 +299,13 @@ const MessageList: Component<MessageListProps> = (props) => {
                       }
                     : undefined
                 }
-                onRetry={props.onRetry}
-                onDiscard={props.onDiscard}
+                fromThread={fromThread()}
                 onReply={selectionActive() ? undefined : props.onReply}
+                onMarkUnread={
+                  !selectionActive() && props.conversation && !msg.isOwn && msg.serverMessageId
+                    ? () => reading.markUnreadFrom(msg)
+                    : undefined
+                }
                 onReaction={
                   !selectionActive() && msg.serverMessageId
                     ? (emoji) => props.onReaction?.(msg.serverMessageId!, emoji)
@@ -262,7 +317,11 @@ const MessageList: Component<MessageListProps> = (props) => {
                     : undefined
                 }
                 onPin={selectionActive() ? undefined : props.onPin}
-                onCreateThread={!selectionActive() && !thread() ? props.onCreateThread : undefined}
+                onCreateThread={
+                  !selectionActive() && !thread() && props.onCreateThread
+                    ? (messageId) => props.onCreateThread?.({ author: msg.senderId, messageId })
+                    : undefined
+                }
                 onCreatePoll={!selectionActive() && !thread() ? props.onCreatePoll : undefined}
                 onOpenThread={
                   !selectionActive() && thread() ? () => props.onOpenThread?.(thread()!) : undefined

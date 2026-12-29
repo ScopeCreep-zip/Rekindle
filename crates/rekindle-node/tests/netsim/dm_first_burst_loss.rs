@@ -13,13 +13,12 @@ use std::time::Duration;
 use rekindle_netsim::latency::{GET, MESSAGE, SET};
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::dm_participant::HEAD;
-use rekindle_types::message::{SendState, CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
+use rekindle_types::message::{CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
 use rekindle_vault::typed::owner_keys::forget_participant_owner;
 
-use crate::friend_watch::own_state;
 use crate::group_dm::own_chain;
 use crate::harness::{eventually, start};
-use crate::pair::{befriend, holds_message, key, send, LIMIT};
+use crate::pair::{befriend, delivered, holds_message, key, send, LIMIT};
 
 /// How long everything Ida sends is lost: past her first message's hint
 /// and the `StreamRecord` its chain's creation queues (a record create and
@@ -37,11 +36,10 @@ async fn a_replacement_chains_lost_first_burst_arrives_well_before_the_first_re_
     let initial = own_chain(&nodes[0], &jon).expect("the request named Ida's initial chain");
     send(&nodes[0], &jon, "on the initial chain").await;
     assert!(
-        eventually(&sim, LIMIT, || own_state(
+        eventually(&sim, LIMIT, || delivered(
             &nodes[0],
             &jon,
-            "on the initial chain",
-            |state| { matches!(state, SendState::Delivered | SendState::Read) }
+            "on the initial chain"
         ))
         .await,
         "Jon acknowledged the initial chain before it was replaced"

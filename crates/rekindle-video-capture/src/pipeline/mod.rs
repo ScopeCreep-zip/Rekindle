@@ -57,7 +57,7 @@ pub struct CaptureConfig {
 pub struct EncodedFrame {
     pub payload: Vec<u8>,
     pub keyframe: bool,
-    /// When the camera captured the frame, on the wall clock (Unix ms):
+    /// When the camera captured the frame, on the node's clock (Unix ms):
     /// the buffer's running time, as the live source stamped it, carried
     /// back from the sink's current running time. Receivers measure lip
     /// sync against the audio's wall-clock capture stamps.

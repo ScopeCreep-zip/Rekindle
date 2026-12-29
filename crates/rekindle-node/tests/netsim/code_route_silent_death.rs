@@ -17,7 +17,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::Fault;
 use rekindle_records::port::RouteClass;
 
@@ -35,15 +35,14 @@ async fn a_request_to_a_silently_dead_code_route_lands_after_veilid_replaces_it(
     for (node, name) in nodes.iter_mut().zip(["Rae", "Ann"]) {
         node.unlock_new_identity(name).await;
     }
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: rekindle_types::dto::friends::FriendCodeView = nodes[1].ask(friend::Code).await;
     // After the code is shared, Ann's route dies; nobody is told.
     sim.fault(Fault::RouteSilentDeath {
         node: 1,
         class: RouteClass::General,
     });
     nodes[0]
-        .ok(IpcRequest::FriendAddFromCode {
+        .ask(friend::AddFromCode {
             code: code.url,
             message: "hi".to_string(),
         })

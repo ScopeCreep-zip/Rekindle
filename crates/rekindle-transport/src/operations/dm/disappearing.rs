@@ -11,7 +11,10 @@ use rekindle_codec::capnp_codec::direct::{DirectBody, DisappearingTimer};
 use rekindle_db::repo::disappearing::{self, TimerChange, TimerChanged};
 use rekindle_types::disappearing::valid;
 use rekindle_types::dto::dm::DisappearingTimerView;
+use rekindle_types::history_place::HistoryPlace;
+use rekindle_types::hybrid_time::TimeScope;
 use rekindle_types::message::ConversationType;
+use rekindle_types::read_position::Seen;
 use rekindle_types::subscription_events::{
     ChannelMessageEvent, ConversationContext, SubscriptionEvent,
 };
@@ -20,25 +23,16 @@ use super::{client_id_text, handshake, mint_client_id};
 use crate::operations::friend::{state, FriendError, FriendHost};
 use crate::operations::group_dm::parse_group_id;
 
-/// The timer on `conversation` (the peer, or a group's id), which our next
-/// message carries; 0 when off or unreadable.
-pub(crate) async fn timer(
-    host: &dyn FriendHost,
-    conversation: &str,
-    kind: ConversationType,
-) -> u32 {
-    let Ok(owner) = state::owner(host) else {
-        return 0;
-    };
-    let id = conversation.to_owned();
-    state::db_call!(host, "read the disappearing timer", move |conn| {
-        disappearing::timer(conn, &owner, &id, kind)
-    })
-    .await
-    .unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "disappearing timer unreadable; message sent with none");
-        0
-    })
+/// The timer on `conversation`, which our next message carries; 0 when off or
+/// unreadable.
+pub(crate) async fn timer(host: &dyn FriendHost, conversation: &ConversationContext) -> u32 {
+    match current(host, conversation.id(), conversation.kind()).await {
+        Ok(view) => view.seconds,
+        Err(e) => {
+            tracing::warn!(error = %e, "disappearing timer unreadable; message sent with none");
+            0
+        }
+    }
 }
 
 /// The timer `conversation` (a friend's key, or a group's id) carries now,
@@ -79,33 +73,31 @@ pub async fn set(
         )));
     }
     let owner = state::owner(host)?;
-    let (group_id, to) = match kind {
-        ConversationType::Dm => (None, vec![conversation.to_owned()]),
-        ConversationType::GroupDm => {
-            let id = parse_group_id(conversation)?;
+    let conversation = ConversationContext::of(conversation, kind)
+        .ok_or_else(|| FriendError::Invalid("a channel's timer is a governance op".into()))?;
+    let (group_id, to) = match &conversation {
+        ConversationContext::Dm { peer_key } => (None, vec![peer_key.clone()]),
+        ConversationContext::GroupDm { group_id } => {
+            let id = parse_group_id(group_id)?;
             let group = host
                 .group_dm()?
                 .group(&id)
                 .await
                 .map_err(|e| crate::operations::group_dm::friend_error(&e))?
-                .ok_or_else(|| FriendError::NotFound(format!("no group {conversation}")))?;
+                .ok_or_else(|| FriendError::NotFound(format!("no group {group_id}")))?;
             (Some(id), group.roster.others(&owner))
         }
-        ConversationType::Channel => {
-            return Err(FriendError::Invalid(
-                "a channel's timer is a governance op".into(),
-            ));
-        }
     };
-    match store_change(host, &owner, conversation, kind, seconds, &owner).await? {
+    match store_change(host, &owner, &conversation, seconds, &owner).await? {
         TimerChanged::NotHeld => {
             return Err(FriendError::NotFound(format!(
-                "no conversation {conversation}"
+                "no conversation {}",
+                conversation.id()
             )));
         }
         // Signal sends no update for an unchanged timer.
         TimerChanged::Unchanged => return Ok(()),
-        TimerChanged::Changed => {}
+        TimerChanged::Changed { .. } => {}
     }
     let body = DirectBody::DisappearingTimer(DisappearingTimer { seconds, group_id });
     let mut first_error = None;
@@ -117,7 +109,7 @@ pub async fn set(
             let payload = super::outbox::payload(&body)?;
             let client_id = client_id_text(&mint_client_id(host));
             host.outbox()?
-                .enqueue_control(peer, client_id, payload)
+                .enqueue_control(conversation.clone(), client_id, payload)
                 .await
                 .map(|_| ())
         };
@@ -131,20 +123,20 @@ pub async fn set(
 
 /// Store `set_by`'s change of the timer on `conversation` and its notice
 /// row (one transaction), then, when it changed, publish the notice and
-/// wake the expiry task (our notice's timer runs from now).
+/// wake the expiry task (our notice's timer runs from now). The notice is a
+/// row of ours whoever set the timer, so it goes where it is stored.
 async fn store_change(
     host: &dyn FriendHost,
     owner: &str,
-    conversation: &str,
-    kind: ConversationType,
+    conversation: &ConversationContext,
     seconds: u32,
     set_by: &str,
 ) -> Result<TimerChanged, FriendError> {
     let notice_id = client_id_text(&mint_client_id(host));
-    let now = host.clock().now_ms_i64();
-    let (o, id, by, nid) = (
+    let time = host.stamp(&TimeScope::from(conversation));
+    let (o, at, by, nid) = (
         owner.to_owned(),
-        conversation.to_owned(),
+        conversation.clone(),
         set_by.to_owned(),
         notice_id.clone(),
     );
@@ -153,28 +145,27 @@ async fn store_change(
             conn,
             &TimerChange {
                 owner_key: &o,
-                conversation: &id,
-                kind,
+                conversation: at.id(),
+                kind: at.kind(),
                 seconds,
                 set_by: &by,
-                now,
+                time,
                 notice_id: &nid,
             },
         )
     })
     .await?;
-    if outcome == TimerChanged::Changed {
-        if let Some(context) = ConversationContext::of(conversation, kind) {
-            host.publish(SubscriptionEvent::ChannelMessage(
-                ChannelMessageEvent::DisappearingTimerChanged {
-                    context,
-                    seconds,
-                    set_by: set_by.to_owned(),
-                    client_id: notice_id,
-                    timestamp: now,
-                },
-            ));
-        }
+    if let TimerChanged::Changed { row } = outcome {
+        host.publish(SubscriptionEvent::ChannelMessage(
+            ChannelMessageEvent::DisappearingTimerChanged {
+                context: conversation.clone(),
+                seconds,
+                set_by: set_by.to_owned(),
+                client_id: notice_id,
+                timestamp: time.wall_ms_i64(),
+                place: HistoryPlace::of(time, set_by, None, row),
+            },
+        ));
         if seconds > 0 && set_by == owner {
             wake(host);
         }
@@ -186,8 +177,8 @@ async fn store_change(
 /// a group's only from a member on the group's roster. Whether it stored
 /// (a refused one is judged and stores nothing).
 pub(crate) async fn on_timer(host: &dyn FriendHost, sender: &str, t: &DisappearingTimer) -> bool {
-    let (conversation, kind) = match &t.group_id {
-        None => (sender.to_owned(), ConversationType::Dm),
+    let conversation = match &t.group_id {
+        None => super::with(sender),
         Some(id) => {
             let member = match host.group_dm() {
                 Ok(deps) => deps.group(id).await.ok().flatten(),
@@ -198,13 +189,15 @@ pub(crate) async fn on_timer(host: &dyn FriendHost, sender: &str, t: &Disappeari
                 tracing::info!(from = %sender, "disappearing timer from a non-member refused");
                 return true;
             }
-            (hex::encode(id), ConversationType::GroupDm)
+            ConversationContext::GroupDm {
+                group_id: hex::encode(id),
+            }
         }
     };
     let Ok(owner) = state::owner(host) else {
         return false;
     };
-    match store_change(host, &owner, &conversation, kind, t.seconds, sender).await {
+    match store_change(host, &owner, &conversation, t.seconds, sender).await {
         Ok(_) => true,
         Err(e) => {
             tracing::warn!(error = %e, "peer's disappearing timer not stored");
@@ -213,15 +206,21 @@ pub(crate) async fn on_timer(host: &dyn FriendHost, sender: &str, t: &Disappeari
     }
 }
 
-/// The window displayed `conversation`: the received messages there whose
-/// timer had not started start it now, and the expiry task is woken.
-pub(crate) async fn displayed(host: &dyn FriendHost, conversation: &str) {
+/// `seen` of `conversation` was displayed: the received ones among it whose
+/// timer had not started start it now, and the expiry task is woken. A message
+/// that was not shown keeps its whole time.
+pub(crate) async fn displayed(
+    host: &dyn FriendHost,
+    conversation: &ConversationContext,
+    seen: &Seen,
+) {
     let Ok(owner) = state::owner(host) else {
         return;
     };
-    let (id, now) = (conversation.to_owned(), host.clock().now_ms_i64());
+    let (at, seen) = (conversation.clone(), seen.clone());
+    let now = host.clock().now_ms_i64();
     match state::db_call!(host, "start disappearing timers", move |conn| {
-        disappearing::start_on_display(conn, &owner, &id, now)
+        disappearing::start_on_display(conn, &owner, at.id(), &seen, now)
     })
     .await
     {

@@ -85,12 +85,14 @@ async fn a_kicked_member_sends_nothing_for_the_community() {
     );
 
     let key = community.nodes[1].public_key.clone().expect("an identity");
-    community.nodes[1].ok(IpcRequest::Lock).await;
     community.nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     two_minutes_of_gossip(&community, "after the relogin").await;
     let after_relogin = sends(&community);

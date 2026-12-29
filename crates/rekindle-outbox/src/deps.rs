@@ -4,6 +4,8 @@
 //! `rekindle-node/src/host/adapters/outbox/`.
 
 use async_trait::async_trait;
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::message::{DeliveryRetry, SendState};
 use rekindle_utils::random::RandomSource;
 use rekindle_utils::time::Clock;
@@ -11,11 +13,15 @@ use rekindle_utils::time::Clock;
 use crate::state::{Moved, PeerAck};
 use crate::stream::StreamKind;
 
-/// A storage failure.
+/// Why a row was not stored or moved.
 #[derive(Debug, thiserror::Error)]
 pub enum OutboxError {
     #[error("outbox storage: {0}")]
     Storage(String),
+    /// The draft being sent is not the one the host holds any more: it was
+    /// sent, cleared or changed. Nothing was stored.
+    #[error("the draft changed before it was sent")]
+    StaleDraft,
     /// The row's kind is the engine's to settle, never the user's to retry
     /// (a call media key, whose deadline is its session's end).
     #[error("a {} row is not retried by the user", .0.as_str())]
@@ -48,8 +54,8 @@ pub struct NewOutboxRow {
 /// What a cumulative `DmAck` covers (register 2026-10-24).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cover {
-    /// One entry, by stream seq.
-    Seq(i64),
+    /// One entry, by its place in our stream.
+    At(StreamPlace),
     /// Every entry of our chain through this chain seq.
     ChainThrough(i64),
 }
@@ -69,11 +75,26 @@ pub struct OutboxRow {
     pub wedge_reason: Option<String>,
     /// When the message was written (its local echo's time), which each
     /// attempt's frame carries; `None` for a send with no echo.
-    pub sent_at: Option<i64>,
+    pub written: Option<HybridTime>,
     /// The client id of the row of its stream this one waits for (plan
     /// HOL1): it is not attempted while that row is unsettled, and fails
     /// with it.
     pub depends_on: Option<String>,
+    /// The epoch its stream is numbered in; `None` when its numbers never
+    /// leave this device.
+    pub epoch: Option<Epoch>,
+}
+
+impl OutboxRow {
+    /// Its place in its stream, as its frame carries it; `None` when the
+    /// stream's numbers never leave this device.
+    #[must_use]
+    pub fn place(&self) -> Option<StreamPlace> {
+        Some(StreamPlace {
+            epoch: self.epoch?,
+            seq: u64::try_from(self.stream_seq).ok()?,
+        })
+    }
 }
 
 /// A row's state and schedule after the engine decided.
@@ -235,8 +256,13 @@ pub trait OutboxDeps: Send + Sync {
     /// Bring each `sent` row of `stream` due at `at` when that is earlier
     /// than its `next_at`; how many moved.
     async fn reschedule_sent(&self, stream: &str, at: i64) -> Result<usize, OutboxError>;
-    async fn row_at(&self, stream: &str, stream_seq: i64)
-        -> Result<Option<OutboxRow>, OutboxError>;
+    /// The row at `place` of `stream`; `None` too when the stream is
+    /// numbered in another epoch.
+    async fn row_at(
+        &self,
+        stream: &str,
+        place: StreamPlace,
+    ) -> Result<Option<OutboxRow>, OutboxError>;
     /// Store `update` for `client_id`, its state merged through the lattice
     /// against the row's state as stored now, read in the same storage call
     /// ([`crate::state::apply`], `Step::Update` or, for `retry`,
@@ -284,7 +310,7 @@ pub trait OutboxDeps: Send + Sync {
     async fn settle(&self, client_id: &str, state: SendState)
         -> Result<Option<Moved>, OutboxError>;
     /// The peer read `stream` (scope `scope`) through `up_to`: raise every
-    /// echo at or below it to `read` and settle its rows still waiting, in
+    /// echo of its epoch at or below it to `read` and settle its rows still waiting, in
     /// one transaction; the entries raised, as `(stream_seq, client_id)`.
     /// A covered row not landed (`queued`) is marked read, as an early ack
     /// is ([`note_ack`](Self::note_ack)), and settles on its landing.
@@ -292,7 +318,7 @@ pub trait OutboxDeps: Send + Sync {
         &self,
         stream: &str,
         scope: &str,
-        up_to: i64,
+        up_to: StreamPlace,
     ) -> Result<Vec<(i64, String)>, OutboxError>;
     /// The peer holds the entries `cover` names of `stream` (to `scope`):
     /// each echo there below `delivered` becomes it, row or none (an ack

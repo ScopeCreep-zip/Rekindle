@@ -10,16 +10,17 @@
 use serde::{Deserialize, Serialize};
 
 use super::SubscriptionEvent;
+use crate::epoch::Epoch;
 
 /// Where a subscriber is in the host's stream.
 ///
-/// The epoch is random per unlock and below 2^53, so it survives a process
-/// restart without colliding and stays exact as a JavaScript number in the
-/// webview; the sequence number counts from 1 within the epoch.
+/// The node's time authority begins the epoch at each unlock, lock and resync.
+/// It is a start time in milliseconds, so it stays exact as a JavaScript number
+/// in the webview. The sequence number counts from 1 within the epoch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cursor {
-    pub epoch: u64,
+    pub epoch: Epoch,
     pub seq: u64,
 }
 

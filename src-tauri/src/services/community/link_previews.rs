@@ -34,7 +34,7 @@ pub async fn fetch_and_broadcast(
     if !user_link_previews_enabled(state).await {
         return Err("link preview generation disabled in settings".to_string());
     }
-    let preview = rekindle_link_preview::fetch_link_preview(url, message_id)
+    let preview = rekindle_link_preview::fetch_link_preview(url, message_id, state.clock.as_ref())
         .await
         .map_err(|e| format!("link preview fetch failed: {e}"))?;
     let envelope = CommunityEnvelope::control(ControlPayload::LinkPreview {

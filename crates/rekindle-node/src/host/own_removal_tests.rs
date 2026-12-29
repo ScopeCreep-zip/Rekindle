@@ -201,7 +201,7 @@ async fn a_removed_send_is_refused_with_the_removal_remediation() {
     let (host, _) = removed_host(&dir).await;
     let channel = "0c".repeat(16);
     let refused = HostChannel::new(&host.ctx)
-        .send("c1", &channel, "hello", None)
+        .send("c1", &channel, "hello", None, None)
         .await
         .unwrap_err();
     assert!(

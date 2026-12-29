@@ -24,7 +24,7 @@
 //! type on the wire.
 //!
 //! The consequence worth stating: `lsr_ms` is in the **sender's** clock
-//! (`rekindle_utils::timestamp_ms`, stamped in the send loop) and is
+//! (its node's `rekindle_utils::Clock`, stamped in the send loop) and is
 //! only ever subtracted from the sender's own clock, while `dlsr_ms` is
 //! a *duration* measured entirely within the receiver. So RTT is
 //! computed from one machine's clock plus one machine's stopwatch, and

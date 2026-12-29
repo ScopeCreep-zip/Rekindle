@@ -1,4 +1,4 @@
-//! Message-plane leaf codecs: game servers, synced messages.
+//! Message-plane leaf codecs: game servers.
 
 use crate::capnp_codec::{capnp_err, text_to_string};
 use crate::error::CodecError;
@@ -30,5 +30,3 @@ pub(crate) fn read_game_server_info(
         created_at: r.get_created_at(),
     })
 }
-
-// ── SyncedMessage ────────────────────────────────────────────────────

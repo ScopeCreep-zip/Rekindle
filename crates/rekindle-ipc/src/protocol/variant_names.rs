@@ -62,11 +62,14 @@ fn variants<'de, T: Deserialize<'de>>() -> &'static [&'static str] {
     }
 }
 
-#[test]
-fn every_leaf_name_has_a_command_table_row() {
-    let top = variants::<IpcRequest>();
+/// Each variant of `IpcRequest` that carries a domain's own request type,
+/// with that domain's leaf names. This is the one list: a name in it is not
+/// looked up itself, and its leaves are, so the two cannot come apart. A
+/// domain variant missing from it is looked up by its own name, finds no
+/// row, and fails the test below by name.
+fn domains() -> Vec<(&'static str, Vec<&'static str>)> {
     assert_eq!(variants::<CommunityRequest>().len(), 11);
-    let community: Vec<&str> = [
+    let community = [
         variants::<LifecycleRequest>(),
         variants::<SettingsRequest>(),
         variants::<ChannelRequest>(),
@@ -78,31 +81,128 @@ fn every_leaf_name_has_a_command_table_row() {
         variants::<PinRequest>(),
         variants::<RichRequest>(),
         variants::<ExpressionRequest>(),
-        variants::<super::TransferRequest>(),
-        variants::<super::ServersRequest>(),
-        variants::<super::LobbyRequest>(),
-        variants::<super::GroupDmRequest>(),
-        variants::<super::GroupCallRequest>(),
     ]
     .concat();
-    assert!(top.contains(&"Community"), "{top:?}");
-    assert!(community.contains(&"ChannelSend"), "{community:?}");
+    vec![
+        ("Community", community),
+        ("Transfer", variants::<super::TransferRequest>().to_vec()),
+        ("Servers", variants::<super::ServersRequest>().to_vec()),
+        ("GroupCall", variants::<super::GroupCallRequest>().to_vec()),
+        ("Reading", variants::<super::ReadingRequest>().to_vec()),
+        ("Following", variants::<super::FollowingRequest>().to_vec()),
+        ("Draft", variants::<super::DraftRequest>().to_vec()),
+        ("Workspace", variants::<super::WorkspaceRequest>().to_vec()),
+        // The requests of these are types, and each states its own name.
+        ("Dm", super::DmRequest::NAMES.to_vec()),
+        ("Outbox", super::OutboxRequest::NAMES.to_vec()),
+        ("Disappearing", super::DisappearingRequest::NAMES.to_vec()),
+        ("GroupDm", super::GroupDmRequest::NAMES.to_vec()),
+        ("Lobby", super::LobbyRequest::NAMES.to_vec()),
+        ("Identity", super::IdentityRequest::NAMES.to_vec()),
+        ("Node", super::NodeRequest::NAMES.to_vec()),
+        ("QuickWipe", super::QuickWipeRequest::NAMES.to_vec()),
+        ("Factor", super::FactorRequest::NAMES.to_vec()),
+        ("Skin", super::SkinRequest::NAMES.to_vec()),
+        ("Friend", super::FriendRequest::NAMES.to_vec()),
+    ]
+}
+
+#[test]
+fn every_leaf_name_has_a_command_table_row() {
+    let top = variants::<IpcRequest>();
+    let domains = domains();
+    for (domain, leaves) in &domains {
+        assert!(top.contains(domain), "{domain} is no variant of IpcRequest");
+        assert!(!leaves.is_empty(), "{domain} declares no request");
+    }
+    let is_domain = |name: &str| domains.iter().any(|(domain, _)| *domain == name);
+    let leaves = domains
+        .iter()
+        .flat_map(|(_, leaves)| leaves.iter().copied());
     let missing: Vec<&str> = top
         .iter()
-        .chain(&community)
         .copied()
-        .filter(|name| {
-            !matches!(
-                *name,
-                "Community" | "Transfer" | "Servers" | "Lobby" | "GroupDm" | "GroupCall"
-            )
-        })
+        .filter(|name| !is_domain(name))
+        .chain(leaves)
         .filter(|name| rekindle_types::intent::kind_of(name).is_none())
         .collect();
     assert_eq!(
         missing.len(),
         0,
         "requests with no COMMAND_TABLE row: {missing:?}"
+    );
+}
+
+#[test]
+fn a_domain_keeps_the_names_its_requests_had() {
+    let named = |domain: &str| {
+        domains()
+            .into_iter()
+            .find(|(name, _)| *name == domain)
+            .map(|(_, leaves)| leaves)
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        named("Factor"),
+        ["FactorQuery", "SshKeyEnrol", "SshKeyList", "SshKeyRevoke"]
+    );
+    assert_eq!(
+        named("Identity"),
+        [
+            "IdentityCreate",
+            "IdentityList",
+            "Unlock",
+            "Lock",
+            "Logout",
+            "IdentityShow",
+            "IdentityExport",
+            "IdentityImport",
+            "IdentityRotate",
+            "IdentityDelete",
+        ]
+    );
+    assert_eq!(named("Node"), ["Status", "Shutdown", "NodeWipe"]);
+    assert_eq!(
+        named("QuickWipe"),
+        ["QuickWipeArm", "QuickWipeDisarm", "QuickWipeTrigger"]
+    );
+    assert!(
+        named("Skin").contains(&"RunSkinAction"),
+        "{:?}",
+        named("Skin")
+    );
+    assert!(named("Community").contains(&"ChannelSend"));
+    assert_eq!(named("Dm"), ["DmSend", "DmTyping", "DmInbox", "DmHistory"]);
+    assert_eq!(named("Outbox"), ["OutboxRetry", "OutboxDiscard"]);
+    assert_eq!(
+        named("Disappearing"),
+        ["DisappearingSet", "DisappearingGet"]
+    );
+    assert_eq!(
+        named("GroupDm"),
+        [
+            "GroupDmCreate",
+            "GroupDmAccept",
+            "GroupDmDecline",
+            "GroupDmLeave",
+            "GroupDmRename",
+            "GroupDmInvite",
+            "GroupDmSend",
+            "GroupDmTyping",
+            "GroupDmList",
+            "GroupDmMessages",
+        ]
+    );
+    assert_eq!(
+        named("Lobby"),
+        [
+            "LobbyHost",
+            "LobbyJoin",
+            "LobbyLeave",
+            "LobbyClose",
+            "LobbyLaunch",
+            "LobbyGet",
+        ]
     );
 }
 

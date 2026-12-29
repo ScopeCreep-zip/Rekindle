@@ -540,7 +540,7 @@ pub fn emit_call(app: &AppHandle, event: CallEvent) {
 /// which the Host's skin signals fold into `MuteSelf`/`UnmuteSelf` (lead
 /// decision 58).
 pub fn emit_self_muted(state: &AppState, muted: bool) {
-    let timestamp_ms = rekindle_utils::timestamp_ms();
+    let timestamp_ms = state.clock.now_ms();
     emit_from_state(
         state,
         WebviewEvent::Subscription(SubscriptionEvent::Call(CallEvent::SelfMuteChanged {

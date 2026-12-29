@@ -37,7 +37,7 @@ pub async fn register_with_push_relay(
     let pseudonym = relay_pseudonym.to_string();
     let token = device_push_token.to_string();
     let plat = platform.to_string();
-    let now = crate::db::timestamp_now();
+    let now = state.clock.now_ms_i64();
     db_call(pool, move |conn| {
         conn.execute(
             "INSERT INTO push_relay_registrations
@@ -159,7 +159,7 @@ pub async fn list_registrations(
 /// both of which spawn 30+ second DHT-bound work; back-to-back wakes
 /// without throttling would saturate the network and burn battery.
 pub fn handle_wake_notify(state: &Arc<AppState>, _ts: u64) {
-    let now = rekindle_utils::timestamp_secs();
+    let now = state.clock.now_secs();
     {
         let mut last = state.last_wake_notify_secs.lock();
         if now.saturating_sub(*last) < WAKE_NOTIFY_DEBOUNCE_SECS {

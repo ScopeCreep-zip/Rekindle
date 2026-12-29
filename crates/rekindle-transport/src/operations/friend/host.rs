@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
 use rekindle_events::typing::{TypingExpiry, TypingSessions};
+use rekindle_types::epoch::Epoch;
 use rekindle_types::friend_store::FriendStore;
+use rekindle_types::hybrid_time::{HybridTime, ReceivedTime, TimeScope};
 use rekindle_types::subscription_events::SubscriptionEvent;
 use zeroize::Zeroizing;
 
@@ -420,8 +422,19 @@ pub trait FriendHost: Send + Sync {
     fn own_prekey_lease(&self) -> Option<rekindle_records::lease::LeaseId>;
     /// The unlock's scope: background sends run in it.
     fn scope(&self) -> Arc<rekindle_lifecycle::SessionScope>;
-    /// The Host's clock (C9.2).
+    /// The Host's clock (C9.2), for deadlines and ages. What a conversation is
+    /// ordered by comes from [`Self::stamp`] and [`Self::place`].
     fn clock(&self) -> &dyn rekindle_utils::Clock;
+    /// The time of something written now in the conversation `scope`, from the
+    /// node's time authority.
+    fn stamp(&self, scope: &TimeScope) -> HybridTime;
+    /// Begin the next epoch of `scope`, from the node's time authority, and the
+    /// time it begins at. Both are stored (`time_floors::begin_epoch`) in the
+    /// transaction of what the epoch begins.
+    fn begin_epoch(&self, scope: &TimeScope) -> (Epoch, HybridTime);
+    /// Where something `received` from a verified member of `scope` goes in
+    /// its order.
+    fn place(&self, scope: &TimeScope, received: ReceivedTime) -> HybridTime;
     /// The Host's id and nonce source (C9.2); never an AEAD nonce.
     fn rng(&self) -> &dyn rekindle_utils::RandomSource;
     /// Whether `peer` is a friend or a peer with an open handshake (our

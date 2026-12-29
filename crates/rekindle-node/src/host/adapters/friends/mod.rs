@@ -15,14 +15,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, FriendRequest, IpcRequest};
 use rekindle_records::lease::LeaseId;
 use rekindle_transport::operations::friend::watch_retry::WatchTarget;
 use rekindle_transport::operations::friend::{
     BackendHold, FriendError, FriendHost, FriendStores, ParticipantGate,
 };
 use rekindle_transport::{Session, TransportNode};
+use rekindle_types::epoch::Epoch;
 use rekindle_types::friend_store::FriendStore;
+use rekindle_types::hybrid_time::{HybridTime, ReceivedTime, TimeScope};
 use rekindle_types::intent::IntentKind;
 use rekindle_types::subscription_events::SubscriptionEvent;
 use zeroize::Zeroizing;
@@ -490,16 +492,16 @@ impl FriendHost for HostFriends {
     async fn hold_backend_intent(&self, held: BackendHold) -> Result<(), FriendError> {
         let (action, cancel, kind) = match held {
             BackendHold::SessionReset { peer } => (
-                IpcRequest::SessionResetAccept {
+                IpcRequest::from(friend::ResetAccept {
                     public_key: peer.clone(),
-                },
-                Some(IpcRequest::SessionResetDecline { public_key: peer }),
+                }),
+                Some(IpcRequest::from(friend::ResetDecline { public_key: peer })),
                 IntentKind::AcceptSessionReset,
             ),
             // Nothing was asked of the friend: Cancel only drops the hold
             // (ruling Q1).
             BackendHold::SessionReinitiate { peer } => (
-                IpcRequest::SessionReinitiate { public_key: peer },
+                IpcRequest::from(friend::Reinitiate { public_key: peer }),
                 None,
                 IntentKind::ReinitiateSession,
             ),
@@ -509,14 +511,14 @@ impl FriendHost for HostFriends {
             BackendHold::IdentityRotation { peer, new_identity } => {
                 tracing::debug!(peer = %peer, new_identity = %new_identity, "identity rotation held");
                 (
-                    IpcRequest::IdentityRotationAccept {
+                    IpcRequest::from(friend::RotationAccept {
                         public_key: peer.clone(),
                         new_key: new_identity.clone(),
-                    },
-                    Some(IpcRequest::IdentityRotationDecline {
+                    }),
+                    Some(IpcRequest::from(friend::RotationDecline {
                         public_key: peer,
                         new_key: new_identity,
-                    }),
+                    })),
                     IntentKind::AcceptIdentityRotation,
                 )
             }
@@ -543,6 +545,19 @@ impl FriendHost for HostFriends {
         self.ctx.clock.as_ref()
     }
 
+    fn stamp(&self, scope: &TimeScope) -> HybridTime {
+        self.ctx.clock.stamp(scope)
+    }
+
+    fn begin_epoch(&self, scope: &TimeScope) -> (Epoch, HybridTime) {
+        let begun = self.ctx.clock.begin_epoch(scope);
+        (begun.epoch, begun.time)
+    }
+
+    fn place(&self, scope: &TimeScope, received: ReceivedTime) -> HybridTime {
+        self.ctx.clock.observe(scope, received).time()
+    }
+
     fn rng(&self) -> &dyn rekindle_utils::RandomSource {
         self.ctx.rng.as_ref()
     }
@@ -555,9 +570,9 @@ pub(crate) fn release_reset_hold(ctx: &DaemonContext, peer: &str) {
     let Ok(identity) = ctx.require_owner() else {
         return;
     };
-    let action = IpcRequest::SessionResetAccept {
+    let action = IpcRequest::from(friend::ResetAccept {
         public_key: peer.to_string(),
-    };
+    });
     ctx.intents.retain_held(|held_by, held_action| {
         !(held_by.conn.is_none() && held_by.identity == identity && same_hold(held_action, &action))
     });
@@ -568,16 +583,22 @@ pub(crate) fn release_reset_hold(ctx: &DaemonContext, peer: &str) {
 fn same_hold(a: &IpcRequest, b: &IpcRequest) -> bool {
     match (a, b) {
         (
-            IpcRequest::SessionResetAccept { public_key: x },
-            IpcRequest::SessionResetAccept { public_key: y },
+            IpcRequest::Friend(FriendRequest::ResetAccept(friend::ResetAccept { public_key: x })),
+            IpcRequest::Friend(FriendRequest::ResetAccept(friend::ResetAccept { public_key: y })),
         )
         | (
-            IpcRequest::IdentityRotationAccept { public_key: x, .. },
-            IpcRequest::IdentityRotationAccept { public_key: y, .. },
+            IpcRequest::Friend(FriendRequest::RotationAccept(friend::RotationAccept {
+                public_key: x,
+                ..
+            })),
+            IpcRequest::Friend(FriendRequest::RotationAccept(friend::RotationAccept {
+                public_key: y,
+                ..
+            })),
         )
         | (
-            IpcRequest::SessionReinitiate { public_key: x },
-            IpcRequest::SessionReinitiate { public_key: y },
+            IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { public_key: x })),
+            IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { public_key: y })),
         ) => x == y,
         _ => false,
     }

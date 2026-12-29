@@ -164,13 +164,14 @@ pub fn switch_device(state: &AppState, device_label: Option<String>) {
 async fn reopen(
     session: NativeCaptureSession,
     config: CaptureConfig,
+    clock: Arc<dyn rekindle_utils::Clock>,
     frame_tx: tokio::sync::mpsc::Sender<rekindle_video_capture::EncodedFrame>,
     preview_tx: tokio::sync::mpsc::Sender<rekindle_video_capture::PreviewFrame>,
 ) -> Result<(NativeCaptureSession, tokio::sync::mpsc::Receiver<String>), String> {
     session.stop();
     let (error_tx, error_rx) = tokio::sync::mpsc::channel(4);
     let session = tokio::task::spawn_blocking(move || {
-        NativeCaptureSession::start(&config, frame_tx, preview_tx, error_tx)
+        NativeCaptureSession::start(&config, clock, frame_tx, preview_tx, error_tx)
     })
     .await
     .map_err(|e| format!("capture start task: {e}"))?
@@ -270,8 +271,9 @@ pub async fn start(
     // the senders, so a device switch reopens onto the same channels.
     let session = tokio::task::spawn_blocking({
         let config = config.clone();
+        let clock = Arc::clone(&state.clock);
         let (frame_tx, preview_tx) = (frame_tx.clone(), preview_tx.clone());
-        move || NativeCaptureSession::start(&config, frame_tx, preview_tx, error_tx)
+        move || NativeCaptureSession::start(&config, clock, frame_tx, preview_tx, error_tx)
     })
     .await
     .map_err(|e| format!("capture start task: {e}"))?
@@ -331,6 +333,7 @@ pub async fn start(
                                 let reopened = reopen(
                                     session,
                                     config.clone(),
+                                    Arc::clone(&pump_state.clock),
                                     frame_tx.clone(),
                                     preview_tx.clone(),
                                 )

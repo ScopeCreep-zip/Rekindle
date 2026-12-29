@@ -46,12 +46,21 @@ pub fn compute(conn: &Connection, owner_key: &str, community_id: &str) -> Storag
     );
     let read_state_bytes = sum_table_bytes(
         conn,
-        "read_markers",
+        "read_positions",
         "owner_key = ?1 AND community_id = ?2",
-        &["channel_id"],
+        &["conversation_id"],
         owner_key,
         community_id,
-    );
+    )
+    .saturating_add(sum_table_bytes(
+        conn,
+        "read_runs",
+        "position_id IN (\
+              SELECT id FROM read_positions WHERE owner_key = ?1 AND community_id = ?2)",
+        &["author"],
+        owner_key,
+        community_id,
+    ));
     let voice_event_bytes = sum_table_bytes(
         conn,
         "voice_session_events",

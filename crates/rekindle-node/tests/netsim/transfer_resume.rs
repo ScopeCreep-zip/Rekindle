@@ -201,10 +201,10 @@ async fn a_transfer_cut_by_a_restart_resumes_from_its_checkpoint() {
         .await;
     community.nodes.insert(1, restarted);
     community.nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     tokio::time::sleep(Duration::from_secs(60)).await;
     resumes(&community, &id, &target, &dest).await;

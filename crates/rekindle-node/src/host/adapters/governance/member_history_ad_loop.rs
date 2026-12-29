@@ -30,7 +30,7 @@ use rekindle_governance_runtime::GovernanceRuntimeDeps;
 use rekindle_secrets::keys::MediaEncryptionKey;
 use rekindle_sync::history::{decode_member_history_ads, HistoryAd};
 use rekindle_types::channel_keys::KeyScope;
-use rekindle_types::id::{ChannelId, PseudonymKey};
+use rekindle_types::id::PseudonymKey;
 use rekindle_types::presence::HistoryRange;
 use tokio_util::sync::CancellationToken;
 
@@ -105,35 +105,20 @@ impl HostGovernance {
     }
 
     /// The channel ranges our stored messages of `community_id` span; none
-    /// while locked or when the store fails. A stored channel id that is not
-    /// a channel's 16 bytes in hex names no range.
+    /// while locked or when the store fails.
     async fn held_ranges(&self, community_id: &str) -> Vec<HistoryRange> {
         let Some((owner, db)) = self.owner_and_db() else {
             return Vec::new();
         };
         let community = community_id.to_string();
-        let rows = db
-            .call(move |conn| {
-                rekindle_db::repo::messages::channel::history_ranges(conn, &owner, &community)
-            })
-            .await;
-        let rows = match rows {
-            Ok(rows) => rows,
-            Err(error) => {
-                tracing::warn!(community = %community_id, %error, "history ranges not read");
-                return Vec::new();
-            }
-        };
-        rows.into_iter()
-            .filter_map(|(channel, oldest, newest)| {
-                let id = hex::decode(&channel).ok()?.try_into().ok()?;
-                Some(HistoryRange {
-                    channel_id: ChannelId(id),
-                    oldest_lamport: oldest,
-                    newest_lamport: newest,
-                })
-            })
-            .collect()
+        db.call(move |conn| {
+            rekindle_db::repo::messages::channel::history_ranges(conn, &owner, &community)
+        })
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(community = %community_id, %error, "history ranges not read");
+            Vec::new()
+        })
     }
 
     /// Write `ranges`, sealed under `key`, to our `M`/5 in `community_id`.

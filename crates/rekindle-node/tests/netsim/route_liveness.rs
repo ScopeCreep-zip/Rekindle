@@ -10,27 +10,12 @@ use rekindle_records::port::RouteClass;
 use rekindle_route::liveness::REFETCH_GAP;
 use rekindle_transport::operations::dm::route;
 use rekindle_types::dht_layout::profile::ROUTE_BLOB;
-use rekindle_types::message::{SendState, CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
+use rekindle_types::message::{CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
 use tokio::time::{sleep, Instant};
 
 use crate::harness::{eventually, start, SimNode};
-use crate::pair::{befriend, key, send, talk};
+use crate::pair::{befriend, delivered, key, send, talk};
 use crate::watch_fallback::profile_key;
-
-pub(crate) async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(rekindle_ipc::protocol::IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history
-        .iter()
-        .any(|m| m.is_own && m.body == body && m.send_state == SendState::Delivered)
-}
 
 /// Bo's app calls to others: every app call he makes (plan RV1: no route
 /// of his is self-tested by an app call; Veilid's keepalive tests them; a

@@ -96,7 +96,8 @@ impl VoiceSendLoop {
     /// the metrics here are attributable to `reporter_key`.
     pub(super) fn note_receiver_report(&mut self, report: &VoiceReceiverReport) {
         let peer = hex::encode(&report.reporter_key);
-        let rtt_ms = report.round_trip_ms(rekindle_utils::timestamp_ms());
+        let now_ms = self.clock.now_ms();
+        let rtt_ms = report.round_trip_ms(now_ms);
         let link = self
             .peer_links
             .entry(peer.clone())
@@ -127,11 +128,11 @@ impl VoiceSendLoop {
         // Together these say which leg inflates a large RTT, so we stop
         // guessing whether the 8–16 s figure is outbound audio, the
         // peer's buffer, or a congested report path.
-        let now_ms = rekindle_utils::timestamp_ms();
+        //
         // Media-plane proof of life for the presence reconcile: a
         // verified report proves this peer is alive even while VAD
         // keeps them silent (no voice packets for the receive loop to
-        // note). Same wall clock the receive loop's note site stamps.
+        // note). Same clock the receive loop's note site stamps.
         self.media_liveness.note(&peer, now_ms);
         let lsr_age_ms = now_ms.saturating_sub(report.lsr_ms);
         let report_gap_ms = link

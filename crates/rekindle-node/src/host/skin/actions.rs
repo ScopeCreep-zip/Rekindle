@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use rekindle_ipc::protocol::{
-    GroupDmRequest, IpcRequest, IpcResponse, LobbyRequest, ServersRequest, TransferRequest,
+    group_dm, lobby, IpcRequest, IpcResponse, ServersRequest, SkinRequest, TransferRequest,
 };
 use rekindle_types::dto::local_search::LocalSearchScope;
 use rekindle_types::dto::skin_action::{EngineView, MenuRegistry, SkinAction as A};
@@ -309,7 +309,9 @@ pub(crate) fn map(
             }),
             None => Ok(gap(action)),
         },
-        A::LogOff => Ok(Request(Box::new(IpcRequest::Logout))),
+        A::LogOff => Ok(Request(Box::new(IpcRequest::from(
+            rekindle_ipc::protocol::identity::Logout,
+        )))),
         A::RefreshServer => Ok(Request(Box::new(IpcRequest::Servers(
             ServersRequest::Refresh,
         )))),
@@ -387,11 +389,12 @@ pub(crate) fn map(
         // Game lobbies (SK2-G §5): with no room selected Host opens the
         // new-group panel; a 1:1 window's Join is Xfire's `OnAppCanJoin`.
         A::HostGameLobby => match &rooms.selected {
-            Some(Room::Joined(group_id)) => {
-                Ok(Request(Box::new(IpcRequest::Lobby(LobbyRequest::Host {
+            Some(Room::Joined(group_id)) => Ok(Request(Box::new(
+                lobby::Host {
                     group_id: group_id.clone(),
-                }))))
-            }
+                }
+                .into(),
+            ))),
             _ => panel(ShellPanel::NewGroup),
         },
         A::JoinGameLobby if rooms.selected.is_none() => {
@@ -401,11 +404,12 @@ pub(crate) fn map(
         // Deleting a room is leaving it (SK2-G §6); a picture or video's
         // delete is the media library's (E7.2 G14).
         A::DeleteSelected => match &rooms.selected {
-            Some(Room::Joined(group_id)) => Ok(Request(Box::new(IpcRequest::GroupDm(
-                GroupDmRequest::Leave {
+            Some(Room::Joined(group_id)) => Ok(Request(Box::new(
+                group_dm::Leave {
                     group_id: group_id.clone(),
-                },
-            )))),
+                }
+                .into(),
+            ))),
             _ => Ok(gap(action)),
         },
         A::JoinFriend => join_friend(&selected()?, reads.friend_game.as_ref()),
@@ -535,25 +539,37 @@ fn gap_name(action: &A) -> (String, Option<&'static str>) {
 /// What [`resolve`] made of a request.
 #[derive(Debug)]
 pub(crate) enum Resolved {
-    /// Not a skin action, or a request action's own request.
-    Request(IpcRequest),
-    /// A `RunSkinAction` that is no request, with its answer: the request
-    /// still meets its clearance and the gate, and `HostApi::call` answers
-    /// with `run` once they admit it.
-    Run { request: IpcRequest, run: SkinRun },
+    /// Not a press: the request as it came.
+    Other(IpcRequest),
+    /// A press whose action is a feature: that feature's own request, which
+    /// meets its own clearance and the intent gate. Its answer is told as
+    /// the press's (`held_press`).
+    Feature(IpcRequest),
+    /// A press the window's shell runs: the press, carrying its run to its
+    /// handler. `kind` is the run's kinds, for the press's trace.
+    Run { request: IpcRequest, kind: String },
 }
 
-/// `RunSkinAction` in `HostApi::call`, before clearance: the one place an
-/// action is resolved (with the [`super::reads::load`] it reads). A request action
-/// becomes its request (which then meets its own clearance and the intent
-/// gate); any other stays `RunSkinAction` with its run.
+/// The press `request` is, if it is one: the window pressed in, and the
+/// action. The one place that says which request is a press; the reads, the
+/// rooms and [`resolve`] all ask here.
+pub(crate) fn pressed(request: &IpcRequest) -> Option<(&str, &A)> {
+    match request {
+        IpcRequest::Skin(SkinRequest::RunAction(press)) => Some((&press.window, &press.action)),
+        _ => None,
+    }
+}
+
+/// `skin::RunAction` in `HostApi::call`, before clearance: the one place an
+/// action is resolved (with the [`super::reads::load`] it reads). A feature
+/// action becomes its request; any other stays a press, with its run.
 pub(crate) fn resolve(
     skin: &super::SkinState,
     reads: &Reads,
     request: IpcRequest,
 ) -> Result<Resolved, IpcResponse> {
-    let IpcRequest::RunSkinAction { window, action, .. } = &request else {
-        return Ok(Resolved::Request(request));
+    let Some((window, action)) = pressed(&request) else {
+        return Ok(Resolved::Other(request));
     };
     let selections = &skin.selection;
     let at = skin.launchers.selection_window(window);
@@ -571,21 +587,16 @@ pub(crate) fn resolve(
         community: community.as_deref(),
     };
     match map(action, selected, reads)? {
-        Mapped::Request(mapped) => Ok(Resolved::Request(*mapped)),
-        Mapped::Run(run) => Ok(Resolved::Run { request, run }),
-    }
-}
-
-/// The router's answer to an admitted `RunSkinAction` (its run was
-/// resolved by [`resolve`]; `HostApi::call` answers with it), and to
-/// `SkinSelectionSet`.
-pub(crate) fn answer(selections: &Selections, request: IpcRequest) -> IpcResponse {
-    match request {
-        IpcRequest::RunSkinAction { .. } => IpcResponse::ok(&()),
-        IpcRequest::SkinSelectionSet { window, selection } => {
-            selections.set(&window, selection);
-            IpcResponse::ok(&())
+        Mapped::Request(mapped) => Ok(Resolved::Feature(*mapped)),
+        Mapped::Run(run) => {
+            let kind = super::press_trace::run_kind(&run);
+            let IpcRequest::Skin(SkinRequest::RunAction(press)) = request else {
+                return Ok(Resolved::Other(request));
+            };
+            Ok(Resolved::Run {
+                request: press.resolved_to(run).into(),
+                kind,
+            })
         }
-        other => unreachable!("{} is not a skin action request", other.name()),
     }
 }

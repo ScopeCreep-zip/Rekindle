@@ -88,6 +88,12 @@ fn samples() -> Vec<DirectBody> {
         }),
         DirectBody::DmAck(super::DmAck {
             stream_seqs: vec![1, 7, u64::MAX],
+            stream_epoch: Some(rekindle_types::epoch::Epoch::restored(u64::MAX)),
+            through: 5,
+        }),
+        DirectBody::DmAck(super::DmAck {
+            stream_seqs: Vec::new(),
+            stream_epoch: None,
             through: 5,
         }),
         DirectBody::FriendAccept(FriendAccept {
@@ -317,7 +323,12 @@ fn samples() -> Vec<DirectBody> {
             device_push_token: s("tok"),
         }),
         DirectBody::WakeNotify(WakeNotify { ts: 1_700_000_000 }),
-        DirectBody::ReadUpTo(ReadUpTo { stream_seq: 42 }),
+        DirectBody::ReadUpTo(ReadUpTo {
+            place: rekindle_types::epoch::StreamPlace {
+                epoch: rekindle_types::epoch::Epoch::restored(3),
+                seq: 42,
+            },
+        }),
         DirectBody::Typing(Typing { typing: true }),
         DirectBody::RetryRequest(RetryRequest {
             msg_id: [4; 32],
@@ -408,10 +419,13 @@ pub(super) fn datagram_len(frame: &DmFrame) -> usize {
 /// A PreKeyInit whose first payload is `body`, at full PQXDH size.
 pub(super) fn pre_key_init(body: &DirectBody) -> DmFrame {
     let content = DmContent {
-        stream_seq: 0,
+        stream_place: None,
         chain_seq: 0,
         content_hint: ContentHint::Resendable,
-        sent_at_ms: u64::MAX,
+        time: rekindle_types::hybrid_time::HybridTime {
+            wall_ms: u64::MAX,
+            tick: u32::MAX,
+        },
         payload: body.encode().unwrap(),
     };
     DmFrame {

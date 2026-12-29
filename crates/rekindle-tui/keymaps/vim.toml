@@ -1,0 +1,34 @@
+# Where Vim differs from the default keys: Ctrl+W with a capital direction
+# moves a pane to that edge, x exchanges it with the next one, and gt and gT
+# go through the tabs.
+
+[keys.normal]
+"ctrl-f" = "page-down"
+"ctrl-b" = "page-up"
+"ctrl-e" = "half-page-down"
+"ctrl-y" = "half-page-up"
+"g t" = "next-tab"
+"g T" = "previous-tab"
+"A" = "insert"
+"a" = "insert"
+"space" = "menu"
+
+[keys.window]
+"H" = "edge-left"
+"J" = "edge-down"
+"K" = "edge-up"
+"L" = "edge-right"
+"x" = "swap-right"
+"c" = "close-pane"
+"W" = "focus-last"
+"t" = "pane-labels"
+"<" = "resize-left"
+">" = "resize-right"
+"-" = "resize-down"
+"+" = "resize-up"
+"_" = "zoom"
+"|" = "zoom"
+
+[keys.select]
+"ctrl-f" = "page-down"
+"ctrl-b" = "page-up"

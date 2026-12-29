@@ -1,7 +1,10 @@
 //! Tests for [`super::EventDedup`] and [`super::hash_event`].
 
 use super::*;
-use rekindle_types::subscription_events::{FriendEvent, TypingContext, TypingEvent, UnreadContext};
+use rekindle_types::attention::Unread;
+use rekindle_types::subscription_events::{
+    ConversationRef, FriendEvent, TypingEvent, UnreadContext, UnreadIn, WorkspaceEvent,
+};
 
 /// A fixed clock reading: dedup is a pure function of the events and `now`.
 const NOW_MS: u64 = 1_700_000_000_000;
@@ -10,9 +13,7 @@ const NOW_MS: u64 = 1_700_000_000_000;
 fn time_buckets_come_from_the_callers_clock() {
     let mut dedup = EventDedup::new(100, 300);
     let event = SubscriptionEvent::Typing(TypingEvent::Started {
-        context: TypingContext::Dm {
-            peer_key: "abc123".into(),
-        },
+        context: ConversationRef::dm("abc123"),
         who: "alice".into(),
         name: "Alice".into(),
     });
@@ -63,13 +64,25 @@ fn dedup_suppresses_duplicate() {
 #[test]
 fn unread_changed_never_deduped() {
     let mut dedup = EventDedup::new(100, 300);
-    let event = SubscriptionEvent::UnreadChanged {
+    let event = SubscriptionEvent::UnreadChanged(UnreadIn {
         context: UnreadContext::FriendRequests,
-        count: 3,
-    };
+        unread: Unread {
+            direct: 3,
+            ..Unread::default()
+        },
+    });
     assert!(dedup.check(&event, NOW_MS));
     assert!(dedup.check(&event, NOW_MS)); // same event, still emitted
     assert_eq!(dedup.suppressed_count(), 0);
+}
+
+/// The list can change twice and read the same: a session made and deleted.
+#[test]
+fn workspace_changes_are_never_merged() {
+    let mut dedup = EventDedup::new(100, 300);
+    let event = SubscriptionEvent::Workspace(WorkspaceEvent::SessionsChanged);
+    assert!(dedup.check(&event, NOW_MS));
+    assert!(dedup.check(&event, NOW_MS));
 }
 
 #[test]
@@ -81,6 +94,52 @@ fn successive_inbox_invalidations_each_refresh_the_invite_list() {
     });
     assert!(dedup.check(&event, NOW_MS));
     assert!(dedup.check(&event, NOW_MS));
+}
+
+/// React, take it back, react again: the last one is what stands, so it is
+/// published though it says what the first did. A second ban likewise.
+#[test]
+fn a_change_undone_and_made_again_is_published_again() {
+    let reaction = |added: bool| {
+        let (community, channel) = ("anchor".to_owned(), "ch".to_owned());
+        let (message_id, emoji) = ("m1".to_owned(), "wave".to_owned());
+        let reactor_pseudonym = "pk".to_owned();
+        SubscriptionEvent::Social(if added {
+            SocialEvent::ReactionAdded {
+                community,
+                channel,
+                message_id,
+                emoji,
+                reactor_pseudonym,
+            }
+        } else {
+            SocialEvent::ReactionRemoved {
+                community,
+                channel,
+                message_id,
+                emoji,
+                reactor_pseudonym,
+            }
+        })
+    };
+    let bans = SubscriptionEvent::Governance(GovernanceEvent::BansChanged {
+        community: "anchor".into(),
+    });
+    let expressions = SubscriptionEvent::Governance(GovernanceEvent::ExpressionsChanged {
+        community: "anchor".into(),
+    });
+    let mut dedup = EventDedup::new(100, 300);
+    for event in [
+        reaction(true),
+        reaction(false),
+        reaction(true),
+        bans.clone(),
+        bans,
+        expressions.clone(),
+        expressions,
+    ] {
+        assert!(dedup.check(&event, NOW_MS), "{event:?}");
+    }
 }
 
 /// Stop, start, stop: the same `paused` state twice is two real
@@ -139,6 +198,43 @@ fn two_bio_changes_in_one_bucket_are_both_kept() {
         !dedup.check(&bio("d2"), NOW_MS + 2),
         "the same change is not"
     );
+}
+
+/// Two messages of one friend are told apart by where they stand, not by the
+/// second they came in: the second is shown, and a repeat of it is not.
+#[test]
+fn two_direct_messages_in_one_millisecond_are_both_kept() {
+    use rekindle_types::epoch::{Epoch, StreamPlace};
+    use rekindle_types::history_place::HistoryPlace;
+    use rekindle_types::hybrid_time::HybridTime;
+    use rekindle_types::subscription_events::ChannelMessageEvent;
+    let received = |epoch, seq| {
+        let in_stream = StreamPlace {
+            epoch: Epoch::restored(epoch),
+            seq,
+        };
+        SubscriptionEvent::ChannelMessage(ChannelMessageEvent::DirectMessageReceived {
+            peer_key: "pk".into(),
+            timestamp: NOW_MS,
+            place: HistoryPlace::of(HybridTime::unordered(NOW_MS), "pk", Some(in_stream), 0),
+            sender_name: None,
+            body: Some("hi".into()),
+            decryption_failed: false,
+            automod_blurred: false,
+            conversation_id: "pk".into(),
+            server_message_id: None,
+            reply_to_id: None,
+            is_own: false,
+        })
+    };
+    let mut dedup = EventDedup::new(100, 300);
+    assert!(dedup.check(&received(1, 1), NOW_MS));
+    assert!(dedup.check(&received(1, 2), NOW_MS), "the next message");
+    assert!(
+        dedup.check(&received(2, 1), NOW_MS),
+        "the first of a stream begun again"
+    );
+    assert!(!dedup.check(&received(1, 2), NOW_MS), "a repeat");
 }
 
 /// SR2b: successive retries of one group send are distinct changes, not

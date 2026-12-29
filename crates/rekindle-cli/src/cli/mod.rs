@@ -30,7 +30,7 @@ pub use community::{CommunityCmd, InviteCmd, ModerateCmd, RoleCmd};
 pub(crate) use community_profile::ProfileArgs;
 pub use config::{ConfigCmd, ExportCmd, ImportCmd};
 pub use group_dm::{GroupCallCmd, GroupDmCmd};
-pub use identity::{IdentityCmd, InitArgs, StatusArgs, UnlockArgs};
+pub use identity::{IdentityCmd, InitArgs, SshCmd, StatusArgs, UnlockArgs};
 pub use keys::{KeyCmd, MekCmd, PrekeyCmd};
 pub use network::{NetworkCmd, NodeCmd};
 pub use own::{AuditCmd, GameCmd, ProfileCmd};

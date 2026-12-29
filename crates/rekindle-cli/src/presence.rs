@@ -33,7 +33,7 @@ pub async fn dispatch(
             message: text.clone(),
         },
         PresenceCmd::Show => IpcRequest::PresenceGet,
-        PresenceCmd::Watch { .. } => IpcRequest::Status,
+        PresenceCmd::Watch { .. } => IpcRequest::from(rekindle_ipc::protocol::node::Status),
     };
     let value = helpers::send(client, request).await?;
     format::print_structured(&value, mode)

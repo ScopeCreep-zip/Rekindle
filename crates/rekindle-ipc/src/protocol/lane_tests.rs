@@ -1,34 +1,44 @@
+use super::super::{friend, identity, node, quick_wipe, skin};
 use super::*;
+use rekindle_types::passphrase::Passphrase;
+use rekindle_types::unlock::UnlockProof;
+
+fn unlock() -> IpcRequest {
+    identity::Unlock {
+        identity: "pk".into(),
+        proof: UnlockProof::Passphrase(Passphrase::default()),
+    }
+    .into()
+}
 
 #[test]
 fn identity_and_key_changes_are_exclusive() {
     for request in [
-        IpcRequest::Lock,
-        IpcRequest::Unlock {
-            identity: String::new(),
-            passphrase: rekindle_types::passphrase::Passphrase::default(),
-        },
-        IpcRequest::Logout,
-        IpcRequest::Shutdown,
-        IpcRequest::IdentityRotate {
-            passphrase: rekindle_types::passphrase::Passphrase::default(),
-        },
-        IpcRequest::IdentityImport {
+        IpcRequest::from(identity::Lock),
+        unlock(),
+        identity::Logout.into(),
+        node::Shutdown.into(),
+        identity::Rotate {
+            passphrase: Passphrase::default(),
+        }
+        .into(),
+        identity::Import {
             archive: String::new(),
-            passphrase: rekindle_types::passphrase::Passphrase::default(),
-        },
-        IpcRequest::IdentityWipe,
-        IpcRequest::QuickWipeTrigger,
+            passphrase: Passphrase::default(),
+        }
+        .into(),
+        node::Wipe.into(),
+        quick_wipe::Trigger.into(),
     ] {
         assert_eq!(request.lane(), Lane::Exclusive, "{}", request.name());
     }
-    assert_eq!(IpcRequest::Status.lane(), Lane::Query);
-    assert_eq!(IpcRequest::IdentityList.lane(), Lane::Query);
+    assert_eq!(IpcRequest::from(node::Status).lane(), Lane::Query);
+    assert_eq!(IpcRequest::from(identity::List).lane(), Lane::Query);
     assert_eq!(
-        IpcRequest::DmTyping {
+        IpcRequest::from(super::super::dm::Typing {
             peer_key: String::new(),
             typing: true
-        }
+        })
         .lane(),
         Lane::Write
     );
@@ -38,13 +48,13 @@ fn identity_and_key_changes_are_exclusive() {
 /// apply before any identity is unlocked, and no agent reports one.
 #[test]
 fn a_skin_apply_failure_is_open_and_the_users_own() {
-    let failed = IpcRequest::SkinApplyFailed {
+    let failed = IpcRequest::from(skin::ApplyFailed {
         window: "login".into(),
         skin: Some("builtin:xfire-classic".into()),
         cause: rekindle_types::dto::skin_library::SkinApplyFailure::SheetError {
             detail: String::new(),
         },
-    };
+    });
     assert_eq!(failed.name(), "SkinApplyFailed");
     assert_eq!(failed.lane(), Lane::Write);
     assert_eq!(failed.required_clearance(), SecurityLevel::Open);
@@ -53,19 +63,15 @@ fn a_skin_apply_failure_is_open_and_the_users_own() {
 
 #[test]
 fn locked_state_requests_are_open_and_key_moves_are_admin() {
-    assert_eq!(IpcRequest::Status.required_clearance(), SecurityLevel::Open);
     assert_eq!(
-        IpcRequest::Unlock {
-            identity: String::new(),
-            passphrase: rekindle_types::passphrase::Passphrase::default(),
-        }
-        .required_clearance(),
+        IpcRequest::from(node::Status).required_clearance(),
         SecurityLevel::Open
     );
+    assert_eq!(unlock().required_clearance(), SecurityLevel::Open);
     assert_eq!(
-        IpcRequest::IdentityExport {
-            passphrase: rekindle_types::passphrase::Passphrase::default(),
-        }
+        IpcRequest::from(identity::Export {
+            passphrase: Passphrase::default(),
+        })
         .required_clearance(),
         SecurityLevel::Admin
     );
@@ -74,16 +80,13 @@ fn locked_state_requests_are_open_and_key_moves_are_admin() {
         SecurityLevel::Admin
     );
     assert_eq!(
-        IpcRequest::FriendList.required_clearance(),
+        IpcRequest::from(friend::List).required_clearance(),
         SecurityLevel::Authenticated
     );
 }
 
 #[test]
 fn name_omits_fields() {
-    let request = IpcRequest::Unlock {
-        identity: "pk".into(),
-        passphrase: "secret".into(),
-    };
-    assert_eq!(request.name(), "Unlock");
+    assert_eq!(unlock().name(), "Unlock");
+    assert_eq!(IpcRequest::from(node::Wipe).name(), "NodeWipe");
 }

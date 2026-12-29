@@ -1,6 +1,7 @@
 //! Rows a later frame of the peer's proves arrived (live A/B finding 56):
 //! their receipts were lost, but the peer's answer to them came.
 
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::message::SendState;
 
 use crate::deps::{Cover, OutboxDeps, OutboxError, StateChange};
@@ -68,7 +69,7 @@ impl<D: OutboxDeps> Outbox<D> {
     }
 
     /// The peer read our `kind` stream to `scope` through `up_to`
-    /// (`ReadUpTo`, plan E2.5): every entry at or below it, settled or
+    /// (`ReadUpTo`, plan E2.5): every entry of its epoch at or below it, settled or
     /// not, becomes `read`, the top of the lattice (`merge` of any state
     /// with the peer's `Read`). Returns how many entries changed.
     ///
@@ -78,7 +79,7 @@ impl<D: OutboxDeps> Outbox<D> {
         &self,
         kind: StreamKind,
         scope: &str,
-        up_to: i64,
+        up_to: StreamPlace,
     ) -> Result<usize, OutboxError> {
         let stream = kind.stream(scope);
         let raised = self.deps.read_through(&stream, scope, up_to).await?;

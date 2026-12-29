@@ -8,6 +8,10 @@ fn ev(key: &str) -> SubscriptionEvent {
     })
 }
 
+fn epoch(number: u64) -> Epoch {
+    Epoch::restored(number)
+}
+
 fn seq_of(frame: &StreamFrame) -> Option<u64> {
     match frame {
         StreamFrame::Event(s) => Some(s.cursor.seq),
@@ -30,7 +34,7 @@ async fn a_channel_stream_yields_its_sender_s_frames_then_ends() {
 
 #[tokio::test]
 async fn a_resumed_subscriber_gets_what_it_missed_then_live_with_no_gap() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(16, 16, epoch(1));
     let first = journal.publish(ev("a"));
     journal.publish(ev("b"));
     journal.publish(ev("c"));
@@ -47,7 +51,7 @@ async fn a_resumed_subscriber_gets_what_it_missed_then_live_with_no_gap() {
 
 #[tokio::test]
 async fn an_evicted_or_foreign_cursor_is_an_invalid_session() {
-    let journal = SessionJournal::new(2, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(2, 16, epoch(1));
     let gone = journal.publish(ev("a"));
     journal.publish(ev("b"));
     journal.publish(ev("c"));
@@ -57,7 +61,7 @@ async fn an_evicted_or_foreign_cursor_is_an_invalid_session() {
         Some(StreamFrame::InvalidSession)
     ));
     let foreign = Cursor {
-        epoch: journal.head().epoch ^ 1,
+        epoch: epoch(9),
         seq: 1,
     };
     assert!(matches!(
@@ -68,10 +72,10 @@ async fn an_evicted_or_foreign_cursor_is_an_invalid_session() {
 
 #[tokio::test]
 async fn a_new_epoch_invalidates_live_subscribers_and_empties_the_ring() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(16, 16, epoch(1));
     let before = journal.publish(ev("a"));
     let mut live = journal.subscribe(None);
-    journal.begin();
+    journal.begin(epoch(2));
     assert!(matches!(
         live.next().await,
         Some(StreamFrame::InvalidSession)
@@ -86,7 +90,7 @@ async fn a_new_epoch_invalidates_live_subscribers_and_empties_the_ring() {
 
 #[tokio::test]
 async fn a_subscriber_that_falls_behind_reloads_and_its_stream_ends() {
-    let journal = SessionJournal::new(64, 2, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(64, 2, epoch(1));
     let mut live = journal.subscribe(None);
     for i in 0..8 {
         journal.publish(ev(&i.to_string()));
@@ -100,8 +104,8 @@ async fn a_subscriber_that_falls_behind_reloads_and_its_stream_ends() {
 
 #[tokio::test]
 async fn a_standing_event_raised_before_anyone_connected_reaches_a_later_connection() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
-    journal.begin();
+    let journal = SessionJournal::new(16, 16, epoch(1));
+    journal.begin(epoch(2));
     journal.publish(ev("news"));
     let alert = journal.publish_standing(ev("alert"));
     journal.publish(ev("more news"));
@@ -122,8 +126,8 @@ async fn a_standing_event_raised_before_anyone_connected_reaches_a_later_connect
 
 #[tokio::test]
 async fn a_state_published_before_a_connection_is_its_snapshot_then_changes_arrive_live() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
-    journal.begin();
+    let journal = SessionJournal::new(16, 16, epoch(1));
+    journal.begin(epoch(2));
     journal.publish_state("roster", ev("roster: a"));
     let current = journal.publish_state("roster", ev("roster: a, b"));
     let mut late = journal.connect(None);
@@ -145,10 +149,10 @@ async fn a_state_published_before_a_connection_is_its_snapshot_then_changes_arri
 
 #[tokio::test]
 async fn a_new_session_drops_the_standing_events_and_a_resync_keeps_them() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(16, 16, epoch(1));
     journal.publish_standing(ev("alert"));
     journal.publish(ev("news"));
-    journal.resync();
+    journal.resync(epoch(2));
     let kept = journal.standing();
     assert_eq!(kept.len(), 1);
     assert_eq!(
@@ -160,13 +164,13 @@ async fn a_new_session_drops_the_standing_events_and_a_resync_keeps_them() {
         journal.connect(None).next().await,
         Some(StreamFrame::Event(s)) if s.cursor == kept[0].cursor
     ));
-    journal.begin();
+    journal.begin(epoch(2));
     assert_eq!(journal.standing().len(), 0);
 }
 
 #[tokio::test]
 async fn a_frontend_started_again_with_its_cursor_is_shown_the_standing_events_again() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(16, 16, epoch(1));
     let alert = journal.publish_standing(ev("alert"));
     let kept = journal.publish(ev("news"));
     journal.publish(ev("missed"));
@@ -182,7 +186,7 @@ async fn a_frontend_started_again_with_its_cursor_is_shown_the_standing_events_a
     ));
     // A cursor the epoch cannot serve gets only `InvalidSession`.
     let foreign = Cursor {
-        epoch: kept.epoch ^ 1,
+        epoch: epoch(9),
         seq: 1,
     };
     let mut invalid = journal.connect(Some(foreign));
@@ -192,16 +196,9 @@ async fn a_frontend_started_again_with_its_cursor_is_shown_the_standing_events_a
     ));
 }
 
-#[test]
-fn epochs_are_exact_in_javascript() {
-    for _ in 0..64 {
-        assert!(new_epoch(&rekindle_utils::random::OsRandom) < (1 << 53));
-    }
-}
-
 #[tokio::test]
 async fn the_stop_frame_reaches_live_streams_once_and_is_never_replayed() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(16, 16, epoch(1));
     journal.publish(ev("a"));
     let mut live = journal.subscribe(None);
     journal.close(StopReason::DataWiped);
@@ -225,7 +222,7 @@ async fn the_stop_frame_reaches_live_streams_once_and_is_never_replayed() {
 
 #[tokio::test]
 async fn an_undelivered_presentation_is_excluded_from_replay_and_live_observers() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(16, 16, epoch(1));
     let mut observer = journal.subscribe(None);
     let mut frontend = journal.subscribe_presenting();
     let before = journal.head();

@@ -18,6 +18,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmAck, ReadUpTo, MAX_DM_ACK_SEQS};
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::friend::FriendshipState;
 use rekindle_utils::RandomSource;
 
@@ -46,12 +47,12 @@ pub fn delay(rng: &dyn RandomSource) -> Duration {
 /// marker, sent together by one flush.
 #[derive(Debug, Default)]
 pub struct PendingAcks {
-    by_peer: HashMap<String, BTreeSet<u64>>,
-    read_up_to: HashMap<String, u64>,
+    by_peer: HashMap<String, BTreeSet<StreamPlace>>,
+    read_up_to: HashMap<String, StreamPlace>,
     scheduled: HashSet<String>,
     /// Per peer, the newest [`APPLIED_KEPT`] entries we opened: the
-    /// digest of the exact frame with its stream seq.
-    applied: HashMap<String, VecDeque<([u8; 32], u64)>>,
+    /// digest of the exact frame with its stream place.
+    applied: HashMap<String, VecDeque<([u8; 32], StreamPlace)>>,
 }
 
 /// How many opened entries per peer an exact copy is matched against: a
@@ -65,17 +66,17 @@ const APPLIED_KEPT: usize = 2 * MAX_DM_ACK_SEQS;
 /// What one flush to a peer sends.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Held {
-    /// A `DmAck` is owed: these seqs, or none past `through` (a
+    /// A `DmAck` is owed: these entries, or none past `through` (a
     /// duplicate's re-ack).
-    seqs: Option<BTreeSet<u64>>,
-    read_up_to: Option<u64>,
+    places: Option<BTreeSet<StreamPlace>>,
+    read_up_to: Option<StreamPlace>,
 }
 
 impl PendingAcks {
-    /// Hold `seq` for `peer`; `true` when a flush must be scheduled (none
-    /// is).
-    fn add(&mut self, peer: &str, seq: u64) -> bool {
-        self.by_peer.entry(peer.to_owned()).or_default().insert(seq);
+    /// Hold the entry at `place` for `peer`; `true` when a flush must be
+    /// scheduled (none is).
+    fn add(&mut self, peer: &str, place: StreamPlace) -> bool {
+        (self.by_peer.entry(peer.to_owned()).or_default()).insert(place);
         self.scheduled.insert(peer.to_owned())
     }
 
@@ -86,29 +87,29 @@ impl PendingAcks {
         self.scheduled.insert(peer.to_owned())
     }
 
-    /// Entry `seq` of `peer`'s stream opened from the frame `digest`.
-    fn remember(&mut self, peer: &str, digest: [u8; 32], seq: u64) {
+    /// The entry at `place` of `peer`'s stream opened from the frame `digest`.
+    fn remember(&mut self, peer: &str, digest: [u8; 32], place: StreamPlace) {
         let kept = self.applied.entry(peer.to_owned()).or_default();
         if kept.len() == APPLIED_KEPT {
             kept.pop_front();
         }
-        kept.push_back((digest, seq));
+        kept.push_back((digest, place));
     }
 
-    /// The stream seq of `peer`'s entry whose frame was exactly `digest`.
-    fn applied_seq(&self, peer: &str, digest: &[u8; 32]) -> Option<u64> {
+    /// The place of `peer`'s entry whose frame was exactly `digest`.
+    fn applied_place(&self, peer: &str, digest: &[u8; 32]) -> Option<StreamPlace> {
         self.applied
             .get(peer)?
             .iter()
             .find(|(d, _)| d == digest)
-            .map(|(_, seq)| *seq)
+            .map(|(_, place)| *place)
     }
 
-    /// Hold our read marker `seq` for `peer` (the highest one wins);
+    /// Hold our read marker at `place` for `peer` (the latest one wins);
     /// `true` when a flush must be scheduled.
-    fn add_read(&mut self, peer: &str, seq: u64) -> bool {
-        let marker = self.read_up_to.entry(peer.to_owned()).or_default();
-        *marker = (*marker).max(seq);
+    fn add_read(&mut self, peer: &str, place: StreamPlace) -> bool {
+        let marker = self.read_up_to.entry(peer.to_owned()).or_insert(place);
+        *marker = (*marker).max(place);
         self.scheduled.insert(peer.to_owned())
     }
 
@@ -119,7 +120,7 @@ impl PendingAcks {
             return None;
         }
         let held = Held {
-            seqs: self.by_peer.remove(peer),
+            places: self.by_peer.remove(peer),
             read_up_to: self.read_up_to.remove(peer),
         };
         (held != Held::default()).then_some(held)
@@ -160,14 +161,14 @@ fn acknowledged(body: &DirectBody) -> bool {
     acknowledged_id(body).is_some() || super::friend_control::on_chain(body.type_id())
 }
 
-/// `body` from `from`, entry `stream_seq` of their stream and `chain_seq` of
-/// their chain (0: none), was committed: record it received, step our
+/// `body` from `from`, the entry at `stream_place` of their stream and
+/// `chain_seq` of their chain (0: none), was committed: record it received, step our
 /// cursor on their chain ([`step_cursor`]) and schedule its acknowledgement.
 pub(crate) async fn committed(
     host: &dyn FriendHost,
     from: &str,
     body: &DirectBody,
-    stream_seq: u64,
+    stream_place: Option<StreamPlace>,
     chain_seq: u64,
 ) {
     if !acknowledged(body) {
@@ -185,11 +186,11 @@ pub(crate) async fn committed(
             Err(e) => tracing::debug!(error = %e, "no outbox: entry not recorded"),
         }
     }
-    if stream_seq == 0 || !accepted(host, from) {
+    let Some(place) = stream_place.filter(|_| accepted(host, from)) else {
         return;
-    }
+    };
     step_cursor(host, from, chain_seq).await;
-    let first = host.stores().acks.lock().add(from, stream_seq);
+    let first = host.stores().acks.lock().add(from, place);
     if first {
         schedule(host, from);
     }
@@ -221,11 +222,11 @@ pub(crate) fn digest(bytes: &[u8]) -> [u8; 32] {
 /// that we acknowledge is remembered, so an exact copy of it is
 /// acknowledged again ([`duplicate`]).
 pub(crate) fn opened(host: &dyn FriendHost, opened: &Opened, digest: [u8; 32]) {
-    if opened.stream_seq > 0 && acknowledged(&opened.body) {
+    if let Some(place) = opened.stream_place.filter(|_| acknowledged(&opened.body)) {
         host.stores()
             .acks
             .lock()
-            .remember(&opened.sender_hex, digest, opened.stream_seq);
+            .remember(&opened.sender_hex, digest, place);
     }
 }
 
@@ -243,10 +244,10 @@ pub(crate) fn duplicate(host: &dyn FriendHost, from: &str, digest: &[u8; 32]) {
     }
     let first = {
         let mut acks = host.stores().acks.lock();
-        let Some(seq) = acks.applied_seq(from, digest) else {
+        let Some(place) = acks.applied_place(from, digest) else {
             return tracing::debug!(from = %from, "duplicate matches no entry we opened: no ack");
         };
-        acks.add(from, seq)
+        acks.add(from, place)
     };
     if first {
         schedule(host, from);
@@ -286,9 +287,9 @@ pub(crate) fn accepted(host: &dyn FriendHost, peer: &str) -> bool {
     state::friend(host, peer).is_some_and(|f| f.friendship_state == FriendshipState::Accepted)
 }
 
-/// Hold our read marker `seq` for `peer` on the coalescer.
-pub(crate) fn hold_read(host: &dyn FriendHost, peer: &str, seq: u64) {
-    let first = host.stores().acks.lock().add_read(peer, seq);
+/// Hold our read marker at `place` for `peer` on the coalescer.
+pub(crate) fn hold_read(host: &dyn FriendHost, peer: &str, place: StreamPlace) {
+    let first = host.stores().acks.lock().add_read(peer, place);
     if first {
         schedule(host, peer);
     }
@@ -313,18 +314,18 @@ async fn flush(host: &dyn FriendHost, peer: &str) {
     let Some(held) = host.stores().acks.lock().take(peer, invisible) else {
         return;
     };
-    let mut bodies = match held.seqs {
-        Some(seqs) => acks(
-            &seqs.into_iter().collect::<Vec<_>>(),
+    let mut bodies = match held.places {
+        Some(places) => acks(
+            &places.into_iter().collect::<Vec<_>>(),
             cursor(host, peer).await,
         ),
         None => Vec::new(),
     };
     // The marker is checked again as it leaves: the setting or the
     // friendship may have changed while it waited.
-    if let Some(stream_seq) = held.read_up_to {
+    if let Some(place) = held.read_up_to {
         if receipts::may_send(host, peer).await {
-            bodies.push(DirectBody::ReadUpTo(ReadUpTo { stream_seq }));
+            bodies.push(DirectBody::ReadUpTo(ReadUpTo { place }));
         }
     }
     tracing::debug!(
@@ -336,25 +337,30 @@ async fn flush(host: &dyn FriendHost, peer: &str) {
     }
 }
 
-/// The `DmAck`s for `seqs` and our cursor `through`: one per
-/// `MAX_DM_ACK_SEQS` seqs, or one carrying `through` alone (a duplicate's
-/// re-ack); none when there is nothing to name.
-pub(super) fn acks(seqs: &[u64], through: u64) -> Vec<DirectBody> {
-    if seqs.is_empty() {
+/// The `DmAck`s for the entries at `places` (in order) and our cursor
+/// `through`: one per epoch and `MAX_DM_ACK_SEQS` seqs of it, or one carrying
+/// `through` alone (a duplicate's re-ack); none when there is nothing to
+/// name.
+pub(super) fn acks(places: &[StreamPlace], through: u64) -> Vec<DirectBody> {
+    if places.is_empty() {
         return (through > 0)
             .then(|| {
                 DirectBody::DmAck(DmAck {
                     stream_seqs: Vec::new(),
+                    stream_epoch: None,
                     through,
                 })
             })
             .into_iter()
             .collect();
     }
-    seqs.chunks(MAX_DM_ACK_SEQS)
+    places
+        .chunk_by(|a, b| a.epoch == b.epoch)
+        .flat_map(|epoch| epoch.chunks(MAX_DM_ACK_SEQS))
         .map(|chunk| {
             DirectBody::DmAck(DmAck {
-                stream_seqs: chunk.to_vec(),
+                stream_seqs: chunk.iter().map(|place| place.seq).collect(),
+                stream_epoch: chunk.first().map(|place| place.epoch),
                 through,
             })
         })
@@ -417,15 +423,15 @@ struct Ingested {
 /// delivered (E2.5i R2-3, R2-6).
 async fn ingest(outbox: &dyn super::outbox::DmOutbox, from: &str, ack: &DmAck) -> Ingested {
     let mut out = Ingested::default();
-    for seq in &ack.stream_seqs {
-        let Ok(stream_seq) = i64::try_from(*seq) else {
-            out.unmatched.push(*seq);
-            continue;
-        };
-        match outbox.acknowledge(from, stream_seq).await {
-            Ok(true) => out.settled.push(*seq),
-            Ok(false) => out.unmatched.push(*seq),
-            Err(e) => tracing::warn!(from = %from, error = %e, "DmAck not applied"),
+    // An ack that names entries carries their epoch (its codec refuses one
+    // without); one that names none has only its `through`.
+    if let Some(epoch) = ack.stream_epoch {
+        for &seq in &ack.stream_seqs {
+            match outbox.acknowledge(from, StreamPlace { epoch, seq }).await {
+                Ok(true) => out.settled.push(seq),
+                Ok(false) => out.unmatched.push(seq),
+                Err(e) => tracing::warn!(from = %from, error = %e, "DmAck not applied"),
+            }
         }
     }
     if ack.through > 0 {

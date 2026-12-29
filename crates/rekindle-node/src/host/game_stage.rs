@@ -52,7 +52,7 @@ impl GameControl {
         let sessions = SessionLog::new(
             Arc::clone(&ctx.db),
             owner,
-            Arc::clone(&ctx.clock),
+            ctx.wall_clock(),
             Arc::new(super::adapters::friends::HostFriends::of(ctx)),
         );
         let publisher = Arc::new(Publisher::new(ctx.own_presence.clone(), sessions));

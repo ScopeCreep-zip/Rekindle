@@ -74,7 +74,9 @@ pub use error::{IpcError, Result};
 pub use framing::{decode_frame, encode_frame, MAX_APP_FRAME, MAX_NOISE_MESSAGE};
 pub use host_api::{Caller, ConnId, HostApi};
 pub use media_channel::{media_channel, MediaReceiver, MediaSender};
-pub use message::{AgentType, Message, MessageContext, SecurityLevel, Timestamp, WIRE_VERSION};
+pub use message::{
+    AgentType, Message, MessageContext, NodeClock, NodeTime, SecurityLevel, Timestamp, WIRE_VERSION,
+};
 pub use noise::NoiseTransport;
 pub use noise_keys::{generate_keypair, ZeroizingKeypair, NOISE_PARAMS};
 pub use protocol::{BusPayload, CommunityRequest, IpcRequest, IpcResponse, SubscriptionFilter};

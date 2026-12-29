@@ -1,25 +1,25 @@
-//! `rekindle-tui` — the terminal frontend: dashboard, channel watch, DM
-//! inbox, voice session, friend list, doctor and community info views, all
-//! rendered from the daemon's event stream. A client of `rekindled` like
-//! every frontend (ADR 0010).
+//! `rekindle-tui`: Rekindle in a terminal. It attaches to one of the user's
+//! sessions, which the Host keeps, and draws it. Closing the terminal ends
+//! nothing.
 
 #![forbid(unsafe_code)]
-// Byte-index string slicing panics inside a multi-byte character (plan C2).
+// Byte-index string slicing panics inside a multi-byte character.
 #![deny(clippy::string_slice)]
 
-mod action;
 mod app;
 mod colour_depth;
-mod components;
-mod event;
-mod focus;
-mod helpers;
-mod keybinds;
-mod navigator;
-mod presence_fmt;
+mod frames;
+mod input;
+mod jobs;
+mod login;
+mod overlay;
+mod pane;
+mod shell;
+mod store;
 mod terminal;
+mod text;
 mod theme;
-mod views;
+mod view;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -27,28 +27,38 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Parser;
+use crossterm::event::EventStream;
+use rekindle_client::attach::Connector;
+use rekindle_client::spawn::{connect_or_spawn, SpawnOpts};
+use rekindle_workspace::session::SessionId;
 
-/// `rekindle-tui`'s command line.
 #[derive(Debug, Parser)]
-#[command(name = "rekindle-tui", version, about = "Rekindle terminal UI")]
-struct TuiArgs {
+#[command(name = "rekindle-tui", version, about = "Rekindle in a terminal")]
+struct Args {
     /// Read this config file after every other layer.
     #[arg(long)]
     config: Option<PathBuf>,
+    /// The id of the session to attach to; the first one when left out.
+    #[arg(long, value_parser = session)]
+    session: Option<SessionId>,
+}
+
+fn session(text: &str) -> Result<SessionId, String> {
+    SessionId::try_from(text.to_owned()).map_err(|error| error.to_string())
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    // color-eyre formats panics and error reports; panic output still goes
-    // through the identifier scrubber like every log line.
     let (panic_hook, eyre_hook) = color_eyre::config::HookBuilder::default().into_hooks();
     if let Err(e) = eyre_hook.install() {
         return fail(&anyhow::anyhow!("color-eyre install failed: {e}"));
     }
+    // A panic is printed scrubbed, on a terminal that is itself again.
     rekindle_utils::log_scrub::install_panic_hook_with(move |info| {
+        terminal::restore();
         panic_hook.panic_report(info).to_string()
     });
-    let args = TuiArgs::parse();
+    let args = Args::parse();
     let _log = match rekindle_client::log::init("rekindle-tui.log") {
         Ok(guard) => guard,
         Err(e) => return fail(&e.into()),
@@ -59,70 +69,29 @@ async fn main() -> ExitCode {
     }
 }
 
-/// Report a fatal error on stderr (the terminal is restored by then).
+/// Report a fatal error on stderr. The terminal is restored by then.
 fn fail(error: &anyhow::Error) -> ExitCode {
     // A closed stderr leaves nothing else to report to.
     let _ = writeln!(std::io::stderr(), "rekindle-tui: {error:#}");
     ExitCode::FAILURE
 }
 
-/// TUI entry point.
-///
-/// Lifecycle:
-/// 1. Load and validate config
-/// 2. Connect to the daemon, starting it if needed (`connect_or_spawn`)
-/// 3. Request initial status
-/// 4. Load theme and keymap
-/// 5. Create `Tui` (no transport subscription — events come via IPC Subscribe)
-/// 6. Create `App` with daemon client, config, theme, keymap
-/// 7. Run `App::run()` — the main event loop
-/// 8. On exit: drop `Tui` (restores terminal), shutdown client
-async fn run(args: TuiArgs) -> anyhow::Result<()> {
-    let term = std::env::var("TERM").unwrap_or_default();
-    if term == "dumb" {
+async fn run(args: Args) -> anyhow::Result<()> {
+    if std::env::var("TERM").is_ok_and(|term| term == "dumb") {
         anyhow::bail!(concat!(
-            "TUI requires an interactive terminal (TERM=dumb detected)\n",
-            "use one-shot commands instead: ",
-            rekindle_client::cli_cmd!("status"),
-            ", ",
-            rekindle_client::cli_cmd!("status --doctor"),
-            ", etc.\nor set --format json for machine-readable output"
+            "this needs an interactive terminal, and TERM is dumb. ",
+            "Use the commands instead, such as ",
+            rekindle_client::cli_cmd!("status")
         ));
     }
-
-    let config = rekindle_client::config::load(args.config.as_deref())?;
-
-    // Start the daemon if none is running (GnuPG-style on-demand start);
-    // returns once it answers.
-    let spawn = rekindle_client::spawn::SpawnOpts::beside_current_exe()?;
-    let client = rekindle_client::spawn::connect_or_spawn(&spawn).await?;
-    let status = client
-        .request_ok(rekindle_ipc::protocol::IpcRequest::Status)
-        .await?;
-    tracing::info!(state = %status["state"], "daemon connected");
-
-    // Every view renders from this event stream; without it the TUI would
-    // show stale data, so a refused subscription is an error. It resumes
-    // from the cursor the last run kept (plan D3.2).
-    let from = app::load_cursor();
-    client.subscribe_all(from).await?;
-
-    // Take the event receiver before wrapping in Arc
-    let event_rx = client.take_event_receiver();
-    let client = Arc::new(client);
-
-    let theme_manager = theme::ThemeManager::load(&config.tui.theme)?;
-    let keymap_store = keybinds::KeymapStore::load()?;
-
-    let mut tui = terminal::Tui::new(&config.tui)
-        .map_err(|e| anyhow::anyhow!("terminal initialization failed: {e}"))?;
-    let mut application = app::App::new(Arc::clone(&client), &config, theme_manager, keymap_store);
-
-    let result = application.run(&mut tui, event_rx, from).await;
-
-    drop(application);
-    drop(tui);
-    drop(client);
-
-    result
+    let config = rekindle_client::config::load(args.config.as_deref())?.tui;
+    let theme = theme::ThemeManager::load(&config.theme)?;
+    let spawn = Arc::new(SpawnOpts::beside_current_exe()?);
+    let connect: Connector = Arc::new(move || {
+        let spawn = Arc::clone(&spawn);
+        Box::pin(async move { connect_or_spawn(&spawn).await })
+    });
+    let mut terminal = terminal::Terminal::enter(config.mouse)?;
+    let mut app = app::App::new(config, args.session, connect, theme);
+    app.run(&mut terminal, EventStream::new()).await
 }

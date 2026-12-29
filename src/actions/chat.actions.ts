@@ -1,8 +1,10 @@
 import { commands } from "../ipc/commands";
+import { newestOf } from "../ipc/commands/dto_history";
 import type { Message } from "../stores/chat.store";
 import { chatState, setChatState } from "../stores/chat.store";
 import { disappearingState } from "../stores/disappearing.store";
 import { afterDraftReports, sendDraftReport } from "../utils/draft_reports";
+import { insertByPlace, mergeRead } from "../utils/message_merge";
 import { withOwnRow } from "../utils/own_rows";
 import { transformDmMessage } from "../utils/transformers";
 import { awaitsExpiry } from "./disappearing.actions";
@@ -84,7 +86,7 @@ export function handleIncomingMessage(peerId: string, message: Message): void {
     }
     setChatState("conversations", peerId, {
       ...existing,
-      messages: [...existing.messages, message],
+      messages: insertByPlace(existing.messages, message),
     });
   } else {
     setChatState("conversations", peerId, {
@@ -110,85 +112,27 @@ export function handleTypingIndicator(peerId: string, isTyping: boolean): void {
 
 export async function handleLoadHistory(peerId: string, limit: number): Promise<void> {
   try {
-    const messages = await commands.getMessageHistory(peerId, limit);
-    const mapped = messages.map(transformDmMessage);
+    const page = newestOf(await commands.getMessageHistory(peerId, limit));
     const existing = chatState.conversations[peerId];
     // Rows that arrived live after the history was read stay (peer finding
-    // F-echo): a row the snapshot lacks and newer than its newest row cannot
-    // be one the snapshot dropped (a page of the newest `limit`), and
-    // replacing the list lost our own sent row when the read began before
-    // its commit and answered after the Host's event.
-    const newest = mapped.reduce((t, m) => Math.max(t, m.timestamp), 0);
-    const stored = new Set(mapped.map((m) => m.serverMessageId).filter(Boolean));
-    const live = (existing?.messages ?? []).filter(
-      (m) => m.serverMessageId && !stored.has(m.serverMessageId) && m.timestamp > newest
-    );
-    if (mapped.length > 0 || live.length > 0 || !existing || existing.messages.length === 0) {
-      setChatState("conversations", peerId, {
-        peerId,
-        messages: [...mapped, ...live],
-        isTyping: existing?.isTyping ?? false,
-        lastRead: existing?.lastRead ?? 0,
-      });
-    }
+    // F-echo): replacing the list lost our own sent row when the read began
+    // before its commit and answered after the Host's event.
+    setChatState("conversations", peerId, {
+      peerId,
+      messages: mergeRead(existing?.messages ?? [], page.messages.map(transformDmMessage)),
+      isTyping: existing?.isTyping ?? false,
+      lastRead: existing?.lastRead ?? 0,
+    });
   } catch (e) {
     console.error("Failed to load history:", e);
   }
 }
 
-/// The client id of the newest of the peer's messages this window has
-/// rendered while it has focus, or null: the Host sends our read marker
-/// for it when our receipts setting is on (plan E2.5).
-function renderedThrough(peerId: string): string | null {
-  if (!document.hasFocus()) return null;
+/// The Host has recorded what this window showed, and started the
+/// disappearing timers of it (plan E7.1): their expiry is read from the
+/// stored rows.
+export function handleMessagesRead(peerId: string): void {
   const messages = chatState.conversations[peerId]?.messages ?? [];
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    if (!m.isOwn && m.serverMessageId) return m.serverMessageId;
-  }
-  return null;
-}
-
-/// Mark the conversation read once the frame with its messages is
-/// painted; the Host publishes the zero count (`UnreadChanged`), which
-/// every window renders, and starts the disappearing timers of what was
-/// displayed (plan E7.1): their expiry is then read from the stored rows.
-export function handleResetUnread(peerId: string): void {
-  requestAnimationFrame(() => {
-    commands
-      .markRead(peerId, renderedThrough(peerId))
-      .then(() => {
-        const messages = chatState.conversations[peerId]?.messages ?? [];
-        if (awaitsExpiry(messages, disappearingState.timers[peerId]))
-          void handleLoadHistory(peerId, Math.max(50, messages.length));
-      })
-      .catch((e) => {
-        console.error("Failed to mark read:", e);
-      });
-  });
-}
-
-/// Retry our failed message: the Host queues the stored row again under
-/// its client id (`OutboxRetry`); its state arrives as `DmSendStatus`.
-export async function handleRetrySendMessage(peerId: string, messageId: number): Promise<void> {
-  const clientId = failedClientId(peerId, messageId);
-  if (!clientId) return;
-  await commands.outboxRetry(clientId).catch((e) => {
-    console.error("Retry failed:", e);
-  });
-}
-
-/// Discard our failed message (`OutboxDiscard`, reviewed by the Host's
-/// intent gate): it stays failed and the messages behind it go on.
-export async function handleDiscardSendMessage(peerId: string, messageId: number): Promise<void> {
-  const clientId = failedClientId(peerId, messageId);
-  if (!clientId) return;
-  await commands.outboxDiscard(clientId).catch((e) => {
-    console.error("Discard failed:", e);
-  });
-}
-
-function failedClientId(peerId: string, messageId: number): string | undefined {
-  const message = chatState.conversations[peerId]?.messages.find((m) => m.id === messageId);
-  return message?.status === "failed" ? message.serverMessageId : undefined;
+  if (awaitsExpiry(messages, disappearingState.timers[peerId]))
+    void handleLoadHistory(peerId, Math.max(50, messages.length));
 }

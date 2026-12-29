@@ -393,13 +393,11 @@ struct StageUpdatePayload @0xea0031000000a000 {
     topic                @2 :Text;
     speakers             @3 :List(Text);
     moderatorPseudonym   @4 :Text;
-    lamport              @5 :UInt64;
 }
 
 struct SpeakRequestPayload @0xea0032000000a000 {
     channelId            @0 :Text;
     requesterPseudonym   @1 :Text;
-    lamport              @2 :UInt64;
 }
 
 struct SpeakResponsePayload @0xea0033000000a000 {
@@ -407,7 +405,6 @@ struct SpeakResponsePayload @0xea0033000000a000 {
     requesterPseudonym   @1 :Text;
     granted              @2 :Bool;
     moderatorPseudonym   @3 :Text;
-    lamport              @4 :UInt64;
 }
 
 struct RequestAttachmentPayload @0xea0034000000a000 {
@@ -545,7 +542,10 @@ struct TopologyChangePayload @0xea0041000000a000 {
     hasRelayHost         @2 :Bool;
     relayHostPseudonym   @3 :Text;
     reason               @4 :Text;
-    lamport              @5 :UInt64;
+    # When the sender decided it (`HybridTime`): of two that race, the later
+    # wins, then the higher sender.
+    wallMs               @5 :UInt64;
+    tick                 @6 :UInt32;
 }
 
 struct LinkPreviewPayload @0xea0042000000a000 {

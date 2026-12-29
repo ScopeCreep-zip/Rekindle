@@ -1,9 +1,10 @@
-import { type Component, createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { type Component, For, Show } from "solid-js";
 import {
   handleAcceptGroupCall,
   handleDeclineGroupCall,
   handleEndGroupCall,
 } from "../../actions/calls.actions";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import type { CallParticipant } from "../../ipc/channels/chat_events";
 import { callsState } from "../../stores/calls.store";
 import { initials } from "../../utils/initials";
@@ -26,17 +27,7 @@ import SkinGlyph from "../common/SkinGlyph";
 const GroupCallIncomingBanner: Component = () => {
   const head = () => callsState.incomingGroupCalls[0];
 
-  const [now, setNow] = createSignal(Date.now());
-  let interval: ReturnType<typeof setInterval> | undefined;
-  createEffect(() => {
-    if (head()) {
-      interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
-        if (interval) clearInterval(interval);
-        interval = undefined;
-      });
-    }
-  });
+  const now = useNodeNow(() => Boolean(head()));
   const remaining = (): number => {
     const e = head();
     if (!e) return 0;
@@ -86,17 +77,7 @@ const GroupCallIncomingBanner: Component = () => {
 const ActiveGroupCallPanel: Component = () => {
   const call = () => callsState.activeGroupCall;
 
-  const [now, setNow] = createSignal(Date.now());
-  let interval: ReturnType<typeof setInterval> | undefined;
-  createEffect(() => {
-    if (call()) {
-      interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
-        if (interval) clearInterval(interval);
-        interval = undefined;
-      });
-    }
-  });
+  const now = useNodeNow(() => Boolean(call()));
 
   const elapsed = (): string => {
     const c = call();

@@ -12,8 +12,10 @@ use rekindle_dm::{GroupDmDeps, GroupSenderKey};
 use rekindle_records::chain::ChainEntry;
 use rekindle_sync::stream::StreamSink;
 use rekindle_transport::operations::dm::outbox::{Attempt, RowAttempt};
+use rekindle_transport::operations::dm::NewText;
 use rekindle_transport::operations::group_dm::content::{self, inner, stream_name};
 use rekindle_transport::operations::group_dm::receive::{self, GroupSink};
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::message::ConversationType;
 use rekindle_utils::OsRandom;
 
@@ -50,8 +52,11 @@ pub(super) async fn group(host: &HostFriends, owner: [u8; 32]) -> GroupSenderKey
     key
 }
 
+/// `body` as Bob seals it, number `seq` of his stream (0: on none).
 pub(super) fn sealed(key: &GroupSenderKey, body: &DirectBody, seq: u64) -> GroupContent {
-    sender_key::seal(key, GID, &bob(), &inner(body, 1_000 + seq, seq).unwrap()).unwrap()
+    let time = rekindle_types::hybrid_time::HybridTime::unordered(1_000 + seq);
+    let place = (seq > 0).then(|| super::test_fixtures::in_stream(seq));
+    sender_key::seal(key, GID, &bob(), &inner(body, time, place).unwrap()).unwrap()
 }
 
 fn text(n: u8, body: &str) -> DirectBody {
@@ -86,6 +91,14 @@ async fn conversation(
         .unwrap()
 }
 
+/// A message that answers none and was not typed as a draft.
+pub(super) fn words(body: &str) -> NewText<'_> {
+    NewText {
+        body,
+        ..NewText::default()
+    }
+}
+
 #[tokio::test]
 async fn a_send_commits_its_row_and_echo_and_waits_for_its_chain_entry() {
     let dir = tempfile::tempdir().unwrap();
@@ -93,7 +106,7 @@ async fn a_send_commits_its_row_and_echo_and_waits_for_its_chain_entry() {
     let friends = HostFriends::of(&host.ctx);
     group(&friends, owner).await;
     let gid = hex::encode(GID);
-    let id = content::send(&friends, &gid, "hello", None).await.unwrap();
+    let id = content::send(&friends, &gid, words("hello")).await.unwrap();
 
     let (o, stream) = (hex::encode(owner), stream_name(&gid));
     let db = host.ctx.db.current().unwrap();
@@ -114,10 +127,12 @@ async fn a_send_commits_its_row_and_echo_and_waits_for_its_chain_entry() {
     assert_eq!(echo, Some((gid.clone(), ConversationType::GroupDm)));
     // The attempt hands the sealed entry to the stream's appender (the DM
     // pump); offline, no chain entry lands, so the row is not sent.
+    let epoch = rows[0].epoch.expect("a group's stream has an epoch");
     let row = RowAttempt {
         stream_seq: rows[0].stream_seq,
+        stream_place: Some(StreamPlace { epoch, seq: 1 }),
         state: rows[0].state,
-        sent_at: rows[0].sent_at,
+        written: rows[0].written,
         payload: &rows[0].payload,
     };
     let tried = content::attempt(&friends, &gid, &[row]).await;
@@ -127,7 +142,7 @@ async fn a_send_commits_its_row_and_echo_and_waits_for_its_chain_entry() {
     let landed = content::append_frames(&friends, &gid, &[(frame.clone(), row.stream_seq)]).await;
     assert_eq!(landed, [Attempt::Deferred]);
     assert!(
-        content::send(&friends, &"0".repeat(32), "x", None)
+        content::send(&friends, &"0".repeat(32), words("x"))
             .await
             .is_err(),
         "not our group"
@@ -146,7 +161,7 @@ async fn our_group_send_publishes_its_stored_row_once() {
     let gid = hex::encode(GID);
     let mut events = host.ctx.journal.subscribe(None);
 
-    let id = content::send(&friends, &gid, "gg group", None)
+    let id = content::send(&friends, &gid, words("gg group"))
         .await
         .unwrap();
 
@@ -178,9 +193,10 @@ async fn our_group_send_publishes_its_stored_row_once() {
     assert_eq!(message.message_id.as_deref(), Some(id.as_str()));
     assert!(message.is_own);
     assert_eq!(message.sender_id, hex::encode(owner));
-    let history = rekindle_transport::operations::group_dm::messages(&friends, &gid, 50, None)
+    let page = rekindle_transport::operations::group_dm::messages(&friends, &gid, 50, None)
         .await
         .unwrap();
+    let history = super::test_fixtures::messages_of(page);
     let stored = history
         .iter()
         .find(|m| m.message_id == message.message_id)

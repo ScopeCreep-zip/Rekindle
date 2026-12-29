@@ -1,4 +1,5 @@
 import { commands } from "../ipc/commands";
+import { nodeNowMs } from "../ipc/node_time";
 import { callsState, setCallsState } from "../stores/calls.store";
 import { addToast } from "../stores/toast.store";
 import { errorMessage } from "../utils/error";
@@ -123,7 +124,7 @@ export async function handleSendCallReaction(emoji: string): Promise<void> {
       id: crypto.randomUUID(),
       emoji,
       sender: "us",
-      timestampMs: Date.now(),
+      timestampMs: nodeNowMs(),
     },
   ]);
   try {

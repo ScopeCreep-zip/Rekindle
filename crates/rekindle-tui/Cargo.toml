@@ -15,21 +15,24 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = { workspace = true }
-# The status line shows outage instants in local clock time (plan RV1g).
 arboard = { version = "3", default-features = false, features = [ "wayland-data-control" ] }
+# Message times and outage instants are shown in local clock time.
 chrono = { version = "0.4", features = [ "clock" ], default-features = false }
 clap = { version = "=4.6.6", features = [ "derive", "std", "help", "usage", "error-context" ] }
 color-eyre = "0.6"
 crossterm = { version = "0.29", features = [ "event-stream" ] }
 futures-util = { version = "0.3.34", default-features = false, features = [ "std" ] }
+nucleo = "0.5"
 opaline = { version = "0.4", features = [ "ratatui", "builtin-themes", "gradients" ] }
+parking_lot = { workspace = true }
 ratatui = { version = "0.30", default-features = false, features = [ "crossterm" ] }
-ratatui-textarea = { version = "0.9", default-features = false, features = [ "crossterm", "search" ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7.19"
+toml = "=1.2.2"
 tracing = { workspace = true }
+unicode-segmentation = "1.13"
+unicode-width = "0.2"
 zeroize = { version = "1.9.0", features = [ "serde" ] }
 
 # A frontend links the bus client and the shared types — never the node.
@@ -37,10 +40,12 @@ rekindle-client = { path = "../rekindle-client" }
 rekindle-ipc = { path = "../rekindle-ipc" }
 rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "log-scrub" ] }
+rekindle-workspace = { path = "../rekindle-workspace" }
 
 [dev-dependencies]
-# The reducer tests serve a bus on a temporary socket (app/events_tests.rs).
-# The journal a test serves its bus from (app/events_tests.rs).
-rekindle-events = { path = "../rekindle-events" }
+# The driver runs the client over a real Host in this process. Tests only: no
+# frontend links the node.
+rekindle-node = { path = "../rekindle-node", features = [ "test-fixtures" ] }
+rekindle-test-fixtures = { path = "../rekindle-test-fixtures" }
 tempfile = "3"
-uuid = { version = "1", features = [ "v7" ] }
+tokio = { workspace = true, features = [ "test-util" ] }

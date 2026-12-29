@@ -230,7 +230,7 @@ async fn offer_relay(
     let friend = friend_public_key.to_string();
     let route_id_for_db = route_id.clone();
     let blob_for_db = route_blob.clone();
-    let now = crate::db::timestamp_now();
+    let now = state.clock.now_ms_i64();
     // Read the route this replaces and upsert in ONE db_call, so a
     // concurrent offer cannot slip between and leak the id read.
     let stored: Result<Option<String>, String> = db_call(pool, move |conn| {

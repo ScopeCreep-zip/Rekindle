@@ -8,32 +8,12 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::latency::{MESSAGE, SET};
 use rekindle_netsim::Fault;
-use rekindle_types::message::{SendState, CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
+use rekindle_types::message::{CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
 
-use crate::harness::{eventually, start, SimNode};
-use crate::pair::{befriend, key, send, talk, LIMIT};
-
-async fn history(node: &SimNode, peer: &str) -> Vec<rekindle_types::dto::dm::DmMessage> {
-    serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history")
-}
-
-async fn has(node: &SimNode, peer: &str, body: &str, own: bool, state: Option<SendState>) -> bool {
-    history(node, peer)
-        .await
-        .iter()
-        .any(|m| m.is_own == own && m.body == body && state.is_none_or(|s| m.send_state == s))
-}
+use crate::harness::{eventually, start};
+use crate::pair::{befriend, delivered, dm_history, holds_message, key, send, talk, LIMIT};
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn hints_in_order_advance_through_and_the_next_ack_repairs_a_lost_one() {
@@ -44,16 +24,8 @@ async fn hints_in_order_advance_through_and_the_next_ack_repairs_a_lost_one() {
     befriend(&sim, &nodes[0], &nodes[1]).await;
     talk(&sim, &nodes[0], &nodes[1], "hello").await;
     let (ida, jon) = (key(&nodes[0]), key(&nodes[1]));
-    let delivered = Some(SendState::Delivered);
     assert!(
-        eventually(&sim, LIMIT, || has(
-            &nodes[0],
-            &jon,
-            "hello: 0 to 1",
-            true,
-            delivered
-        ))
-        .await,
+        eventually(&sim, LIMIT, || delivered(&nodes[0], &jon, "hello: 0 to 1")).await,
         "hello settled"
     );
 
@@ -67,10 +39,7 @@ async fn hints_in_order_advance_through_and_the_next_ack_repairs_a_lost_one() {
     for body in ["one", "two"] {
         send(&nodes[0], &jon, body).await;
         assert!(
-            eventually(&sim, SET.min / 2, || has(
-                &nodes[1], &ida, body, false, None
-            ))
-            .await,
+            eventually(&sim, SET.min / 2, || holds_message(&nodes[1], &ida, body)).await,
             "Jon has {body} from its hint"
         );
     }
@@ -78,7 +47,7 @@ async fn hints_in_order_advance_through_and_the_next_ack_repairs_a_lost_one() {
     tokio::time::sleep(ack_window).await;
     for body in ["one", "two"] {
         assert!(
-            !has(&nodes[0], &jon, body, true, delivered).await,
+            !delivered(&nodes[0], &jon, body).await,
             "every ack of {body} was lost"
         );
     }
@@ -92,9 +61,9 @@ async fn hints_in_order_advance_through_and_the_next_ack_repairs_a_lost_one() {
     let bound = SET.min / 2 + ack_window + MESSAGE.max * 2;
     for body in ["three", "one", "two"] {
         assert!(
-            eventually(&sim, bound, || has(&nodes[0], &jon, body, true, delivered)).await,
+            eventually(&sim, bound, || delivered(&nodes[0], &jon, body)).await,
             "{body} settled by the third's ack: {:?}",
-            history(&nodes[0], &jon)
+            dm_history(&nodes[0], &jon)
                 .await
                 .iter()
                 .map(|m| (m.body.clone(), m.send_state))

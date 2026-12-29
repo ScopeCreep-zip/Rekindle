@@ -313,13 +313,11 @@ pub enum ControlPayload {
         topic: Option<String>,
         speakers: Vec<String>,
         moderator_pseudonym: String,
-        lamport: u64,
     },
     /// Audience member requests permission to speak in a stage channel.
     SpeakRequest {
         channel_id: String,
         requester_pseudonym: String,
-        lamport: u64,
     },
     /// Moderator response to a stage speak request.
     SpeakResponse {
@@ -327,7 +325,6 @@ pub enum ControlPayload {
         requester_pseudonym: String,
         granted: bool,
         moderator_pseudonym: String,
-        lamport: u64,
     },
 
     /// Lost Cargo file request (architecture §28.9 line 3252-3256).
@@ -445,7 +442,9 @@ pub enum ControlPayload {
         /// `"relay_overloaded"`, `"explicit_request"`. Receivers
         /// surface this in logs only — behaviour is the same.
         reason: String,
-        lamport: u64,
+        /// When the sender decided it. Of two that race, the later wins,
+        /// then the higher sender.
+        time: rekindle_types::hybrid_time::HybridTime,
     },
 
     // ── Link Previews (architecture §28.8) ──

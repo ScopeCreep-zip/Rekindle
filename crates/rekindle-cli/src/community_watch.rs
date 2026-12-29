@@ -341,6 +341,7 @@ fn governance(event: &GovernanceEvent) -> String {
             format!("segments changed ({} segments)", segments.len())
         }
         GovernanceEvent::BansChanged { .. } => "ban list changed".into(),
+        GovernanceEvent::ExpressionsChanged { .. } => "emoji, stickers or sounds changed".into(),
         GovernanceEvent::InviteCreated {
             invite_id,
             created_by,

@@ -5,13 +5,13 @@
 //! [`FriendStores`](crate::operations::friend::FriendStores); a start that
 //! is news arms one timer, which publishes the stop when the start was
 //! not refreshed in time, so no frontend keeps a timer. Keyed by
-//! [`TypingContext`], so E2.6's group typing and E3.4's channel typing
+//! [`ConversationRef`], so E2.6's group typing and E3.4's channel typing
 //! (with its own per-start TTL) arrive here too.
 
 use std::time::Duration;
 
 use rekindle_events::typing::Lapse;
-use rekindle_types::subscription_events::{SubscriptionEvent, TypingContext, TypingEvent};
+use rekindle_types::subscription_events::{ConversationRef, SubscriptionEvent, TypingEvent};
 
 use crate::operations::friend::state::{friend, short_key};
 use crate::operations::friend::FriendHost;
@@ -25,7 +25,7 @@ pub const CHANNEL_TYPING_TTL_CAP_MS: u64 = 10_000;
 /// min(`ttl_ms`, [`CHANNEL_TYPING_TTL_CAP_MS`]) unless it is re-sent.
 pub fn channel_frame(
     host: &dyn FriendHost,
-    context: TypingContext,
+    context: ConversationRef,
     who: &str,
     name: String,
     ttl_ms: u32,
@@ -55,7 +55,7 @@ pub fn peer_name(host: &dyn FriendHost, public_key: &str) -> String {
 /// from now unless it is refreshed. Only a new start is published.
 pub fn started(
     host: &dyn FriendHost,
-    context: TypingContext,
+    context: ConversationRef,
     who: &str,
     name: String,
     ttl_ms: u64,
@@ -79,7 +79,7 @@ pub fn started(
 
 /// `who` stopped typing in `context` (their stop, or their message
 /// arrived). The stop is published when they were typing.
-pub fn stopped(host: &dyn FriendHost, context: &TypingContext, who: &str) {
+pub fn stopped(host: &dyn FriendHost, context: &ConversationRef, who: &str) {
     if host.stores().typing_in.lock().stop(context, who) {
         host.publish(SubscriptionEvent::Typing(TypingEvent::Stopped {
             context: context.clone(),
@@ -90,7 +90,7 @@ pub fn stopped(host: &dyn FriendHost, context: &TypingContext, who: &str) {
 
 /// Publish the stop once `who`'s start in `context` lapses; a refresh
 /// moves the deadline, and a stop or a lock ends the watch.
-fn watch_lapse(host: &dyn FriendHost, context: TypingContext, who: String) {
+fn watch_lapse(host: &dyn FriendHost, context: ConversationRef, who: String) {
     let owned = host.owned();
     host.scope().spawn_or_drop("typing expiry", async move {
         loop {

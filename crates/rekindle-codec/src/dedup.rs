@@ -7,6 +7,7 @@
 //! re-send of the same content.
 
 use std::collections::{HashSet, VecDeque};
+use std::time::{Duration, Instant};
 
 use crate::envelope::SignedEnvelope;
 
@@ -34,12 +35,22 @@ type DedupHash = u64;
 /// scanned it linearly. Both now re-export this one.
 #[derive(Debug, Clone)]
 pub struct DedupCache {
-    order: VecDeque<DedupHash>,
+    /// The ids in the order they were first seen, each with when it lapses.
+    order: VecDeque<(DedupHash, Instant)>,
     entries: HashSet<DedupHash>,
     capacity: usize,
 }
 
+/// How long a message id is remembered. A copy can come long after the
+/// first: a relay with no peer in reach holds a frame until its next
+/// presence poll finds one. libp2p gossipsub remembers an id for a minute
+/// (`duplicate_cache_time`) and iroh-gossip for ninety seconds
+/// (`message_id_retention`), on meshes that hold nothing back.
+pub const SEEN_FOR: Duration = Duration::from_mins(10);
+
 impl DedupCache {
+    /// A cache of at most `capacity` ids: the bound on its memory, whatever
+    /// arrives within [`SEEN_FOR`].
     pub fn new(capacity: usize) -> Self {
         Self {
             order: VecDeque::with_capacity(capacity),
@@ -50,19 +61,35 @@ impl DedupCache {
 
     /// Check if this message was already seen. If new, insert it.
     ///
+    /// `now` is the caller's monotonic clock. An id is forgotten
+    /// [`SEEN_FOR`] after it was first seen, here, before the check (as
+    /// gossipsub's `TimeCache` expires on insert, with the time passed in as
+    /// iroh-gossip's `TimeBoundCache` takes it); the oldest goes sooner when
+    /// the cache is full.
+    ///
     /// Returns `true` if **duplicate** (already in cache).
     /// Returns `false` if **new** (inserted into cache).
-    pub fn check_and_insert(&mut self, community_id: &str, sender: &str, dedup_key: &str) -> bool {
+    pub fn check_and_insert(
+        &mut self,
+        community_id: &str,
+        sender: &str,
+        dedup_key: &str,
+        now: Instant,
+    ) -> bool {
+        while let Some((lapsed, _)) = self.order.front().filter(|(_, until)| *until <= now) {
+            self.entries.remove(lapsed);
+            self.order.pop_front();
+        }
         let hash = hash_dedup_tuple(community_id, sender, dedup_key);
         if self.entries.contains(&hash) {
             return true;
         }
         if self.entries.len() >= self.capacity {
-            if let Some(oldest) = self.order.pop_front() {
+            if let Some((oldest, _)) = self.order.pop_front() {
                 self.entries.remove(&oldest);
             }
         }
-        self.order.push_back(hash);
+        self.order.push_back((hash, now + SEEN_FOR));
         self.entries.insert(hash);
         false
     }

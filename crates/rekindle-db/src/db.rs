@@ -141,6 +141,31 @@ impl Db {
         .await
     }
 
+    /// Encrypt the open database at `path` again, under `to`, because the key
+    /// it hangs on was replaced. It runs in order with every other call, and
+    /// is believed only once a second connection has read the file under
+    /// `to`.
+    ///
+    /// # Errors
+    /// The rekey failed or the file does not read under `to`: the caller
+    /// stops using this database, and [`crate::open_rekeying`] finishes the
+    /// change at the next open.
+    pub async fn rekey(
+        &self,
+        path: &std::path::Path,
+        to: zeroize::Zeroizing<[u8; 32]>,
+    ) -> Result<(), crate::DbError> {
+        // Done before, and stopped after it: nothing to do twice.
+        if crate::open::reads_under(path, &to).is_ok() {
+            return Ok(());
+        }
+        let key = to.clone();
+        self.call(move |conn| crate::open::encrypt_pages(conn, &key))
+            .await
+            .map_err(|e| crate::DbError::Closed(e.to_string()))?;
+        crate::open::reads_under(path, &to)
+    }
+
     /// Close the connection: queued calls finish, later calls on any other
     /// handle fail with `ConnectionClosed`.
     ///

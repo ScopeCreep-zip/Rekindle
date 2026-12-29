@@ -9,7 +9,7 @@ fn opens_an_entry_encrypted_with_aes_gcm_0_10() {
         0xea, 0x64, 0xd5, 0x17, 0xcc, 0x6d, 0xa2, 0xf6, 0x9c, 0x0e, 0xa7, 0x2d, 0x38, 0x83, 0x9c,
         0xb5, 0xa2, 0xc9, 0x3b,
     ];
-    let opened = open_aes_gcm(
+    let opened = seal::open(
         &[0x31; 32],
         b"legacy vault namespace and key",
         &[0x42; 12],
@@ -37,7 +37,11 @@ fn exported_files_import_and_open_with_the_same_passphrase() {
         VaultStore::import_files(&copy, &bytes, &header),
         Err(VaultError::AlreadyExists)
     ));
-    let (opened, copy_key) = VaultStore::open(&copy, "pp").unwrap();
+    let (opened, copy_key) = VaultStore::open(
+        &copy,
+        &rekindle_types::unlock::UnlockProof::passphrase("pp"),
+    )
+    .unwrap();
     assert_eq!(copy_key.as_bytes(), key.as_bytes());
     assert_eq!(
         &*opened.get(&VaultKey::IdentityEd25519).unwrap().unwrap(),
@@ -53,7 +57,10 @@ fn exported_files_import_and_open_with_the_same_passphrase() {
 fn create_then_open_and_open_never_creates() {
     let (_dir, path) = fresh_path();
     assert!(matches!(
-        VaultStore::open(&path, "pp"),
+        VaultStore::open(
+            &path,
+            &rekindle_types::unlock::UnlockProof::passphrase("pp")
+        ),
         Err(VaultError::NotFound)
     ));
     assert!(!path.exists(), "open created nothing");
@@ -64,7 +71,11 @@ fn create_then_open_and_open_never_creates() {
         VaultStore::create(&path, "pp"),
         Err(VaultError::AlreadyExists)
     ));
-    let (vault, again) = VaultStore::open(&path, "pp").unwrap();
+    let (vault, again) = VaultStore::open(
+        &path,
+        &rekindle_types::unlock::UnlockProof::passphrase("pp"),
+    )
+    .unwrap();
     assert_eq!(
         &*vault.get(&VaultKey::AuditTail).unwrap().unwrap(),
         b"persisted"
@@ -77,10 +88,17 @@ fn a_wrong_passphrase_is_reported_as_one() {
     let (_dir, path) = fresh_path();
     drop(VaultStore::create(&path, "right").unwrap());
     assert!(matches!(
-        VaultStore::open(&path, "wrong"),
+        VaultStore::open(
+            &path,
+            &rekindle_types::unlock::UnlockProof::passphrase("wrong")
+        ),
         Err(VaultError::WrongPassphrase)
     ));
-    assert!(VaultStore::open(&path, "right").is_ok());
+    assert!(VaultStore::open(
+        &path,
+        &rekindle_types::unlock::UnlockProof::passphrase("right")
+    )
+    .is_ok());
 }
 
 #[test]
@@ -89,7 +107,10 @@ fn a_missing_header_is_reported() {
     drop(VaultStore::create(&path, "pp").unwrap());
     std::fs::remove_file(crate::header::header_path(&path)).unwrap();
     assert!(matches!(
-        VaultStore::open(&path, "pp"),
+        VaultStore::open(
+            &path,
+            &rekindle_types::unlock::UnlockProof::passphrase("pp")
+        ),
         Err(VaultError::HeaderMissing)
     ));
 }

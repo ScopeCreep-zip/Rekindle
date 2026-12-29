@@ -34,7 +34,10 @@ use rekindle_types::dto::identity::{IdentityShown, IdentitySummary, IdentityView
 use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
 use rekindle_types::dto::presence::{GameTotalView, HiddenGameView, OwnGame, OwnPresenceView};
 use rekindle_types::dto::{CommandError, Done};
+use rekindle_types::epoch::{Epoch, StreamPlace};
 use rekindle_types::friend::{FriendState, FriendshipState, GameInfoState, NotJoinableReason};
+use rekindle_types::history_place::{HistoryCursor, HistoryPage, HistoryPlace};
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::intent::{
     IntentClass, IntentId, IntentKind, IntentReview, Notifies, ProofRequired, Reversibility,
     Subject, UndoOffer,
@@ -45,6 +48,16 @@ use serde_json::{json, Map, Value};
 
 fn pk(digit: char) -> String {
     digit.to_string().repeat(64)
+}
+
+/// The place of message `seq` of `author`, or of our own row `row` when it is
+/// in no stream.
+fn place(author: char, wall_ms: u64, seq: Option<u64>, row: i64) -> HistoryPlace {
+    let in_stream = seq.map(|seq| StreamPlace {
+        epoch: Epoch::restored(1_700_000_000_000),
+        seq,
+    });
+    HistoryPlace::of(HybridTime::unordered(wall_ms), pk(author), in_stream, row)
 }
 
 fn intent_id() -> IntentId {
@@ -104,6 +117,7 @@ fn samples() -> Map<String, Value> {
         to(rekindle_types::dto::channel_message::ChannelMessageView {
             admission: None,
             id: 7,
+            place: place('b', 1_760_000_000, Some(1), 7),
             sender_id: pk('b'),
             body: "hello channel".into(),
             decryption_failed: false,
@@ -112,6 +126,7 @@ fn samples() -> Map<String, Value> {
             timestamp: 1_760_000_000,
             is_own: false,
             server_message_id: Some("msg_1".into()),
+            reply_to_id: Some("msg_0".into()),
             reactions: Some(vec![rekindle_types::dto::channel_message::ReactionGroup {
                 emoji: "+1".into(),
                 count: 1,
@@ -134,6 +149,10 @@ fn samples() -> Map<String, Value> {
             }),
             forwarded_from_author: None,
             forwarded_from_name: None,
+            broadcast_of: Some(rekindle_types::thread::ThreadReplyRef {
+                thread_id: "0a".repeat(16),
+                message_id: format!("{}:tmsg_1", pk('b')),
+            }),
             attachment: Some(rekindle_types::dto::channel_message::MessageAttachment {
                 attachment_id: "att_1".into(),
                 filename: "a.png".into(),
@@ -150,6 +169,21 @@ fn samples() -> Map<String, Value> {
             history_gap_through: None,
         }),
     );
+    add(
+        "history.cursor",
+        to(HistoryCursor {
+            epoch: Epoch::restored(1_700_000_000_000),
+            place: place('b', 1_760_000_000, Some(1), 7),
+        }),
+    );
+    add(
+        "history.page.messages",
+        to(HistoryPage::Messages {
+            epoch: Epoch::restored(1_700_000_000_000),
+            messages: vec!["oldest", "newest"],
+        }),
+    );
+    add("history.page.reset", to(HistoryPage::<String>::Reset));
     add(
         "channel.voice_message_audio",
         to(

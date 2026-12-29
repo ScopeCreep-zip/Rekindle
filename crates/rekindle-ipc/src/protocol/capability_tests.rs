@@ -25,14 +25,22 @@ fn key_material_is_never_delegated() {
         None
     );
     assert_eq!(
-        IpcRequest::IdentityExport {
+        IpcRequest::from(crate::protocol::identity::Export {
             passphrase: rekindle_types::passphrase::Passphrase::default()
-        }
+        })
         .agent_capability(),
         None
     );
     assert_eq!(
-        IpcRequest::DmInbox { limit: 10 }.agent_capability(),
+        IpcRequest::from(crate::protocol::identity::Show).agent_capability(),
+        Some(AgentCapability::IdentityRead)
+    );
+    assert_eq!(
+        IpcRequest::from(crate::protocol::dm::Inbox {
+            peer_key: None,
+            limit: 10
+        })
+        .agent_capability(),
         Some(AgentCapability::ImHistory)
     );
 }

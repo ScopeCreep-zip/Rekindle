@@ -9,7 +9,8 @@
 
 use rekindle_idempotency::intent_gate::Selection;
 use rekindle_ipc::protocol::{
-    GroupDmRequest, IpcRequest, IpcResponse, LobbyRequest, ServersRequest,
+    friend, identity, skin, FactorRequest, FriendRequest, IdentityRequest, IpcRequest, IpcResponse,
+    NodeRequest, QuickWipeRequest, ServersRequest, SkinRequest,
 };
 use rekindle_types::intent::{
     Escalation, Fact, IntentKind, IrreversibleReason, Notifies, Recipient, Reversibility, Subject,
@@ -19,6 +20,7 @@ use crate::daemon::dispatch::DaemonContext;
 
 mod community;
 mod community_messages;
+mod dm;
 mod events;
 mod friends;
 mod game_launch;
@@ -57,10 +59,13 @@ pub(crate) async fn select(
                 s.notifies = Notifies::Members(u32::try_from(invitees.len()).unwrap_or(u32::MAX));
             }
         }
-        IpcRequest::Unlock { identity, .. } | IpcRequest::IdentityDelete { identity } => {
+        IpcRequest::Identity(
+            IdentityRequest::Unlock(identity::Unlock { identity, .. })
+            | IdentityRequest::Delete(identity::Delete { identity }),
+        ) => {
             s.subject = own_identity(ctx, identity)?;
         }
-        IpcRequest::Lock | IpcRequest::Logout => {
+        IpcRequest::Identity(IdentityRequest::Lock(_) | IdentityRequest::Logout(_)) => {
             s.subject = unlocked_identity(ctx);
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::Login);
             let unsent = unsent(ctx).await?;
@@ -74,79 +79,44 @@ pub(crate) async fn select(
                 });
             }
         }
-        IpcRequest::IdentityExport { .. } | IpcRequest::IdentityRotate { .. } => {
+        IpcRequest::Identity(IdentityRequest::Export(_)) => {
             s.subject = unlocked_identity(ctx);
-            if matches!(request, IpcRequest::IdentityRotate { .. }) {
-                s.notifies = Notifies::Members(friend_count(ctx).await?);
-            }
         }
-        IpcRequest::IdentityWipe | IpcRequest::QuickWipeTrigger => {
+        IpcRequest::Identity(IdentityRequest::Rotate(_)) => {
+            s.subject = unlocked_identity(ctx);
+            s.notifies = Notifies::Members(friend_count(ctx).await?);
+        }
+        IpcRequest::Node(NodeRequest::Wipe(_))
+        | IpcRequest::QuickWipe(QuickWipeRequest::Trigger(_)) => {
             s.subject = Subject::Named {
                 name: "every identity on this device".into(),
             };
         }
         // The review names exactly what a trigger destroys and that it
-        // cannot be undone (plan E7.1).
-        IpcRequest::QuickWipeArm { .. } => {
+        // cannot be undone.
+        IpcRequest::QuickWipe(QuickWipeRequest::Arm(_)) => {
             s.subject = Subject::Named {
                 name: crate::host::wipe::ARM_REVIEW.into(),
             };
         }
-        IpcRequest::IdentityCreate { display_name, .. } => {
+        IpcRequest::Identity(IdentityRequest::Create(identity::Create {
+            display_name, ..
+        })) => {
             s.subject = Subject::OwnIdentity {
                 name: display_name
                     .clone()
                     .unwrap_or_else(|| "a new identity".into()),
             };
         }
-        IpcRequest::FriendAddFromCode { .. }
-        | IpcRequest::FriendAddFromInvite { .. }
-        | IpcRequest::FriendCancelRequest { .. }
-        | IpcRequest::FriendRetryHandshake { .. }
-        | IpcRequest::FriendInviteCreate
-        | IpcRequest::FriendTokenRotate
-        | IpcRequest::FriendInviteCancel { .. }
-        | IpcRequest::FriendBlock { .. }
-        | IpcRequest::FriendUnblock { .. }
-        | IpcRequest::FriendSetNickname { .. }
-        | IpcRequest::FriendGroupMove { .. }
-        | IpcRequest::FriendGroupCreate { .. }
-        | IpcRequest::FriendGroupRename { .. }
-        | IpcRequest::FriendGroupDelete { .. }
-        | IpcRequest::SessionResetStart { .. }
-        | IpcRequest::SessionReinitiate { .. }
-        | IpcRequest::SessionResetAccept { .. }
-        | IpcRequest::IdentityRotationAccept { .. }
-        | IpcRequest::IdentityRotationDecline { .. }
-        | IpcRequest::SessionResetDecline { .. }
-        | IpcRequest::FriendAccept { .. }
-        | IpcRequest::FriendReject { .. }
-        | IpcRequest::FriendRemove { .. }
-        | IpcRequest::IdentityMarkVerified { .. }
-        | IpcRequest::IdentityClearVerification { .. }
-        | IpcRequest::DmSend { .. }
-        | IpcRequest::GameInviteSend { .. }
-        | IpcRequest::OutboxRetry { .. }
-        | IpcRequest::OutboxDiscard { .. } => friends::selection(ctx, request, &mut s).await?,
-        IpcRequest::GroupDm(
-            GroupDmRequest::Create { .. }
-            | GroupDmRequest::Accept { .. }
-            | GroupDmRequest::Decline { .. }
-            | GroupDmRequest::Leave { .. }
-            | GroupDmRequest::Rename { .. }
-            | GroupDmRequest::Invite { .. }
-            | GroupDmRequest::Send { .. },
-        )
-        | IpcRequest::Lobby(
-            LobbyRequest::Host { .. }
-            | LobbyRequest::Join { .. }
-            | LobbyRequest::Leave { .. }
-            | LobbyRequest::Close { .. }
-            | LobbyRequest::Launch { .. },
-        )
-        | IpcRequest::DisappearingSet { .. } => {
-            group_dm::selection(ctx, request, &mut s).await?;
+        IpcRequest::Friend(request) => friends::selection(ctx, request, &mut s).await?,
+        IpcRequest::Dm(request) => dm::selection(ctx, request, &mut s).await?,
+        IpcRequest::GameInviteSend { public_key, .. } => {
+            dm::to_person(ctx, public_key, &mut s).await?;
         }
+        IpcRequest::Outbox(request) => dm::outbox(ctx, request, &mut s).await?,
+        IpcRequest::GroupDm(request) => group_dm::selection(ctx, request, &mut s).await?,
+        IpcRequest::Lobby(request) => group_dm::lobby(ctx, request, &mut s).await?,
+        IpcRequest::Disappearing(request) => group_dm::timer(ctx, request, &mut s).await?,
         #[cfg(all(feature = "webdriver-test", debug_assertions))]
         IpcRequest::WebdriverPostSkippingLocalPermission { channel, .. } => {
             community::select_channel_post(ctx, channel, &mut s)?;
@@ -229,27 +199,36 @@ pub(crate) async fn select(
             // The old picture is not kept: another one replaces it.
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::SetAvatar);
         }
-        IpcRequest::AuditExport { .. } | IpcRequest::QuickWipeDisarm => {
+        IpcRequest::AuditExport { .. } | IpcRequest::QuickWipe(QuickWipeRequest::Disarm(_)) => {
             s.subject = unlocked_identity(ctx);
         }
-        IpcRequest::SkinImport { .. } => {
+        IpcRequest::Factor(FactorRequest::SshKeyEnrol(_)) => {
+            s.subject = unlocked_identity(ctx);
+            s.reversibility = Reversibility::ReversibleByInverse(IntentKind::RevokeSshKey);
+        }
+        IpcRequest::Factor(FactorRequest::SshKeyRevoke(_)) => {
+            s.subject = unlocked_identity(ctx);
+            s.reversibility = Reversibility::ReversibleByInverse(IntentKind::EnrolSshKey);
+        }
+        IpcRequest::Skin(SkinRequest::Import(skin::Import { .. })) => {
             s.subject = unlocked_identity(ctx);
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::RemoveSkin);
         }
-        IpcRequest::SkinRemove { id } => {
+        IpcRequest::Skin(SkinRequest::Remove(skin::Remove { id })) => {
             s.subject = Subject::Named { name: id.clone() };
         }
         // A favourite server is local only: adding undoes removing and back
         // (plan E7.2).
-        IpcRequest::SkinSelect { .. }
-        | IpcRequest::SkinKeep { .. }
+        IpcRequest::Skin(
+            SkinRequest::Select(skin::Select { .. }) | SkinRequest::Keep(skin::Keep { .. }),
+        )
         | IpcRequest::Servers(
             ServersRequest::FavouriteAdd { .. } | ServersRequest::FavouriteRemove { .. },
         ) => {
             s.subject = unlocked_identity(ctx);
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::SetPreferences);
         }
-        IpcRequest::SkinSetLogin { id } => {
+        IpcRequest::Skin(SkinRequest::SetLogin(skin::SetLogin { id })) => {
             s.subject = Subject::Named {
                 name: "this device's login screen".into(),
             };
@@ -293,17 +272,16 @@ pub(crate) async fn select(
         // importing an archive, reloading policy, leaving voice), and the
         // rest are not intents (`COMMAND_TABLE`): the gate never selects
         // them.
-        IpcRequest::Shutdown
-        | IpcRequest::IdentityImport { .. }
+        IpcRequest::Node(NodeRequest::Shutdown(_) | NodeRequest::Status(_))
+        | IpcRequest::Factor(FactorRequest::Query(_) | FactorRequest::SshKeyList(_))
+        | IpcRequest::Identity(
+            IdentityRequest::Import(_) | IdentityRequest::List(_) | IdentityRequest::Show(_),
+        )
         | IpcRequest::PolicyReload
         | IpcRequest::VoiceLeave
-        | IpcRequest::Status
         | IpcRequest::PermissionCatalogue
         | IpcRequest::MediaDevicesGet
-        | IpcRequest::IdentityList
-        | IpcRequest::IdentityShow
         | IpcRequest::PrekeyStatus
-        | IpcRequest::FriendCode
         | IpcRequest::PresenceGet
         | IpcRequest::GameTotalsGet
         | IpcRequest::LocalSearch { .. }
@@ -316,36 +294,25 @@ pub(crate) async fn select(
         | IpcRequest::ProfileBioGet
         | IpcRequest::FriendBioGet { .. }
         | IpcRequest::AvatarGet { .. }
-        | IpcRequest::SkinList
-        | IpcRequest::SkinGet { .. }
-        | IpcRequest::SkinFile { .. }
-        | IpcRequest::SkinFrames
-        | IpcRequest::SkinValidateDraft { .. }
-        | IpcRequest::SkinDraftStart { .. }
-        | IpcRequest::SkinExportDraft { .. }
-        | IpcRequest::SkinDraftCheck { .. }
-        | IpcRequest::SkinExportSchema { .. }
-        | IpcRequest::RunSkinAction { .. }
-        | IpcRequest::SkinSelectionSet { .. }
-        | IpcRequest::SkinApplyFailed { .. }
-        | IpcRequest::AuditVerify
-        | IpcRequest::FriendList
-        | IpcRequest::FriendRequests
-        | IpcRequest::FriendInviteList
-        | IpcRequest::FriendBlockedList
-        | IpcRequest::IdentitySafetyNumber { .. }
-        | IpcRequest::DmHistory { .. }
-        | IpcRequest::DmMarkRead { .. }
-        | IpcRequest::GroupDm(
-            GroupDmRequest::List
-            | GroupDmRequest::Messages { .. }
-            | GroupDmRequest::MarkRead { .. }
-            | GroupDmRequest::Typing { .. },
+        | IpcRequest::Skin(
+            SkinRequest::List(skin::List)
+            | SkinRequest::Get(skin::Get { .. })
+            | SkinRequest::File(skin::File { .. })
+            | SkinRequest::Frames(skin::Frames)
+            | SkinRequest::ValidateDraft(skin::ValidateDraft { .. })
+            | SkinRequest::DraftStart(skin::DraftStart { .. })
+            | SkinRequest::ExportDraft(skin::ExportDraft { .. })
+            | SkinRequest::DraftCheck(skin::DraftCheck { .. })
+            | SkinRequest::ExportSchema(skin::ExportSchema { .. })
+            | SkinRequest::RunAction(skin::RunAction { .. })
+            | SkinRequest::SelectionSet(skin::SelectionSet { .. })
+            | SkinRequest::ApplyFailed(skin::ApplyFailed { .. }),
         )
-        | IpcRequest::Lobby(LobbyRequest::Get { .. })
-        | IpcRequest::DisappearingGet { .. }
-        | IpcRequest::DmTyping { .. }
-        | IpcRequest::DmInbox { .. }
+        | IpcRequest::AuditVerify
+        | IpcRequest::Reading(_)
+        | IpcRequest::Following(_)
+        | IpcRequest::Draft(_)
+        | IpcRequest::Workspace(_)
         | IpcRequest::IntentCommit { .. }
         | IpcRequest::IntentListHeld
         | IpcRequest::IntentCancel { .. }
@@ -398,16 +365,20 @@ pub(crate) fn inverse(
         IpcRequest::ProfileSetNickname { .. } => Some(IpcRequest::ProfileSetNickname {
             display_name: ctx.identity_display_name(),
         }),
-        IpcRequest::FriendSetNickname { public_key, .. } => {
+        IpcRequest::Friend(FriendRequest::SetNickname(friend::SetNickname {
+            public_key, ..
+        })) => {
             let current = ctx
                 .session
                 .read()
                 .as_ref()
                 .and_then(|s| s.friends.get(public_key).map(|f| f.nickname.clone()))?;
-            Some(IpcRequest::FriendSetNickname {
-                public_key: public_key.clone(),
-                nickname: current,
-            })
+            Some(IpcRequest::Friend(FriendRequest::SetNickname(
+                friend::SetNickname {
+                    public_key: public_key.clone(),
+                    nickname: current,
+                },
+            )))
         }
         IpcRequest::GamePresenceSet { .. } | IpcRequest::GamePresenceClear => {
             Some(presence.game.map_or(IpcRequest::GamePresenceClear, |game| {

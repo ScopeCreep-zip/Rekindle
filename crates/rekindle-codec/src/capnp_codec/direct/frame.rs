@@ -1,6 +1,8 @@
 //! `DmFrame` and its plaintexts (`DmContent`, `SealedContent`).
 
 use rekindle_types::dht_layout::MAX_APP_MESSAGE_LEN;
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::hybrid_time::HybridTime;
 
 use super::{data, decode_root, encode_root, fixed, Carrier, DmTypeId};
 use crate::capnp_codec::{capnp_err, not_in_schema, CodecError};
@@ -91,13 +93,13 @@ pub enum ContentHint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DmContent {
     pub content_hint: ContentHint,
-    /// The sender's clock, milliseconds.
-    pub sent_at_ms: u64,
+    /// When the sender wrote it, from their node's time authority.
+    pub time: HybridTime,
     /// The kind's body.
     pub payload: Vec<u8>,
-    /// The entry's seq on the sender's outbox stream to us (plan E2.5,
-    /// D22), which our `DmAck` names; 0 for a frame on no stream.
-    pub stream_seq: u64,
+    /// The entry's place in the sender's outbox stream to us (plan E2.5,
+    /// D22), which our `DmAck` names; `None` for a frame on no stream.
+    pub stream_place: Option<StreamPlace>,
     /// The entry's seq on the sender's dm chain to us, sealed into its hint
     /// (live A/B finding 71 refined): the receiver applies D23's rule to it;
     /// 0 for a frame on no chain (a `StreamRecord`, a group entry).
@@ -303,9 +305,13 @@ impl DmContent {
                 ContentHint::Resendable => WireHint::Resendable,
                 ContentHint::Implicit => WireHint::Implicit,
             });
-            root.set_sent_at_ms(self.sent_at_ms);
+            root.set_wall_ms(self.time.wall_ms);
+            root.set_tick(self.time.tick);
             root.set_payload(&self.payload);
-            root.set_stream_seq(self.stream_seq);
+            if let Some(place) = self.stream_place {
+                root.set_stream_seq(place.seq);
+                root.set_stream_epoch(place.epoch.get());
+            }
             root.set_chain_seq(self.chain_seq);
             Ok(())
         })
@@ -323,9 +329,18 @@ impl DmContent {
                     WireHint::Resendable => ContentHint::Resendable,
                     WireHint::Implicit => ContentHint::Implicit,
                 },
-                sent_at_ms: root.get_sent_at_ms(),
+                time: HybridTime {
+                    wall_ms: root.get_wall_ms(),
+                    tick: root.get_tick(),
+                },
                 payload: data(root.get_payload())?,
-                stream_seq: root.get_stream_seq(),
+                stream_place: match root.get_stream_seq() {
+                    0 => None,
+                    seq => Some(StreamPlace {
+                        epoch: Epoch::restored(root.get_stream_epoch()),
+                        seq,
+                    }),
+                },
                 chain_seq: root.get_chain_seq(),
             })
         })

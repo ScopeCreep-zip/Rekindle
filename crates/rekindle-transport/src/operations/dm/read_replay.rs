@@ -27,6 +27,7 @@
 use std::collections::HashMap;
 
 use rekindle_codec::capnp_codec::direct::DirectBody;
+use rekindle_types::epoch::StreamPlace;
 
 use super::ack;
 use crate::operations::friend::FriendHost;
@@ -40,22 +41,22 @@ pub struct ReadReplay {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct PeerReads {
-    /// The highest `ReadUpTo` that left this device.
-    sent: Option<u64>,
+    /// The latest `ReadUpTo` that left this device.
+    sent: Option<StreamPlace>,
     /// The highest seq of the peer's published route read.
     route_seq: Option<u32>,
 }
 
 impl ReadReplay {
     /// A `ReadUpTo` at `position` left this device for `peer`.
-    fn sent(&mut self, peer: &str, position: u64) {
+    fn sent(&mut self, peer: &str, position: StreamPlace) {
         let reads = self.by_peer.entry(peer.to_owned()).or_default();
         reads.sent = reads.sent.max(Some(position));
     }
 
     /// A read of `peer`'s published route found `seq`: the position to
     /// send again when `seq` is above every seq seen this unlock.
-    fn route_read(&mut self, peer: &str, seq: u32) -> Option<u64> {
+    fn route_read(&mut self, peer: &str, seq: u32) -> Option<StreamPlace> {
         let reads = self.by_peer.entry(peer.to_owned()).or_default();
         if reads.route_seq.is_some_and(|seen| seq <= seen) {
             return None;
@@ -79,7 +80,7 @@ impl ReadReplay {
 /// recorded as sent.
 pub(super) fn released(host: &dyn FriendHost, peer: &str, body: &DirectBody) {
     if let DirectBody::ReadUpTo(read) = body {
-        host.stores().read_replay.lock().sent(peer, read.stream_seq);
+        host.stores().read_replay.lock().sent(peer, read.place);
     }
 }
 

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::event_router::OutboundEnvelope;
+use crate::event_router::{OutboundEnvelope, WindowFrame};
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,17 +58,17 @@ impl Delivery {
 }
 
 impl RingEvents {
-    /// Send `envelope` to window `label` and count it when it is a ring
+    /// Send `frame` to window `label` and count it when it is a ring
     /// event that was sent.
     pub(crate) fn deliver(
         &self,
         label: &str,
-        channel: &tauri::ipc::Channel<OutboundEnvelope>,
-        envelope: OutboundEnvelope,
+        channel: &tauri::ipc::Channel<WindowFrame>,
+        frame: WindowFrame,
         replay: bool,
     ) -> bool {
-        let delivery = Delivery::from_envelope(&envelope);
-        let sent = crate::event_router::WebviewRouter::send(label, channel, envelope, replay);
+        let delivery = Delivery::from_envelope(&frame.envelope);
+        let sent = crate::event_router::WebviewRouter::send(label, channel, frame, replay);
         if let (true, Some(delivery)) = (sent, delivery) {
             self.record(label, delivery);
         }

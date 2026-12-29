@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use rekindle_codec::community::channel_record::ChannelPollCounted;
 use rekindle_types::domains;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::message::{ChannelPost, PostEntry};
 
@@ -24,9 +25,9 @@ pub struct PollSnapshot {
     pub closed: bool,
     /// Each voter's counted answers, by pseudonym hex.
     pub latest_votes: HashMap<String, Vec<u8>>,
-    /// Each counted voter's stream seq of the vote counted: what our close
+    /// Each counted voter's stream place of the vote counted: what our close
     /// names (plan E3.3, rule E1).
-    pub counted: Vec<(String, u64)>,
+    pub counted: Vec<(String, StreamPlace)>,
 }
 
 /// Validate poll-create inputs. Pure — no deps.
@@ -90,13 +91,11 @@ async fn queue_poll_op<D: ChannelMessagingDeps>(
         governance_cut: Vec::new(),
         community: community_id.to_owned(),
         channel: channel_id.to_owned(),
-        message: format!(
-            "poll:{}",
-            hex::encode(rekindle_utils::random::id_bytes_16())
-        ),
+        message: crate::pipeline::random_message_id("poll:"),
+        time: deps.stamp(community_id),
         entry,
     };
-    deps.queue_post(&post).await
+    deps.commit_entry(post).await.map(drop)
 }
 
 fn require_channel<D: ChannelMessagingDeps>(
@@ -193,11 +192,11 @@ pub async fn persist_poll_close<D: ChannelMessagingDeps>(
 
 /// The voters one close part names: an entry is at most one sealed page
 /// (32,768 B less the page and entry overhead, plan E3.3), and a voter
-/// costs at most ~100 B of the part's JSON (a 64-char pseudonym hex and a
-/// u64 seq), so 256 voters leave room to spare.
-pub const CLOSE_VOTERS_PER_PART: usize = 256;
+/// costs at most ~155 B of the part's JSON (a 64-char pseudonym hex and a
+/// stream place of two u64), so 160 voters leave room to spare.
+pub const CLOSE_VOTERS_PER_PART: usize = 160;
 
-/// The parts of our close of `poll_id` over `counted` (voter, stream seq),
+/// The parts of our close of `poll_id` over `counted` (voter, stream place),
 /// [`CLOSE_VOTERS_PER_PART`] voters each, sharing one fresh close id; a
 /// close with no votes is one empty part.
 ///
@@ -205,9 +204,9 @@ pub const CLOSE_VOTERS_PER_PART: usize = 256;
 /// More parts than a `u16` counts.
 pub fn poll_close_parts(
     poll_id: [u8; 16],
-    counted: &[(String, u64)],
+    counted: &[(String, StreamPlace)],
 ) -> Result<Vec<PostEntry>, ChannelError> {
-    let chunks: Vec<Vec<(String, u64)>> = if counted.is_empty() {
+    let chunks: Vec<Vec<(String, StreamPlace)>> = if counted.is_empty() {
         vec![Vec::new()]
     } else {
         counted
@@ -230,13 +229,13 @@ pub fn poll_close_parts(
         .collect())
 }
 
-/// `counted` (voter, stream seq) as a close entry names it.
+/// `counted` (voter, stream place) as a close entry names it.
 #[must_use]
-pub fn counted_entries(counted: &[(String, u64)]) -> Vec<ChannelPollCounted> {
+pub fn counted_entries(counted: &[(String, StreamPlace)]) -> Vec<ChannelPollCounted> {
     (counted.iter())
-        .map(|(voter, stream_seq)| ChannelPollCounted {
+        .map(|(voter, stream_place)| ChannelPollCounted {
             voter: voter.clone(),
-            stream_seq: *stream_seq,
+            stream_place: *stream_place,
         })
         .collect()
 }
@@ -302,9 +301,9 @@ async fn load_poll_snapshot<D: ChannelMessagingDeps>(
         answer_count: poll.answers.len(),
         multi_select: poll.multi_select,
         expired: poll.expires_at.is_some_and(|ts| ts <= deps.now_secs()),
-        closed: poll.closed_at.is_some(),
+        closed: poll.closed,
         latest_votes: poll.votes.into_iter().collect(),
-        counted: poll.vote_seqs.into_iter().collect(),
+        counted: poll.vote_places.into_iter().collect(),
         author: poll.author,
     })
 }

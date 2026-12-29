@@ -1,7 +1,6 @@
 //! The one ingest path for received channel posts (plan E3.1 F3, D26), on
 //! both modes: the outbox read and the slot-record reads hand a post here. It opens the body, runs the
-//! `rekindle_channel::ingest` gate, stores the row (with `mentions_me`, and
-//! read when we wrote it from another device), publishes
+//! `rekindle_channel::ingest` gate, stores the row (with `mentions_me`), publishes
 //! `ChannelMessageEvent::New` and the channel's `UnreadChanged`.
 
 use rekindle_channel::error::ChannelError;
@@ -16,7 +15,9 @@ use rekindle_types::dto::channel_message::UndecryptableReason;
 use rekindle_types::id::{ChannelId, PseudonymKey};
 use rekindle_types::message::SendState;
 use rekindle_types::permissions::VIEW_CHANNELS;
-use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
+use rekindle_types::subscription_events::{
+    ChannelMessageEvent, ConversationRef, SubscriptionEvent,
+};
 
 pub use super::received::{ReceivedAt, ReceivedPost};
 use super::HostChannel;
@@ -30,7 +31,6 @@ struct Row {
     message_id: String,
     body: String,
     blurred: bool,
-    own: bool,
     mentions_me: bool,
     /// Stored without its body, and why (`store_undecryptable`).
     undecryptable: Option<UndecryptableReason>,
@@ -154,7 +154,7 @@ impl HostChannel {
             channel_id: &post.channel_id,
             sender_pseudonym: &post.message.sender_pseudonym,
             body: "",
-            timestamp_ms: post.message.timestamp,
+            timestamp_ms: post.time.wall_ms,
             held_before_secs: None,
             // An outbox entry placed at or below a departure's head is
             // judged at that causal position, whichever trigger read it.
@@ -206,7 +206,6 @@ impl HostChannel {
             message_id: message_id.clone(),
             body: body.clone(),
             blurred,
-            own,
             mentions_me,
             undecryptable: None,
         };
@@ -220,35 +219,26 @@ impl HostChannel {
                 channel: post.channel_id.clone(),
                 message_id,
                 sender_pseudonym: post.message.sender_pseudonym.clone(),
-                sequence: post.sequence,
-                timestamp: post.message.timestamp,
+                place: post.place(),
+                timestamp: post.time.wall_ms,
                 body: Some(body.clone()),
                 reply_to_message_id: post.message.reply_to.clone(),
                 forwarded_from_author: post.forwarded_from_author.clone(),
                 forwarded_from_name: self
                     .forward_name(&post.community_id, post.forwarded_from_author.as_deref()),
+                broadcast_of: post.shown_reply(),
                 automod_blurred: blurred,
                 undecryptable: None,
             },
         ));
+        let host = crate::host::adapters::friends::HostFriends::of(self.ctx());
+        let conversation = ConversationRef::channel(&post.community_id, &post.channel_id);
         // The typist's message ends their typing here (plan E3.4 S9).
         if !own {
-            rekindle_transport::operations::typing::stopped(
-                &crate::host::adapters::friends::HostFriends::of(self.ctx()),
-                &rekindle_types::subscription_events::TypingContext::Channel {
-                    community: post.community_id.clone(),
-                    channel: post.channel_id.clone(),
-                },
-                &post.message.sender_pseudonym,
-            );
+            let typist = &post.message.sender_pseudonym;
+            rekindle_transport::operations::typing::stopped(&host, &conversation, typist);
         }
-        if let Err(e) = self
-            .gov
-            .publish_channel_unread(community, &post.channel_id)
-            .await
-        {
-            tracing::warn!(error = %e, "channel unread count not published");
-        }
+        rekindle_transport::operations::reading::publish_unread(&host, &conversation).await;
         if let Some(reason) = report {
             self.report_to_moderators(community, &post.channel_id, &report_id, &reason)
                 .await;
@@ -274,7 +264,7 @@ impl HostChannel {
                 db,
                 &post.channel_id,
                 &post.message.sender_pseudonym,
-                post.message.timestamp,
+                post.time.wall_ms,
                 post.message.message_id.as_deref(),
             )
             .await?;
@@ -285,7 +275,7 @@ impl HostChannel {
                 channel_id: &post.channel_id,
                 sender_pseudonym: &post.message.sender_pseudonym,
                 body,
-                timestamp_ms: post.message.timestamp,
+                timestamp_ms: post.time.wall_ms,
                 held_before_secs,
                 backfill: backfill || post.departure_position().is_some(),
                 slot: post.departure_position(),
@@ -440,7 +430,6 @@ impl HostChannel {
             message_id: message_id.clone(),
             body: String::new(),
             blurred: false,
-            own: false,
             mentions_me: false,
             undecryptable: None,
         };
@@ -495,7 +484,6 @@ impl HostChannel {
             message_id: message_id.clone(),
             body: String::new(),
             blurred: false,
-            own: false,
             mentions_me: false,
             undecryptable: Some(reason),
         };
@@ -505,18 +493,20 @@ impl HostChannel {
         // history serves it.
         let forwarded_from_name =
             self.forward_name(&post.community_id, post.forwarded_from_author.as_deref());
+        let (place, broadcast_of) = (post.place(), post.shown_reply());
         self.ctx().publish_event(SubscriptionEvent::ChannelMessage(
             ChannelMessageEvent::New {
                 community: post.community_id,
                 channel: post.channel_id,
                 message_id,
                 sender_pseudonym: post.message.sender_pseudonym,
-                sequence: post.sequence,
-                timestamp: post.message.timestamp,
+                place,
+                timestamp: post.time.wall_ms,
                 body: None,
                 reply_to_message_id: post.message.reply_to,
                 forwarded_from_author: post.forwarded_from_author,
                 forwarded_from_name,
+                broadcast_of,
                 automod_blurred: false,
                 undecryptable: Some(reason.into()),
             },
@@ -543,36 +533,38 @@ impl HostChannel {
             .map_err(stored)?;
         db.call(move |conn| {
             let m = &post.message;
-            let insert = rows::insert(
+            rows::insert(
                 conn,
                 &ChannelMessageInsert {
                     reply_to: m.reply_to.as_deref(),
                     owner_key: &owner,
+                    community_id: &post.community_id,
                     channel_id: &post.channel_id,
                     sender_key: &m.sender_pseudonym,
                     body: &row.body,
-                    timestamp: i64::try_from(m.timestamp).unwrap_or(i64::MAX),
-                    is_read: row.own,
+                    time: post.time,
+                    stream_place: Some(post.body_at().stream_place),
+                    chain: Some(post.chain()),
                     mek_generation: Some(i64::try_from(m.mek_generation).unwrap_or(i64::MAX)),
                     message_id: &row.message_id,
-                    lamport_ts: m.lamport_ts,
                     automod_blurred: row.blurred,
                     forwarded_from_author: post.forwarded_from_author.as_deref(),
+                    broadcast_of: post.broadcast_of.as_ref(),
                     flags: m.flags,
                     attachment_json: attachment_json.as_deref(),
                     send_state: SendState::Delivered,
                     mentions_me: row.mentions_me,
                 },
-            );
-            match (insert, row.undecryptable) {
-                (Ok(()), Some(reason)) => rows::mark_undecryptable(
+            )?;
+            match row.undecryptable {
+                Some(reason) => rows::mark_undecryptable(
                     conn,
                     &owner,
                     &post.channel_id,
                     &row.message_id,
                     reason.as_str(),
                 ),
-                (insert, _) => insert,
+                None => Ok(()),
             }
         })
         .await

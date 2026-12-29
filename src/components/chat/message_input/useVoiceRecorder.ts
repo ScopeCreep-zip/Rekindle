@@ -65,7 +65,7 @@ export function useVoiceRecorder(args: VoiceRecorderArgs) {
         if (e.data && e.data.size > 0) recorderChunks.push(e.data);
       };
       recorder.start();
-      recorderStartedAt = Date.now();
+      recorderStartedAt = performance.now();
       setRecording(true);
       setRecordedMs(0);
 
@@ -76,7 +76,7 @@ export function useVoiceRecorder(args: VoiceRecorderArgs) {
         void stopRecording(true);
       }, VOICE_MESSAGE_MAX_MS);
       const tick = (): void => {
-        setRecordedMs(Math.min(Date.now() - recorderStartedAt, VOICE_MESSAGE_MAX_MS));
+        setRecordedMs(Math.min(performance.now() - recorderStartedAt, VOICE_MESSAGE_MAX_MS));
         timerHandle = window.requestAnimationFrame(tick);
       };
       timerHandle = window.requestAnimationFrame(tick);
@@ -95,7 +95,7 @@ export function useVoiceRecorder(args: VoiceRecorderArgs) {
     }
     const localCommunityId = args.communityId();
     const localChannelId = args.channelId();
-    const durationMs = Date.now() - recorderStartedAt;
+    const durationMs = performance.now() - recorderStartedAt;
 
     const finished: Promise<Blob> = new Promise((resolve) => {
       recorder!.onstop = () => {

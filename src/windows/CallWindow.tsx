@@ -7,6 +7,7 @@ import { loadGroupRingStatus } from "../handlers/calls/events";
 import { subscribeCallEvents } from "../handlers/calls.handlers";
 import { startEventStream, type UnlistenFn } from "../ipc/channels";
 import { commands } from "../ipc/commands";
+import { nodeNowMs } from "../ipc/node_time";
 import { type CallEntry, callsState, setCallsState } from "../stores/calls.store";
 import { setVoiceState } from "../stores/voice.store";
 import { setWindowKind } from "../utils/window_kind";
@@ -38,7 +39,7 @@ const CallWindow: Component = () => {
       displayName: snapshot.displayName,
       kind: snapshot.kind,
       expiresAtMs: snapshot.expiresAtMs,
-      startedAtMs: Date.now(),
+      startedAtMs: nodeNowMs(),
     };
     setCallsState(snapshot.connected ? "activeCall" : "outgoingCall", entry);
     // The window opens right after `connected`, which carries the camera

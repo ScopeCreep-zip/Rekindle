@@ -136,7 +136,6 @@ impl InboundHandler for ShellInbound {
         community_id: &str,
         sender_pseudonym: &str,
         envelope: CommunityEnvelope,
-        _lamport_ts: u64,
     ) {
         let (Some(host), Some(control)) = (self.host(), envelope.into_control()) else {
             return;

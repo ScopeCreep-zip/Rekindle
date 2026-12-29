@@ -1,15 +1,16 @@
-//! `TypingEvent` samples, each variant in both `TypingContext`s.
+//! `TypingEvent` samples, in each kind of conversation that tells of typing.
 
-use rekindle_types::subscription_events::{SubscriptionEvent, TypingContext, TypingEvent};
+use rekindle_types::subscription_events::{ConversationRef, SubscriptionEvent, TypingEvent};
 
+use crate::workspace::conversation_name;
 use crate::{channel, community, pk, Sample};
 
 pub const NAMES: &[&str] = &["started", "stopped"];
 
 pub const NESTED: &[&str] = &[
-    "TypingContext.channel",
-    "TypingContext.dm",
-    "TypingContext.groupDm",
+    "ConversationRef.channel",
+    "ConversationRef.dm",
+    "ConversationRef.groupDm",
 ];
 
 pub fn variant_name(e: &TypingEvent) -> &'static str {
@@ -19,35 +20,20 @@ pub fn variant_name(e: &TypingEvent) -> &'static str {
     }
 }
 
-fn context_name(context: &TypingContext) -> &'static str {
-    match context {
-        TypingContext::Channel { .. } => "TypingContext.channel",
-        TypingContext::Dm { .. } => "TypingContext.dm",
-        TypingContext::GroupDm { .. } => "TypingContext.groupDm",
-    }
-}
-
 pub fn nested_names(e: &TypingEvent) -> Vec<&'static str> {
-    match e {
-        TypingEvent::Started { context, .. } | TypingEvent::Stopped { context, .. } => {
-            vec![context_name(context)]
-        }
-    }
+    vec![conversation_name(e.context())]
 }
 
 fn ev(name: &str, e: TypingEvent) -> Sample {
     (format!("typing.{name}"), SubscriptionEvent::Typing(e))
 }
 
-fn in_channel() -> TypingContext {
-    TypingContext::Channel {
-        community: community(),
-        channel: channel(),
-    }
+fn in_channel() -> ConversationRef {
+    ConversationRef::channel(&community(), &channel())
 }
 
-fn in_dm() -> TypingContext {
-    TypingContext::Dm { peer_key: pk('b') }
+fn in_dm() -> ConversationRef {
+    ConversationRef::dm(&pk('b'))
 }
 
 pub fn samples() -> Vec<Sample> {
@@ -55,9 +41,7 @@ pub fn samples() -> Vec<Sample> {
         ev(
             "started.groupDm",
             TypingEvent::Started {
-                context: TypingContext::GroupDm {
-                    group_id: "6d".repeat(16),
-                },
+                context: ConversationRef::group(&"6d".repeat(16)),
                 who: pk('c'),
                 name: "Carol".into(),
             },

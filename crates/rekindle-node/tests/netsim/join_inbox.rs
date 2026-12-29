@@ -75,7 +75,9 @@ async fn bootstrap_rows(community: &Community, node: usize) -> usize {
 async fn join_inbox_nobody_online() {
     let mut community = Community::create(4, 7930).await;
     let link = community.invite().await;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::DropFrom {
         node: 1,
         per_mille: 1000,
@@ -89,14 +91,18 @@ async fn join_inbox_nobody_online() {
     let joiner = community.pseudonym(1).await;
     // The DHT row needs a delivery attempt while its writer is unlocked.
     tokio::time::sleep(Duration::from_secs(180)).await;
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
 
     crate::devices::unlock(&community, 0).await;
     assert!(
         contains(&community, &joiner).await,
         "the inviter merges with the joiner still locked"
     );
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
 
     crate::devices::unlock(&community, 1).await;
     assert!(
@@ -364,7 +370,9 @@ async fn join_inbox_arm_race_uses_the_bootstrap_row() {
     let mut community = Community::create(4, 7933).await;
     let link = community.invite().await;
     let inbox = inbox_capability(&community, &link).await.record_key;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::WatchDeath {
         node: 0,
         key: inbox.clone(),

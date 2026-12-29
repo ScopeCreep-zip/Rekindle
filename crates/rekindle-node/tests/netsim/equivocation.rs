@@ -63,10 +63,10 @@ pub(crate) async fn shows(community: &Community, i: usize, name: &str) -> bool {
 
 pub(crate) async fn unlock(community: &Community, i: usize) {
     let node = &community.nodes[i];
-    node.ok(IpcRequest::Unlock {
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: node.public_key.clone().expect("an identity"),
-        passphrase: PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+    }))
     .await;
 }
 
@@ -75,7 +75,9 @@ async fn a_restored_backup_cut_off_from_every_peer_is_held_then_restore_detected
     let community = Community::of(3, 1515).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[0]);
     unlock(&community, 0).await;
     create_role(&community, 0, "alpha").await;
@@ -87,7 +89,9 @@ async fn a_restored_backup_cut_off_from_every_peer_is_held_then_restore_detected
         "the members see the first branch"
     );
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[0], &backup);
     community.sim.fault(Fault::Partition {
         a: vec![0],

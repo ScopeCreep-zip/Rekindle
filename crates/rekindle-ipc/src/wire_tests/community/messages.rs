@@ -3,6 +3,7 @@ use rekindle_types::search::{MessageSearch, SearchFilters, SearchSort};
 use crate::protocol::{
     ChannelMessageRequest, ChannelRequest, PinRequest, RichRequest, UnreadRequest,
 };
+use crate::wire_tests::history_cursor;
 
 pub(super) fn channel_request_samples() -> Vec<ChannelRequest> {
     samples!(ChannelRequest {
@@ -97,16 +98,12 @@ pub(super) fn channel_message_request_samples() -> Vec<ChannelMessageRequest> {
             channel: "channel".into(),
             body: "body".into(),
             reply_to: Some("option".into()),
+            draft: Some(4),
         },
         ChannelMessageEdit {
             channel: "channel".into(),
             message_id: "message-id".into(),
             body: "body".into(),
-        },
-        ChannelMessageSend {
-            channel: "channel".into(),
-            body: "body".into(),
-            reply_to: Some("option".into()),
         },
         ChannelMessageDelete {
             channel: "channel".into(),
@@ -144,12 +141,7 @@ pub(super) fn channel_message_request_samples() -> Vec<ChannelMessageRequest> {
         ChannelMessages {
             channel: "channel".into(),
             limit: 3,
-        },
-        ChannelMessagesBefore {
-            community: "community".into(),
-            channel: "channel".into(),
-            before_timestamp: 7,
-            limit: 3,
+            before: Some(history_cursor()),
         },
         MekList { community: "community".into() },
         MekRotate {
@@ -234,8 +226,11 @@ pub(super) fn rich_request_samples() -> Vec<RichRequest> {
         ThreadCreate {
             community: "community".into(),
             channel_id: "channel-id".into(),
-            name: "name".into(),
-            starter_message_id: "starter-message-id".into(),
+            name: Some("name".into()),
+            starter: rekindle_types::read_position::MessageRef {
+                author: "author".into(),
+                message_id: "starter-message-id".into(),
+            },
             forum_tag: Some("option".into()),
             auto_archive_seconds: Some(7),
         },
@@ -259,12 +254,14 @@ pub(super) fn rich_request_samples() -> Vec<RichRequest> {
             community: "community".into(),
             thread_id: "thread-id".into(),
             limit: 3,
-            before_timestamp: Some(7),
+            before: Some(history_cursor()),
         },
         ThreadSend {
             community: "community".into(),
             thread_id: "thread-id".into(),
             body: "body".into(),
+            also_to_channel: true,
+            draft: Some(4),
         },
         CreateForumPost {
             community: "community".into(),
@@ -303,12 +300,6 @@ pub(super) fn rich_request_samples() -> Vec<RichRequest> {
 
 pub(super) fn unread_request_samples() -> Vec<UnreadRequest> {
     samples!(UnreadRequest {
-        ChannelMarkRead {
-            community: "community".into(),
-            channel: "channel".into(),
-            up_to: "up-to".into(),
-        },
-        UnreadCounts { community: "community".into() },
         MembersOnScreen {
             community: "community".into(),
             members: vec!["one".into(), "two".into()],

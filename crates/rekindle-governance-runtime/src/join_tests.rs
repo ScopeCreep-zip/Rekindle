@@ -1,5 +1,7 @@
 use super::*;
 
+const NOW_SECS: u64 = 1_700_000_000;
+
 #[test]
 fn default_community_name_short_anchor() {
     assert_eq!(default_community_name("abc"), "Community abc");
@@ -79,8 +81,7 @@ fn find_invite_returns_inviter_pseudonym() {
             secrets_record_key: "VLD0:record-key".into(),
         }],
     )];
-    let (record_key, inviter) =
-        find_invite_in_entries(&entries, "abc", rekindle_utils::timestamp_secs()).expect("found");
+    let (record_key, inviter) = find_invite_in_entries(&entries, "abc", NOW_SECS).expect("found");
     assert_eq!(record_key, "VLD0:record-key");
     assert_eq!(inviter.0, author.0);
 }
@@ -103,8 +104,7 @@ fn find_invite_rejects_revoked() {
             },
         ],
     )];
-    let err = find_invite_in_entries(&entries, "abc", rekindle_utils::timestamp_secs())
-        .expect_err("revoked");
+    let err = find_invite_in_entries(&entries, "abc", NOW_SECS).expect_err("revoked");
     match err {
         GovernanceRuntimeError::Adapter(msg) => assert!(msg.contains("revoked")),
         other => panic!("expected Adapter(revoked), got {other:?}"),
@@ -114,8 +114,7 @@ fn find_invite_rejects_revoked() {
 #[test]
 fn find_invite_no_match_errors() {
     let entries = vec![];
-    let err = find_invite_in_entries(&entries, "nope", rekindle_utils::timestamp_secs())
-        .expect_err("no match");
+    let err = find_invite_in_entries(&entries, "nope", NOW_SECS).expect_err("no match");
     match err {
         GovernanceRuntimeError::Adapter(msg) => assert!(msg.contains("no matching invite")),
         other => panic!("expected Adapter(no matching invite), got {other:?}"),
@@ -135,7 +134,7 @@ fn inspect_invite_active_carries_inviter_and_secrets() {
             secrets_record_key: "VLD0:secrets".into(),
         }],
     )];
-    match inspect_invite_in_entries(&entries, "live", rekindle_utils::timestamp_secs()) {
+    match inspect_invite_in_entries(&entries, "live", NOW_SECS) {
         InviteGovStatus::Active {
             inviter,
             secrets_record_key,
@@ -156,13 +155,12 @@ fn inspect_invite_expired_when_past_expiry() {
             invite_id: [4u8; 16],
             code_hash: "old".into(),
             max_uses: 0,
-            // Unix epoch + 1s — unconditionally in the past.
-            expires_at: Some(1),
+            expires_at: Some(NOW_SECS - 1),
             secrets_record_key: "x".into(),
         }],
     )];
     assert!(matches!(
-        inspect_invite_in_entries(&entries, "old", rekindle_utils::timestamp_secs()),
+        inspect_invite_in_entries(&entries, "old", NOW_SECS),
         InviteGovStatus::Expired
     ));
 }

@@ -15,7 +15,8 @@ fn lists(sim: &rekindle_netsim::Netsim, record: &str, peer: &str) -> bool {
 }
 
 async fn friend_list_key(node: &SimNode) -> String {
-    node.ok(IpcRequest::IdentityShow).await["friendListDhtKey"]
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Show))
+        .await["friendListDhtKey"]
         .as_str()
         .expect("the friend list record is held")
         .to_owned()

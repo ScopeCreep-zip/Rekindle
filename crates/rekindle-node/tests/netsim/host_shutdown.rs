@@ -53,7 +53,8 @@ async fn an_exit_right_after_logout_awaits_the_allocations_in_flight() {
     tokio::time::sleep(Duration::from_secs(30)).await;
     let node = &nodes[0];
     let before = sim.trace().of(node.index).count();
-    node.ok(IpcRequest::Logout).await;
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Logout))
+        .await;
     let since = |trace: &Trace, event: &str, class: RouteClass| {
         let entry = allocation_entry(event, class);
         trace

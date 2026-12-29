@@ -3,7 +3,7 @@
 //! Implements `rekindle_gossip::GossipDeps` against the live AppState
 //! (the Host for member routes). The crate's `send_to_mesh`, `send_to_mesh_raw`,
 //! and per-peer supervised fan-out parameterise over this trait so the
-//! full pipeline (sign + dedup + lamport-bump + reliability-weighted
+//! full pipeline (sign + dedup + reliability-weighted
 //! peer-select + supervised retries with route re-resolution) lives in
 //! the crate, free of `veilid-core` / `tauri` / `rusqlite`.
 

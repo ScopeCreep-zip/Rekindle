@@ -1,7 +1,7 @@
 //! Transport-agnostic gossip mesh primitives for Rekindle v2.0.
 //!
-//! Tier 5 utility crate: peer selection, deduplication, Lamport clocks,
-//! sender-side rate limiting, and generic broadcast helpers.
+//! Tier 5 utility crate: peer selection, deduplication, sender-side rate
+//! limiting, and generic broadcast helpers.
 //!
 //! Phase 20 REDO adds the full chiral-split `mesh_broadcast` +
 //! `peer_select` modules so the entire gossip pipeline (sign + dedup
@@ -13,7 +13,6 @@
 pub mod channel_send;
 pub mod dedup;
 pub mod deps;
-pub mod lamport;
 pub mod mesh;
 pub mod mesh_broadcast;
 pub mod peer_select;

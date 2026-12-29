@@ -44,10 +44,10 @@ const LIMIT: Duration = Duration::from_secs(120);
 
 async fn unlock(community: &Community, i: usize) {
     let node = &community.nodes[i];
-    node.ok(IpcRequest::Unlock {
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: node.public_key.clone().expect("an identity"),
-        passphrase: PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+    }))
     .await;
 }
 
@@ -97,7 +97,9 @@ async fn a_leavers_back_dated_slot_write_is_kept_by_no_member() {
             "node {reader} reads the member's post before the leave"
         );
     }
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[1]);
     unlock(&community, 1).await;
     community.nodes[1]
@@ -118,7 +120,9 @@ async fn a_leavers_back_dated_slot_write_is_kept_by_no_member() {
         );
         assert_departure_heads(&community, reader, &bea);
     }
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[1], &backup);
     community.sim.fault(Fault::Partition {
         a: vec![0, 2],
@@ -148,7 +152,7 @@ async fn a_leavers_back_dated_slot_write_is_kept_by_no_member() {
                 .await,
             "node {reader} never shows the back-dated post"
         );
-        let page = community.history(reader, None, 100).await.expect("history");
+        let page = community.history(reader, 100).await.expect("history");
         assert!(
             page.iter()
                 .all(|m| m["body"].as_str() != Some("bea back-dated before leaving")),
@@ -193,7 +197,7 @@ async fn holds_none(community: &Community, i: usize, body: &str) {
         !community.reads(i, body, LIMIT).await,
         "node {i} never shows {body:?}"
     );
-    let page = community.history(i, None, 100).await.expect("history");
+    let page = community.history(i, 100).await.expect("history");
     assert!(
         page.iter().all(|m| m["body"].as_str() != Some(body)),
         "node {i} holds no {body:?}: {page:?}"
@@ -231,7 +235,9 @@ async fn a_leavers_reserved_seq_gap_is_kept_by_no_member() {
         seq: honest.seq + 5,
         digest: [0xA5; 32],
     };
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[1]);
     unlock(&community, 1).await;
     let forged = GovernanceEntry::MemberLeft {
@@ -261,7 +267,9 @@ async fn a_leavers_reserved_seq_gap_is_kept_by_no_member() {
             "node {reader} merges the leave with its reserved head"
         );
     }
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[1], &backup);
     community.sim.fault(Fault::Partition {
         a: vec![0, 2, 3],
@@ -297,7 +305,7 @@ async fn a_leavers_reserved_seq_gap_is_kept_by_no_member() {
         }
     }
     for reader in [0, 2] {
-        let page = community.history(reader, None, 100).await.expect("history");
+        let page = community.history(reader, 100).await.expect("history");
         assert!(
             page.iter()
                 .any(|m| m["body"].as_str() == Some("bea before leaving")),

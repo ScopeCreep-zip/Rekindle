@@ -22,6 +22,8 @@ use rekindle_crypto::signal::{
 use rekindle_crypto::{presession, CryptoError, Identity};
 use rekindle_db::ratchet::{self, PeerAddress, RatchetError};
 use rekindle_types::domains;
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::HybridTime;
 
 use super::DIRECT_TAG;
 use crate::operations::friend::{FriendError, FriendHost};
@@ -102,6 +104,17 @@ pub fn peer_address(to: &str) -> Result<PeerAddress, FriendError> {
     super::recipient_key(to).map(PeerAddress::sole_device)
 }
 
+/// Whether something from `to` was decrypted under our session with them. A
+/// kind that may not open a session (typing, a `GroupContent` hint) rides an
+/// unanswered init as a bare ratchet message, which a peer who refused or has
+/// not yet admitted that init can never open, so it waits for this.
+pub(crate) async fn answered(host: &dyn FriendHost, to: &str) -> Result<bool, FriendError> {
+    let owner = host.local_party()?.owner();
+    ratchet::is_established(&host.db()?, &owner, &peer_address(to)?)
+        .await
+        .map_err(|e| ratchet_error(to, e))
+}
+
 /// A ratchet step's failure as the friend operations report it.
 pub(crate) fn ratchet_error(to: &str, e: RatchetError) -> FriendError {
     match e {
@@ -117,13 +130,13 @@ pub(crate) fn ratchet_error(to: &str, e: RatchetError) -> FriendError {
 }
 
 /// The plaintext of a ratchet or PreKeyInit message carrying `body`.
-/// Where a frame sits: its entry on our outbox stream to the peer and on
-/// our dm chain to them (0: on neither). Only a chain entry's hint carries
-/// a `chain_seq` (live A/B finding 71 refined); a `StreamRecord` row has a
-/// stream seq and none.
+/// Where a frame sits: its entry on our outbox stream to the peer (`None`:
+/// on no stream) and on our dm chain to them (0: on none). Only a chain
+/// entry's hint carries a `chain_seq` (live A/B finding 71 refined); a
+/// `StreamRecord` row has a stream place and none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Position {
-    pub stream_seq: u64,
+    pub stream_place: Option<StreamPlace>,
     pub chain_seq: u64,
 }
 
@@ -131,13 +144,13 @@ fn content(
     body: &DirectBody,
     hint: ContentHint,
     at: Position,
-    sent_at_ms: u64,
+    time: HybridTime,
 ) -> Result<Vec<u8>, rekindle_codec::CodecError> {
     DmContent {
-        stream_seq: at.stream_seq,
+        stream_place: at.stream_place,
         chain_seq: at.chain_seq,
         content_hint: hint,
-        sent_at_ms,
+        time,
         payload: body.encode()?,
     }
     .encode()
@@ -160,20 +173,17 @@ pub async fn ratchet_frame(
     body: &DirectBody,
     hint: ContentHint,
 ) -> Result<DmFrame, FriendError> {
-    ratchet_frame_at(
-        host,
-        to,
-        body,
-        hint,
-        Position::default(),
-        host.clock().now_ms(),
-    )
-    .await
+    ratchet_frame_at(host, to, body, hint, Position::default(), unordered(host)).await
+}
+
+/// The time of a frame that is on no stream: no conversation is ordered by it.
+fn unordered(host: &dyn FriendHost) -> HybridTime {
+    HybridTime::unordered(host.clock().now_ms())
 }
 
 /// [`ratchet_frame`] for the entry `at` of our outbox stream (and chain) to
-/// `to` (plan E2.5): the seqs ride in the encrypted content, with `sent_at_ms`,
-/// when the message was written (E2.B F3).
+/// `to` (plan E2.5): the seqs ride in the encrypted content, with `time`,
+/// when the message was written.
 ///
 /// # Errors
 /// As [`ratchet_frame`].
@@ -183,9 +193,9 @@ pub async fn ratchet_frame_at(
     body: &DirectBody,
     hint: ContentHint,
     at: Position,
-    sent_at_ms: u64,
+    time: HybridTime,
 ) -> Result<DmFrame, FriendError> {
-    ratchet_frame_using(host, to, body, hint, at, sent_at_ms, None).await
+    ratchet_frame_using(host, to, body, hint, (at, time), None).await
 }
 
 /// Frame a departure using only local state, leaving first contact to the outbox.
@@ -201,7 +211,7 @@ pub(super) async fn departure_frame(
         body,
         ContentHint::Default,
         Position::default(),
-        host.clock().now_ms(),
+        unordered(host),
     )?;
     let kind = body.type_id();
     let sealed =
@@ -227,14 +237,13 @@ pub(super) async fn ratchet_frame_using(
     to: &str,
     body: &DirectBody,
     hint: ContentHint,
-    at: Position,
-    sent_at_ms: u64,
+    (at, time): (Position, HybridTime),
     profile: Option<&str>,
 ) -> Result<DmFrame, FriendError> {
     let type_id = body.type_id();
     let local = host.local_party()?;
     let peer = peer_address(to)?;
-    let (db, plaintext) = (host.db()?, content(body, hint, at, sent_at_ms)?);
+    let (db, plaintext) = (host.db()?, content(body, hint, at, time)?);
     let encrypted = if is_logged(type_id) {
         ratchet::encrypt_record_and_log_outbound(
             &db,
@@ -267,7 +276,7 @@ pub(super) async fn ratchet_frame_using(
                 )));
             }
             let bundle = crate::operations::prekeys::bundle_for_friend(host, to).await?;
-            let (frame, _) = open_frame(host, to, bundle, body, at).await?;
+            let (frame, _) = open_frame(host, to, bundle, body, (at, time)).await?;
             return Ok(frame);
         }
         Err(RatchetError::Crypto(CryptoError::NoSession(_)))
@@ -280,7 +289,7 @@ pub(super) async fn ratchet_frame_using(
                 Some(profile) => crate::operations::prekeys::pick_bundle(host, to, profile).await?,
                 None => crate::operations::group_dm::member_bundle(host, to).await?,
             };
-            let (frame, initiated) = open_frame(host, to, bundle, body, at).await?;
+            let (frame, initiated) = open_frame(host, to, bundle, body, (at, time)).await?;
             if initiated {
                 crate::operations::group_dm::opened_by_group(host, to).await;
             }
@@ -352,7 +361,7 @@ pub async fn initiate_frame(
         &local,
         &peer,
         bundle,
-        &content(first, ContentHint::Default, at, host.clock().now_ms())?,
+        &content(first, ContentHint::Default, at, unordered(host))?,
         &ad_extra(first_type_id),
     )
     .await
@@ -368,8 +377,9 @@ pub async fn initiate_frame(
 /// [`initiate_frame`] for a send that found no session: the bundle was
 /// fetched over the network, and a session the peer opened meanwhile (a
 /// crossing) is sent on instead of replaced
-/// ([`ratchet::open_and_record_outbound`], Sesame §3.3). Whether the frame
-/// initiates (it carries our PreKeyInit).
+/// ([`ratchet::open_and_record_outbound`], Sesame §3.3). The message keeps
+/// the `time` it was written at. Whether the frame initiates (it carries our
+/// PreKeyInit).
 ///
 /// # Errors
 /// As [`initiate_frame`].
@@ -378,7 +388,7 @@ async fn open_frame(
     to: &str,
     bundle: PreKeyBundle,
     body: &DirectBody,
-    at: Position,
+    (at, time): (Position, HybridTime),
 ) -> Result<(DmFrame, bool), FriendError> {
     let type_id = body.type_id();
     if !type_id.is_first_payload() {
@@ -392,7 +402,7 @@ async fn open_frame(
         &local,
         &peer_address(to)?,
         bundle,
-        &content(body, ContentHint::Default, at, host.clock().now_ms())?,
+        &content(body, ContentHint::Default, at, time)?,
         &ad_extra(type_id),
     )
     .await

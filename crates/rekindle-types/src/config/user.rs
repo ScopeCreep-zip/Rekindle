@@ -3,7 +3,7 @@
 //! `rekindle config validate` (all of it). Every table rejects unknown
 //! keys, so a typo is an error wherever the file is read.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -73,15 +73,17 @@ pub struct TuiSection {
     #[serde(default = "default_true")]
     pub animations: bool,
 
-    /// Keybinding overrides, action → key.
+    /// The keys to begin with.
     #[serde(default)]
-    pub keybindings: HashMap<String, String>,
+    pub keymap: KeymapPreset,
 
-    /// State-update rate in Hz.
-    #[serde(default = "default_tick_rate")]
-    pub tick_rate: f64,
+    /// Keys that differ from the preset, by table: `[tui.keys.normal]`. The
+    /// terminal UI names each one it cannot use and keeps the preset's.
+    #[serde(default)]
+    pub keys: KeyTables,
 
-    /// Render rate in Hz.
+    /// The most frames drawn in a second. Nothing is drawn while nothing
+    /// changes.
     #[serde(default = "default_frame_rate")]
     pub frame_rate: f64,
 
@@ -90,14 +92,49 @@ pub struct TuiSection {
     pub default_community: Option<String>,
 }
 
+/// The keymaps that come with the terminal UI.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeymapPreset {
+    #[default]
+    Default,
+    Vim,
+    Emacs,
+    Tmux,
+}
+
+/// Bindings by table, then by chord: `"ctrl-w v" = "split-right"`.
+pub type KeyTables = BTreeMap<String, BTreeMap<String, KeyRules>>;
+
+/// What a chord does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum KeyRules {
+    /// One action, always. `none` unbinds the chord.
+    Always(String),
+    /// The first rule whose condition holds.
+    When(Vec<KeyRule>),
+}
+
+/// One action of a chord, and when it is the one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyRule {
+    #[serde(rename = "do")]
+    pub action: String,
+    /// Conditions joined by `&&`, each negated by a leading `!`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+}
+
 impl Default for TuiSection {
     fn default() -> Self {
         Self {
             theme: default_theme(),
             mouse: true,
             animations: true,
-            keybindings: HashMap::new(),
-            tick_rate: default_tick_rate(),
+            keymap: KeymapPreset::default(),
+            keys: KeyTables::new(),
             frame_rate: default_frame_rate(),
             default_community: None,
         }
@@ -110,12 +147,6 @@ impl TuiSection {
     pub fn validate(&self) -> Result<(), ConfigError> {
         if self.theme.is_empty() {
             return Err(ConfigError::new("tui.theme", "a theme name"));
-        }
-        if !(self.tick_rate > 0.0 && self.tick_rate <= 60.0) {
-            return Err(ConfigError::new(
-                "tui.tick_rate",
-                "greater than 0, at most 60",
-            ));
         }
         if !(self.frame_rate > 0.0 && self.frame_rate <= 120.0) {
             return Err(ConfigError::new(
@@ -166,11 +197,8 @@ fn default_theme() -> String {
 fn default_true() -> bool {
     true
 }
-fn default_tick_rate() -> f64 {
-    4.0
-}
 fn default_frame_rate() -> f64 {
-    30.0
+    120.0
 }
 
 #[cfg(test)]

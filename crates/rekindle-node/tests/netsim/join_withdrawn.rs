@@ -220,7 +220,9 @@ async fn a_join_queued_across_a_lock_is_retried_at_unlock_and_withdrawn_once() {
     let (community, first_seen, second_seen, joined) = second_join_queued(4415).await;
     let joiner = &community.nodes[2];
     let key = joiner.public_key.clone().expect("an identity");
-    joiner.ok(IpcRequest::Lock).await;
+    joiner
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     // The inviter comes back while the joiner is away; the row's backoff
     // runs out meanwhile.
     community.sim.fault(Fault::Unanswered {
@@ -234,10 +236,12 @@ async fn a_join_queued_across_a_lock_is_retried_at_unlock_and_withdrawn_once() {
         "a locked joiner withdraws nothing"
     );
     joiner
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: crate::harness::PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                crate::harness::PASSPHRASE.into(),
+            ),
+        }))
         .await;
     withdrawn_once(&community, &first_seen, &second_seen, &joined).await;
 }

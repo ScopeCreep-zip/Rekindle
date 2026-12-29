@@ -35,7 +35,7 @@ async fn a_local_ok_is_sent_and_only_the_peer_makes_it_delivered() {
     o.pump().await.unwrap();
     assert_eq!(o.deps().store.lock().attempted, ["a", "a"]);
     assert!(o
-        .acknowledge(&at.stream, at.stream_seq, PeerAck::Delivered)
+        .acknowledge(&at.stream, at_seq(at.stream_seq), PeerAck::Delivered)
         .await
         .unwrap());
     assert_eq!(state_of(&o, "a"), None);
@@ -46,7 +46,7 @@ async fn a_local_ok_is_sent_and_only_the_peer_makes_it_delivered() {
         [SendState::Queued, SendState::Sent, SendState::Delivered]
     );
     assert!(!o
-        .acknowledge(&at.stream, at.stream_seq, PeerAck::Read)
+        .acknowledge(&at.stream, at_seq(at.stream_seq), PeerAck::Read)
         .await
         .unwrap());
 }
@@ -71,11 +71,15 @@ async fn read_up_to_raises_every_entry_at_or_below_it_once() {
     // `a` was delivered and settled; `b` waits behind it, not yet landed,
     // so the read shows it read at once (D22) and keeps it to its landing
     // (live A/B finding 42 follow-up); `c` is past the marker.
-    o.acknowledge(&a.stream, a.stream_seq, PeerAck::Delivered)
+    o.acknowledge(&a.stream, at_seq(a.stream_seq), PeerAck::Delivered)
         .await
         .unwrap();
     o.deps().store.lock().published.clear();
-    assert_eq!(o.read_up_to(StreamKind::Dm, "bob", 2).await.unwrap(), 2);
+    let through = at_seq(2);
+    assert_eq!(
+        o.read_up_to(StreamKind::Dm, "bob", through).await.unwrap(),
+        2
+    );
     let mut read = o.deps().store.lock().published.clone();
     read.sort_by(|x, y| x.0.cmp(&y.0));
     assert_eq!(
@@ -86,7 +90,10 @@ async fn read_up_to_raises_every_entry_at_or_below_it_once() {
     let unread = |id| state_of(&o, id).is_some_and(|s| s != SendState::Read);
     assert!(unread("c"), "past the marker");
     assert!(unread("d"), "another stream");
-    assert_eq!(o.read_up_to(StreamKind::Dm, "bob", 2).await.unwrap(), 0);
+    assert_eq!(
+        o.read_up_to(StreamKind::Dm, "bob", through).await.unwrap(),
+        0
+    );
 }
 
 #[tokio::test]

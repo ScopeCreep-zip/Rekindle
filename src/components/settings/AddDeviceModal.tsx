@@ -1,12 +1,6 @@
 import type { JSX } from "solid-js";
-import {
-  type Component,
-  createEffect,
-  createSignal,
-  createUniqueId,
-  onCleanup,
-  Show,
-} from "solid-js";
+import { type Component, createEffect, createSignal, createUniqueId, Show } from "solid-js";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import { commands } from "../../ipc/commands";
 import { addToast } from "../../stores/toast.store";
 import FormField from "../common/FormField";
@@ -76,33 +70,15 @@ const AddDeviceModal: Component<AddDeviceModalProps> = (props) => {
   const [acceptedDeviceName, setAcceptedDeviceName] = createSignal<string | null>(null);
 
   // Architecture §28.4 — 5-minute TTL countdown shown to the user so
-  // they understand the pairing window is bounded. The signal ticks on
-  // a 1s timer while a session is active; on expiry we drop back to
-  // intro so the user has to regenerate (the backend would reject a
+  // they understand the pairing window is bounded. On expiry we drop back
+  // to intro so the user has to regenerate (the backend would reject a
   // late-arriving accept anyway).
-  const [nowMs, setNowMs] = createSignal(Date.now());
-  let countdownHandle: ReturnType<typeof setInterval> | null = null;
-
-  function startCountdown(): void {
-    if (countdownHandle) clearInterval(countdownHandle);
-    setNowMs(Date.now());
-    countdownHandle = setInterval(() => setNowMs(Date.now()), 1000);
-  }
-
-  function stopCountdown(): void {
-    if (countdownHandle) {
-      clearInterval(countdownHandle);
-      countdownHandle = null;
-    }
-  }
-
-  onCleanup(stopCountdown);
+  const nowMs = useNodeNow(() => pairingSession() !== null);
 
   // Drop pairing state whenever the modal closes so the user starts
   // fresh on the next open. The SMPL session is one-shot anyway.
   createEffect(() => {
     if (!props.isOpen) {
-      stopCountdown();
       setStage("intro");
       setPairingSession(null);
       setPairingQrSvg(null);
@@ -121,7 +97,6 @@ const AddDeviceModal: Component<AddDeviceModalProps> = (props) => {
     const session = pairingSession();
     if (!session) return;
     if (nowMs() >= session.expiresAt) {
-      stopCountdown();
       setPairingSession(null);
       setPairingQrSvg(null);
       setPairingQrUri(null);
@@ -152,7 +127,6 @@ const AddDeviceModal: Component<AddDeviceModalProps> = (props) => {
       setPairingQrSvg(payload.svg);
       setPairingQrUri(payload.uri);
       setStage("show-qr");
-      startCountdown();
     } catch (e) {
       console.error("Failed to start pairing session:", e);
       addToast("Failed to start pairing session", "error");

@@ -11,6 +11,7 @@ pub mod group_dm;
 pub mod infoview;
 pub mod intent;
 pub mod push_relay;
+pub mod reading;
 pub mod relay;
 pub mod search;
 pub mod settings;

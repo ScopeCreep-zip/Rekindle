@@ -152,7 +152,7 @@ pub fn control_into_event(
         //
         // Threads (plan E3.1 E3f): the Host's channel adapter stores each
         // one and publishes its event. A reply's notification carries the
-        // sealed body but not the subkey and Lamport position its AAD
+        // sealed body but not the subkey and stream place its AAD
         // binds, so only the Host, reading the reply from the thread
         // record, has the body the event carries; mapping them here as
         // well would publish each twice, the reply once without its body.

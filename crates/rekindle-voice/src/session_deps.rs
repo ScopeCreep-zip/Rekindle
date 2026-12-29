@@ -163,6 +163,10 @@ pub trait VoiceSessionDeps: MediaKeySource + Send + Sync + 'static {
         session_key: &[u8],
     ) -> Option<Vec<u8>>;
 
+    /// The node's clock: what packets, reports and the liveness ledger are
+    /// stamped with, so every loop of a session shares one time.
+    fn clock(&self) -> Arc<dyn rekindle_utils::Clock>;
+
     // --- Identity ---
 
     /// Current owner key (Ed25519 public key hex). Errors if no
@@ -595,6 +599,5 @@ pub enum VoiceSessionEvent {
     },
 }
 
-/// Used by the deps trait helper to return owned data; placeholder for
-/// any future trait-shared types.
+/// The session's dependencies, as every loop holds them.
 pub type DepsHandle = Arc<dyn VoiceSessionDeps>;

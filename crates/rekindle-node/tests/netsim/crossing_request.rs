@@ -4,16 +4,15 @@
 //! sending its own until it lands. The lower side then sees the crossing,
 //! answers with its accept, and both sides are friends.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::Fault;
 
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{has_request_from, is_accepted_friend, key, LIMIT};
 
 async fn add_by_code(from: &SimNode, to: &SimNode) {
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(to.ok(IpcRequest::FriendCode).await).expect("the code");
-    from.ok(IpcRequest::FriendAddFromCode {
+    let code: rekindle_types::dto::friends::FriendCodeView = to.ask(friend::Code).await;
+    from.ask(friend::AddFromCode {
         code: code.url,
         message: "hi".to_string(),
     })
@@ -74,15 +73,14 @@ async fn redeeming_the_invite_of_a_peer_whose_request_we_hold_accepts_it() {
     };
     let (high_key, low_key) = (key(&nodes[high]), key(&nodes[low]));
     let invite: rekindle_types::dto::friends::InviteCreated =
-        serde_json::from_value(nodes[high].ok(IpcRequest::FriendInviteCreate).await)
-            .expect("the invite");
+        nodes[high].ask(friend::InviteCreate).await;
     add_by_code(&nodes[high], &nodes[low]).await;
     assert!(
         eventually(&sim, LIMIT, || has_request_from(&nodes[low], &high_key)).await,
         "the lower side holds the higher side's request"
     );
     nodes[low]
-        .ok(IpcRequest::FriendAddFromInvite { invite: invite.url })
+        .ask(friend::AddFromInvite { invite: invite.url })
         .await;
     assert!(
         eventually(&sim, LIMIT, || async {

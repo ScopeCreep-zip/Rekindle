@@ -3,6 +3,8 @@
     reason = "test fixture: the constants are compile-time known and well inside range; a fallible conversion here would add noise without adding safety"
 )]
 
+use rekindle_types::channel::flags::VOICE_MESSAGE;
+
 use super::*;
 use crate::test_mock::MockDeps;
 
@@ -22,7 +24,7 @@ fn sample_request() -> UploadRequest {
 }
 
 #[tokio::test]
-async fn happy_path_queues_message_and_persists_row() {
+async fn an_upload_is_one_post_with_the_message_it_shows() {
     let deps = MockDeps::new("c1", "11111111111111111111111111111111").with_mek(7, [42u8; 32]);
     let bytes = b"hello world payload".to_vec();
     let result = upload_bytes_as_attachment(
@@ -34,27 +36,28 @@ async fn happy_path_queues_message_and_persists_row() {
             filename: "hello.txt".into(),
             mime_type: "text/plain".into(),
             body_plaintext: Vec::new(),
-            flags: 0,
+            flags: VOICE_MESSAGE,
             local_path: Some("/tmp/hello.txt".into()),
         },
     )
     .await;
-    assert!(result.is_ok(), "happy path should succeed");
-    let attachment_id_hex = result.unwrap();
-    assert_eq!(attachment_id_hex.len(), 32, "16-byte UUID hex");
+    let attachment_id_hex = result.expect("the upload");
 
     let calls = deps.calls.lock();
-    assert_eq!(
-        calls.posts_queued.len(),
-        1,
-        "one channel_post row, no possession entry of the uploader's"
-    );
-    assert_eq!(calls.channel_messages_persisted.len(), 1, "one SQLite row");
-    assert_eq!(
-        calls.slowmode_persists.len(),
-        1,
-        "slowmode timestamp persisted"
-    );
+    // No possession entry of the uploader's: the offer says they hold it.
+    let [own] = calls.posts_committed.as_slice() else {
+        panic!("{} posts", calls.posts_committed.len());
+    };
+    assert_eq!(own.post.scope(), "c1:11111111111111111111111111111111");
+    let PostEntry::Attachment { offer, flags } = &own.post.entry else {
+        panic!("an attachment post carries its offer");
+    };
+    assert_eq!(hex::encode(offer.attachment_id), attachment_id_hex);
+    assert_eq!(*flags, VOICE_MESSAGE);
+    let shown = own.shown.as_ref().expect("the message it shows");
+    assert_eq!((shown.flags, shown.mek_generation), (*flags, Some(7)));
+    let record = shown.attachment_json.as_deref().expect("its record");
+    assert!(record.contains(&attachment_id_hex), "{record}");
 }
 
 #[tokio::test]

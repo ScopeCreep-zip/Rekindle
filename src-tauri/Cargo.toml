@@ -167,6 +167,10 @@ webkit2gtk = { version = "3.1.0", features = [ "v2_4" ] }
 gtk = "0.19.0"
 # Typed GTK3 Wayland window for the framed-window CSD announcement.
 gdkwayland = "=0.19.0"
+# Whether the tray's library can be loaded (`tray.rs`), asked the way
+# libappindicator-sys loads it: that crate panics when it cannot. The same
+# libloading 0.9 it uses; already locked, no new crate.
+libloading = "0.9"
 
 [target.'cfg(windows)'.dependencies]
 # Shaped windows (plan SK0 S3, `windows/shape/win32_region.rs`): SetWindowRgn,

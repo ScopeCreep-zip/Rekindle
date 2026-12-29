@@ -1,15 +1,36 @@
 use tauri::ipc::Channel;
 
-use super::{Audience, OutboundEnvelope, WebviewRouter};
+use super::{Audience, OutboundEnvelope, WebviewRouter, WindowFrame};
 use crate::window_labels::WindowKind;
 
-fn channel() -> Channel<OutboundEnvelope> {
+const NODE_NOW_MS: u64 = 1_700_000_000_000;
+
+const RUN: u64 = 7;
+
+struct Noon;
+
+impl rekindle_utils::Clock for Noon {
+    fn now_ms(&self) -> u64 {
+        NODE_NOW_MS
+    }
+}
+
+fn router() -> WebviewRouter {
+    let router = WebviewRouter::default();
+    router.begin_run(std::sync::Arc::new(rekindle_ipc::NodeClock::new(
+        rekindle_types::epoch::Epoch::restored(RUN),
+        std::sync::Arc::new(Noon),
+    )));
+    router
+}
+
+fn channel() -> Channel<WindowFrame> {
     Channel::new(|_| Ok(()))
 }
 
 #[test]
 fn latest_register_wins_and_destroy_removes() {
-    let router = WebviewRouter::default();
+    let router = router();
     router.register("chat-1".into(), channel(), Vec::new);
     router.register("chat-1".into(), channel(), Vec::new);
     router.register("buddy-list".into(), channel(), Vec::new);
@@ -41,7 +62,7 @@ fn a_resolved_backend_review_cannot_follow_the_new_windows_empty_snapshot() {
     use parking_lot::Mutex;
     use tauri::ipc::InvokeResponseBody;
 
-    let router = WebviewRouter::default();
+    let router = router();
     let still_held = Cell::new(true);
     let queued = OutboundEnvelope {
         cursor: None,
@@ -98,14 +119,21 @@ fn a_resolved_backend_review_cannot_follow_the_new_windows_empty_snapshot() {
     assert_eq!(received.len(), 2);
     let envelope: serde_json::Value = serde_json::from_str(&received[0]).unwrap();
     assert_eq!(envelope["payload"], serde_json::json!({"heldReviews": []}));
+    assert_eq!(
+        envelope["now"]["wallMs"], NODE_NOW_MS,
+        "a snapshot is stamped"
+    );
+    assert_eq!(envelope["now"]["epoch"], RUN, "in the epoch of this run");
     let envelope: serde_json::Value = serde_json::from_str(&received[1]).unwrap();
     assert_eq!(envelope["payload"]["intentPending"]["holdId"], "queued");
+    assert_eq!(envelope["now"]["wallMs"], NODE_NOW_MS, "so is a live event");
+    assert_eq!(envelope["now"]["epoch"], RUN);
 }
 
 #[cfg(feature = "webdriver-test")]
 #[test]
 fn native_ring_counts_follow_dedicated_windows_and_replay() {
-    let router = WebviewRouter::default();
+    let router = router();
     let call = "call";
     let group_window = "chat-group";
     let call_window = "call-window";
@@ -142,14 +170,13 @@ fn native_ring_counts_follow_dedicated_windows_and_replay() {
 
 #[tokio::test]
 async fn incoming_ring_requires_a_successful_send_to_an_eligible_window() {
-    use std::sync::Arc;
-
     use rekindle_events::SessionJournal;
+    use rekindle_types::epoch::Epoch;
     use rekindle_types::subscription_events::{CallEvent, StreamFrame, SubscriptionEvent};
 
-    let journal = SessionJournal::with_rng(Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::starting(Epoch::restored(1));
     let mut stream = journal.connect_presenting(None);
-    let router = WebviewRouter::default();
+    let router = router();
     let event = SubscriptionEvent::Call(CallEvent::Incoming {
         call_id: "ab".repeat(16),
         from: "cd".repeat(32),

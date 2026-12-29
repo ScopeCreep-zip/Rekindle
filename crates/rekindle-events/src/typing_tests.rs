@@ -1,9 +1,7 @@
 use super::*;
 
-fn dm(peer: &str) -> TypingContext {
-    TypingContext::Dm {
-        peer_key: peer.to_owned(),
-    }
+fn dm(peer: &str) -> ConversationRef {
+    ConversationRef::dm(peer)
 }
 
 #[test]
@@ -35,10 +33,7 @@ fn a_stop_ends_the_start_and_its_timer_finds_nothing() {
 #[test]
 fn typists_are_kept_apart_by_context_and_name() {
     let mut expiry = TypingExpiry::default();
-    let channel = TypingContext::Channel {
-        community: "c".into(),
-        channel: "general".into(),
-    };
+    let channel = ConversationRef::channel("c", "general");
     expiry.start(dm("a"), "a".into(), 0, TYPING_TTL_MS);
     expiry.start(channel.clone(), "a".into(), 0, 10_000);
     expiry.start(channel.clone(), "b".into(), 0, 10_000);

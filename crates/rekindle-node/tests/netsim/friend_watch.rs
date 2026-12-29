@@ -5,13 +5,16 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::Fault;
+use rekindle_types::message::SendState;
 use rekindle_types::presence::SessionStatus;
 use rekindle_types::subscription_events::{PresenceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, start, Events, PASSPHRASE};
-use crate::pair::{befriend, holds_message, key, send, talk, talk_until_watched, LIMIT};
+use crate::harness::{eventually, start, Events, SimNode, PASSPHRASE};
+use crate::pair::{
+    befriend, delivered, holds_message, key, own_state, send, talk, talk_until_watched, LIMIT,
+};
 
 fn saw(events: &Events, peer: &str, status: &str) -> bool {
     events.any(|event| {
@@ -23,33 +26,11 @@ fn saw(events: &Events, peer: &str, status: &str) -> bool {
 
 /// Whether `node`'s own message `body` to `peer` is on its chain: sent or
 /// further (a row counts as sent once its append lands).
-async fn on_chain(node: &crate::harness::SimNode, peer: &str, body: &str) -> bool {
-    use rekindle_types::message::SendState;
-    own_state(node, peer, body, |s| {
-        matches!(s, SendState::Sent | SendState::Delivered | SendState::Read)
-    })
-    .await
-}
-
-/// Whether `node`'s own message `body` to `peer` is in a state `ok` takes.
-pub(crate) async fn own_state(
-    node: &crate::harness::SimNode,
-    peer: &str,
-    body: &str,
-    ok: impl Fn(rekindle_types::message::SendState) -> bool,
-) -> bool {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 50,
-            before: None,
-        })
-        .await,
+async fn on_chain(node: &SimNode, peer: &str, body: &str) -> bool {
+    matches!(
+        own_state(node, peer, body).await,
+        Some(SendState::Sent | SendState::Delivered | SendState::Read)
     )
-    .expect("the history");
-    history
-        .iter()
-        .any(|m| m.is_own && m.body == body && ok(m.send_state))
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -72,8 +53,7 @@ async fn a_status_change_arrives_by_watch_and_survives_a_watch_death() {
         "Lev sees Kim away by the watch"
     );
 
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(nodes[0].ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: rekindle_types::dto::friends::FriendCodeView = nodes[0].ask(friend::Code).await;
     sim.fault(Fault::WatchDeath {
         node: 1,
         key: code.profile_key,
@@ -201,16 +181,18 @@ async fn missed_while_shut(cut: Fault) {
         "a change of the writer's chain reached the reader"
     );
     let (kim, lev) = (key(&nodes[0]), key(&nodes[1]));
-    nodes[1].ok(IpcRequest::Lock).await;
+    nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     sim.fault(Fault::DhtOffline {
         node: 1,
         offline: true,
     });
     nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: lev.clone(),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let missed = "while your watches were shut";
     send(&nodes[0], &lev, missed).await;
@@ -249,7 +231,6 @@ async fn missed_while_shut(cut: Fault) {
 /// opened on retry"), and that watch delivers her next message.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_participant_record_learned_offline_opens_on_a_later_tick() {
-    use rekindle_types::message::SendState;
     let (sim, mut nodes) = start(2, 91).await;
     for (node, name) in nodes.iter_mut().zip(["Kim", "Lev"]) {
         node.unlock_new_identity(name).await;
@@ -262,10 +243,7 @@ async fn a_participant_record_learned_offline_opens_on_a_later_tick() {
     });
     send(&nodes[0], &lev, "first").await;
     assert!(
-        eventually(&sim, LIMIT, || own_state(&nodes[0], &lev, "first", |s| {
-            matches!(s, SendState::Delivered | SendState::Read)
-        }))
-        .await,
+        eventually(&sim, LIMIT, || delivered(&nodes[0], &lev, "first")).await,
         "Lev acknowledged the first message (her record announced before it)"
     );
     sim.fault(Fault::DropMessages { per_mille: 1000 });

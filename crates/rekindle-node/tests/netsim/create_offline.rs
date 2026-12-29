@@ -121,7 +121,9 @@ async fn first_governance_publication_finishes_while_a_later_prekey_slot_is_stal
     });
     let node = &mut nodes[0];
     node.unlock_new_identity("Prekey owner").await;
-    let identity = node.ok(IpcRequest::IdentityShow).await;
+    let identity = node
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Show))
+        .await;
     let profile_key = identity["profileDhtKey"].as_str().expect("profile key");
     assert!(
         eventually(&sim, CREATE_DEADLINE, || async {

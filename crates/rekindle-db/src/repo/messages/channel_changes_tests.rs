@@ -9,16 +9,24 @@ fn seed(conn: &Connection) {
         conn,
         &ChannelMessageInsert {
             owner_key: OWNER,
+            community_id: "c",
             channel_id: "ch",
             sender_key: "alice",
             body: "first",
-            timestamp: 10,
-            is_read: false,
+            time: rekindle_types::hybrid_time::HybridTime {
+                wall_ms: 10,
+                tick: 0,
+            },
+            stream_place: Some(rekindle_types::epoch::StreamPlace {
+                epoch: rekindle_types::epoch::Epoch::restored(1),
+                seq: 3,
+            }),
             mek_generation: Some(1),
             message_id: "m1",
-            lamport_ts: 3,
+            chain: None,
             automod_blurred: false,
             forwarded_from_author: None,
+            broadcast_of: None,
             flags: 0,
             attachment_json: None,
             send_state: SendState::Delivered,
@@ -37,9 +45,32 @@ fn edit<'a>(author: &'a str, body: &'a str, seq: u64) -> StoredEdit<'a> {
         author,
         body,
         edited_at: 100 + seq,
-        seq,
+        place: at(1, seq),
         blurred: false,
     }
+}
+
+fn at(epoch: u64, seq: u64) -> StreamPlace {
+    StreamPlace {
+        epoch: Epoch::restored(epoch),
+        seq,
+    }
+}
+
+/// The author's stream began again and numbers from 1: that edit replaces one
+/// with a higher number of the epoch before, which never comes back.
+#[test]
+fn an_edit_of_a_later_epoch_replaces_a_higher_number() {
+    let conn = fixture::conn();
+    seed(&conn);
+    assert!(store_edit(&conn, &edit("alice", "before", 50)).unwrap());
+    let again = StoredEdit {
+        place: at(2, 1),
+        ..edit("alice", "after", 1)
+    };
+    assert!(store_edit(&conn, &again).unwrap());
+    assert!(!store_edit(&conn, &edit("alice", "late", 51)).unwrap());
+    assert_eq!(shown(&conn), [("after".to_owned(), Some(101))]);
 }
 
 fn shown(conn: &Connection) -> Vec<(String, Option<i64>)> {
@@ -57,7 +88,7 @@ fn an_edit_is_stored_and_read_back_on_the_reload() {
     assert!(store_edit(&conn, &edit("alice", "second", 5)).unwrap());
     assert_eq!(shown(&conn), [("second".to_owned(), Some(105))]);
     let target = change_target(&conn, OWNER, "ch", "m1").unwrap().unwrap();
-    assert_eq!((target.edit_seq, target.edit_count), (5, 1));
+    assert_eq!((target.edit_place, target.edit_count), (Some(at(1, 5)), 1));
 }
 
 #[test]

@@ -1,9 +1,16 @@
-//! Our direct messages: send, history, read marks and the inbox.
+//! Messages in DMs and group DMs: committing ours, storing theirs, history;
+//! and the inbox.
 
 use rekindle_codec::capnp_codec::direct::{ClientId, DirectBody, DmText};
+use rekindle_types::draft::SentDraft;
 use rekindle_types::dto::dm::{DmInboxEntry, DmMessage};
-use rekindle_types::message::SendState;
-use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::history_place::{HistoryCursor, HistoryPage, HistoryPlace};
+use rekindle_types::hybrid_time::{HybridTime, ReceivedTime, TimeScope};
+use rekindle_types::message::{ConversationType, SendState};
+use rekindle_types::subscription_events::{
+    ChannelMessageEvent, ConversationContext, SubscriptionEvent,
+};
 
 use super::outbox::OutgoingDm;
 use crate::operations::friend::{state, FriendError, FriendHost};
@@ -34,78 +41,150 @@ pub fn parse_client_id(text: &str) -> Result<ClientId, FriendError> {
         .map_err(|e| FriendError::Invalid(format!("message id {text}: {e}")))
 }
 
-/// A direct message to store, owned so it crosses to the database thread
-/// (`rekindle_db::repo::messages::NewDm`).
-pub(crate) struct NewDmFields {
-    pub peer: String,
+/// A verified message of someone else's, to store in the conversation it was
+/// received in.
+pub(crate) struct ReceivedText {
+    pub conversation: ConversationContext,
     pub sender: String,
-    pub body: String,
-    pub timestamp: i64,
-    pub is_read: bool,
-    pub message_id: String,
-    pub reply_to: Option<String>,
-    /// `Delivered` for a received one (plan audit D-3); ours is the
-    /// outbox's echo.
-    pub send_state: SendState,
-    /// The entry's place in the sender's DM stream (plan E2.5).
-    pub stream_seq: Option<i64>,
-    /// The timer the message carried (plan E7.1); a received one's starts
-    /// at its first display.
-    pub expire_seconds: u32,
+    pub text: DmText,
+    /// When its writer says they wrote it.
+    pub written: HybridTime,
+    /// The entry's place in the sender's stream (plan E2.5).
+    pub stream_place: Option<StreamPlace>,
+    /// The `unprocessed` row it came as, tagged with its client id in the
+    /// same transaction (plan E7.1), so its expiry deletes a row a crash
+    /// left behind.
+    pub unprocessed: Option<rekindle_db::repo::unprocessed::UnprocessedKey>,
 }
 
-impl NewDmFields {
-    /// Store a received one at its clamped time
-    /// (`rekindle_db::repo::received_dm`); its row and the time stored.
+impl ReceivedText {
+    /// Store it unread, where the node's time authority places it and fitted
+    /// into its sender's stream (`rekindle_db::repo::received_dm`); the place
+    /// it stands at, or `None` when it was already held (a replay, or the
+    /// other copy of it). Its timer starts at its first display.
     ///
     /// # Errors
     /// The identity is locked, or the write failed.
-    /// Store a received message; its `unprocessed` row, when it came as
-    /// one, is tagged with its client id in the same transaction (plan
-    /// E7.1), so its expiry deletes a row a crash left behind.
-    pub(crate) async fn store_received(
+    pub(crate) async fn store(
         self,
         host: &dyn FriendHost,
-        unprocessed: Option<rekindle_db::repo::unprocessed::UnprocessedKey>,
-    ) -> Result<(rekindle_db::repo::messages::StoredDm, i64), FriendError> {
+    ) -> Result<Option<HistoryPlace>, FriendError> {
         let owner = state::owner(host)?;
         let owner_key = host.local_party()?.owner();
-        let received_at = host.clock().now_ms_i64();
-        state::db_call!(host, "store direct message", move |conn| {
+        let time = host.place(
+            &TimeScope::from(&self.conversation),
+            ReceivedTime::of_verified(self.written),
+        );
+        state::db_call!(host, "store received message", move |conn| {
             let tx = conn.unchecked_transaction()?;
-            let dm = self.new_dm(&owner);
-            let stored = rekindle_db::repo::received_dm::insert_received(
-                &tx,
-                &dm,
-                received_at,
-                super::MAX_FUTURE_SKEW_MS,
-            )?;
-            if let Some(key) = unprocessed {
-                rekindle_db::repo::unprocessed::tag(&tx, &owner_key, &key, &self.message_id)?;
+            let message_id = client_id_text(&self.text.client_id);
+            let reply_to = self.text.reply_to.as_ref().map(client_id_text);
+            let dm = rekindle_db::repo::messages::NewDm {
+                owner_key: &owner,
+                peer_key: self.conversation.id(),
+                conversation_type: self.conversation.kind(),
+                expire_seconds: self.text.expire_seconds,
+                expire_at: None,
+                sender_key: &self.sender,
+                body: &self.text.body,
+                time,
+                message_id: &message_id,
+                reply_to: reply_to.as_deref(),
+                send_state: SendState::Delivered,
+                stream_place: self.stream_place,
+            };
+            let (stored, at) = rekindle_db::repo::received_dm::insert_received(&tx, &dm)?;
+            if let Some(key) = self.unprocessed {
+                rekindle_db::repo::unprocessed::tag(&tx, &owner_key, &key, &message_id)?;
             }
             tx.commit()?;
-            Ok(stored)
+            let place = HistoryPlace::of(at, &self.sender, self.stream_place, stored.id);
+            Ok(stored.inserted.then_some(place))
         })
         .await
     }
+}
 
-    fn new_dm<'a>(&'a self, owner: &'a str) -> rekindle_db::repo::messages::NewDm<'a> {
-        rekindle_db::repo::messages::NewDm {
-            owner_key: owner,
-            peer_key: &self.peer,
-            conversation_type: rekindle_types::message::ConversationType::Dm,
-            expire_seconds: self.expire_seconds,
-            expire_at: None,
-            sender_key: &self.sender,
-            body: &self.body,
-            timestamp: self.timestamp,
-            is_read: self.is_read,
-            message_id: &self.message_id,
-            reply_to: self.reply_to.as_deref(),
-            send_state: self.send_state,
-            stream_seq: self.stream_seq,
-        }
+/// A stored message as a conversation's window shows it (`owner`: ours).
+fn shown(row: rekindle_db::repo::messages::DmRow, owner: &str) -> DmMessage {
+    DmMessage {
+        id: row.id,
+        place: row.place(),
+        message_id: row.message_id,
+        is_own: row.sender_key == owner,
+        sender_id: row.sender_key,
+        body: row.body,
+        timestamp: row.time.wall_ms_i64(),
+        send_state: row.send_state,
+        history_gap_through: row.history_gap_through,
+        expire_seconds: row.expire_seconds,
+        expire_at: row.expire_at,
+        timer_notice_seconds: row.timer_notice_seconds,
+        reply_to_id: row.reply_to,
     }
+}
+
+/// A direct message to send.
+#[derive(Clone, Copy, Default)]
+pub struct NewText<'a> {
+    pub body: &'a str,
+    /// The client id of the message it answers.
+    pub reply_to: Option<&'a str>,
+    /// The revision of the conversation's draft it was typed as.
+    pub draft: Option<u64>,
+}
+
+/// Commit our message `text` in `conversation` to the outbox with its local
+/// echo, and empty the draft it was typed as, in one transaction; then end our
+/// typing there. The row as stored: it is `queued`, then takes the outbox's
+/// states. The caller publishes it.
+///
+/// # Errors
+/// The message could not be committed; the draft is as it was.
+pub(crate) async fn commit(
+    host: &dyn FriendHost,
+    conversation: &ConversationContext,
+    NewText {
+        body,
+        reply_to: answered,
+        draft,
+    }: NewText<'_>,
+) -> Result<DmMessage, FriendError> {
+    let reply_to = answered.map(parse_client_id).transpose()?;
+    let draft = SentDraft::at(draft, conversation.into(), body, answered);
+    let owner = state::owner(host)?;
+    let outbox = host.outbox()?;
+    let client_id = mint_client_id(host);
+    let message_id = client_id_text(&client_id);
+    // The timer in force now travels with the message (plan E7.1).
+    let expire_seconds = super::disappearing::timer(host, conversation).await;
+    let payload = super::outbox::payload(&DirectBody::DmText(DmText {
+        client_id,
+        body: body.to_string(),
+        reply_to,
+        expire_seconds,
+    }))?;
+    let dm = OutgoingDm {
+        client_id: message_id.clone(),
+        payload,
+        sender: owner.clone(),
+        body: body.to_string(),
+        reply_to: reply_to.as_ref().map(client_id_text),
+        expire_seconds,
+        draft: draft.clone(),
+    };
+    outbox.enqueue(conversation.clone(), dm).await?;
+    if let Some(draft) = draft {
+        host.publish(draft.emptied());
+    }
+    if expire_seconds > 0 {
+        super::disappearing::wake(host);
+    }
+    super::typing::message_sent(host, conversation);
+    own_message(host, conversation.kind(), &message_id)
+        .await?
+        .map(|row| shown(row, &owner))
+        .ok_or_else(|| FriendError::Failed(format!("message {message_id} not committed")))
 }
 
 /// Acknowledge `peer`'s verified key change: the send its review held was
@@ -118,10 +197,8 @@ async fn acknowledge_key_change(host: &dyn FriendHost, peer: &str) -> Result<(),
     .await
 }
 
-/// Commit our message to `to` (a reply to `reply_to`, the parent's client
-/// id, when given) to the outbox with its local echo, in one transaction,
-/// and return once it is committed (plan E2.5, D22): `queued`, then the
-/// outbox's `DmSendStatus` states. The stored row is published as
+/// [`commit`] our message to `to` and return once it is committed (plan
+/// E2.5, D22). The stored row is published as
 /// `DirectMessageSent` (plan E6.11), so every window of the conversation
 /// shows it whatever it rendered before. A send whose review was held on `to`'s
 /// verified key changing acknowledges the change first
@@ -132,76 +209,30 @@ async fn acknowledge_key_change(host: &dyn FriendHost, peer: &str) -> Result<(),
 pub async fn send_dm(
     host: &dyn FriendHost,
     to: &str,
-    body: &str,
-    reply_to: Option<&str>,
+    text: NewText<'_>,
     acknowledges_key_change: bool,
 ) -> Result<DmMessage, FriendError> {
     state::require_public_key(to)?;
-    let reply_to = reply_to.map(parse_client_id).transpose()?;
-    let owner = state::owner(host)?;
-    let outbox = host.outbox()?;
-    let timestamp = host.clock().now_ms_i64();
-    let client_id = mint_client_id(host);
-    let message_id = client_id_text(&client_id);
+    text.reply_to.map(parse_client_id).transpose()?;
     if acknowledges_key_change {
         acknowledge_key_change(host, to).await?;
     }
-    // The timer in force now travels with the message (plan E7.1).
-    let expire_seconds =
-        super::disappearing::timer(host, to, rekindle_types::message::ConversationType::Dm).await;
-    let payload = super::outbox::payload(&DirectBody::DmText(DmText {
-        client_id,
-        body: body.to_string(),
-        reply_to,
-        expire_seconds,
-    }))?;
-    tracing::debug!(to = %to, "committing message to the outbox");
-    outbox
-        .enqueue(
-            to,
-            OutgoingDm {
-                client_id: message_id.clone(),
-                payload,
-                sender: owner.clone(),
-                body: body.to_string(),
-                timestamp,
-                reply_to: reply_to.as_ref().map(client_id_text),
-                expire_seconds,
-            },
-        )
-        .await?;
-    if expire_seconds > 0 {
-        super::disappearing::wake(host);
-    }
-    // Sending the message ends our typing to `to`.
-    super::typing::message_sent(host, to);
-    // Its stored time: never behind our earlier messages to `to`.
-    let stored = own_dm(host, &message_id)
-        .await?
-        .ok_or_else(|| FriendError::Failed(format!("message {message_id} not committed")))?;
-    let row = stored.row;
-    let message = DmMessage {
-        id: row.id,
-        message_id: Some(message_id),
-        sender_id: owner,
-        body: body.to_string(),
-        timestamp: row.timestamp,
-        is_own: true,
-        send_state: SendState::Queued,
-        history_gap_through: None,
-        expire_seconds: row.expire_seconds,
-        expire_at: row.expire_at,
-        timer_notice_seconds: None,
-        reply_to_id: row.reply_to,
-    };
+    let message = commit(host, &with(to), text).await?;
     host.publish(SubscriptionEvent::ChannelMessage(
         ChannelMessageEvent::DirectMessageSent {
             conversation_id: to.to_string(),
-            reply_to_id: stored.reply_to,
+            reply_to_id: message.reply_to_id.clone(),
             message: Box::new(message.clone()),
         },
     ));
     Ok(message)
+}
+
+/// Our DM with `peer`.
+pub(crate) fn with(peer: &str) -> ConversationContext {
+    ConversationContext::Dm {
+        peer_key: peer.to_owned(),
+    }
 }
 
 /// The peer of our stored message `message_id` (a client id), for the
@@ -213,17 +244,19 @@ pub async fn retry_peer(
     host: &dyn FriendHost,
     message_id: &str,
 ) -> Result<Option<String>, FriendError> {
-    Ok(own_dm(host, message_id).await?.map(|dm| dm.row.peer_key))
+    let own = own_message(host, ConversationType::Dm, message_id).await?;
+    Ok(own.map(|dm| dm.peer_key))
 }
 
-async fn own_dm(
+async fn own_message(
     host: &dyn FriendHost,
+    kind: ConversationType,
     message_id: &str,
-) -> Result<Option<rekindle_db::repo::messages::OwnDm>, FriendError> {
+) -> Result<Option<rekindle_db::repo::messages::DmRow>, FriendError> {
     let owner = state::owner(host)?;
     let mid = message_id.to_string();
-    state::db_call!(host, "read the message to resend", move |conn| {
-        rekindle_db::repo::messages::own_dm(conn, &owner, &mid)
+    state::db_call!(host, "read our message", move |conn| {
+        rekindle_db::repo::messages::own_message(conn, &owner, kind, &mid)
     })
     .await
 }
@@ -245,14 +278,14 @@ pub async fn retry_send(
     acknowledges_key_change: bool,
 ) -> Result<(), FriendError> {
     let outbox = host.outbox()?;
-    if let Some(dm) = own_dm(host, client_id).await? {
-        if dm.row.send_state != SendState::Failed {
+    if let Some(dm) = own_message(host, ConversationType::Dm, client_id).await? {
+        if dm.send_state != SendState::Failed {
             return Err(FriendError::Conflict(format!(
                 "message {client_id} did not fail"
             )));
         }
         if acknowledges_key_change {
-            acknowledge_key_change(host, &dm.row.peer_key).await?;
+            acknowledge_key_change(host, &dm.peer_key).await?;
         }
     }
     if !outbox.retry(client_id).await? {
@@ -275,126 +308,51 @@ pub async fn discard_send(host: &dyn FriendHost, client_id: &str) -> Result<(), 
     Ok(())
 }
 
-/// The newest `limit` messages with `peer` before `before` (ms), oldest
-/// first.
+/// The newest `limit` messages of `conversation`, only those that stand before
+/// `before` when given, oldest first.
 ///
 /// # Errors
 /// The history could not be read.
 pub async fn history(
     host: &dyn FriendHost,
-    peer: &str,
+    conversation: ConversationContext,
     limit: u32,
-    before: Option<i64>,
-) -> Result<Vec<DmMessage>, FriendError> {
+    before: Option<HistoryCursor>,
+) -> Result<HistoryPage<DmMessage>, FriendError> {
+    use rekindle_db::repo::{history_epochs, messages};
     let owner = state::owner(host)?;
-    let (ok, pk) = (owner.clone(), peer.to_string());
-    let rows = state::db_call!(host, "read message history", move |conn| {
-        rekindle_db::repo::messages::dm_history(conn, &ok, &pk, limit, before)
+    let ours = owner.clone();
+    let read = state::db_call!(host, "read message history", move |conn| {
+        let Some(open) = history_epochs::open(conn, &ours, before)? else {
+            return Ok(None);
+        };
+        let before = open.before.as_ref();
+        let rows = messages::direct_history(conn, &ours, &conversation, limit, before)?;
+        Ok(Some((open.epoch, rows)))
     })
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| DmMessage {
-            id: row.id,
-            message_id: row.message_id,
-            is_own: row.sender_key == owner,
-            sender_id: row.sender_key,
-            body: row.body,
-            timestamp: row.timestamp,
-            send_state: row.send_state,
-            history_gap_through: row.history_gap_through,
-            expire_seconds: row.expire_seconds,
-            expire_at: row.expire_at,
-            timer_notice_seconds: row.timer_notice_seconds,
-            reply_to_id: row.reply_to,
-        })
-        .collect())
-}
-
-/// Mark `peer`'s messages read up to `up_to`, the client id of the newest
-/// message of theirs the focused window rendered (all of them when `None`).
-/// The DM read marker (plan E3.1, D25) advances to that message's
-/// `stream_seq`, the position `ReadUpTo` names; it never moves back. Our
-/// `ReadUpTo` for it goes to them when our receipts setting is on (plan
-/// E2.5, [`super::receipts`]), and the count derived from the marker is
-/// published.
-///
-/// # Errors
-/// The marker could not be stored.
-pub async fn mark_read(
-    host: &dyn FriendHost,
-    peer: &str,
-    up_to: Option<&str>,
-) -> Result<(), FriendError> {
-    use rekindle_db::repo::{messages, read_markers};
-    let owner = state::owner(host)?;
-    let (pk, through) = (peer.to_string(), up_to.map(str::to_owned));
-    let now = host.clock().now_ms_i64();
-    let count = state::db_call!(host, "advance the DM read marker", move |conn| {
-        messages::mark_dm_read(conn, &owner, &pk)?;
-        let position = match through {
-            Some(message_id) => messages::received_stream_seq(conn, &owner, &pk, &message_id)?
-                .and_then(|seq| u64::try_from(seq).ok()),
-            None => Some(read_markers::dm_latest(conn, &owner, &pk)?),
-        };
-        let scope = read_markers::Scope::Dm {
-            peer_key: pk.clone(),
-        };
-        if let Some(seq) = position {
-            read_markers::advance(conn, &owner, &scope, seq, now)?;
-        }
-        let after = read_markers::get(conn, &owner, &scope)?;
-        read_markers::dm_unread(conn, &owner, &pk, after)
-    })
-    .await?;
-    publish_unread(host, peer, count);
-    // Displayed: the timers of its received messages start (plan E7.1).
-    super::disappearing::displayed(host, peer).await;
-    if let Some(message_id) = up_to {
-        super::receipts::rendered(host, peer, message_id).await?;
-    }
-    Ok(())
-}
-
-/// A message from `peer` was stored: publish the count derived from the DM
-/// read marker, which the frontends render as is.
-pub(crate) async fn publish_dm_unread(host: &dyn FriendHost, peer: &str) {
-    use rekindle_db::repo::read_markers;
-    let Ok(owner) = state::owner(host) else {
-        return;
-    };
-    let pk = peer.to_string();
-    let count = state::db_call!(host, "count the unread DMs", move |conn| {
-        let scope = read_markers::Scope::Dm {
-            peer_key: pk.clone(),
-        };
-        let after = read_markers::get(conn, &owner, &scope)?;
-        read_markers::dm_unread(conn, &owner, &pk, after)
-    })
-    .await;
-    match count {
-        Ok(count) => publish_unread(host, peer, count),
-        Err(e) => tracing::warn!(peer = %peer, error = %e, "DM unread count not published"),
-    }
-}
-
-fn publish_unread(host: &dyn FriendHost, peer: &str, count: u32) {
-    host.publish(SubscriptionEvent::UnreadChanged {
-        context: rekindle_types::subscription_events::UnreadContext::Dm {
-            peer_key: peer.to_string(),
+    Ok(match read {
+        Some((epoch, rows)) => HistoryPage::Messages {
+            epoch,
+            messages: rows.into_iter().map(|row| shown(row, &owner)).collect(),
         },
-        count,
-    });
+        None => HistoryPage::Reset,
+    })
 }
 
-/// The latest message of each direct conversation, newest first.
+/// The latest message of each direct conversation, or of the one with `peer`,
+/// newest first.
 ///
 /// # Errors
 /// The inbox could not be read.
-pub async fn inbox(host: &dyn FriendHost, limit: u32) -> Result<Vec<DmInboxEntry>, FriendError> {
+pub async fn inbox(
+    host: &dyn FriendHost,
+    peer: Option<String>,
+    limit: u32,
+) -> Result<Vec<DmInboxEntry>, FriendError> {
     let owner = state::owner(host)?;
     let rows = state::db_call!(host, "read the inbox", move |conn| {
-        rekindle_db::repo::messages::dm_inbox(conn, &owner, limit)
+        rekindle_db::repo::messages::dm_inbox(conn, &owner, peer.as_deref(), limit)
     })
     .await?;
     Ok(rows
@@ -403,7 +361,7 @@ pub async fn inbox(host: &dyn FriendHost, limit: u32) -> Result<Vec<DmInboxEntry
             peer_key: row.peer_key,
             sender_key: row.sender_key,
             body: row.body,
-            timestamp: row.timestamp,
+            timestamp: row.time.wall_ms_i64(),
             is_read: row.is_read,
         })
         .collect())

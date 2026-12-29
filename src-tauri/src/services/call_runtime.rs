@@ -88,7 +88,7 @@ pub async fn send_call_media_state_inner(
         audio,
         video,
         screen,
-        timestamp_ms: rekindle_utils::timestamp_ms(),
+        timestamp_ms: state.clock.now_ms(),
     });
     rekindle_transport::operations::dm::send_to_peer(
         crate::state_helpers::friend_host(state)?.as_ref(),
@@ -115,7 +115,7 @@ pub async fn send_call_reaction_inner(
     let body = DirectBody::CallReaction(CallReaction {
         call_id,
         emoji,
-        timestamp_ms: rekindle_utils::timestamp_ms(),
+        timestamp_ms: state.clock.now_ms(),
     });
     rekindle_transport::operations::dm::send_to_peer(
         crate::state_helpers::friend_host(state)?.as_ref(),

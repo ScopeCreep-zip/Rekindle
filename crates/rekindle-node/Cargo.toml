@@ -73,6 +73,8 @@ rekindle-dm = { path = "../rekindle-dm" }
 chrono = { version = "0.4", features = [ "clock" ], default-features = false }
 rekindle-idempotency = { path = "../rekindle-idempotency" }
 rekindle-vault = { path = "../rekindle-vault" }
+# The sessions the Host keeps, as every frontend shares them.
+rekindle-workspace = { path = "../rekindle-workspace" }
 # Our own presence's stages (plan E1.1): OS idle time for auto-away, the
 # game detector, and the https check `LinkOpen` validates with.
 rekindle-game-detect = { path = "../rekindle-game-detect" }
@@ -143,8 +145,8 @@ sd-notify = "0.5"
 
 [features]
 # The public Host test fixture (`host::test_fixtures`, plan GI3) the
-# desktop's relay tests start a real Host with; only the desktop's
-# `[dev-dependencies]` turn it on, so no production build has it.
+# desktop's relay tests and the terminal client's driver start a real Host
+# with; only `[dev-dependencies]` turn it on, so no production build has it.
 test-fixtures = [ "dep:tempfile", "dep:rekindle-test-fixtures" ]
 # Builds the `netsim_scale` test target (see its `[[test]]`).
 netsim-scale = [  ]

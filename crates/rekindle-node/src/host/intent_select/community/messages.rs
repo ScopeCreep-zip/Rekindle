@@ -20,18 +20,9 @@ pub(super) fn selection(
         | ChannelMessageRequest::MekRotate {
             community: target,
             channel,
-        } => {
-            let (id, community_name) = community(ctx, target)?;
-            s.subject = Subject::Channel {
-                name: channel_name(ctx, &id, channel),
-                community_name,
-                id: channel.clone(),
-            };
-            s.notifies = members(ctx, &id);
-        }
+        } => select_channel(ctx, target, channel, s)?,
         ChannelMessageRequest::ChannelMessageEdit { channel, .. }
-        | ChannelMessageRequest::ChannelMessageDelete { channel, .. }
-        | ChannelMessageRequest::ChannelMessageSend { channel, .. } => {
+        | ChannelMessageRequest::ChannelMessageDelete { channel, .. } => {
             select_channel_post(ctx, channel, s)?;
         }
         ChannelMessageRequest::ChannelMessageForward { .. }
@@ -52,7 +43,16 @@ pub(in crate::host::intent_select) fn select_channel_post(
     let target =
         crate::host::adapters::governance::channel_messages::community_of_channel(ctx, channel)
             .ok_or_else(|| IpcResponse::error(404, "channel not found"))?;
-    let (id, community_name) = community(ctx, &target)?;
+    select_channel(ctx, &target, channel, s)
+}
+
+fn select_channel(
+    ctx: &DaemonContext,
+    target: &str,
+    channel: &str,
+    s: &mut Selection,
+) -> Result<(), IpcResponse> {
+    let (id, community_name) = community(ctx, target)?;
     s.subject = Subject::Channel {
         name: channel_name(ctx, &id, channel),
         community_name,

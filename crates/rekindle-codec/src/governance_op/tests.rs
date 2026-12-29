@@ -5,7 +5,7 @@
 use rekindle_types::event::RsvpStatus;
 use rekindle_types::governance::{
     AutoModAction, GovernanceEntry, GovernanceOp, GuideStep, InviteProof, ModReportTarget, OpHash,
-    OpRef, WelcomeChannel,
+    OpRef, ThreadStarter, WelcomeChannel,
 };
 use rekindle_types::id::{CategoryId, ChannelId, EventId, PseudonymKey, RoleId, ThreadId};
 
@@ -158,7 +158,11 @@ fn structure_bodies() -> Vec<GovernanceEntry> {
         E::ThreadCreated {
             thread_id: ThreadId([9; 16]),
             parent_channel_id: ch,
-            name: s("th"),
+            name: Some(s("th")),
+            starter: ThreadStarter {
+                author: pk(7),
+                message_id: s("msg_1"),
+            },
             thread_type: s("public"),
             invited: vec![pk(8)],
             forum_tag: None,

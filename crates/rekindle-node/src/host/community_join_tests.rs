@@ -28,10 +28,12 @@ async fn a_join_link_is_held_with_its_record_key_fingerprint() {
     let unlocked = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: ann,
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(

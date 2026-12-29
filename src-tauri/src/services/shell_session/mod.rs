@@ -53,10 +53,8 @@ impl ShellHooks for ShellSession {
     }
 
     fn own_gossip_signed(&self, community_id: &str, sender: &str, dedup_key: &str) {
-        self.state
-            .dedup_cache
-            .lock()
-            .check_and_insert(community_id, sender, dedup_key);
+        let now = tokio::time::Instant::now().into_std();
+        (self.state.dedup_cache.lock()).check_and_insert(community_id, sender, dedup_key, now);
     }
 
     fn community_left(&self, community_id: &str) {

@@ -9,10 +9,11 @@ use std::path::Path;
 use async_trait::async_trait;
 use rekindle_channel::deps::ChannelMessagingDeps;
 use rekindle_codec::community::channel_record::ChannelRecordEntry;
-use rekindle_files::{ChannelPost, FilesDeps, FilesError, FilesEvent};
+use rekindle_files::{FilesDeps, FilesError, FilesEvent};
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
 use rekindle_types::attachment::AttachmentOffer;
 use rekindle_types::governance::GovernanceEntry;
+use rekindle_types::own_post::OwnPost;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 use uuid::Uuid;
 
@@ -24,8 +25,8 @@ fn transport(e: impl std::fmt::Display) -> FilesError {
 
 #[async_trait]
 impl FilesDeps for HostFiles {
-    fn clock(&self) -> std::sync::Arc<dyn rekindle_utils::Clock> {
-        GovernanceRuntimeDeps::clock(&self.gov)
+    fn stamp(&self, community_id: &str) -> rekindle_types::hybrid_time::HybridTime {
+        self.channel.stamp(community_id)
     }
 
     fn rng(&self) -> std::sync::Arc<dyn rekindle_utils::RandomSource> {
@@ -116,10 +117,9 @@ impl FilesDeps for HostFiles {
         expressions
     }
 
-    async fn queue_post(&self, post: &ChannelPost) -> Result<(), FilesError> {
-        // A possession entry has no `messages` row to echo it
-        // (`PostEntry::has_row`).
-        (self.channel.queue_post(post).await).map_err(|e| FilesError::Db(e.to_string()))
+    async fn commit_post(&self, post: OwnPost) -> Result<(), FilesError> {
+        let committed = self.channel.commit_posts(vec![post], None).await;
+        (committed.map(drop)).map_err(|e| FilesError::Db(e.to_string()))
     }
 
     async fn channel_entries(
@@ -143,35 +143,6 @@ impl FilesDeps for HostFiles {
         payload: Vec<u8>,
     ) -> Result<Vec<u8>, FilesError> {
         (self.gov.app_call_peer(route_blob, payload).await).map_err(transport)
-    }
-
-    async fn insert_channel_message_full(
-        &self,
-        row: rekindle_files::InsertChannelMessage<'_>,
-    ) -> Result<(), FilesError> {
-        self.insert_row(row).await
-    }
-
-    fn persist_slowmode_state(&self, community_id: &str, channel_id: &str, now_ms: i64) {
-        self.channel
-            .mark_last_send_at(community_id, channel_id, now_ms);
-        let (channel, community, chan) = (
-            self.channel.clone(),
-            community_id.to_string(),
-            channel_id.to_string(),
-        );
-        let scope = self.gov.context().unlock_scope_or_closed();
-        let stored = scope.spawn("attachment slowmode row", async move {
-            if let Err(error) = channel
-                .persist_slowmode_state(&community, &chan, now_ms)
-                .await
-            {
-                tracing::warn!(%error, "storing the attachment's slowmode row failed");
-            }
-        });
-        if stored.is_err() {
-            tracing::debug!("no unlock scope: the slowmode row is not stored");
-        }
     }
 
     async fn persist_local_path(

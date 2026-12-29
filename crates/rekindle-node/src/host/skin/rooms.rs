@@ -6,7 +6,9 @@
 //! `EnterAttachedRoom`, open the group most recently created from it
 //! (`group_dms.origin_peer`).
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse, LobbyRequest};
+use rekindle_ipc::protocol::{
+    group_dm as group_request, lobby as lobby_request, IpcRequest, IpcResponse,
+};
 use rekindle_transport::operations::group_dm;
 use rekindle_types::dto::group_lobby::LobbyView;
 use rekindle_types::dto::skin_action::SkinAction as A;
@@ -64,11 +66,14 @@ pub(crate) fn enter(action: &A, rooms: &Rooms) -> Result<Mapped, IpcResponse> {
         (A::EnterAttachedRoom, _, Some(group_id))
         | (A::EnterRoom | A::JoinRoom, Some(Room::Joined(group_id)), _)
         | (A::EnterRoom | A::JoinRoom, None, Some(group_id)) => open(group_id),
-        (A::EnterRoom | A::JoinRoom, Some(Room::Pending(group_id)), _) => Ok(Mapped::Request(
-            Box::new(IpcRequest::GroupDm(GroupDmRequest::Accept {
-                group_id: group_id.clone(),
-            })),
-        )),
+        (A::EnterRoom | A::JoinRoom, Some(Room::Pending(group_id)), _) => {
+            Ok(Mapped::Request(Box::new(
+                group_request::Accept {
+                    group_id: group_id.clone(),
+                }
+                .into(),
+            )))
+        }
         _ => Err(IpcResponse::error(
             409,
             format!("{action:?} acts on a selected room or the chat's room: there is none"),
@@ -92,17 +97,18 @@ pub(crate) fn lobby(action: &A, rooms: &Rooms) -> Result<Mapped, IpcResponse> {
         ));
     };
     let (group_id, lobby_id) = (group_id.clone(), lobby.lobby_id.clone());
-    let request = match action {
-        A::JoinGameLobby => IpcRequest::Lobby(LobbyRequest::Join { group_id, lobby_id }),
+    let request: IpcRequest = match action {
+        A::JoinGameLobby => lobby_request::Join { group_id, lobby_id }.into(),
         A::LeaveGameLobby if lobby.close.allowed() && !lobby.leave.allowed() => {
-            IpcRequest::Lobby(LobbyRequest::Close { group_id, lobby_id })
+            lobby_request::Close { group_id, lobby_id }.into()
         }
-        A::LeaveGameLobby => IpcRequest::Lobby(LobbyRequest::Leave { group_id, lobby_id }),
-        _ => IpcRequest::Lobby(LobbyRequest::Launch {
+        A::LeaveGameLobby => lobby_request::Leave { group_id, lobby_id }.into(),
+        _ => lobby_request::Launch {
             group_id,
             lobby_id,
             server: None,
-        }),
+        }
+        .into(),
     };
     Ok(Mapped::Request(Box::new(request)))
 }
@@ -134,7 +140,7 @@ pub(crate) async fn load(
     launchers: &super::actions::Launchers,
     request: &IpcRequest,
 ) -> Result<Rooms, IpcResponse> {
-    let IpcRequest::RunSkinAction { window, action, .. } = request else {
+    let Some((window, action)) = super::actions::pressed(request) else {
         return Ok(Rooms::default());
     };
     let at = launchers.selection_window(window);

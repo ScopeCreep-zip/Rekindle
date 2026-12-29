@@ -22,6 +22,54 @@ async fn an_identity_database_opens_only_with_its_key_and_version() {
     );
 }
 
+/// What a row holds, so that a test can tell the data survived.
+async fn note(db: &Db) -> String {
+    db.call(|c| c.query_row("SELECT display_name FROM identity", [], |r| r.get(0)))
+        .await
+        .unwrap()
+}
+
+async fn with_a_row(path: &Path, key: &[u8; 32]) -> Db {
+    let db = open(path, key).unwrap();
+    db.call(|c| crate::repo::identity::insert(c, &"a".repeat(64), "kept", 1, &"a".repeat(26)))
+        .await
+        .unwrap();
+    db
+}
+
+/// The identity's database is in WAL mode and stays open while the vault's
+/// master key is replaced.
+#[tokio::test]
+async fn an_open_database_moves_to_a_new_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pk.db");
+    let db = with_a_row(&path, &[7; 32]).await;
+    db.rekey(&path, zeroize::Zeroizing::new([8; 32]))
+        .await
+        .unwrap();
+    assert_eq!(note(&db).await, "kept");
+    db.close().await.unwrap();
+    assert!(matches!(open(&path, &[7; 32]), Err(DbError::WrongKey)));
+    assert_eq!(note(&open(&path, &[8; 32]).unwrap()).await, "kept");
+}
+
+#[tokio::test]
+async fn a_database_left_under_the_old_key_is_moved_when_it_is_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pk.db");
+    with_a_row(&path, &[7; 32]).await.close().await.unwrap();
+    let db = open_rekeying(&path, &[8; 32], Some(&[7; 32])).unwrap();
+    assert_eq!(note(&db).await, "kept");
+    db.close().await.unwrap();
+    assert!(matches!(open(&path, &[7; 32]), Err(DbError::WrongKey)));
+    // Already moved: the old key is not needed, and neither wrong key opens.
+    assert!(open_rekeying(&path, &[8; 32], Some(&[7; 32])).is_ok());
+    assert!(matches!(
+        open_rekeying(&path, &[9; 32], Some(&[7; 32])),
+        Err(DbError::WrongKey)
+    ));
+}
+
 /// The durability settings (R3: the ratchet commits before the send):
 /// `synchronous=FULL` (2), and both full-fsync flags, which SQLite
 /// honours on macOS only but reports everywhere; and the WAL is cut to

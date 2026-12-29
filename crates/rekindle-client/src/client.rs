@@ -10,14 +10,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
-use uuid::Uuid;
 
 use rekindle_ipc::client::BusClient;
-use rekindle_ipc::message::SecurityLevel;
-use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
+use rekindle_ipc::message::{fresh_id, SecurityLevel};
 use rekindle_ipc::protocol::{
-    CommunityRequest, GroupCallRequest, GroupDmRequest, IpcRequest, IpcResponse,
+    friend, CommunityRequest, DmRequest, FriendRequest, GroupCallRequest, GroupDmRequest,
+    IdentityRequest, IpcRequest, IpcResponse, NodeRequest, OutboxRequest, Request,
 };
+use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
 use rekindle_ipc::IpcError;
 use rekindle_types::intent::{IntentId, IntentProof, Reversibility};
 use rekindle_types::subscription_events::{Cursor, StreamFrame, SubscriptionFilter};
@@ -68,7 +68,7 @@ impl DaemonClient {
             .await
             .map_err(ClientError::Ipc)?;
         let client = BusClient::connect_with_retry(
-            Uuid::now_v7(),
+            fresh_id(),
             &socket,
             // Read at each attempt: a daemon that starts between two
             // attempts publishes a new key.
@@ -97,6 +97,14 @@ impl DaemonClient {
             client: Arc::new(client),
             event_rx: parking_lot::Mutex::new(event_rx),
         }
+    }
+
+    /// The node's time now, in epoch milliseconds; `None` until its first
+    /// answer. Every age, date and deadline a frontend shows is counted from
+    /// this, never from the frontend's own clock.
+    #[must_use]
+    pub fn now_ms(&self) -> Option<u64> {
+        self.client.now().map(|now| now.wall_ms)
     }
 
     /// Take the host's stream frames. Returns `None` after the first call.
@@ -155,6 +163,36 @@ impl DaemonClient {
     /// As [`Self::request_outcome`].
     pub async fn request_ok(&self, request: IpcRequest) -> Result<serde_json::Value, ClientError> {
         self.request_outcome(request).await.map(|ran| ran.data)
+    }
+
+    /// Send `request` and read its answer. The answer's type is the
+    /// request's own ([`Request::Answer`]), so it cannot be read as another.
+    ///
+    /// # Errors
+    /// As [`Self::request_outcome`], and [`ClientError::Protocol`] when this
+    /// client and the Host were built from different sources.
+    pub async fn ask<R: Request>(&self, request: R) -> Result<R::Answer, ClientError> {
+        let answer = self.request_ok(request.into()).await?;
+        serde_json::from_value(answer)
+            .map_err(|_| ClientError::Protocol("an answer from Rekindle cannot be read"))
+    }
+
+    /// Send a request that is not yet a type with an answer of its own,
+    /// and read its answer as the `T` the caller names. Nothing checks that
+    /// `T` is what the Host answers: each caller moves to [`Self::ask`] as
+    /// its request's domain is declared the way the friend requests are,
+    /// and this goes with the last one.
+    ///
+    /// # Errors
+    /// As [`Self::request_outcome`], and [`ClientError::Protocol`] when the
+    /// answer is not a `T`.
+    pub async fn ask_as<T: serde::de::DeserializeOwned>(
+        &self,
+        request: IpcRequest,
+    ) -> Result<T, ClientError> {
+        let answer = self.request_ok(request).await?;
+        serde_json::from_value(answer)
+            .map_err(|_| ClientError::Protocol("an answer from Rekindle cannot be read"))
     }
 
     /// Send a request and unwrap a successful answer with how it can be
@@ -231,34 +269,32 @@ impl DaemonClient {
 
 fn request_timeout(request: &IpcRequest) -> Duration {
     match request {
-        IpcRequest::IdentityCreate { .. }
-        | IpcRequest::IdentityRotate { .. }
-        | IpcRequest::IdentityExport { .. }
-        | IpcRequest::IdentityImport { .. }
-        | IpcRequest::IdentityDelete { .. }
-        | IpcRequest::IdentityWipe
-        | IpcRequest::QuickWipeArm { .. }
-        | IpcRequest::QuickWipeDisarm
-        | IpcRequest::QuickWipeTrigger
+        // Argon2id, the teardown's writes, or the whole root's files.
+        IpcRequest::Identity(
+            IdentityRequest::Create(_)
+            | IdentityRequest::Rotate(_)
+            | IdentityRequest::Export(_)
+            | IdentityRequest::Import(_)
+            | IdentityRequest::Delete(_)
+            | IdentityRequest::Logout(_)
+            | IdentityRequest::Unlock(_),
+        )
+        | IpcRequest::Node(NodeRequest::Wipe(_))
+        | IpcRequest::QuickWipe(_)
         | IpcRequest::IntentCommit { .. }
-        | IpcRequest::Logout
-        | IpcRequest::FriendAddFromCode { .. }
-        | IpcRequest::FriendAccept { .. }
-        | IpcRequest::FriendRetryHandshake { .. }
-        | IpcRequest::Unlock { .. }
-        | IpcRequest::DmSend { .. }
-        | IpcRequest::OutboxRetry { .. }
+        | IpcRequest::Friend(FriendRequest::AddFromCode(friend::AddFromCode { .. }))
+        | IpcRequest::Friend(FriendRequest::Accept(friend::Accept { .. }))
+        | IpcRequest::Friend(FriendRequest::RetryHandshake(friend::RetryHandshake { .. }))
+        | IpcRequest::Dm(DmRequest::Send(_) | DmRequest::Inbox(_))
+        | IpcRequest::Outbox(OutboxRequest::Retry(_))
         | IpcRequest::GroupDm(
-            GroupDmRequest::Create { .. }
-            | GroupDmRequest::Accept { .. }
-            | GroupDmRequest::Send { .. },
+            GroupDmRequest::Create(_) | GroupDmRequest::Accept(_) | GroupDmRequest::Send(_),
         )
         | IpcRequest::GroupCall(
             GroupCallRequest::Join { .. }
             | GroupCallRequest::Decline { .. }
             | GroupCallRequest::End { .. },
-        )
-        | IpcRequest::DmInbox { .. } => LONG_TIMEOUT,
+        ) => LONG_TIMEOUT,
         IpcRequest::Community(request) if !community_local_read(request) => LONG_TIMEOUT,
         _ => DEFAULT_TIMEOUT,
     }

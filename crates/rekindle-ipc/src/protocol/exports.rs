@@ -9,13 +9,27 @@ pub use super::community::{
     ExpressionRequest, LifecycleRequest, MemberRequest, PinRequest, RichRequest, SettingsRequest,
     UnreadRequest,
 };
+pub use super::disappearing::DisappearingRequest;
+pub use super::dm::DmRequest;
+pub use super::drafts::DraftRequest;
+pub use super::factor::FactorRequest;
+pub use super::following::FollowingRequest;
+pub use super::friend::FriendRequest;
 pub use super::group_calls::GroupCallRequest;
 pub use super::group_dm::GroupDmRequest;
+pub use super::identity::IdentityRequest;
 pub use super::lane::Lane;
 pub use super::lobby::LobbyRequest;
+pub use super::node::NodeRequest;
+pub use super::outbox::OutboxRequest;
+pub use super::quick_wipe::QuickWipeRequest;
+pub use super::reading::ReadingRequest;
+pub use super::request::{answer, read, Handle, Refusal, Request, Unread};
 pub use super::response::{BusPayload, IpcResponse};
 pub use super::servers::ServersRequest;
+pub use super::skin::SkinRequest;
 pub use super::transfer::TransferRequest;
+pub use super::workspace::{ChangeAnswer, SessionEntry, WorkspaceRequest};
 pub use rekindle_types::dto::infoview::InfoviewSubject;
 pub use rekindle_types::subscription_events::{
     EventCategory, SubscriptionFilter, MAX_FILTERS_PER_CONNECTION,

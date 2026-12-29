@@ -1,5 +1,6 @@
 use super::*;
 use rekindle_types::channel_keys::Zeroizing;
+use rekindle_types::epoch::{Epoch, StreamPlace};
 use rekindle_types::id::ChannelId;
 
 /// Generations 1 and 2 of the community key.
@@ -20,12 +21,15 @@ impl ChannelKeyProvider for Keys {
 
 const AUTHOR: [u8; 32] = [4; 32];
 
-fn at(channel_id: &str, stream_seq: u64) -> BodyPosition<'_> {
+fn at(channel_id: &str, seq: u64) -> BodyPosition<'_> {
     BodyPosition {
         anchor: "VLD0:anchor",
         channel_id,
         author: &AUTHOR,
-        stream_seq,
+        stream_place: StreamPlace {
+            epoch: Epoch::restored(1),
+            seq,
+        },
     }
 }
 

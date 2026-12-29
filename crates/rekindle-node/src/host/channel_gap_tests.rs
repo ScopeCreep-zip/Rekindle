@@ -77,8 +77,8 @@ async fn an_unreached_departure_head_is_a_gap_row_until_a_read_reaches_it() {
     let author = hex::encode(AUTHOR.0);
     let got = channel_events(&mut events).await;
     assert!(
-        matches!(&got[..], [ChannelMessageEvent::ChannelHistoryGap { community, channel, sender_pseudonym, through_seq: 4 }]
-            if community == "c1" && channel == EDIT_CHANNEL && *sender_pseudonym == author),
+        matches!(&got[..], [ChannelMessageEvent::ChannelHistoryGap { community, channel, sender_pseudonym, through_seq: 4, place }]
+            if community == "c1" && channel == EDIT_CHANNEL && *sender_pseudonym == author && place.author == author),
         "an open window hears the gap it would read on a reload: {got:?}"
     );
     channel.mark_outbox_gap("c1", &AUTHOR, 4).await;

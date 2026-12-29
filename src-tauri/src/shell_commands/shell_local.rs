@@ -7,6 +7,7 @@ pub const SHELL_LOCAL: &[&str] = &[
     "finish_skin_apply",
     "skin_layout",
     "subscribe_events",
+    "node_time",
     "show_buddy_list",
     "quit_app",
     "open_chat_window",

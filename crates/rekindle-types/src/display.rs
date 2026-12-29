@@ -114,62 +114,6 @@ pub struct CategoryDisplay {
     pub sort_order: i32,
 }
 
-/// Decrypted channel message for history display.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DecryptedMessageDisplay {
-    pub message_id: String,
-    pub sequence: u64,
-    pub author_pseudonym: String,
-    pub author_display_name: String,
-    pub body: String,
-    pub timestamp: u64,
-    pub reply_to_message_id: Option<String>,
-    pub mek_generation: u64,
-    pub is_encrypted: bool,
-    pub needs_mek: Option<u64>,
-    /// The D26 gate hid it (an automod `BlurContent` match): it renders
-    /// blurred.
-    pub automod_blurred: bool,
-    /// We sent it: only our own message is edited or deleted by us.
-    #[serde(default)]
-    pub is_own: bool,
-    /// Its author edited it (plan E3.3): it shows "(edited)".
-    #[serde(default)]
-    pub edited: bool,
-    /// The moderator who removed it (plan E3.3 M4): its body is gone and it
-    /// shows "Removed by <name>".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub removed_by: Option<String>,
-}
-
-// ── DMs ─────────────────────────────────────────────────────────────────
-
-/// DM conversation thread for the TUI inbox's display.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DmThreadDisplay {
-    pub peer_key: String,
-    pub peer_name: String,
-    pub last_message_at: u64,
-    pub unread_count: u32,
-    pub messages: Vec<DmMessageDisplay>,
-}
-
-/// Single DM message for display.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DmMessageDisplay {
-    pub sender_key: String,
-    pub sender_name: String,
-    pub body: String,
-    pub timestamp: u64,
-    pub is_self: bool,
-    /// Its client id, which `MessagesExpired` names (plan E7.1); `None`
-    /// when the source carried none.
-    pub client_id: Option<String>,
-    /// A timeline notice (a disappearing-timer change, plan E7.1) drawn
-    /// as a line of its own, not a message.
-    pub notice: bool,
-}
-
 // ── Roles ───────────────────────────────────────────────────────────────
 
 /// Role info for display.

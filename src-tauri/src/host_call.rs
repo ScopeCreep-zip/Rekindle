@@ -7,7 +7,7 @@
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{IpcRequest, IpcResponse, Request};
 use rekindle_ipc::Caller;
 use rekindle_types::dto::{CommandError, Done};
 use serde::de::DeserializeOwned;
@@ -18,7 +18,24 @@ use crate::state::AppState;
 /// command is not handed its webview).
 pub const UNNAMED_WINDOW: &str = "command";
 
-/// Send `request` to the Host as the window, waiting for the Host to start.
+/// Send `request` to the Host as the window, waiting for the Host to
+/// start, and read its answer. The answer's type is the request's own
+/// (`Request::Answer`): a command cannot declare another.
+///
+/// # Errors
+/// The Host refused or failed the request, or holds it for review.
+pub async fn ask<R: Request>(
+    state: &AppState,
+    request: R,
+) -> Result<Done<R::Answer>, CommandError> {
+    call_from(state, UNNAMED_WINDOW, request.into()).await
+}
+
+/// Send a request that is not yet a type with an answer of its own, and
+/// read its answer as the `T` the command declares. Nothing checks that `T`
+/// is what the Host answers: each command moves to [`ask`] as its request's
+/// domain is declared the way the friend requests are, and this goes with
+/// the last one.
 ///
 /// # Errors
 /// The Host refused or failed the request, or holds it for review.

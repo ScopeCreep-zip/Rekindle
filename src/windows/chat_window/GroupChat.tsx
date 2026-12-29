@@ -2,14 +2,12 @@ import { type Component, createMemo, createSignal, For, onCleanup, onMount, Show
 import { handleAcceptGroupCall, handleEndGroupCall } from "../../actions/calls.actions";
 import { handleLoadDisappearingTimer } from "../../actions/disappearing.actions";
 import {
-  handleDiscardGroupSend,
-  handleGroupDisplayed,
   handleGroupDraftChanged,
+  handleGroupMessagesRead,
   handleLeaveGroupDm,
   handleLoadGroupDms,
   handleLoadGroupMessages,
   handleRenameGroupDm,
-  handleRetryGroupSend,
   handleSendGroupDm,
 } from "../../actions/group-dm.actions";
 import { registerShellRunner } from "../../actions/skin.actions";
@@ -69,12 +67,9 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
   // Stored history is in: from here on, new messages are announced (§13b).
   const [historyReady, setHistoryReady] = createSignal(false);
   const unlisteners: Promise<UnlistenFn>[] = [];
-  // Focusing the window displays what it shows: received disappearing
-  // timers start (plan E7.1).
-  const onFocus = (): void => handleGroupDisplayed(groupId);
   onMount(async () => {
     unlisteners.push(
-      ...subscribeGroupChatEvents(groupId, () => authState.publicKey ?? "", onFocus),
+      ...subscribeGroupChatEvents(groupId, () => authState.publicKey ?? ""),
       subscribeCallEvents({ owner: false, groupScope: groupId })
     );
     await startEventStream(() => {
@@ -88,7 +83,6 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
     await loadGroupRingStatus();
     await Promise.all([handleLoadGroupMessages(groupId, 50), handleLoadDisappearingTimer(groupId)]);
     setHistoryReady(true);
-    window.addEventListener("focus", onFocus);
   });
   // GV2: this group's Call (HostGroupVoiceChat) answers with Start Group
   // Call for this group, shown here, where it was pressed.
@@ -101,7 +95,6 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
     })
   );
   onCleanup(() => {
-    window.removeEventListener("focus", onFocus);
     for (const p of unlisteners) p.then((unlisten) => unlisten());
   });
 
@@ -326,12 +319,12 @@ const GroupChat: Component<{ groupId: string }> = (props) => {
             onClose={() => setInviting(false)}
           />
           <MessageList
+            conversation={{ groupDm: { groupId } }}
+            onRead={() => handleGroupMessagesRead(groupId)}
             messages={messages()}
             ownName={authState.displayName ?? "You"}
             peerName={name()}
             memberNames={memberNames()}
-            onRetry={(id) => void handleRetryGroupSend(groupId, id)}
-            onDiscard={(id) => void handleDiscardGroupSend(groupId, id)}
             onReply={(m) => setReplying(m)}
             historyReady={historyReady()}
           />

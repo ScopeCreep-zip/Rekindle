@@ -4,6 +4,7 @@
 use crate::daemon::DaemonState;
 use rekindle_ipc::protocol::ChannelMessageRequest;
 use rekindle_ipc::protocol::IpcResponse;
+use rekindle_types::history_place::HistoryCursor;
 
 use crate::host::adapters::channel::changes::MessageChange;
 use crate::host::adapters::channel::HostChannel;
@@ -11,13 +12,20 @@ use crate::host::adapters::channel::HostChannel;
 use super::channel::resolve_channel;
 use super::{state_error, DaemonContext};
 
-pub(crate) async fn handle_send(
+/// A message to post, as the request named it.
+pub(crate) struct PostText {
+    pub body: String,
+    pub reply_to: Option<String>,
+    /// The revision of the channel's draft it was typed as.
+    pub draft: Option<u64>,
+}
+
+async fn handle_send(
     ctx: &DaemonContext,
     state: DaemonState,
     community: &str,
     channel: &str,
-    body: &str,
-    reply_to: Option<String>,
+    text: PostText,
 ) -> IpcResponse {
     if !state.can_write() {
         return state_error(state, "write");
@@ -34,21 +42,9 @@ pub(crate) async fn handle_send(
         HostChannel::new(ctx),
         &membership.anchor,
         &channel_id,
-        body,
-        reply_to,
+        text,
     )
     .await
-}
-
-/// Post `body` to `channel` (a channel id; plan E3.1 E2b).
-pub(crate) async fn handle_post(
-    ctx: &DaemonContext,
-    state: DaemonState,
-    channel: &str,
-    body: &str,
-    reply_to: Option<String>,
-) -> IpcResponse {
-    post_to_channel(ctx, state, HostChannel::new(ctx), channel, body, reply_to).await
 }
 
 #[cfg(all(feature = "webdriver-test", debug_assertions))]
@@ -56,55 +52,43 @@ pub(crate) async fn handle_post_skipping_local_permission(
     ctx: &DaemonContext,
     state: DaemonState,
     channel: &str,
-    body: &str,
-    reply_to: Option<String>,
-) -> IpcResponse {
-    post_to_channel(
-        ctx,
-        state,
-        HostChannel::for_post_skipping_local_permission(ctx),
-        channel,
-        body,
-        reply_to,
-    )
-    .await
-}
-
-async fn post_to_channel(
-    ctx: &DaemonContext,
-    state: DaemonState,
-    adapter: HostChannel,
-    channel: &str,
-    body: &str,
-    reply_to: Option<String>,
+    text: PostText,
 ) -> IpcResponse {
     if !state.can_write() {
         return state_error(state, "write");
     }
+    let adapter = HostChannel::for_post_skipping_local_permission(ctx);
     let Some(community_id) =
         crate::host::adapters::governance::channel_messages::community_of_channel(ctx, channel)
     else {
         return IpcResponse::error(404, "channel not found");
     };
-    post(ctx, adapter, &community_id, channel, body, reply_to).await
+    post(ctx, adapter, &community_id, channel, text).await
 }
 
-/// The Host's channel send, on both modes, as a reply to the message at
-/// id `reply_to` when given: the post's state and id.
+/// The Host's channel send, on both modes: the post's state and id.
 async fn post(
     ctx: &DaemonContext,
     channel: HostChannel,
     community_id: &str,
     channel_id: &str,
-    body: &str,
-    reply_to: Option<String>,
+    text: PostText,
 ) -> IpcResponse {
-    match channel.send(community_id, channel_id, body, reply_to).await {
+    let sent = channel
+        .send(
+            community_id,
+            channel_id,
+            &text.body,
+            text.reply_to,
+            text.draft,
+        )
+        .await;
+    match sent {
         Ok(sent) => {
             ctx.communities
                 .mark_channel_synced(community_id, channel_id);
             IpcResponse::ok(&serde_json::json!({
-                "status": sent.status,
+                "status": sent.state,
                 "messageId": sent.message_id,
                 "timestamp": sent.timestamp_ms,
             }))
@@ -150,11 +134,20 @@ pub(crate) async fn handle(
     request: ChannelMessageRequest,
 ) -> IpcResponse {
     match request {
-        ChannelMessageRequest::ChannelMessageSend {
+        ChannelMessageRequest::ChannelSend {
+            community,
             channel,
             body,
             reply_to,
-        } => handle_post(ctx, state, &channel, &body, reply_to).await,
+            draft,
+        } => {
+            let text = PostText {
+                body,
+                reply_to,
+                draft,
+            };
+            handle_send(ctx, state, &community, &channel, text).await
+        }
         ChannelMessageRequest::ChannelMessageEdit {
             channel,
             message_id,
@@ -172,59 +165,32 @@ pub(crate) async fn handle(
 }
 
 /// Read a page of a channel's history (plan E3.1 E2c): the router's arm
-/// for `ChannelMessages` and `ChannelMessagesBefore`.
+/// for `ChannelMessages`.
 pub(crate) async fn handle_read(
     ctx: &DaemonContext,
     state: DaemonState,
-    request: ChannelMessageRequest,
+    channel: &str,
+    before: Option<HistoryCursor>,
+    limit: u32,
 ) -> IpcResponse {
     if !state.can_query() {
         return state_error(state, "query");
     }
+    let host = HostChannel::new(ctx);
     // A withdrawn community's channel reads no history (defect 160): its
     // window keeps what it already shows, and hears no "not found".
-    let withdrawn = match &request {
-        ChannelMessageRequest::ChannelMessages { channel, .. } => {
-            crate::host::join_withdrawal::holds_channel(ctx, channel)
-        }
-        ChannelMessageRequest::ChannelMessagesBefore { community, .. } => {
-            crate::host::join_withdrawal::held_view(ctx, community).is_some()
-        }
-        _ => false,
+    let page = if crate::host::join_withdrawal::holds_channel(ctx, channel) {
+        host.empty_page(before).await
+    } else {
+        let Some(community_id) =
+            crate::host::adapters::governance::channel_messages::community_of_channel(ctx, channel)
+        else {
+            return IpcResponse::error(404, "channel not found");
+        };
+        host.history(&community_id, channel, before, limit).await
     };
-    if withdrawn {
-        return IpcResponse::ok(&Vec::<
-            rekindle_types::dto::channel_message::ChannelMessageView,
-        >::new());
-    }
-    let (community_id, channel, before, limit) = match request {
-        ChannelMessageRequest::ChannelMessages { channel, limit } => {
-            let Some(community_id) =
-                crate::host::adapters::governance::channel_messages::community_of_channel(
-                    ctx, &channel,
-                )
-            else {
-                return IpcResponse::error(404, "channel not found");
-            };
-            (community_id, channel, None, limit)
-        }
-        ChannelMessageRequest::ChannelMessagesBefore {
-            community,
-            channel,
-            before_timestamp,
-            limit,
-        } => match ctx.resolve_community(&community) {
-            Ok(membership) => (membership.anchor, channel, Some(before_timestamp), limit),
-            Err(e) => return e,
-        },
-        _ => return IpcResponse::error(400, "not a channel history request"),
-    };
-    let channel_adapter = crate::host::adapters::channel::HostChannel::new(ctx);
-    match channel_adapter
-        .history(&community_id, &channel, before, limit)
-        .await
-    {
-        Ok(messages) => IpcResponse::ok(&messages),
+    match page {
+        Ok(page) => IpcResponse::ok(&page),
         Err(e) => {
             let code = match e {
                 rekindle_channel::error::ChannelError::PermissionDenied(_) => 403,

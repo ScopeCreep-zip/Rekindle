@@ -16,7 +16,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::{Fault, Writes};
 use rekindle_records::port::RouteClass;
 use rekindle_route::liveness::{RECEIPT_LOST_REPEATS, REPORT_PEER_COOLDOWN, REPORT_ROTATE_AGE};
@@ -33,7 +33,7 @@ const AFTER_ROTATION: Duration = Duration::from_mins(30);
 /// The rows of `from`'s requests that `node` holds.
 async fn requests_from(node: &SimNode, from: &str) -> usize {
     let requests: Vec<rekindle_types::dto::friends::PendingRequest> =
-        serde_json::from_value(node.ok(IpcRequest::FriendRequests).await).expect("the requests");
+        node.ask(friend::Requests).await;
     requests.iter().filter(|r| r.public_key == from).count()
 }
 
@@ -54,8 +54,7 @@ async fn lost_receipts_dedup_rotate_once_and_the_accept_settles() {
         node.unlock_new_identity(name).await;
     }
     let (rae, ann) = (key(&nodes[0]), key(&nodes[1]));
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: rekindle_types::dto::friends::FriendCodeView = nodes[1].ask(friend::Code).await;
     // Ann's General route is old enough for a peer's evidence to count.
     tokio::time::sleep(REPORT_ROTATE_AGE + Duration::from_secs(10)).await;
     let general = nodes[1].routes.own_id(RouteClass::General);
@@ -73,7 +72,7 @@ async fn lost_receipts_dedup_rotate_once_and_the_accept_settles() {
         },
     });
     nodes[0]
-        .ok(IpcRequest::FriendAddFromCode {
+        .ask(friend::AddFromCode {
             code: code.url,
             message: "hi".to_string(),
         })

@@ -2,12 +2,14 @@
 //! Host's channel adapter on both modes.
 
 use rekindle_channel::error::ChannelError;
-use rekindle_channel::ForumPost;
+use rekindle_channel::{ForumPost, NewThread, NewThreadReply};
 use rekindle_ipc::protocol::IpcResponse;
 use rekindle_ipc::protocol::RichRequest;
+use rekindle_types::governance::ThreadStarter;
+use rekindle_types::id::PseudonymKey;
 
 use crate::daemon::DaemonState;
-use crate::host::adapters::channel::rich::{NewPoll, NewThread};
+use crate::host::adapters::channel::rich::NewPoll;
 use crate::host::adapters::channel::HostChannel;
 
 use super::{state_error, DaemonContext};
@@ -24,6 +26,7 @@ fn refused(e: &ChannelError, what: &str) -> IpcResponse {
         | ChannelError::InvalidForumPost(_)
         | ChannelError::BodyTooLarge { .. } => 400,
         ChannelError::SlowmodeActive { .. } => 429,
+        ChannelError::StaleDraft => rekindle_types::draft::STALE,
         _ => 500,
     };
     IpcResponse::error(code, format!("{what}: {e}"))
@@ -103,15 +106,18 @@ pub(crate) async fn handle(
         RichRequest::ThreadCreate {
             channel_id,
             name,
-            starter_message_id,
+            starter,
             forum_tag,
             auto_archive_seconds,
             ..
         } => {
             let thread = NewThread {
                 channel_id: &channel_id,
-                name: &name,
-                starter_message_id: &starter_message_id,
+                name: name.as_deref(),
+                starter: ThreadStarter {
+                    author: PseudonymKey::from_hex_lossy(&starter.author),
+                    message_id: starter.message_id,
+                },
                 forum_tag,
                 auto_archive_seconds,
             };
@@ -135,19 +141,29 @@ pub(crate) async fn handle(
         RichRequest::ThreadMessages {
             thread_id,
             limit,
-            before_timestamp,
+            before,
             ..
         } => answer(
-            host.thread_messages(&key, &thread_id, limit, before_timestamp)
-                .await,
+            host.thread_messages(&key, &thread_id, limit, before).await,
             "thread messages",
         ),
         RichRequest::ThreadSend {
-            thread_id, body, ..
-        } => answer(
-            host.send_thread_message(&key, &thread_id, &body).await,
-            "thread send",
-        ),
+            thread_id,
+            body,
+            also_to_channel,
+            draft,
+            ..
+        } => {
+            let reply = NewThreadReply {
+                thread_id: &thread_id,
+                body: &body,
+                also_to_channel,
+            };
+            answer(
+                host.send_thread_message(&key, reply, draft).await,
+                "thread send",
+            )
+        }
         RichRequest::CreateForumPost {
             channel_id,
             title,

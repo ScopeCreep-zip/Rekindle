@@ -11,13 +11,13 @@
 //! the frontend.
 //!
 //! Both halves are pure state over explicit times (the Host's clock, C9.2)
-//! keyed by [`TypingContext`], so the 1:1 path (E2.3), group typing (E2.6)
+//! keyed by [`ConversationRef`], so the 1:1 path (E2.3), group typing (E2.6)
 //! and channel typing (E3.4, with its own per-start TTL) share them; each
 //! host drives the deadlines with its own timer.
 
 use std::collections::{HashMap, HashSet};
 
-use rekindle_types::subscription_events::TypingContext;
+use rekindle_types::subscription_events::ConversationRef;
 
 /// How long a typing start lasts at the receiver without a refresh.
 pub const TYPING_TTL_MS: u64 = 5_000;
@@ -44,21 +44,27 @@ pub enum Lapse {
 /// The receiver's side: who is typing where, and when each start lapses.
 #[derive(Debug, Default)]
 pub struct TypingExpiry {
-    deadlines: HashMap<(TypingContext, String), u64>,
+    deadlines: HashMap<(ConversationRef, String), u64>,
 }
 
 impl TypingExpiry {
     /// `who` started (or is still) typing in `context` at `now_ms`; the
     /// start lapses at `now_ms + ttl_ms`. True when `who` was not already
     /// typing there: the start is news and its timer is due.
-    pub fn start(&mut self, context: TypingContext, who: String, now_ms: u64, ttl_ms: u64) -> bool {
+    pub fn start(
+        &mut self,
+        context: ConversationRef,
+        who: String,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> bool {
         self.deadlines
             .insert((context, who), now_ms.saturating_add(ttl_ms))
             .is_none()
     }
 
     /// `who` stopped typing in `context`. True when they were typing.
-    pub fn stop(&mut self, context: &TypingContext, who: &str) -> bool {
+    pub fn stop(&mut self, context: &ConversationRef, who: &str) -> bool {
         self.deadlines
             .remove(&(context.clone(), who.to_owned()))
             .is_some()
@@ -66,7 +72,7 @@ impl TypingExpiry {
 
     /// Where `who`'s start in `context` stands at `now_ms`; an ended one is
     /// removed.
-    pub fn lapse(&mut self, context: &TypingContext, who: &str, now_ms: u64) -> Lapse {
+    pub fn lapse(&mut self, context: &ConversationRef, who: &str, now_ms: u64) -> Lapse {
         let key = (context.clone(), who.to_owned());
         match self.deadlines.get(&key).copied() {
             None => Lapse::Gone,
@@ -104,16 +110,16 @@ struct Session {
 /// The sender's side: our typing sessions, one per context.
 #[derive(Debug, Default)]
 pub struct TypingSessions {
-    sessions: HashMap<TypingContext, Session>,
+    sessions: HashMap<ConversationRef, Session>,
     /// Drafts that hold text but whose start could not be sent (the
     /// channel's key had not arrived): no session, so the next input
     /// starts one, and the host sends their start when the key lands.
-    waiting: HashSet<TypingContext>,
+    waiting: HashSet<ConversationRef>,
 }
 
 impl TypingSessions {
     /// The user typed in `context` at `now_ms`.
-    pub fn input(&mut self, context: TypingContext, now_ms: u64) -> Input {
+    pub fn input(&mut self, context: ConversationRef, now_ms: u64) -> Input {
         match self.sessions.get_mut(&context) {
             None => {
                 self.waiting.remove(&context);
@@ -141,14 +147,14 @@ impl TypingSessions {
     /// End the session in `context` now (the draft was cleared, or the
     /// message was sent); a draft waiting to start is forgotten. True when
     /// a session was open (its start went out, so its stop is due).
-    pub fn end(&mut self, context: &TypingContext) -> bool {
+    pub fn end(&mut self, context: &ConversationRef) -> bool {
         self.waiting.remove(context);
         self.sessions.remove(context).is_some()
     }
 
     /// When the start in `context` last went out, if a session is open.
     #[must_use]
-    pub fn last_sent(&self, context: &TypingContext) -> Option<u64> {
+    pub fn last_sent(&self, context: &ConversationRef) -> Option<u64> {
         self.sessions.get(context).map(|s| s.last_sent_ms)
     }
 
@@ -158,7 +164,7 @@ impl TypingSessions {
     /// it, so the next input tries again; a first start that failed leaves
     /// no session (the next input starts one) and waits in
     /// [`Self::take_waiting`] for the host to retry it.
-    pub fn unsent(&mut self, context: TypingContext, sent_before: Option<u64>) {
+    pub fn unsent(&mut self, context: ConversationRef, sent_before: Option<u64>) {
         if let Some(sent) = sent_before {
             if let Some(session) = self.sessions.get_mut(&context) {
                 session.last_sent_ms = sent;
@@ -170,8 +176,12 @@ impl TypingSessions {
     }
 
     /// Take the waiting drafts `pick` selects: their starts are due now.
-    pub fn take_waiting(&mut self, pick: impl Fn(&TypingContext) -> bool) -> Vec<TypingContext> {
-        let taken: Vec<TypingContext> = self.waiting.iter().filter(|c| pick(c)).cloned().collect();
+    pub fn take_waiting(
+        &mut self,
+        pick: impl Fn(&ConversationRef) -> bool,
+    ) -> Vec<ConversationRef> {
+        let taken: Vec<ConversationRef> =
+            self.waiting.iter().filter(|c| pick(c)).cloned().collect();
         for context in &taken {
             self.waiting.remove(context);
         }
@@ -180,7 +190,7 @@ impl TypingSessions {
 
     /// Where the session in `context` stands at `now_ms`: ended once
     /// [`TYPING_IDLE_MS`] passed since its last input (it is removed).
-    pub fn idle(&mut self, context: &TypingContext, now_ms: u64) -> Lapse {
+    pub fn idle(&mut self, context: &ConversationRef, now_ms: u64) -> Lapse {
         let Some(session) = self.sessions.get(context).copied() else {
             return Lapse::Gone;
         };

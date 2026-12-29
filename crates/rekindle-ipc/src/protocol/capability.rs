@@ -107,8 +107,7 @@ impl IpcRequest {
                 subject: crate::protocol::InfoviewSubject::Selection,
                 ..
             } => None,
-            Self::IdentityShow
-            | Self::PresenceGet
+            Self::PresenceGet
             | Self::GameTotalsGet
             | Self::HiddenGamesGet
             | Self::InstalledGamesGet
@@ -118,39 +117,11 @@ impl IpcRequest {
             }
             Self::NetworkStatus | Self::NetworkPeers => Some(C::NetworkRead),
             Self::Subscribe { .. } | Self::Unsubscribe { .. } => Some(C::EventsRead),
-            Self::FriendList
-            | Self::FriendRequests
-            | Self::FriendInviteList
-            | Self::FriendBlockedList
-            | Self::FriendCode
-            | Self::FriendGameTotalsGet { .. }
+            Self::FriendGameTotalsGet { .. }
             | Self::FriendBioGet { .. }
             | Self::ActivityList { .. }
-            | Self::InfoviewGet { .. }
-            | Self::IdentitySafetyNumber { .. } => Some(C::FriendsRead),
-            Self::FriendAddFromCode { .. }
-            | Self::FriendAccept { .. }
-            | Self::FriendReject { .. }
-            | Self::FriendRemove { .. }
-            | Self::FriendCancelRequest { .. }
-            | Self::FriendRetryHandshake { .. }
-            | Self::FriendAddFromInvite { .. }
-            | Self::FriendInviteCreate
-            | Self::FriendTokenRotate
-            | Self::FriendInviteCancel { .. }
-            | Self::FriendBlock { .. }
-            | Self::FriendUnblock { .. }
-            | Self::FriendSetNickname { .. }
-            | Self::FriendGroupCreate { .. }
-            | Self::FriendGroupRename { .. }
-            | Self::FriendGroupMove { .. }
-            | Self::FriendGroupDelete { .. }
-            | Self::SessionResetStart { .. }
-            | Self::SessionReinitiate { .. }
-            | Self::SessionResetAccept { .. }
-            | Self::IdentityRotationAccept { .. }
-            | Self::IdentityRotationDecline { .. }
-            | Self::SessionResetDecline { .. } => Some(C::FriendsWrite),
+            | Self::InfoviewGet { .. } => Some(C::FriendsRead),
+            Self::Friend(request) => request.agent_capability(),
             #[cfg(all(feature = "webdriver-test", debug_assertions))]
             Self::WebdriverPostSkippingLocalPermission { .. }
             | Self::WebdriverHoldGovernanceOps { .. }
@@ -158,43 +129,25 @@ impl IpcRequest {
             Self::Community(request) => request.agent_capability(),
             Self::Transfer(request) => request.agent_capability(),
             Self::Servers(request) => request.agent_capability(),
-            Self::Lobby(request) => Some(request.agent_capability()),
-            Self::GroupDm(request) => Some(request.agent_capability()),
+            Self::Lobby(request) => request.agent_capability(),
+            Self::GroupDm(request) => request.agent_capability(),
             Self::GroupCall(_) => Some(C::VoiceWrite),
-            Self::DmInbox { .. }
-            | Self::DmHistory { .. }
-            | Self::DisappearingGet { .. } => Some(C::ImHistory),
-            Self::DmSend { .. }
-            | Self::GameInviteSend { .. }
-            | Self::OutboxRetry { .. }
-            | Self::OutboxDiscard { .. }
-            | Self::DisappearingSet { .. }
-            | Self::DmTyping { .. }
-            | Self::DmMarkRead { .. } => Some(C::ImWrite),
+            Self::Dm(request) => request.agent_capability(),
+            Self::Outbox(request) => request.agent_capability(),
+            Self::Disappearing(request) => request.agent_capability(),
+            Self::GameInviteSend { .. } => Some(C::ImWrite),
+            Self::Reading(request) => Some(request.agent_capability()),
             Self::PresenceSet { .. }
             | Self::PresenceSetMessage { .. }
             | Self::GamePresenceSet { .. }
             | Self::GamePresenceClear => Some(C::PresenceWrite),
             Self::VoiceJoin { .. } | Self::VoiceLeave => Some(C::VoiceWrite),
-            Self::Unlock { .. }
-            | Self::Lock
-            | Self::Logout
-            | Self::Status
-            | Self::PermissionCatalogue
-            | Self::Shutdown
-            | Self::IdentityCreate { .. }
-            | Self::IdentityList
-            | Self::IdentityExport { .. }
-            | Self::IdentityImport { .. }
-            | Self::IdentityRotate { .. }
-            | Self::IdentityDelete { .. }
-            | Self::IdentityWipe
-            | Self::QuickWipeArm { .. }
-            | Self::QuickWipeDisarm
-            | Self::QuickWipeTrigger
-            // Which keys the user trusts is the user's own decision.
-            | Self::IdentityMarkVerified { .. }
-            | Self::IdentityClearVerification { .. }
+            Self::Identity(request) => request.agent_capability(),
+            Self::Factor(request) => request.agent_capability(),
+            Self::Node(request) => request.agent_capability(),
+            Self::QuickWipe(request) => request.agent_capability(),
+            Self::Skin(request) => request.agent_capability(),
+            Self::PermissionCatalogue
             // A commit runs the request the gate held, which passed this
             // caller's capability check when it was selected.
             | Self::IntentCommit { .. }
@@ -224,25 +177,6 @@ impl IpcRequest {
             | Self::GameHide { .. }
             | Self::GameUnhide { .. }
             | Self::ProfileSetAvatar { .. }
-            // What the app looks like, and what shows before unlock, is
-            // the user's own.
-            | Self::SkinList
-            | Self::SkinImport { .. }
-            | Self::SkinRemove { .. }
-            | Self::SkinSelect { .. }
-            | Self::SkinSetLogin { .. }
-            | Self::SkinKeep { .. }
-            | Self::SkinGet { .. }
-            | Self::SkinFile { .. }
-            | Self::SkinFrames
-            | Self::SkinValidateDraft { .. }
-            | Self::SkinDraftStart { .. }
-            | Self::SkinExportDraft { .. }
-            | Self::SkinDraftCheck { .. }
-            | Self::SkinExportSchema { .. }
-            | Self::RunSkinAction { .. }
-            | Self::SkinSelectionSet { .. }
-            | Self::SkinApplyFailed { .. }
             | Self::AuditVerify
             | Self::AuditExport { .. }
             | Self::LinkOpen { .. }
@@ -254,6 +188,11 @@ impl IpcRequest {
             // the user's held files at once, more than any one read
             // capability grants.
             | Self::LocalSearch { .. }
+            // What the user typed and did not send, what they follow, and
+            // what is on their screen, are nobody else's.
+            | Self::Following(_)
+            | Self::Draft(_)
+            | Self::Workspace(_)
             | Self::PolicyReload => None,
         }
     }

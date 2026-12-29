@@ -65,7 +65,7 @@ async fn run(
             ctx.communities
                 .mark_channel_synced(&dest_community, &dest_channel);
             IpcResponse::ok(&serde_json::json!({
-                "status": sent.status,
+                "status": sent.state,
                 "messageId": sent.message_id,
             }))
         }

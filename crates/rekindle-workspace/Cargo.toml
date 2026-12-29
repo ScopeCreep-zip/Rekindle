@@ -1,0 +1,19 @@
+[package]
+name = "rekindle-workspace"
+version = "0.1.0"
+publish = false
+edition = "2021"
+license.workspace = true
+description = "Sessions, tabs and pane layouts every Rekindle frontend shares: pure, no I/O, no async"
+
+[lints]
+workspace = true
+
+[dependencies]
+rekindle-types = { path = "../rekindle-types" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = "1"
+serde_json = { workspace = true }

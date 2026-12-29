@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_types::dht_layout::dm_participant;
 
 use crate::group_dm::own_chain;
@@ -59,7 +59,7 @@ async fn request_chain_not_watched_before_accept() {
 async fn request_chain_not_watched_before_accept_declined() {
     let (sim, nodes, chain) = asked(222).await;
     nodes[1]
-        .ok(IpcRequest::FriendReject {
+        .ask(friend::Reject {
             public_key: key(&nodes[0]),
         })
         .await;
@@ -75,7 +75,7 @@ fn ari_holds_writer(nodes: &[SimNode]) -> bool {
 async fn request_chain_writer_forgotten_on_cancel() {
     let (sim, nodes, _chain) = asked(223).await;
     nodes[0]
-        .ok(IpcRequest::FriendCancelRequest {
+        .ask(friend::CancelRequest {
             public_key: key(&nodes[1]),
         })
         .await;
@@ -89,7 +89,7 @@ async fn request_chain_writer_forgotten_on_cancel() {
 async fn request_chain_writer_forgotten_on_pending_removal() {
     let (sim, nodes, _chain) = asked(224).await;
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: key(&nodes[1]),
         })
         .await;
@@ -108,7 +108,7 @@ async fn request_chain_writer_forgotten_on_friend_removal() {
     befriend(&sim, &nodes[0], &nodes[1]).await;
     assert!(ari_holds_writer(&nodes), "Ari's request named his chain");
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: key(&nodes[1]),
         })
         .await;

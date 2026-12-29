@@ -10,12 +10,14 @@ impl std::fmt::Debug for ChannelMessageRequest {
                 channel,
                 body,
                 reply_to,
+                draft,
             } => f
                 .debug_struct("ChannelSend")
                 .field("community", community)
                 .field("channel", channel)
                 .field("body_len", &body.len())
                 .field("reply_to", reply_to)
+                .field("draft", draft)
                 .finish(),
             Self::ChannelMessageEdit {
                 channel,
@@ -93,26 +95,15 @@ impl std::fmt::Debug for ChannelMessageRequest {
                 .field("channel", channel)
                 .field("kind", kind)
                 .finish(),
-            Self::ChannelMessageSend { channel, .. } => f
-                .debug_struct("ChannelMessageSend")
-                .field("channel", channel)
-                .finish_non_exhaustive(),
-            Self::ChannelMessages { channel, limit } => f
+            Self::ChannelMessages {
+                channel,
+                limit,
+                before,
+            } => f
                 .debug_struct("ChannelMessages")
                 .field("channel", channel)
                 .field("limit", limit)
-                .finish(),
-            Self::ChannelMessagesBefore {
-                community,
-                channel,
-                before_timestamp,
-                limit,
-            } => f
-                .debug_struct("ChannelMessagesBefore")
-                .field("community", community)
-                .field("channel", channel)
-                .field("before_timestamp", before_timestamp)
-                .field("limit", limit)
+                .field("older", &before.is_some())
                 .finish(),
             Self::MekList { community } => f
                 .debug_struct("MekList")

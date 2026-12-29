@@ -11,9 +11,9 @@ const AUTO_ARCHIVE_OPTIONS: { value: number; label: string }[] = [
 
 interface CreateThreadModalProps {
   isOpen: boolean;
-  initialName: string;
   onClose: () => void;
-  onSubmit: (name: string, autoArchiveSeconds: number) => Promise<void> | void;
+  /** `name` is null for a thread called by how its first message begins. */
+  onSubmit: (name: string | null, autoArchiveSeconds: number) => Promise<void> | void;
 }
 
 const CreateThreadModal: Component<CreateThreadModalProps> = (props) => {
@@ -22,16 +22,14 @@ const CreateThreadModal: Component<CreateThreadModalProps> = (props) => {
 
   createEffect(() => {
     if (props.isOpen) {
-      setName(props.initialName);
+      setName("");
       setAutoArchive(86400);
     }
   });
 
   async function handleSubmit(e: Event): Promise<void> {
     e.preventDefault();
-    const value = name().trim();
-    if (!value) return;
-    await props.onSubmit(value, autoArchive());
+    await props.onSubmit(name().trim() || null, autoArchive());
   }
 
   return (
@@ -40,7 +38,8 @@ const CreateThreadModal: Component<CreateThreadModalProps> = (props) => {
         <input
           class="form-input"
           type="text"
-          placeholder="Thread name..."
+          placeholder="Title (optional)"
+          aria-label="Thread title, optional"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
         />
@@ -53,7 +52,7 @@ const CreateThreadModal: Component<CreateThreadModalProps> = (props) => {
             <option value={opt.value}>{opt.label}</option>
           ))}
         </select>
-        <button class="form-btn-primary" type="submit" disabled={name().trim().length === 0}>
+        <button class="form-btn-primary" type="submit">
           Create
         </button>
       </form>

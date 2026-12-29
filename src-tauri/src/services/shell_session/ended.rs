@@ -54,7 +54,10 @@ pub(super) async fn ended(state: &SharedState, app: Option<&tauri::AppHandle>, r
     // No session, no status: the tray shows the app mark again (plan E7.2).
     crate::tray::show_status(app, None);
     match reason {
-        EndReason::Logout | EndReason::Deleted => show_login(app, signed_out.as_deref()),
+        // A terminal may be what locked it: the windows follow all the same.
+        EndReason::Lock | EndReason::Logout | EndReason::Deleted => {
+            show_login(app, signed_out.as_deref());
+        }
         EndReason::TaskPanicked(task) => {
             crate::event_dispatch::emit_notification(
                 app,
@@ -70,8 +73,8 @@ pub(super) async fn ended(state: &SharedState, app: Option<&tauri::AppHandle>, r
             show_login(app, signed_out.as_deref());
         }
         // A failed unlock leaves the login window up; at exit no window
-        // follows; the GUI has no lock but logout.
-        EndReason::Failed | EndReason::Exit | EndReason::Lock => {}
+        // follows.
+        EndReason::Failed | EndReason::Exit => {}
     }
 }
 
@@ -84,7 +87,7 @@ fn clear(state: &AppState) {
     // A deep link belongs to the user it reached (the Host's teardown
     // cleared the identity's friend state, plan E2.1).
     *state.held_deep_link.lock() = None;
-    state.pending_link_opens.lock().clear();
+    state.held_links.clear();
     if let Some(nh) = state.node.write().as_mut() {
         nh.profile_dht_key = None;
         nh.friend_list_dht_key = None;

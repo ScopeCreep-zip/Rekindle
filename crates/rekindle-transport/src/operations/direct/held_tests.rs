@@ -9,11 +9,11 @@ fn opened(peer: &str, seq: u64) -> Opened {
     Opened {
         sender_hex: peer.to_string(),
         type_id: DmTypeId::DmText,
-        sent_at_ms: HELD_AT,
+        time: rekindle_types::hybrid_time::HybridTime::unordered(HELD_AT),
         body: DirectBody::SessionResetAccept,
         unprocessed: None,
         nonce: None,
-        stream_seq: seq,
+        stream_place: None,
         chain_seq: seq,
         held: true,
         init_base_key: None,
@@ -58,7 +58,7 @@ fn a_peer_holds_at_most_its_cap_and_others_keep_theirs() {
     let refused = held
         .hold(opened("ida", 9_999), HELD_AT)
         .expect_err("past the cap");
-    assert_eq!(refused.stream_seq, 9_999, "the newest is handed back");
+    assert_eq!(refused.chain_seq, 9_999, "the newest is handed back");
     assert_eq!(held.len("ida"), MAX_HELD_PER_PEER);
     assert!(held.hold(opened("jon", 1), HELD_AT).is_ok());
 }
@@ -72,7 +72,7 @@ fn take_returns_the_live_in_order_and_the_expired_apart() {
     held.hold(opened("ida", 3), HELD_AT + HELD_EXPIRY_MS + 1)
         .expect("held");
     let (live, expired) = held.take("ida", HELD_AT + HELD_EXPIRY_MS + 1);
-    let seqs = |v: &[Opened]| v.iter().map(|o| o.stream_seq).collect::<Vec<_>>();
+    let seqs = |v: &[Opened]| v.iter().map(|o| o.chain_seq).collect::<Vec<_>>();
     assert_eq!(seqs(&live), [2, 3]);
     assert_eq!(seqs(&expired), [1]);
     assert_eq!(held.len("ida"), 0, "taken");

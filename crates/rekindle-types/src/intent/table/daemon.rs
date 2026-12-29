@@ -5,6 +5,10 @@ use crate::intent::IntentKind;
 /// `(command or request name, kind)`.
 pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("Unlock", Some(IntentKind::Login)),
+    ("FactorQuery", None),
+    ("SshKeyEnrol", Some(IntentKind::EnrolSshKey)),
+    ("SshKeyList", None),
+    ("SshKeyRevoke", Some(IntentKind::RevokeSshKey)),
     ("Lock", Some(IntentKind::Lock)),
     ("Logout", Some(IntentKind::Logout)),
     ("Status", None),
@@ -16,7 +20,7 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("IdentityImport", Some(IntentKind::ImportIdentity)),
     ("IdentityRotate", Some(IntentKind::RotateIdentity)),
     ("IdentityDelete", Some(IntentKind::DeleteIdentity)),
-    ("IdentityWipe", Some(IntentKind::WipeAllData)),
+    ("NodeWipe", Some(IntentKind::WipeAllData)),
     ("QuickWipeArm", Some(IntentKind::ArmQuickWipe)),
     ("QuickWipeDisarm", Some(IntentKind::DisarmQuickWipe)),
     ("QuickWipeTrigger", Some(IntentKind::TriggerQuickWipe)),
@@ -150,7 +154,6 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("CategoryRename", Some(IntentKind::RenameCategory)),
     ("CategoryReorder", Some(IntentKind::ReorderCategories)),
     ("ChannelSend", Some(IntentKind::SendChannelMessage)),
-    ("ChannelMessageSend", Some(IntentKind::SendChannelMessage)),
     #[cfg(all(feature = "webdriver-test", debug_assertions))]
     (
         "WebdriverPostSkippingLocalPermission",
@@ -161,7 +164,6 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     #[cfg(all(feature = "webdriver-test", debug_assertions))]
     ("WebdriverReleaseGovernanceOps", None),
     ("ChannelMessages", None),
-    ("ChannelMessagesBefore", None),
     ("ChannelMessageEdit", Some(IntentKind::EditChannelMessage)),
     (
         "ChannelMessageDelete",
@@ -187,7 +189,21 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("DmTyping", None),
     ("DmInbox", None),
     ("DmHistory", None),
-    ("DmMarkRead", None),
+    ("MarkRead", None),
+    ("MarkUnread", None),
+    ("ThreadFollow", None),
+    ("ThreadsFollowed", None),
+    ("DraftList", None),
+    ("DraftGet", None),
+    ("DraftSave", None),
+    // What is open and where: view state. A deleted session can be opened
+    // again.
+    ("WorkspaceList", None),
+    ("WorkspaceCreate", None),
+    ("WorkspaceGet", None),
+    ("WorkspaceChange", None),
+    ("WorkspaceDelete", None),
+    ("WorkspaceReopen", None),
     ("GroupDmCreate", Some(IntentKind::CreateGroupDm)),
     ("GroupCallStart", Some(IntentKind::StartGroupCall)),
     ("GroupCallJoin", Some(IntentKind::AcceptGroupCall)),
@@ -212,7 +228,6 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("GroupDmTyping", None),
     ("GroupDmList", None),
     ("GroupDmMessages", None),
-    ("GroupDmMarkRead", None),
     // The gate answers these itself (plan D3.3).
     ("IntentCommit", None),
     ("IntentListHeld", None),
@@ -308,9 +323,8 @@ pub(crate) const DAEMON_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("RoleCreate", Some(IntentKind::CreateRole)),
     ("RoleUpdate", Some(IntentKind::EditRole)),
     ("RoleDelete", Some(IntentKind::DeleteRole)),
-    ("ChannelMarkRead", None),
     ("MembersOnScreen", None),
-    ("UnreadCounts", None),
+    ("UnreadList", None),
     ("GameServerList", None),
     ("AuditLog", None),
     ("NotificationDefaultGet", None),

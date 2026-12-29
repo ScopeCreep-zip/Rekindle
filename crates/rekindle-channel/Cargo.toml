@@ -33,4 +33,5 @@ tracing = { workspace = true }
 # Only to build a JPEG carrying EXIF for the strip test (same version and
 # features rekindle-image already links).
 image = { version = "0.25", default-features = false, features = [ "jpeg" ] }
+rekindle-governance = { path = "../rekindle-governance", features = [ "fixture" ] }
 tokio = { workspace = true, features = [ "macros", "rt-multi-thread" ] }

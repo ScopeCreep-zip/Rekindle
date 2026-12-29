@@ -294,10 +294,8 @@ pub(super) fn check_messages(request: &ChannelMessageRequest) -> Checked {
         ChannelMessageRequest::MekList { community: c } => community(c),
         ChannelMessageRequest::ChannelSend { .. }
         | ChannelMessageRequest::ChannelMessages { .. }
-        | ChannelMessageRequest::ChannelMessagesBefore { .. }
         | ChannelMessageRequest::ChannelMessageEdit { .. }
         | ChannelMessageRequest::ChannelMessageDelete { .. }
-        | ChannelMessageRequest::ChannelMessageSend { .. }
         | ChannelMessageRequest::ChannelMessageForward { .. }
         | ChannelMessageRequest::ChannelMessageAdminDelete { .. }
         | ChannelMessageRequest::ChannelMessageBulkDelete { .. }
@@ -320,13 +318,9 @@ pub(super) fn check_messages(request: &ChannelMessageRequest) -> Checked {
     }
 }
 
-/// `check` for the read marker requests.
+/// `check` for the on-screen request.
 pub(super) fn check_unread(request: &UnreadRequest) -> Checked {
-    match request {
-        request @ (UnreadRequest::ChannelMarkRead { .. }
-        | UnreadRequest::UnreadCounts { .. }
-        | UnreadRequest::MembersOnScreen { .. }) => unread_fields(request),
-    }
+    unread_fields(request)
 }
 
 /// `check` for the audit and notification default requests.

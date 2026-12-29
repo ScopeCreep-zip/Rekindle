@@ -4,10 +4,13 @@
 //! history during the send's review) upserts it by its client id.
 
 use rekindle_transport::operations::dm;
-use rekindle_types::subscription_events::{ChannelMessageEvent, StreamFrame, SubscriptionEvent};
+use rekindle_types::subscription_events::{
+    ChannelMessageEvent, ConversationContext, StreamFrame, SubscriptionEvent,
+};
 
 use super::adapters::friends::HostFriends;
 use super::direct_tests::{ann, befriend};
+use super::test_fixtures::messages_of;
 
 #[tokio::test]
 async fn our_send_publishes_its_stored_row_once() {
@@ -19,9 +22,11 @@ async fn our_send_publishes_its_stored_row_once() {
     let peer = hex::encode(bob);
     let mut events = host.ctx.journal.subscribe(None);
 
-    let sent = dm::send_dm(&friends, &peer, "gg", None, false)
-        .await
-        .unwrap();
+    let text = dm::NewText {
+        body: "gg",
+        ..dm::NewText::default()
+    };
+    let sent = dm::send_dm(&friends, &peer, text, false).await.unwrap();
 
     let mut own = Vec::new();
     while let Ok(Some(frame)) =
@@ -54,11 +59,14 @@ async fn our_send_publishes_its_stored_row_once() {
     );
     assert!(message.is_own);
     assert_eq!(message.body, "gg");
-    let history = dm::history(&friends, &peer, 50, None).await.unwrap();
+    let with_bob = ConversationContext::Dm { peer_key: peer };
+    let history = messages_of(dm::history(&friends, with_bob, 50, None).await.unwrap());
     let stored = history
         .iter()
         .find(|m| m.message_id == message.message_id)
         .expect("the row is stored");
     assert_eq!(stored.id, message.id, "the stored row's id");
     assert_eq!(stored.body, message.body);
+    assert_eq!(stored.place, message.place, "one place, live or read back");
+    assert!(message.place.stream_place.is_some());
 }

@@ -21,7 +21,6 @@ pub mod awaiting_key;
 pub mod changes;
 pub mod deps;
 pub mod error;
-pub mod event;
 pub mod expressions;
 pub mod held;
 pub mod history;
@@ -44,9 +43,8 @@ pub use automod::{
     compiled_rules as compiled_automod_rules, get_rule as get_automod_rule,
     list_rules as list_automod_rules, AutoModCompiledCache, AutoModRuleInfo, CompiledAutoModRule,
 };
-pub use deps::{ChannelInfoSnapshot, ChannelMessagingDeps, ChannelSendOutcome};
+pub use deps::{ChannelInfoSnapshot, ChannelMessagingDeps};
 pub use error::ChannelError;
-pub use event::ChannelEvent;
 pub use expressions::{
     delete_expression, detect_audio_kind, list_expressions, normalize_tags, play_soundboard,
     prepare_upload, published_media_type, upload_emoji, upload_soundboard_sound, upload_sticker,
@@ -72,16 +70,14 @@ pub use polls::{
     get_poll_results, persist_poll_close, persist_poll_create, persist_poll_vote, poll_id_of,
     validate_poll_create, PollSnapshot,
 };
-pub use reactions::{build_reaction, build_reaction_envelope, persist_reaction};
+pub use reactions::{build_reaction_envelope, persist_reaction};
 pub use receive::{extract_mention_signals, MentionSignals};
-pub use send::{
-    build_channel_message, decrypt_channel_body, encrypt_channel_body, slowmode_check,
-    BodyPosition, BuildChannelMessageParams,
-};
+pub use send::{decrypt_channel_body, encrypt_channel_body, slowmode_check, BodyPosition};
 pub use stage::{list_hand_raises, persist_hand_raise};
 pub use threads::{
-    archive_thread, create_thread, default_auto_archive_seconds, is_thread_archived,
-    is_thread_reply_id, list_active_threads, list_threads, load_thread_messages,
-    prepare_forum_post, send_prepared_reply, send_thread_message, unarchive_thread,
-    validate_auto_archive_seconds, ForumPost, ThreadMessageView, ThreadReplySent,
+    announce_reply, archive_thread, create_thread, default_auto_archive_seconds,
+    is_thread_archived, is_thread_reply_id, list_active_threads, list_threads,
+    load_thread_messages, prepare_forum_post, send_thread_message, thread_info, thread_title,
+    unarchive_thread, validate_auto_archive_seconds, ForumPost, NewThread, NewThreadReply,
+    ThreadMessageView, ThreadReplySent,
 };

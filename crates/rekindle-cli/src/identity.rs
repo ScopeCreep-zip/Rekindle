@@ -4,14 +4,33 @@
 use std::path::Path;
 
 use base64::Engine as _;
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{identity, node, Request};
 
 use crate::cli::{ExportCmd, IdentityCmd, ImportCmd, InitArgs, UnlockArgs};
 use crate::error::{cmd, CliError};
-use crate::helpers;
+use crate::helpers::{self, ask_and_print as shown};
 use crate::output::format;
 use crate::output::OutputMode;
-use rekindle_client::DaemonClient;
+use rekindle_client::{ssh_agent, DaemonClient};
+use rekindle_types::unlock::UnlockProof;
+
+/// Ask `request`, which answers nothing, and say `words` when it is done.
+async fn done<R>(
+    client: &DaemonClient,
+    request: R,
+    mode: OutputMode,
+    words: &str,
+) -> anyhow::Result<()>
+where
+    R: Request<Answer = ()>,
+{
+    helpers::ask(client, request).await?;
+    if mode.is_structured() {
+        format::print_structured(&serde_json::Value::Null, mode)
+    } else {
+        format::print_text(words)
+    }
+}
 
 pub async fn cmd_init(
     args: &InitArgs,
@@ -19,10 +38,9 @@ pub async fn cmd_init(
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     if args.wipe_all_data {
-        // Protected: the host asks for a passphrase (plan D3.3).
+        // Protected: the Host asks for a passphrase.
         helpers::set_passphrase_file(args.passphrase_file.clone());
-        let value = helpers::send(client, IpcRequest::IdentityWipe).await?;
-        return format::print_structured(&value, mode);
+        return done(client, node::Wipe, mode, "Everything was deleted.").await;
     }
 
     let display_name = helpers::resolve_display_name(args.display_name.as_deref())?;
@@ -31,11 +49,11 @@ pub async fn cmd_init(
         args.passphrase_file.as_deref(),
     )?;
 
-    // One request creates the identity and unlocks it (plan E1.1).
+    // One request creates the identity and unlocks it.
     format::step_header(1, 1, "Creating and unlocking the identity")?;
-    let value = helpers::send(
+    let created = helpers::ask(
         client,
-        IpcRequest::IdentityCreate {
+        identity::Create {
             display_name: Some(display_name),
             passphrase: passphrase.as_str().into(),
         },
@@ -44,15 +62,11 @@ pub async fn cmd_init(
     format::step_done("daemon operational")?;
 
     if mode.is_structured() {
-        format::print_structured(&value, mode)
+        format::print_structured(&serde_json::to_value(&created)?, mode)
     } else {
         format::print_text("\nIdentity created successfully.")?;
-        if let Some(pk) = value.get("publicKey").and_then(|v| v.as_str()) {
-            format::print_text(&format!("  Public key: {pk}"))?;
-        }
-        if let Some(name) = value.get("displayName").and_then(|v| v.as_str()) {
-            format::print_text(&format!("  Display name: {name}"))?;
-        }
+        format::print_text(&format!("  Public key: {}", created.public_key))?;
+        format::print_text(&format!("  Display name: {}", created.display_name))?;
         format::print_text("\nNext steps:")?;
         format::print_text(concat!(
             "  ",
@@ -73,7 +87,8 @@ pub async fn cmd_init(
 }
 
 /// `unlock`: pick the identity (`--identity`, or the only one on the
-/// device), read its passphrase and unlock the daemon with it.
+/// device) and open it: with the SSH agent when it holds an enrolled key,
+/// else with the passphrase. A passphrase file names its own factor.
 pub async fn cmd_unlock(
     args: &UnlockArgs,
     client: &DaemonClient,
@@ -83,16 +98,30 @@ pub async fn cmd_unlock(
         Some(identity) => identity.clone(),
         None => only_identity(client).await?,
     };
-    let passphrase = helpers::read_passphrase("Passphrase", args.passphrase_file.as_deref())?;
-    let value = unlock(client, &identity, &passphrase).await?;
-    format::print_structured(&value, mode)
+    let by_agent = if args.passphrase_file.is_some() {
+        None
+    } else {
+        ssh_agent::proof(client, &identity)
+            .await
+            .unwrap_or_else(|why| {
+                format::eprint_line(&format!("{why}; using the passphrase"));
+                None
+            })
+    };
+    let proof = match by_agent {
+        Some(proof) => proof,
+        None => {
+            let file = args.passphrase_file.as_deref();
+            let passphrase = helpers::read_passphrase("Passphrase", file)?;
+            UnlockProof::Passphrase(passphrase.as_str().into())
+        }
+    };
+    shown(client, identity::Unlock { identity, proof }, mode).await
 }
 
 /// The device's one identity, or an error that says what to do.
 async fn only_identity(client: &DaemonClient) -> anyhow::Result<String> {
-    let value = helpers::send(client, IpcRequest::IdentityList).await?;
-    let listed: Vec<rekindle_types::dto::identity::IdentitySummary> = serde_json::from_value(value)
-        .map_err(|e| anyhow::anyhow!("the daemon's identity list: {e}"))?;
+    let listed = helpers::ask(client, identity::List).await?;
     let keys: Vec<String> = listed.into_iter().map(|e| e.public_key).collect();
     match keys.as_slice() {
         [only] => Ok(only.clone()),
@@ -110,29 +139,12 @@ async fn only_identity(client: &DaemonClient) -> anyhow::Result<String> {
 
 /// `lock`: take the daemon offline and drop the identity's keys.
 pub async fn cmd_lock(client: &DaemonClient, mode: OutputMode) -> anyhow::Result<()> {
-    let value = helpers::send(client, IpcRequest::Lock).await?;
-    format::print_structured(&value, mode)
+    done(client, identity::Lock, mode, "Locked.").await
 }
 
 /// `logout`: go offline and close the identity.
 pub async fn cmd_logout(client: &DaemonClient, mode: OutputMode) -> anyhow::Result<()> {
-    let value = helpers::send(client, IpcRequest::Logout).await?;
-    format::print_structured(&value, mode)
-}
-
-async fn unlock(
-    client: &DaemonClient,
-    identity: &str,
-    passphrase: &zeroize::Zeroizing<String>,
-) -> anyhow::Result<serde_json::Value> {
-    helpers::send(
-        client,
-        IpcRequest::Unlock {
-            identity: identity.to_owned(),
-            passphrase: passphrase.as_str().into(),
-        },
-    )
-    .await
+    done(client, identity::Logout, mode, "Logged out.").await
 }
 
 /// Write the unlocked identity's archive to `path`, owner-only.
@@ -144,19 +156,15 @@ async fn export_identity(
     let passphrase = helpers::read_passphrase("Passphrase", passphrase_file)?;
     // The same passphrase is the Protected review's proof.
     helpers::offer_passphrase(passphrase.clone());
-    let value = helpers::send(
+    let exported = helpers::ask(
         client,
-        IpcRequest::IdentityExport {
+        identity::Export {
             passphrase: passphrase.as_str().into(),
         },
     )
     .await?;
-    let archive = value
-        .get("archive")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow::anyhow!("the daemon returned no archive"))?;
     let bytes = base64::engine::general_purpose::STANDARD
-        .decode(archive)
+        .decode(&exported.archive)
         .map_err(|e| anyhow::anyhow!("the daemon's archive is not base64: {e}"))?;
     write_private(path, &bytes)?;
     format::print_text(&format!("Exported to {}", path.display()))
@@ -172,15 +180,15 @@ async fn import_identity(
     let bytes =
         std::fs::read(path).map_err(|e| anyhow::anyhow!("cannot read {}: {e}", path.display()))?;
     let passphrase = helpers::read_passphrase("Passphrase of the archive", passphrase_file)?;
-    let value = helpers::send(
+    shown(
         client,
-        IpcRequest::IdentityImport {
+        identity::Import {
             archive: base64::engine::general_purpose::STANDARD.encode(bytes),
             passphrase: passphrase.as_str().into(),
         },
+        mode,
     )
-    .await?;
-    format::print_structured(&value, mode)
+    .await
 }
 
 /// Write `bytes` to a new file at `path`, owner-only (it is an identity).
@@ -207,41 +215,28 @@ pub async fn dispatch(
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     match cmd {
-        IdentityCmd::Show { .. } => {
-            let value = helpers::send(client, IpcRequest::IdentityShow).await?;
-            format::print_structured(&value, mode)
-        }
-        IdentityCmd::List => {
-            let value = helpers::send(client, IpcRequest::IdentityList).await?;
-            format::print_structured(&value, mode)
-        }
+        IdentityCmd::Show { .. } => shown(client, identity::Show, mode).await,
+        IdentityCmd::List => shown(client, identity::List, mode).await,
+        IdentityCmd::Ssh(cmd) => crate::ssh_keys::dispatch(cmd, client, mode).await,
         IdentityCmd::Rotate { passphrase_file } => {
             let passphrase = helpers::read_passphrase("Passphrase", passphrase_file.as_deref())?;
             // The same passphrase is the Protected review's proof.
             helpers::offer_passphrase(passphrase.clone());
-            let value = helpers::send(
-                client,
-                IpcRequest::IdentityRotate {
-                    passphrase: passphrase.as_str().into(),
-                },
-            )
-            .await?;
-            format::print_structured(&value, mode)
+            let rotate = identity::Rotate {
+                passphrase: passphrase.as_str().into(),
+            };
+            shown(client, rotate, mode).await
         }
         IdentityCmd::Delete {
             identity,
             passphrase_file,
         } => {
-            // Protected: the host asks for the identity's passphrase.
+            // Protected: the Host asks for the identity's passphrase.
             helpers::set_passphrase_file(passphrase_file.clone());
-            let value = helpers::send(
-                client,
-                IpcRequest::IdentityDelete {
-                    identity: identity.clone(),
-                },
-            )
-            .await?;
-            format::print_structured(&value, mode)
+            let delete = identity::Delete {
+                identity: identity.clone(),
+            };
+            done(client, delete, mode, "Deleted.").await
         }
         IdentityCmd::Export {
             path,

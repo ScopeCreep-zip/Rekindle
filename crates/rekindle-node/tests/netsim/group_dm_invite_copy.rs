@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::Fault;
 
 use crate::group_dm_departure::{accept, pending, roster_has};
@@ -41,16 +41,13 @@ async fn an_invite_sent_again_to_a_held_group_is_acknowledged() {
         node: 2,
         per_mille: 1000,
     });
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "one room".to_owned(),
-                members: vec![key(&nodes[1]), cat.clone()],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "one room".to_owned(),
+            members: vec![key(&nodes[1]), cat.clone()],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }

@@ -25,17 +25,18 @@ use crate::deps::{FileCacheDeps, FilesDeps, FilesEvent};
 use crate::error::FilesError;
 use crate::pinned::PinnedSet;
 use rekindle_types::attachment::AttachmentOffer;
+use rekindle_types::own_post::OwnPost;
 
 /// Records of mutations + emissions for test assertions.
 #[derive(Default)]
 pub struct MockCalls {
-    pub channel_messages_persisted: Vec<String>, // message_id
-    pub slowmode_persists: Vec<(String, String, i64)>, // community, channel, now_ms
     pub local_path_persists: Vec<(String, String, String)>, // owner, channel, attachment_id_hex
-    pub attachment_pinneds: Vec<([u8; 16], bool)>, // attachment_id, pinned
+    pub attachment_pinneds: Vec<([u8; 16], bool)>,          // attachment_id, pinned
     pub events: Vec<FilesEvent>,
     pub app_calls: Vec<Vec<u8>>, // routed payloads
-    pub posts_queued: Vec<crate::deps::ChannelPost>,
+    pub posts_committed: Vec<OwnPost>,
+    /// The last time given out.
+    pub stamped: rekindle_types::hybrid_time::HybridTime,
 }
 
 /// Programmable app_call reply queue — pop FIFO.
@@ -174,8 +175,10 @@ impl FileCacheDeps for MockDeps {
 
 #[async_trait]
 impl FilesDeps for MockDeps {
-    fn clock(&self) -> std::sync::Arc<dyn rekindle_utils::Clock> {
-        std::sync::Arc::new(rekindle_utils::SystemClock)
+    fn stamp(&self, _community_id: &str) -> rekindle_types::hybrid_time::HybridTime {
+        let mut calls = self.calls.lock();
+        calls.stamped = calls.stamped.next();
+        calls.stamped
     }
 
     fn rng(&self) -> std::sync::Arc<dyn rekindle_utils::RandomSource> {
@@ -229,8 +232,8 @@ impl FilesDeps for MockDeps {
         self.expressions.clone()
     }
 
-    async fn queue_post(&self, post: &crate::deps::ChannelPost) -> Result<(), FilesError> {
-        self.calls.lock().posts_queued.push(post.clone());
+    async fn commit_post(&self, post: OwnPost) -> Result<(), FilesError> {
+        self.calls.lock().posts_committed.push(post);
         Ok(())
     }
 
@@ -253,25 +256,6 @@ impl FilesDeps for MockDeps {
             .queue
             .pop_front()
             .unwrap_or_else(|| Err(FilesError::Transport("no mock reply queued".into())))
-    }
-
-    async fn insert_channel_message_full(
-        &self,
-        row: crate::deps::InsertChannelMessage<'_>,
-    ) -> Result<(), FilesError> {
-        self.calls
-            .lock()
-            .channel_messages_persisted
-            .push(row.message_id.to_string());
-        Ok(())
-    }
-
-    fn persist_slowmode_state(&self, community_id: &str, channel_id: &str, now_ms: i64) {
-        self.calls.lock().slowmode_persists.push((
-            community_id.to_string(),
-            channel_id.to_string(),
-            now_ms,
-        ));
     }
 
     async fn persist_local_path(

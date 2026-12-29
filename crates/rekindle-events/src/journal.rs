@@ -2,7 +2,7 @@
 //!
 //! Every `SubscriptionEvent` the host publishes is appended under a
 //! [`Cursor`] and sent to the live subscribers. An unlock and a lock each
-//! begin a new epoch: the ring is emptied (one identity's events never
+//! begin a new epoch, which the node's time authority gives: the ring is emptied (one identity's events never
 //! replay into another session) and every live subscriber is told
 //! [`StreamFrame::InvalidSession`].
 //!
@@ -22,13 +22,12 @@
 //! handed them first, as a snapshot, then the live stream.
 
 use std::collections::{HashSet, VecDeque};
-use std::sync::Arc;
 
 use parking_lot::RwLock;
+use rekindle_types::epoch::Epoch;
 use rekindle_types::subscription_events::{
     Cursor, NotificationEvent, Sequenced, StopReason, StreamFrame, SubscriptionEvent,
 };
-use rekindle_utils::RandomSource;
 use tokio::sync::{broadcast, mpsc, watch};
 
 mod presentation;
@@ -42,7 +41,7 @@ pub const RING_CAPACITY: usize = 10_000;
 pub const LIVE_CAPACITY: usize = 4_096;
 
 struct Ring {
-    epoch: u64,
+    epoch: Epoch,
     /// The sequence number the next event gets.
     next: u64,
     events: VecDeque<Sequenced>,
@@ -104,35 +103,25 @@ pub struct SessionJournal {
     direct: broadcast::Sender<Observation>,
     live_capacity: usize,
     capacity: usize,
-    /// The host's RNG (plan C9.2): each epoch is drawn from it.
-    rng: Arc<dyn RandomSource>,
     /// Set by [`SessionJournal::close`]: the stop frame goes out once.
     closed: std::sync::atomic::AtomicBool,
 }
 
-/// A fresh random epoch below 2^53 (exact as a JavaScript number).
-fn new_epoch(rng: &dyn RandomSource) -> u64 {
-    let mut bytes = [0u8; 8];
-    rng.fill(&mut bytes);
-    u64::from_le_bytes(bytes) >> 11
-}
-
 impl SessionJournal {
-    /// The host's journal at the standard capacities, its epochs drawn
-    /// from `rng`, the host's RandomSource.
+    /// The host's journal at the standard capacities, in `epoch` until the
+    /// first [`SessionJournal::begin`].
     #[must_use]
-    pub fn with_rng(rng: Arc<dyn RandomSource>) -> Self {
-        Self::new(RING_CAPACITY, LIVE_CAPACITY, rng)
+    pub fn starting(epoch: Epoch) -> Self {
+        Self::new(RING_CAPACITY, LIVE_CAPACITY, epoch)
     }
 
-    /// A journal keeping `capacity` events for replay, whose live
-    /// subscribers may fall `live_capacity` frames behind, its epochs
-    /// drawn from `rng`.
+    /// A journal in `epoch` keeping `capacity` events for replay, whose live
+    /// subscribers may fall `live_capacity` frames behind.
     #[must_use]
-    pub fn new(capacity: usize, live_capacity: usize, rng: Arc<dyn RandomSource>) -> Self {
+    pub fn new(capacity: usize, live_capacity: usize, epoch: Epoch) -> Self {
         Self {
             ring: RwLock::new(Ring {
-                epoch: new_epoch(rng.as_ref()),
+                epoch,
                 next: 1,
                 events: VecDeque::with_capacity(capacity.min(1024)),
                 standing: Vec::new(),
@@ -145,7 +134,6 @@ impl SessionJournal {
             direct: broadcast::channel(live_capacity).0,
             live_capacity,
             capacity,
-            rng,
             closed: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -161,26 +149,26 @@ impl SessionJournal {
         self.broadcast(&mut self.ring.write(), StreamFrame::HostStopping { reason });
     }
 
-    /// Begin a new session (unlock and lock): a new epoch, the ring and the
+    /// Begin a new session (unlock and lock) in `epoch`: the ring and the
     /// standing events emptied, and every live subscriber told its cursor is
     /// no longer valid.
-    pub fn begin(&self) {
+    pub fn begin(&self, epoch: Epoch) {
         let mut ring = self.ring.write();
         ring.standing.clear();
         ring.unread_alert = false;
-        Self::new_epoch_in(&mut ring, self.rng.as_ref());
+        Self::enter(&mut ring, epoch);
         // No subscriber is not an error.
         self.broadcast(&mut ring, StreamFrame::InvalidSession);
     }
 
     /// Events were lost before the journal saw them (the transport's
-    /// broadcast lagged): a new epoch within the same session. The ring is
+    /// broadcast lagged): `epoch` begins within the same session. The ring is
     /// emptied but the standing events stay, given cursors in the new epoch,
     /// so every subscriber that reloads is handed them again.
-    pub fn resync(&self) {
+    pub fn resync(&self, epoch: Epoch) {
         let mut ring = self.ring.write();
         let standing = std::mem::take(&mut ring.standing);
-        Self::new_epoch_in(&mut ring, self.rng.as_ref());
+        Self::enter(&mut ring, epoch);
         for kept in standing {
             let sequenced = ring.append(kept.sequenced.event, self.capacity);
             ring.standing.push(Standing {
@@ -192,8 +180,20 @@ impl SessionJournal {
         self.broadcast(&mut ring, StreamFrame::InvalidSession);
     }
 
-    fn new_epoch_in(ring: &mut Ring, rng: &dyn RandomSource) {
-        ring.epoch = new_epoch(rng);
+    /// Forget every event kept, standing ones too, and tell every live
+    /// subscriber to reload: a session ended and no other can begin.
+    pub fn clear(&self) {
+        let mut ring = self.ring.write();
+        ring.standing.clear();
+        ring.unread_alert = false;
+        ring.events.clear();
+        ring.unpresented.clear();
+        // No subscriber is not an error.
+        self.broadcast(&mut ring, StreamFrame::InvalidSession);
+    }
+
+    fn enter(ring: &mut Ring, epoch: Epoch) {
+        ring.epoch = epoch;
         ring.next = 1;
         ring.events.clear();
         ring.unpresented.clear();

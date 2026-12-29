@@ -337,6 +337,11 @@ pub enum IntentKind {
     SetLoginSkin,
     /// Remove a package from the library.
     RemoveSkin,
+    /// Let an SSH key open the identity: whoever can use the key, or an
+    /// agent that holds it, can then unlock without the passphrase.
+    EnrolSshKey,
+    /// Revoke an SSH key.
+    RevokeSshKey,
 }
 
 impl IntentKind {
@@ -562,7 +567,9 @@ impl IntentKind {
             | Self::ExportKeys
             | Self::ViewRecoveryMaterial
             | Self::ArmQuickWipe
-            | Self::DisarmQuickWipe => IntentClass::Protected,
+            | Self::DisarmQuickWipe
+            | Self::EnrolSshKey
+            | Self::RevokeSshKey => IntentClass::Protected,
         }
     }
 }

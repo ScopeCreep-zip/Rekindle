@@ -69,13 +69,15 @@ async fn a_queued_op_is_pending_again_at_unlock_and_landed_once_it_lands() {
     assert_eq!(pending.len(), 1, "one op is pending: {pending:?}");
 
     let key = creator.public_key.clone().expect("an identity");
-    creator.ok(IpcRequest::Lock).await;
+    creator
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let after = creator.events().await;
     creator
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let again = eventually(&community.sim, LIMIT, || async {
         published(&after, &|s| *s == OpPublicationState::Pending).contains(&pending[0])

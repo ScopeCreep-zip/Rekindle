@@ -3,16 +3,19 @@
 use rekindle_ipc::protocol::IpcResponse;
 use rekindle_ipc::protocol::RichRequest;
 
-use super::{channel, community, hex16, message_body, name, opt, page, text, Checked};
+use super::{channel, community, hex16, message_body, name, opt, page, pseudonym, text, Checked};
 
-/// Longest message id a reaction or poll names.
+/// Longest message id a request names.
 const MAX_MESSAGE_ID_LEN: usize = 128;
 /// Longest expression a reaction carries.
 const MAX_EXPRESSION_LEN: usize = 64;
 /// Longest forum tag.
 const MAX_FORUM_TAG_LEN: usize = 64;
 
-fn message_id(id: &str) -> Checked {
+pub(super) fn message_id(id: &str) -> Checked {
+    if id.is_empty() {
+        return Err(IpcResponse::error(400, "a message id is not empty"));
+    }
     text(id, MAX_MESSAGE_ID_LEN, "message id")
 }
 
@@ -43,14 +46,15 @@ pub(super) fn check(request: &RichRequest) -> Checked {
             community: c,
             channel_id,
             name: thread_name,
-            starter_message_id,
+            starter,
             forum_tag,
             auto_archive_seconds,
         } => {
             community(c)?;
             channel(channel_id)?;
-            name(thread_name, "thread")?;
-            message_id(starter_message_id)?;
+            opt(thread_name.as_deref(), |title| name(title, "thread"))?;
+            pseudonym(&starter.author, "author")?;
+            message_id(&starter.message_id)?;
             opt(forum_tag.as_deref(), |tag| {
                 text(tag, MAX_FORUM_TAG_LEN, "forum tag")
             })?;
@@ -96,6 +100,8 @@ pub(super) fn check(request: &RichRequest) -> Checked {
             community: c,
             thread_id,
             body,
+            also_to_channel: _,
+            draft: _,
         } => {
             community(c)?;
             hex16(thread_id, "thread id")?;

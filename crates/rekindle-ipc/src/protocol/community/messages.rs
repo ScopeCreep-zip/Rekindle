@@ -1,5 +1,6 @@
 //! The channel messages: sending, editing, deleting, forwarding, history, typing, the active channel and the channel keys (plan E3.1), carried as `CommunityRequest::Messages`.
 
+use rekindle_types::history_place::HistoryCursor;
 use serde::{Deserialize, Serialize};
 
 use crate::message::SecurityLevel;
@@ -8,13 +9,16 @@ use crate::protocol::{AgentCapability, Lane};
 /// A channel messages request.
 #[derive(Clone, Serialize, Deserialize)]
 pub enum ChannelMessageRequest {
-    /// Send a message to a channel.
+    /// Send a message to a channel, named by its id or its name.
     ChannelSend {
         community: String,
         channel: String,
         body: String,
         /// The message id of the message this one replies to.
         reply_to: Option<String>,
+        /// The revision of the channel's draft this was typed as, as in
+        /// `dm::Send`.
+        draft: Option<u64>,
     },
 
     /// Replace the body of our message `message_id` in `channel` (a channel
@@ -23,14 +27,6 @@ pub enum ChannelMessageRequest {
         channel: String,
         message_id: String,
         body: String,
-    },
-
-    /// Post `body` to `channel` (a channel id; the Host finds its community).
-    ChannelMessageSend {
-        channel: String,
-        body: String,
-        /// The message id of the message this one replies to.
-        reply_to: Option<String>,
     },
 
     /// Delete our message `message_id` in `channel` (a channel id).
@@ -81,17 +77,13 @@ pub enum ChannelMessageRequest {
     },
 
     /// The latest `limit` messages of `channel` (a channel id; the Host
-    /// finds its community): our stored rows merged with the channel
-    /// record's (plan E3.1 E2c).
-    ChannelMessages { channel: String, limit: u32 },
-
-    /// Up to `limit` messages of `channel` in `community` older than
-    /// `before_timestamp`, merged the same way (a page further back).
-    ChannelMessagesBefore {
-        community: String,
+    /// finds its community), only those that stand before `before` when
+    /// given: our stored rows merged with the channel record's (plan E3.1
+    /// E2c). Answered with a `HistoryPage` of `ChannelMessageView`.
+    ChannelMessages {
         channel: String,
-        before_timestamp: u64,
         limit: u32,
+        before: Option<HistoryCursor>,
     },
 
     /// List cached MEKs for a community.
@@ -121,10 +113,8 @@ impl ChannelMessageRequest {
         match self {
             Self::ChannelSend { .. } => ("ChannelSend", Write, Authenticated),
             Self::ChannelMessages { .. } => ("ChannelMessages", Query, Authenticated),
-            Self::ChannelMessagesBefore { .. } => ("ChannelMessagesBefore", Query, Authenticated),
             Self::ChannelMessageEdit { .. } => ("ChannelMessageEdit", Write, Authenticated),
             Self::ChannelMessageDelete { .. } => ("ChannelMessageDelete", Write, Authenticated),
-            Self::ChannelMessageSend { .. } => ("ChannelMessageSend", Write, Authenticated),
             Self::ChannelMessageForward { .. } => ("ChannelMessageForward", Write, Authenticated),
             Self::ChannelMessageAdminDelete { .. } => {
                 ("ChannelMessageAdminDelete", Write, Authenticated)
@@ -146,13 +136,10 @@ impl ChannelMessageRequest {
     pub fn agent_capability(&self) -> Option<AgentCapability> {
         use AgentCapability as C;
         match self {
-            Self::ChannelMessages { .. } | Self::ChannelMessagesBefore { .. } => {
-                Some(C::ChannelsHistory)
-            }
+            Self::ChannelMessages { .. } => Some(C::ChannelsHistory),
             Self::ChannelSend { .. }
             | Self::ChannelMessageEdit { .. }
             | Self::ChannelMessageDelete { .. }
-            | Self::ChannelMessageSend { .. }
             | Self::ChannelMessageForward { .. }
             | Self::ChannelTyping { .. }
             | Self::ChannelSetActive { .. } => Some(C::ChatWrite),

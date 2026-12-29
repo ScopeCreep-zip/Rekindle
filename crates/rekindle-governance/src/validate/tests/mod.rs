@@ -160,16 +160,12 @@ fn banned_member_cannot_write() {
 #[test]
 fn regular_member_needs_the_public_thread_permission() {
     let mut state = state_with_creator_and_roles();
-    let entry = GovernanceEntry::ThreadCreated {
-        thread_id: rekindle_types::id::ThreadId([0; 16]),
-        parent_channel_id: rekindle_types::id::ChannelId([0; 16]),
-        name: "discussion".into(),
-        thread_type: "public".into(),
-        invited: Vec::new(),
-        forum_tag: None,
-        auto_archive_seconds: 86_400,
-    };
     let member = pseudo(99);
+    let entry = crate::fixture::thread_created(
+        &member,
+        rekindle_types::id::ThreadId([0; 16]),
+        rekindle_types::id::ChannelId([0; 16]),
+    );
     assert!(!validate_write(&member, &entry, &state));
     state.roles.get_mut(&rid(0)).unwrap().permissions |= CREATE_PUBLIC_THREADS;
     assert!(validate_write(&member, &entry, &state));

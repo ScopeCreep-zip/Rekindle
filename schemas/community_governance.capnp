@@ -572,6 +572,11 @@ struct ThreadCreatedEntry @0xc6d4eb16e9bf1c2e {
     forumTag             @8 :Text;
     autoArchiveSeconds   @9 :UInt64;
     obsoleteLamport              @10 :UInt64;
+    # Whether its creator gave it a title.
+    hasName              @11 :Bool;
+    # The message it is about. An id is its author's own, so both name it.
+    starterAuthor        @12 :PseudonymKey;
+    starterMessageId     @13 :Text;
 }
 
 struct ThreadArchivedEntry @0xc7d4eb16e9bf1c2e {

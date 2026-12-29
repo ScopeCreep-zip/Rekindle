@@ -13,6 +13,10 @@ pub enum FriendError {
     /// The friendship is not in a state that allows it (409).
     #[error("{0}")]
     Conflict(String),
+    /// The draft being sent is not the one stored any more; nothing is sent
+    /// (412).
+    #[error("the draft changed before it was sent")]
+    StaleDraft,
     /// No identity is unlocked (423).
     #[error("no identity is unlocked")]
     Locked,

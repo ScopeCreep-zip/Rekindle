@@ -224,5 +224,7 @@ impl IntentKind {
         Self::ImportSkin,
         Self::SetLoginSkin,
         Self::RemoveSkin,
+        Self::EnrolSshKey,
+        Self::RevokeSshKey,
     ];
 }

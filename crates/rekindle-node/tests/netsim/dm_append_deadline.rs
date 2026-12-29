@@ -4,39 +4,10 @@
 //! settles once its entry lands and the peer's ack is in, whichever path
 //! (the appender, a late completion, the maintenance tick) saw it land.
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::Fault;
-use rekindle_types::dto::dm::DmMessage;
-use rekindle_types::message::SendState;
 
-use crate::harness::{eventually, start, SimNode};
-use crate::pair::{befriend, key, send, talk, LIMIT};
-
-async fn history(node: &SimNode, peer: &str) -> Vec<DmMessage> {
-    serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history")
-}
-
-async fn has(node: &SimNode, peer: &str, body: &str) -> bool {
-    history(node, peer)
-        .await
-        .iter()
-        .any(|m| !m.is_own && m.body == body)
-}
-
-async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
-    history(node, peer)
-        .await
-        .iter()
-        .any(|m| m.is_own && m.body == body && m.send_state == SendState::Delivered)
-}
+use crate::harness::{eventually, start};
+use crate::pair::{befriend, delivered, dm_history, holds_message, key, send, talk, LIMIT};
 
 /// Ida's hint is lost and her internet is unready, so her entry cannot land:
 /// the row is due again and re-hinted, Jon has the message before the
@@ -107,11 +78,9 @@ async fn append_outlives_reask_then_maintenance_settles() {
         ready: true,
     });
     assert!(
-        eventually(&sim, bound.saturating_sub(sent.elapsed()), || has(
-            &nodes[1],
-            &ida,
-            "slow append"
-        ))
+        eventually(&sim, bound.saturating_sub(sent.elapsed()), || {
+            holds_message(&nodes[1], &ida, "slow append")
+        })
         .await,
         "the re-ask resent the hint while the append was in flight (after {:?})",
         sent.elapsed()
@@ -121,7 +90,7 @@ async fn append_outlives_reask_then_maintenance_settles() {
         "Ida's row settles delivered once its entry landed (after {:?})",
         sent.elapsed()
     );
-    let copies = history(&nodes[1], &ida)
+    let copies = dm_history(&nodes[1], &ida)
         .await
         .iter()
         .filter(|m| !m.is_own && m.body == "slow append")

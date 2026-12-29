@@ -1,12 +1,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use rekindle_ipc::message::fresh_id;
 use rekindle_ipc::server::DAEMON_AGENT_NAME;
 use rekindle_ipc::{
-    generate_keypair, AgentType, BusClient, BusServer, ClearanceRegistry, IpcRequest, SecurityLevel,
+    generate_keypair, AgentType, BusClient, BusServer, ClearanceRegistry, IpcRequest, NodeClock,
+    SecurityLevel,
 };
 use tokio::sync::RwLock;
-use uuid::Uuid;
 
 use super::DaemonClient;
 use crate::ClientError;
@@ -14,7 +15,7 @@ use crate::ClientError;
 #[tokio::test]
 async fn a_dropped_bus_connection_fails_an_outstanding_request() {
     let wait = Duration::from_secs(3);
-    let name = format!("rk-{}", Uuid::now_v7().simple());
+    let name = format!("rk-{}", fresh_id().simple());
     #[cfg(unix)]
     let dir = std::env::temp_dir().join(&name);
     #[cfg(unix)]
@@ -38,31 +39,29 @@ async fn a_dropped_bus_connection_fails_an_outstanding_request() {
             &socket,
             server_key.into_inner(),
             Arc::new(RwLock::new(registry)),
+            Arc::new(NodeClock::new(
+                rekindle_types::epoch::Epoch::restored(1),
+                Arc::new(rekindle_utils::SystemClock),
+            )),
         )
         .unwrap(),
     );
     let listener = Arc::clone(&server);
     let accepting = tokio::spawn(async move { listener.run().await.unwrap() });
-    let mut daemon = BusClient::connect(
-        Uuid::now_v7(),
-        &socket,
-        &server_public,
-        daemon_key.as_inner(),
-    )
-    .await
-    .unwrap();
-    let client = DaemonClient::from_bus(
-        BusClient::connect(
-            Uuid::now_v7(),
-            &socket,
-            &server_public,
-            client_key.as_inner(),
-        )
+    let mut daemon = BusClient::connect(fresh_id(), &socket, &server_public, daemon_key.as_inner())
         .await
-        .unwrap(),
+        .unwrap();
+    let client = DaemonClient::from_bus(
+        BusClient::connect(fresh_id(), &socket, &server_public, client_key.as_inner())
+            .await
+            .unwrap(),
     );
 
-    let request = tokio::spawn(async move { client.request(IpcRequest::Status).await });
+    let request = tokio::spawn(async move {
+        client
+            .request(IpcRequest::from(rekindle_ipc::protocol::node::Status))
+            .await
+    });
     let received = tokio::time::timeout(wait, daemon.recv_bus_message())
         .await
         .expect("daemon received the outstanding request")

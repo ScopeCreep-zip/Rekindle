@@ -19,9 +19,9 @@ const MINE: [u8; 16] = [3; 16];
 fn plaintext(body: &DirectBody) -> Vec<u8> {
     DmContent {
         content_hint: ContentHint::Default,
-        sent_at_ms: 0,
+        time: rekindle_types::hybrid_time::HybridTime::default(),
         payload: body.encode().unwrap(),
-        stream_seq: 0,
+        stream_place: None,
         chain_seq: 0,
     }
     .encode()

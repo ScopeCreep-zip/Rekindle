@@ -62,7 +62,9 @@ async fn re_enrol_barrier_and_own_key_retired_share_one_review() {
     let raised =
         || crate::logs::logged(original.index, &["device re-enrolment review raised"]).len();
     let before = raised();
-    original.ok(IpcRequest::Lock).await;
+    original
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, original, &backup);
     let review_events = original.events().await;
     crate::devices::unlock(&community, 0).await;
@@ -138,7 +140,9 @@ async fn re_enrol_barrier_and_own_key_retired_share_one_review() {
 
 async fn rewind_creator(community: &Community) {
     tokio::time::sleep(Duration::from_secs(60)).await;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[0]);
     crate::devices::unlock(community, 0).await;
     crate::equivocation::create_role(community, 0, "after backup").await;
@@ -148,7 +152,9 @@ async fn rewind_creator(community: &Community) {
         })
         .await
     );
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[0], &backup);
     crate::devices::unlock(community, 0).await;
 }
@@ -166,7 +172,9 @@ async fn re_enrol_device_is_re_raised_at_every_unlock_until_committed() {
     assert!(review(&community, 0).is_none());
     assert_eq!(community_key(&community, 0), original_key);
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::devices::unlock(&community, 0).await;
     let next = wait_for_review(&community, 0).await;
     assert_ne!(next.hold_id, first.hold_id);
@@ -180,7 +188,9 @@ async fn re_enrol_device_is_re_raised_at_every_unlock_until_committed() {
     assert!(answer["reEnrolled"][0].get("error").is_none(), "{answer:?}");
     assert_ne!(community_key(&community, 0), original_key);
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::devices::unlock(&community, 0).await;
     tokio::time::sleep(LIMIT).await;
     assert!(
@@ -342,12 +352,16 @@ mod cloned_root;
 
 async fn solo_creator_and_restored_copy(seed: u64) -> (Community, crate::data_root::Backup) {
     let mut community = Community::create(2, seed).await;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[0]);
     crate::devices::unlock(&community, 0).await;
     crate::equivocation::create_role(&community, 0, "after the copy").await;
 
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[1], &backup);
     let unused = community.nodes.remove(1);
     let mut copy = unused.restart(&community.sim, Duration::from_secs(1)).await;
@@ -457,7 +471,9 @@ async fn re_enrol_reopens_the_old_prekey_owner_if_cutover_stops_before_commit() 
         community.nodes[0].host.netsim_prekey_cutover_state(),
         (old_record.to_owned(), true)
     );
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let stopped = community.nodes.remove(0);
     let restarted = stopped
         .restart(&community.sim, Duration::from_secs(1))

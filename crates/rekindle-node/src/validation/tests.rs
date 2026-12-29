@@ -2,8 +2,8 @@
 
 use super::*;
 use rekindle_ipc::protocol::{
-    ActivityRequest, ChannelMessageRequest, ChannelRequest, CommunityRequest, LifecycleRequest,
-    MemberRequest, SettingsRequest,
+    dm as direct, friend, ActivityRequest, ChannelMessageRequest, ChannelRequest, CommunityRequest,
+    LifecycleRequest, MemberRequest, SettingsRequest,
 };
 use rekindle_types::key_format::{MAX_DESCRIPTION_LEN, MAX_NOTE_LEN};
 use rekindle_types::member::MAX_TIMEOUT_SECONDS;
@@ -26,25 +26,26 @@ fn rejected(request: &IpcRequest) -> bool {
 #[test]
 fn short_and_multibyte_keys_are_400_not_a_panic() {
     for key in ["abc", "", "é", &"é".repeat(32), &HEX64.to_uppercase()] {
-        assert!(rejected(&IpcRequest::FriendRemove {
+        assert!(rejected(&IpcRequest::from(friend::Remove {
             public_key: key.to_owned()
-        }));
-        assert!(rejected(&IpcRequest::DmTyping {
+        })));
+        assert!(rejected(&IpcRequest::from(direct::Typing {
             peer_key: key.to_owned(),
             typing: true
-        }));
+        })));
     }
     assert_eq!(
-        status_of(&IpcRequest::FriendRemove {
+        status_of(&IpcRequest::from(friend::Remove {
             public_key: HEX64.to_owned()
-        }),
+        })),
         None
     );
 }
 
 #[test]
 fn friend_add_needs_a_friend_code_and_a_bounded_note() {
-    let add = |code: String, message: String| IpcRequest::FriendAddFromCode { code, message };
+    let add =
+        |code: String, message: String| IpcRequest::from(friend::AddFromCode { code, message });
     let code = format!(
         "rekindle://add/{}/VLD0:{}/{}",
         "ab".repeat(32),
@@ -58,7 +59,7 @@ fn friend_add_needs_a_friend_code_and_a_bounded_note() {
 
 #[test]
 fn a_friend_invite_is_bounded_before_it_is_decoded() {
-    let invite = |invite: String| IpcRequest::FriendAddFromInvite { invite };
+    let invite = |invite: String| IpcRequest::from(friend::AddFromInvite { invite });
     assert!(!rejected(&invite("rekindle://abc".into())));
     assert!(rejected(&invite(String::new())));
     assert!(rejected(&invite(
@@ -99,6 +100,7 @@ fn channel_send_checks_ref_and_body() {
                 channel: channel.into(),
                 body: body.into(),
                 reply_to: None,
+                draft: None,
             },
         ))
     };
@@ -173,11 +175,10 @@ fn key_scope_is_empty_or_a_channel_id() {
 fn numeric_bounds() {
     let history = |limit| {
         IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessagesBefore {
-                community: "c".into(),
+            ChannelMessageRequest::ChannelMessages {
                 channel: "general".into(),
-                before_timestamp: 0,
                 limit,
+                before: None,
             },
         ))
     };
@@ -385,12 +386,16 @@ fn onboarding_and_welcome_fields_are_bounded() {
 
 #[test]
 fn deletes_name_a_key_and_typed_proofs_are_bounded() {
-    assert!(!rejected(&IpcRequest::IdentityDelete {
-        identity: "ab".repeat(32)
-    }));
-    assert!(rejected(&IpcRequest::IdentityDelete {
-        identity: "../x".into()
-    }));
+    assert!(!rejected(&IpcRequest::from(
+        rekindle_ipc::protocol::identity::Delete {
+            identity: "ab".repeat(32)
+        }
+    )));
+    assert!(rejected(&IpcRequest::from(
+        rekindle_ipc::protocol::identity::Delete {
+            identity: "../x".into()
+        }
+    )));
     let commit = |name: String| IpcRequest::IntentCommit {
         intent_id: rekindle_types::intent::IntentId::v7(1_000, [7; 10]),
         proof: rekindle_types::intent::IntentProof::Typed(name),
@@ -401,9 +406,11 @@ fn deletes_name_a_key_and_typed_proofs_are_bounded() {
 
 #[test]
 fn display_names() {
-    let create = |name: &str| IpcRequest::IdentityCreate {
-        display_name: Some(name.into()),
-        passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
+    let create = |name: &str| {
+        IpcRequest::from(rekindle_ipc::protocol::identity::Create {
+            display_name: Some(name.into()),
+            passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
+        })
     };
     assert!(!rejected(&create("  alice  ")));
     assert!(!rejected(&create(&"日".repeat(
@@ -414,31 +421,43 @@ fn display_names() {
     ))));
     assert!(rejected(&create("")));
     assert!(rejected(&create("   ")));
-    assert!(!rejected(&IpcRequest::IdentityCreate {
-        display_name: None,
-        passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-    }));
+    assert!(!rejected(&IpcRequest::from(
+        rekindle_ipc::protocol::identity::Create {
+            display_name: None,
+            passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
+        }
+    )));
     assert!(rejected(&create("hello\x00world")));
 }
 
 #[test]
 fn identity_requests_name_a_key_and_a_new_passphrase_is_not_empty() {
-    assert!(rejected(&IpcRequest::Unlock {
-        identity: "not a key".into(),
-        passphrase: "p".into(),
-    }));
-    assert!(!rejected(&IpcRequest::Unlock {
-        identity: "ab".repeat(32),
-        passphrase: rekindle_types::passphrase::Passphrase::default(),
-    }));
-    assert!(rejected(&IpcRequest::IdentityCreate {
-        display_name: Some("Alice".into()),
-        passphrase: rekindle_types::passphrase::Passphrase::default(),
-    }));
-    assert!(rejected(&IpcRequest::IdentityImport {
-        archive: String::new(),
-        passphrase: "p".into(),
-    }));
+    assert!(rejected(&IpcRequest::from(
+        rekindle_ipc::protocol::identity::Unlock {
+            identity: "not a key".into(),
+            proof: rekindle_types::unlock::UnlockProof::Passphrase("p".into()),
+        }
+    )));
+    assert!(!rejected(&IpcRequest::from(
+        rekindle_ipc::protocol::identity::Unlock {
+            identity: "ab".repeat(32),
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                rekindle_types::passphrase::Passphrase::default()
+            ),
+        }
+    )));
+    assert!(rejected(&IpcRequest::from(
+        rekindle_ipc::protocol::identity::Create {
+            display_name: Some("Alice".into()),
+            passphrase: rekindle_types::passphrase::Passphrase::default(),
+        }
+    )));
+    assert!(rejected(&IpcRequest::from(
+        rekindle_ipc::protocol::identity::Import {
+            archive: String::new(),
+            passphrase: "p".into(),
+        }
+    )));
 }
 
 #[test]
@@ -566,9 +585,11 @@ fn game_server_requests_take_a_label_an_address_and_an_id() {
 /// shortcut shaped as `app_settings.panic_shortcut`'s CHECK allows.
 #[test]
 fn a_quick_wipe_arming_is_shaped() {
-    let arm = |pass: &str, shortcut: Option<&str>| IpcRequest::QuickWipeArm {
-        duress_passphrase: pass.into(),
-        shortcut: shortcut.map(str::to_string),
+    let arm = |pass: &str, shortcut: Option<&str>| {
+        IpcRequest::from(rekindle_ipc::protocol::quick_wipe::Arm {
+            duress_passphrase: pass.into(),
+            shortcut: shortcut.map(str::to_string),
+        })
     };
     assert_eq!(status_of(&arm("duress", None)), None);
     assert_eq!(

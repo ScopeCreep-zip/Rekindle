@@ -23,8 +23,8 @@ use crate::state::community::CommunityState;
 /// inventory the spec calls `CommunityRecords` (§10). Consumed by keepalive
 /// warming (§14.1) and login rehydration so every record shares one durability
 /// path. Result is sorted + de-duped.
-pub fn warmable_records(cs: &CommunityState) -> Vec<WarmRecord> {
-    let mut records: Vec<WarmRecord> = warmable_record_keys(cs)
+pub fn warmable_records(cs: &CommunityState, now_secs: u64) -> Vec<WarmRecord> {
+    let mut records: Vec<WarmRecord> = warmable_record_keys(cs, now_secs)
         .into_iter()
         .map(WarmRecord::mutable)
         .collect();
@@ -35,7 +35,7 @@ pub fn warmable_records(cs: &CommunityState) -> Vec<WarmRecord> {
 }
 
 /// The mutable records of [`warmable_records`], sorted and de-duped.
-pub fn warmable_record_keys(cs: &CommunityState) -> Vec<String> {
+pub fn warmable_record_keys(cs: &CommunityState, now_secs: u64) -> Vec<String> {
     let mut keys = Vec::new();
 
     // Governance + member registry (top-level SMPL records).
@@ -57,12 +57,11 @@ pub fn warmable_record_keys(cs: &CommunityState) -> Vec<String> {
         // scan as `list_my_active_invite_secret_keys`: only invites we authored
         // (local-store hits), non-expired, with a non-empty record key.
         if let Some(my_pk_hex) = &cs.my_pseudonym_key {
-            let now = rekindle_utils::timestamp_secs();
             for invite in gov.invites.values() {
                 if hex::encode(invite.creator_pseudonym.0) != *my_pk_hex {
                     continue;
                 }
-                if invite.expires_at.is_some_and(|exp| exp <= now) {
+                if invite.expires_at.is_some_and(|exp| exp <= now_secs) {
                     continue;
                 }
                 if !invite.secrets_record_key.is_empty() {

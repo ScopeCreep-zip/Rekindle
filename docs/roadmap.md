@@ -54,8 +54,7 @@ windows.
   are plan step E3.4
 - [x] System notifications on new messages
 - [x] Message history persistence in SQLite
-- [ ] Offline message queue: `pending_messages` retries are not durable delivery; plan step E2.5
-  (per-participant DM records and the outbox)
+- [x] Offline message queue: per-participant DM records and the outbox (plan step E2.5)
 - [x] Friend groups (create, rename, move friends)
 - [x] Block / unblock / cancel-request / outgoing-invite tracking
 - [x] Invisible status

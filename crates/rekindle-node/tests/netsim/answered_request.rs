@@ -5,7 +5,7 @@
 //! and the `FriendsKey` behind it reaches the accepter: presence lights up
 //! on both sides, and the request is not sent again after the accept.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::message::SendState;
 use rekindle_types::presence::SessionStatus;
@@ -56,15 +56,14 @@ async fn an_accept_settles_a_request_whose_receipts_were_lost() {
     let (rae, ann) = (key(&nodes[0]), key(&nodes[1]));
     // By Ann's friend code, so the request goes by app_call; Ann's
     // answers vanish, so its every receipt is lost.
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: rekindle_types::dto::friends::FriendCodeView = nodes[1].ask(friend::Code).await;
     sim.fault(Fault::Unanswered {
         node: 1,
         unanswered: true,
     });
     let (rae_events, ann_events) = (nodes[0].events().await, nodes[1].events().await);
     nodes[0]
-        .ok(IpcRequest::FriendAddFromCode {
+        .ask(friend::AddFromCode {
             code: code.url,
             message: "hi".to_string(),
         })

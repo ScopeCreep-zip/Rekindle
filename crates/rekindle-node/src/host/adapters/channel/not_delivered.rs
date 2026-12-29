@@ -3,18 +3,11 @@
 //! stored row reads `failed` with it, so a reload shows why, and every
 //! window is told with the same `ChannelSendStatus` a failed write sends.
 
-use rekindle_db::repo::messages::channel as rows;
+use rekindle_db::repo::messages::channel::{self as rows, PostKey};
 use rekindle_types::message::SendState;
 
 use super::HostChannel;
 use crate::host::adapters::governance::HostGovernance;
-
-/// One of our posts: its channel and its message id.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct OwnPost {
-    pub channel: String,
-    pub message: String,
-}
 
 impl HostChannel {
     /// Our post `message` reads `failed` with `reason` in its stored row;
@@ -38,7 +31,7 @@ impl HostChannel {
 pub(crate) async fn fail_not_delivered(
     gov: &HostGovernance,
     community_id: &str,
-    posts: &[OwnPost],
+    posts: &[PostKey],
     reason: &str,
 ) -> usize {
     let channel = HostChannel::of_governance(gov);

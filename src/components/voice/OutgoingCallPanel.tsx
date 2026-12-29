@@ -1,5 +1,6 @@
-import { type Component, createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, Show } from "solid-js";
 import { handleEndDmCall } from "../../actions/calls.actions";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import { callsState } from "../../stores/calls.store";
 
 // Wave 12 W12.4 — outgoing-call panel: "Calling X…" + countdown + Cancel.
@@ -12,20 +13,8 @@ import { callsState } from "../../stores/calls.store";
 // call from the BuddyListWindow context menu and the "Calling Bob…"
 // panel appears in their current window).
 const OutgoingCallPanel: Component = () => {
-  const [now, setNow] = createSignal(Date.now());
-  let interval: ReturnType<typeof setInterval> | undefined;
-
   const outgoing = (): typeof callsState.outgoingCall => callsState.outgoingCall;
-
-  createEffect(() => {
-    if (outgoing()) {
-      interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
-        if (interval) clearInterval(interval);
-        interval = undefined;
-      });
-    }
-  });
+  const now = useNodeNow(() => Boolean(outgoing()));
 
   const remainingSeconds = (): number => {
     const entry = outgoing();

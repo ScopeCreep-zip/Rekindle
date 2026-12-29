@@ -53,6 +53,7 @@ export function applyTimerChanged(change: DisappearingTimerChanged, ownKey: stri
     senderId: change.setBy,
     body: "",
     timestamp: change.timestamp,
+    place: change.place,
     isOwn: change.setBy === ownKey,
     serverMessageId: change.clientId,
     expireSeconds: change.seconds,

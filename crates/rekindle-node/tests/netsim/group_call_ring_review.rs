@@ -5,7 +5,7 @@ use std::time::Duration;
 use rekindle_codec::capnp_codec::direct::{
     DirectBody, DmFrame, DmTypeId, GroupCallParticipantLeft,
 };
-use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, GroupCallRequest, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_transport::operations::dm::ring as transport;
 use rekindle_types::dto::group_ring::{GroupCallControl, GroupRingLegState};
@@ -190,19 +190,21 @@ async fn a_reoffer_presents_and_acknowledges_after_a_subscriber_attaches() {
 async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
     let (sim, nodes, group) = held_group(15614).await;
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: key(&nodes[1]),
         })
         .await;
     let id = ring(&nodes, &group).await;
     let expires = status(&nodes[0], &id).await.expires_at_ms;
-    nodes[0].ok(IpcRequest::Lock).await;
+    nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let caller = nodes[0].frontend_events();
     nodes[0]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key(&nodes[0]),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let recovered = status(&nodes[0], &id).await;
     assert_eq!(recovered.expires_at_ms, expires);
@@ -388,7 +390,7 @@ async fn decline_updates_the_leg_strip_and_a_forged_end_does_not_close_a_ring() 
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn committed_revocations_stop_a_sealed_ack_before_dispatch() {
-    use rekindle_ipc::protocol::GroupDmRequest;
+    use rekindle_ipc::protocol::group_dm;
 
     for (seed, change) in ["status", "mute", "block", "roster", "cancel", "end"]
         .into_iter()
@@ -424,13 +426,13 @@ async fn committed_revocations_stop_a_sealed_ack_before_dispatch() {
             ),
             "block" => (
                 1,
-                IpcRequest::FriendBlock {
+                IpcRequest::from(friend::Block {
                     public_key: key(&nodes[0]),
-                },
+                }),
             ),
             "roster" => (
                 2,
-                IpcRequest::GroupDm(GroupDmRequest::Leave {
+                IpcRequest::from(group_dm::Leave {
                     group_id: group.clone(),
                 }),
             ),

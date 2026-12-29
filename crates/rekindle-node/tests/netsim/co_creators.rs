@@ -319,7 +319,9 @@ async fn a_creator_restarted_before_genesis_withdraws_at_its_unlock() {
     let anchor = create_with(&nodes[0], &[&nodes[1]]).await;
     assert!(eventually(&sim, LIMIT, || async { invited(&bob_seen, &anchor) }).await);
     assert!(sim.is_open(0, &anchor), "the reservation holds the anchor");
-    nodes[0].ok(IpcRequest::Logout).await;
+    nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Logout))
+        .await;
     assert!(
         !sim.is_open(0, &anchor),
         "the lock released the reservation's anchor"
@@ -329,10 +331,10 @@ async fn a_creator_restarted_before_genesis_withdraws_at_its_unlock() {
         "nothing is withdrawn before the unlock"
     );
     let ann = nodes.remove(0).restart(&sim, Duration::from_secs(30)).await;
-    ann.ok(IpcRequest::Unlock {
+    ann.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: key(&ann),
-        passphrase: PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+    }))
     .await;
     assert!(
         eventually(&sim, LIMIT, || async { withdrawn(&bob_seen, &anchor) }).await,

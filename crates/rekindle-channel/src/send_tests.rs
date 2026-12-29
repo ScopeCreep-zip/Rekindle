@@ -26,30 +26,3 @@ fn slowmode_check_saturating_arithmetic_doesnt_panic() {
     // Last send "in the future" (clock skew) — elapsed = 0, must reject.
     assert!(slowmode_check(Some(5), 10_000, 1_000).is_err());
 }
-
-#[test]
-fn build_channel_message_carries_all_inputs() {
-    let msg = build_channel_message(BuildChannelMessageParams {
-        sequence: 42,
-        sender_pseudonym: "abc".into(),
-        ciphertext: vec![1, 2, 3],
-        mek_generation: 7,
-        timestamp_ms: 1_000_000,
-        lamport_ts: 99,
-        message_id: "msg_1".into(),
-        reply_to: None,
-        mention_flag_bits: 0b11,
-        mentioned_pseudonyms: vec!["pseu1".into()],
-        mentioned_roles: vec!["role1".into()],
-    });
-    assert_eq!(msg.sequence, 42);
-    assert_eq!(msg.sender_pseudonym, "abc");
-    assert_eq!(msg.ciphertext, vec![1, 2, 3]);
-    assert_eq!(msg.mek_generation, 7);
-    assert_eq!(msg.timestamp, 1_000_000);
-    assert_eq!(msg.lamport_ts, 99);
-    assert_eq!(msg.message_id.as_deref(), Some("msg_1"));
-    assert_eq!(msg.flags, 0b11);
-    assert!(msg.reply_to.is_none());
-    assert!(msg.attachment.is_none());
-}

@@ -8,6 +8,8 @@ use tauri::State;
 use crate::host_call;
 use crate::state::SharedState;
 use rekindle_types::dto::channel_message::ChannelMessageView;
+use rekindle_types::history_place::{HistoryCursor, HistoryPage};
+use rekindle_types::read_position::MessageRef;
 use rekindle_types::thread::{ForumPostCreated, ThreadInfo, ThreadReplyOutcome};
 
 /// Open a thread off a channel message (`CommunityRequest::ThreadCreate`).
@@ -16,8 +18,8 @@ pub async fn create_thread(
     state: State<'_, SharedState>,
     community_id: String,
     channel_id: String,
-    name: String,
-    starter_message_id: String,
+    name: Option<String>,
+    starter: MessageRef,
     forum_tag: Option<String>,
     auto_archive_seconds: Option<u64>,
 ) -> Result<Done<String>, CommandError> {
@@ -27,7 +29,7 @@ pub async fn create_thread(
             community: community_id,
             channel_id,
             name,
-            starter_message_id,
+            starter,
             forum_tag,
             auto_archive_seconds,
         })),
@@ -69,13 +71,15 @@ pub async fn get_active_threads(
     .await
 }
 
-/// Post to a thread (`CommunityRequest::ThreadSend`).
+/// Post to a thread, and to its channel too when `also_to_channel`
+/// (`CommunityRequest::ThreadSend`).
 #[tauri::command]
 pub async fn send_thread_message(
     state: State<'_, SharedState>,
     community_id: String,
     thread_id: String,
     body: String,
+    also_to_channel: bool,
 ) -> Result<Done<ThreadReplyOutcome>, CommandError> {
     host_call::call(
         &state,
@@ -83,6 +87,8 @@ pub async fn send_thread_message(
             community: community_id,
             thread_id,
             body,
+            also_to_channel,
+            draft: None,
         })),
     )
     .await
@@ -112,22 +118,23 @@ pub async fn create_forum_post(
     .await
 }
 
-/// A page of a thread's messages (`CommunityRequest::ThreadMessages`).
+/// The latest `limit` messages of a thread, only those that stand before
+/// `before` when given (`CommunityRequest::ThreadMessages`).
 #[tauri::command]
 pub async fn get_thread_messages(
     state: State<'_, SharedState>,
     community_id: String,
     thread_id: String,
     limit: u32,
-    before_timestamp: Option<u64>,
-) -> Result<Done<Vec<ChannelMessageView>>, CommandError> {
+    before: Option<HistoryCursor>,
+) -> Result<Done<HistoryPage<ChannelMessageView>>, CommandError> {
     host_call::call(
         &state,
         IpcRequest::Community(CommunityRequest::Rich(RichRequest::ThreadMessages {
             community: community_id,
             thread_id,
             limit,
-            before_timestamp,
+            before,
         })),
     )
     .await

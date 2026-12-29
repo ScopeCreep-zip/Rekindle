@@ -7,6 +7,8 @@ import type {
   ThreadReplyOutcome,
 } from "./dto";
 import type { PermissionCatalogue } from "./dto_capabilities";
+import type { HistoryCursor, HistoryPage } from "./dto_history";
+import type { MessageRef } from "./reading";
 import type {
   CreateEventRequest,
   EventInfo,
@@ -14,6 +16,7 @@ import type {
   Message,
   PresencePolicyField,
   PresenceSharingPolicy,
+  Thread,
 } from "./types";
 
 export const governanceCommands = {
@@ -222,8 +225,8 @@ export const governanceCommands = {
   createThread: (
     communityId: string,
     channelId: string,
-    name: string,
-    starterMessageId: string,
+    name: string | null,
+    starter: MessageRef,
     forumTag?: string | null,
     autoArchiveSeconds?: number
   ) =>
@@ -231,44 +234,28 @@ export const governanceCommands = {
       communityId,
       channelId,
       name,
-      starterMessageId,
+      starter,
       forumTag: forumTag ?? null,
       autoArchiveSeconds: autoArchiveSeconds ?? null,
     }),
   getChannelThreads: (communityId: string, channelId: string) =>
-    hostInvoke<
-      {
-        id: string;
-        channelId: string;
-        name: string;
-        starterMessageId: string;
-        creatorPseudonym: string;
-        forumTag?: string | null;
-        createdAt: number;
-        archived: boolean;
-        autoArchiveSeconds: number;
-        lastMessageAt: number;
-        messageCount: number;
-      }[]
-    >("get_channel_threads", { communityId, channelId }),
+    hostInvoke<Thread[]>("get_channel_threads", { communityId, channelId }),
   getActiveThreads: (communityId: string, channelId: string) =>
-    hostInvoke<
-      {
-        id: string;
-        channelId: string;
-        name: string;
-        starterMessageId: string;
-        creatorPseudonym: string;
-        forumTag?: string | null;
-        createdAt: number;
-        archived: boolean;
-        autoArchiveSeconds: number;
-        lastMessageAt: number;
-        messageCount: number;
-      }[]
-    >("get_active_threads", { communityId, channelId }),
-  sendThreadMessage: (communityId: string, threadId: string, body: string) =>
-    hostInvoke<ThreadReplyOutcome>("send_thread_message", { communityId, threadId, body }),
+    hostInvoke<Thread[]>("get_active_threads", { communityId, channelId }),
+  /** Post to a thread, and to its channel too when `alsoToChannel`. When the
+   *  channel would refuse the post, neither is sent. */
+  sendThreadMessage: (
+    communityId: string,
+    threadId: string,
+    body: string,
+    alsoToChannel: boolean
+  ) =>
+    hostInvoke<ThreadReplyOutcome>("send_thread_message", {
+      communityId,
+      threadId,
+      body,
+      alsoToChannel,
+    }),
   /** Plan FT1: a forum post's thread and its starter, created as one by the Host. */
   createForumPost: (
     communityId: string,
@@ -288,13 +275,13 @@ export const governanceCommands = {
     communityId: string,
     threadId: string,
     limit: number,
-    beforeTimestamp?: number
+    before?: HistoryCursor
   ) =>
-    hostInvoke<Message[]>("get_thread_messages", {
+    hostInvoke<HistoryPage<Message>>("get_thread_messages", {
       communityId,
       threadId,
       limit,
-      beforeTimestamp: beforeTimestamp ?? null,
+      before: before ?? null,
     }),
   archiveThread: (communityId: string, threadId: string) =>
     hostInvoke<unknown>("archive_thread", { communityId, threadId }).then(() => undefined),
@@ -357,14 +344,7 @@ export const governanceCommands = {
     >("get_game_servers", { communityId }),
 
   // Unread tracking
-  markChannelRead: (communityId: string, channelId: string, lastMessageId: string) =>
-    hostInvoke<void>("mark_channel_read", { communityId, channelId, lastMessageId }),
   /** The members the list shows (plan E3.4 Q1, at most 50). */
   setMembersOnScreen: (communityId: string, members: string[]) =>
     hostInvoke<void>("set_members_on_screen", { communityId, members }),
-  getUnreadCounts: (communityId: string) =>
-    hostInvoke<{ channelId: string; unreadCount: number; mentionCount: number }[]>(
-      "get_unread_counts",
-      { communityId }
-    ),
 };

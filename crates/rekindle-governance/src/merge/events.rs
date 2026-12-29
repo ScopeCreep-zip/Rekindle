@@ -16,6 +16,7 @@ pub(super) fn apply_events(
             thread_id,
             parent_channel_id,
             name,
+            starter,
             thread_type,
             invited,
             forum_tag,
@@ -44,6 +45,7 @@ pub(super) fn apply_events(
                     ThreadState {
                         parent_channel_id: *parent_channel_id,
                         name: name.clone(),
+                        starter: starter.clone(),
                         thread_type: thread_type.clone(),
                         invited: invited.clone(),
                         forum_tag: forum_tag.clone(),

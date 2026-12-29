@@ -4,14 +4,11 @@ use rekindle_codec::community::channel_record::{ChannelMessage, ChannelRecordEnt
 
 fn build_offer_entry(attachment_id: [u8; 16], chunk_count: u32) -> ChannelRecordEntry {
     ChannelRecordEntry::Message(ChannelMessage {
-        sequence: 1,
         sender_pseudonym: "owner".into(),
         ciphertext: Vec::new(),
         mek_generation: 0,
-        timestamp: 0,
         reply_to: None,
         revives: None,
-        lamport_ts: 1,
         message_id: Some("m1".into()),
         attachment: Some(AttachmentOffer {
             attachment_id,

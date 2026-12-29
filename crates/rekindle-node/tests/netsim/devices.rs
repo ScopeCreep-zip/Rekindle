@@ -28,10 +28,10 @@ const B: usize = 2;
 
 pub(crate) async fn unlock(community: &Community, i: usize) {
     let node = &community.nodes[i];
-    node.ok(IpcRequest::Unlock {
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: node.public_key.clone().expect("an identity"),
-        passphrase: PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+    }))
     .await;
 }
 
@@ -157,8 +157,12 @@ pub(crate) async fn enrol(community: &Community, i: usize) {
 /// B: `p`'s data root restored on node 2 without the device vault, the
 /// Host started over it through the production startup path, unlocked.
 async fn second_device(community: &mut Community) {
-    community.nodes[B].ok(IpcRequest::Lock).await;
-    community.nodes[A].ok(IpcRequest::Lock).await;
+    community.nodes[B]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    community.nodes[A]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[A]);
     unlock(community, A).await;
     let p_key = community.nodes[A].public_key.clone().expect("p's identity");
@@ -217,7 +221,9 @@ async fn a_second_device_enrols_then_re_enrols_after_its_person_rejoins() {
         "B's op lands on its own record"
     );
     // B goes off-line; A leaves and re-joins under a fresh member record.
-    community.nodes[B].ok(IpcRequest::Lock).await;
+    community.nodes[B]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.nodes[A]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
             LifecycleRequest::CommunityLeave {

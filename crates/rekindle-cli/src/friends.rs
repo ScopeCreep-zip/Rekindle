@@ -3,7 +3,7 @@
 //! verification (plan E2.3). The host reviews what needs it
 //! (`helpers::send`).
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_types::dto::friends::{qr_text, FriendCodeView, SafetyNumberView};
 
 use crate::cli::{FriendCmd, FriendCodeCmd, FriendInviteCmd, GroupCmd};
@@ -19,48 +19,48 @@ pub async fn dispatch(
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     let request = match cmd {
-        FriendCmd::Add { code, message } => IpcRequest::FriendAddFromCode {
+        FriendCmd::Add { code, message } => IpcRequest::from(friend::AddFromCode {
             code: code.clone(),
             message: message.clone().unwrap_or_default(),
-        },
-        FriendCmd::Accept { request_id } => IpcRequest::FriendAccept {
+        }),
+        FriendCmd::Accept { request_id } => IpcRequest::from(friend::Accept {
             public_key: request_id.clone(),
-        },
-        FriendCmd::Reject { request_id } => IpcRequest::FriendReject {
+        }),
+        FriendCmd::Reject { request_id } => IpcRequest::from(friend::Reject {
             public_key: request_id.clone(),
-        },
-        FriendCmd::Cancel { friend } => IpcRequest::FriendCancelRequest {
+        }),
+        FriendCmd::Cancel { friend } => IpcRequest::from(friend::CancelRequest {
             public_key: friend.clone(),
-        },
-        FriendCmd::Remove { friend } => IpcRequest::FriendRemove {
+        }),
+        FriendCmd::Remove { friend } => IpcRequest::from(friend::Remove {
             public_key: friend_ref::resolve(client, friend).await?,
-        },
+        }),
         FriendCmd::List { status, .. } => return list(client, status.as_deref(), mode).await,
-        FriendCmd::Requests => IpcRequest::FriendRequests,
-        FriendCmd::Block { friend } => IpcRequest::FriendBlock {
+        FriendCmd::Requests => IpcRequest::from(friend::Requests),
+        FriendCmd::Block { friend } => IpcRequest::from(friend::Block {
             public_key: friend.clone(),
-        },
-        FriendCmd::Unblock { friend } => IpcRequest::FriendUnblock {
+        }),
+        FriendCmd::Unblock { friend } => IpcRequest::from(friend::Unblock {
             public_key: friend.clone(),
-        },
-        FriendCmd::Blocked => IpcRequest::FriendBlockedList,
-        FriendCmd::Nickname { friend, name } => IpcRequest::FriendSetNickname {
+        }),
+        FriendCmd::Blocked => IpcRequest::from(friend::BlockedList),
+        FriendCmd::Nickname { friend, name } => IpcRequest::from(friend::SetNickname {
             public_key: friend_ref::resolve(client, friend).await?,
             nickname: name.clone(),
-        },
+        }),
         FriendCmd::Code { action } => return friend_code(client, action.as_ref(), mode).await,
         FriendCmd::Invite(invite) => invite_request(invite),
         FriendCmd::Group(group) => group_request(client, group).await?,
-        FriendCmd::ResetSession { friend } => IpcRequest::SessionResetStart {
+        FriendCmd::ResetSession { friend } => IpcRequest::from(friend::ResetStart {
             public_key: friend.clone(),
-        },
+        }),
         FriendCmd::SafetyNumber { friend } => return safety_number(client, friend, mode).await,
-        FriendCmd::Verify { friend } => IpcRequest::IdentityMarkVerified {
+        FriendCmd::Verify { friend } => IpcRequest::from(friend::MarkVerified {
             peer: friend.clone(),
-        },
-        FriendCmd::Unverify { friend } => IpcRequest::IdentityClearVerification {
+        }),
+        FriendCmd::Unverify { friend } => IpcRequest::from(friend::ClearVerification {
             peer: friend.clone(),
-        },
+        }),
     };
     let value = helpers::send(client, request).await?;
     format::print_structured(&value, mode)
@@ -68,14 +68,14 @@ pub async fn dispatch(
 
 fn invite_request(cmd: &FriendInviteCmd) -> IpcRequest {
     match cmd {
-        FriendInviteCmd::Create => IpcRequest::FriendInviteCreate,
-        FriendInviteCmd::List => IpcRequest::FriendInviteList,
-        FriendInviteCmd::Cancel { invite_id } => IpcRequest::FriendInviteCancel {
+        FriendInviteCmd::Create => IpcRequest::from(friend::InviteCreate),
+        FriendInviteCmd::List => IpcRequest::from(friend::InviteList),
+        FriendInviteCmd::Cancel { invite_id } => IpcRequest::from(friend::InviteCancel {
             invite_id: invite_id.clone(),
-        },
-        FriendInviteCmd::Redeem { link } => IpcRequest::FriendAddFromInvite {
+        }),
+        FriendInviteCmd::Redeem { link } => IpcRequest::from(friend::AddFromInvite {
             invite: link.clone(),
-        },
+        }),
     }
 }
 
@@ -83,24 +83,24 @@ fn invite_request(cmd: &FriendInviteCmd) -> IpcRequest {
 /// ([`friend_ref::resolve`]).
 async fn group_request(client: &DaemonClient, cmd: &GroupCmd) -> anyhow::Result<IpcRequest> {
     Ok(match cmd {
-        GroupCmd::Create { name } => IpcRequest::FriendGroupCreate { name: name.clone() },
-        GroupCmd::Rename { group_id, name } => IpcRequest::FriendGroupRename {
+        GroupCmd::Create { name } => IpcRequest::from(friend::GroupCreate { name: name.clone() }),
+        GroupCmd::Rename { group_id, name } => IpcRequest::from(friend::GroupRename {
             group_id: *group_id,
             name: name.clone(),
-        },
-        GroupCmd::Delete { group_id } => IpcRequest::FriendGroupDelete {
+        }),
+        GroupCmd::Delete { group_id } => IpcRequest::from(friend::GroupDelete {
             group_id: *group_id,
-        },
-        GroupCmd::Move { friend, group_id } => IpcRequest::FriendGroupMove {
+        }),
+        GroupCmd::Move { friend, group_id } => IpcRequest::from(friend::GroupMove {
             public_key: friend_ref::resolve(client, friend).await?,
             group_id: *group_id,
-        },
+        }),
     })
 }
 
 /// `friend list`: the buddy list, filtered by status.
 async fn list(client: &DaemonClient, status: Option<&str>, mode: OutputMode) -> anyhow::Result<()> {
-    let value = helpers::send(client, IpcRequest::FriendList).await?;
+    let value = helpers::send(client, IpcRequest::from(friend::List)).await?;
     if mode.is_structured() {
         return format::print_structured(&value, mode);
     }
@@ -138,8 +138,8 @@ async fn friend_code(
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     let request = match action {
-        None => IpcRequest::FriendCode,
-        Some(FriendCodeCmd::Rotate) => IpcRequest::FriendTokenRotate,
+        None => IpcRequest::from(friend::Code),
+        Some(FriendCodeCmd::Rotate) => IpcRequest::from(friend::TokenRotate),
     };
     let value = helpers::send(client, request).await?;
     if mode.is_structured() {
@@ -156,9 +156,9 @@ async fn friend_code(
 async fn safety_number(client: &DaemonClient, peer: &str, mode: OutputMode) -> anyhow::Result<()> {
     let value = helpers::send(
         client,
-        IpcRequest::IdentitySafetyNumber {
+        IpcRequest::from(friend::SafetyNumber {
             peer: peer.to_string(),
-        },
+        }),
     )
     .await?;
     if mode.is_structured() {

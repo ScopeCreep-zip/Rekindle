@@ -207,6 +207,44 @@ impl OutboxSink<'_> {
     }
 }
 
+impl HostChannel {
+    /// A broken `prev` link is recorded as an anomaly (plan E3.3
+    /// "Per-author chain"): logged and written to the audit chain; the
+    /// entry is still applied, as its signature at its seq holds.
+    pub(super) fn check_link(
+        &self,
+        read: &OutboxRead<'_>,
+        seq: u64,
+        decoded: &rekindle_codec::member_record::OutboxEntry,
+    ) {
+        let Before::Known(before) = read.before else {
+            return;
+        };
+        if rekindle_codec::member_record::links_to(decoded, before) {
+            return;
+        }
+        let author = hex::encode(read.author);
+        tracing::warn!(community_id = read.community_id, %author, member_record = read.member_record, seq, "channel outbox chain broken: the entry does not link to the one before it");
+        let (Ok(owner), Ok(db)) = (self.ctx().require_owner(), self.ctx().db.current()) else {
+            return;
+        };
+        crate::host::audit::append(
+            &self.ctx().audit_chain,
+            &db,
+            &self.ctx().vault,
+            &owner,
+            rekindle_audit::AuditKind::ChainBroken,
+            serde_json::json!({
+                "community_id": read.community_id,
+                "author": author,
+                "member_record": read.member_record,
+                "seq": seq,
+            }),
+            self.ctx().clock.now_ms_i64(),
+        );
+    }
+}
+
 /// An outbox author's standing in the merged state.
 #[derive(Clone)]
 pub(super) enum Standing {

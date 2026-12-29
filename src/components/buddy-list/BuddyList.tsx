@@ -19,6 +19,7 @@ import {
 } from "../../actions/buddy.actions";
 import { handleStartDmCall } from "../../actions/calls.actions";
 import { handleLaunchGame } from "../../actions/game.actions";
+import { markAllRead } from "../../actions/reading.actions";
 import { handleRevokeRelay, handleVolunteerRelay, relayState } from "../../actions/relay.actions";
 import { sendSkinSelection } from "../../actions/skin.actions";
 import { commands } from "../../ipc/commands";
@@ -199,6 +200,13 @@ const BuddyList: Component = () => {
             }}
           >
             Chat
+          </ContextMenu.Item>
+          <ContextMenu.Item
+            class="context-menu-item"
+            disabled={friend.unreadCount === 0}
+            onSelect={() => void markAllRead([{ dm: { peerKey: key } }])}
+          >
+            Mark Read
           </ContextMenu.Item>
           {/* Wave 12 W12.8 — quick-call entries so the user doesn't have
            *  to open the chat window first. handleStartDmCall seeds the

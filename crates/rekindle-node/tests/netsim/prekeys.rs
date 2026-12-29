@@ -7,7 +7,7 @@ use std::time::Duration;
 use rekindle_codec::capnp_codec::identity::{
     decode_opk_slot, decode_prekey_record_list, encode_prekey_head,
 };
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::{Fault, Netsim, Records, Writes};
 use rekindle_records::port::RouteClass;
 use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
@@ -93,8 +93,12 @@ async fn the_prekey_status_reads_the_record_the_profile_names() {
 
     assert!(sim.network_get(&record, HEAD).is_some());
     assert!(slots(&sim, &record).iter().all(Option::is_some));
-    let shown: rekindle_types::dto::identity::IdentityShown =
-        serde_json::from_value(nodes[0].ok(IpcRequest::IdentityShow).await).expect("the identity");
+    let shown: rekindle_types::dto::identity::IdentityShown = serde_json::from_value(
+        nodes[0]
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Show))
+            .await,
+    )
+    .expect("the identity");
     let list = sim
         .network_get(
             shown
@@ -125,7 +129,7 @@ async fn a_session_reset_completes_from_the_record() {
 
     let (ann_events, bea_events) = (nodes[0].events().await, nodes[1].events().await);
     nodes[0]
-        .ok(IpcRequest::SessionResetStart {
+        .ask(friend::ResetStart {
             public_key: key(&nodes[1]),
         })
         .await;
@@ -134,9 +138,9 @@ async fn a_session_reset_completes_from_the_record() {
         "Bea reviews the reset"
     );
     nodes[1]
-        .call_held(IpcRequest::SessionResetAccept {
+        .call_held(IpcRequest::from(friend::ResetAccept {
             public_key: key(&nodes[0]),
-        })
+        }))
         .await
         .expect("Bea accepts the reset");
 
@@ -181,7 +185,7 @@ async fn a_session_reset_request_retries_after_route_death() {
         },
     });
     sim.fault(Fault::RouteDeath { node: bea.index });
-    dee.ok(IpcRequest::SessionResetStart {
+    dee.ask(friend::ResetStart {
         public_key: key(bea),
     })
     .await;
@@ -269,7 +273,7 @@ async fn a_session_reset_request_keeps_the_route_wake_while_in_flight() {
         node: dee.index,
         per_mille: 1000,
     });
-    dee.ok(IpcRequest::SessionResetStart {
+    dee.ask(friend::ResetStart {
         public_key: peer.clone(),
     })
     .await;
@@ -390,7 +394,7 @@ async fn a_session_reset_request_reimports_a_route_evicted_only_by_the_caller() 
         node: dee.index,
         per_mille: 1000,
     });
-    dee.ok(IpcRequest::SessionResetStart {
+    dee.ask(friend::ResetStart {
         public_key: key(bea),
     })
     .await;
@@ -474,7 +478,7 @@ async fn a_record_signed_by_another_identity_opens_nothing() {
     talk(&sim, &nodes[0], &nodes[1], "before the swap").await;
     let rae = key(&nodes[1]);
     let safety = nodes[0]
-        .ok(IpcRequest::IdentitySafetyNumber { peer: rae.clone() })
+        .ask(friend::SafetyNumber { peer: rae.clone() })
         .await;
     let consumed = nodes[1].prekey_status().await.consumed_slots;
 
@@ -486,7 +490,7 @@ async fn a_record_signed_by_another_identity_opens_nothing() {
         &rekindle_utils::OsRandom,
         7,
         8,
-        rekindle_utils::timestamp_ms_i64(),
+        nodes[1].host.friend_host().clock().now_ms_i64(),
     );
     sim.forge_write(
         &record,
@@ -498,15 +502,15 @@ async fn a_record_signed_by_another_identity_opens_nothing() {
 
     let ann_events = nodes[0].events().await;
     nodes[1]
-        .ok(IpcRequest::SessionResetStart {
+        .ask(friend::ResetStart {
             public_key: key(&nodes[0]),
         })
         .await;
     assert!(holds_review(&sim, &ann_events).await);
     let accepted = nodes[0]
-        .call_held(IpcRequest::SessionResetAccept {
+        .call_held(IpcRequest::from(friend::ResetAccept {
             public_key: rae.clone(),
-        })
+        }))
         .await;
     assert!(accepted.is_err(), "no session from a swapped record");
     sim.quiesce().await;
@@ -514,7 +518,7 @@ async fn a_record_signed_by_another_identity_opens_nothing() {
     assert_eq!(nodes[1].prekey_status().await.consumed_slots, consumed);
     assert_eq!(
         nodes[0]
-            .ok(IpcRequest::IdentitySafetyNumber { peer: rae.clone() })
+            .ask(friend::SafetyNumber { peer: rae.clone() })
             .await,
         safety
     );
@@ -522,7 +526,7 @@ async fn a_record_signed_by_another_identity_opens_nothing() {
     talk(&sim, &nodes[0], &nodes[1], "after the swap").await;
     // Rae's request is still Ann's to answer.
     nodes[0]
-        .call_held(IpcRequest::SessionResetDecline { public_key: rae })
+        .call_held(IpcRequest::from(friend::ResetDecline { public_key: rae }))
         .await
         .expect("the reset is still pending");
 }
@@ -570,12 +574,14 @@ async fn a_refill_lost_in_a_crash_is_published_at_the_next_unlock() {
         "nothing re-pushed the lost write"
     );
 
-    nodes[0].ok(IpcRequest::Lock).await;
     nodes[0]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: rae,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     assert!(
         eventually(&sim, LIMIT, || async { slots(&sim, &record) != before }).await,

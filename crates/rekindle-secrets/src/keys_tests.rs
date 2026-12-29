@@ -1,5 +1,12 @@
 use super::*;
 
+fn place(epoch: u64, seq: u64) -> StreamPlace {
+    StreamPlace {
+        epoch: rekindle_types::epoch::Epoch::restored(epoch),
+        seq,
+    }
+}
+
 #[test]
 fn mek_encrypt_decrypt_roundtrip() {
     let mek = MediaEncryptionKey::generate(1);
@@ -44,7 +51,7 @@ fn aad_roundtrip() {
         anchor: "VLD0:anchor",
         channel_id: "chan-a",
         author: &[9; 32],
-        stream_seq: 99,
+        stream_place: place(1, 99),
     };
     let ct = mek
         .encrypt_with_aad(b"hello", &aad.to_bytes())
@@ -62,7 +69,7 @@ fn aad_mismatch_fails_decrypt() {
         anchor: "VLD0:anchor",
         channel_id: "chan-a",
         author: &[9; 32],
-        stream_seq: 99,
+        stream_place: place(1, 99),
     };
     let ct = mek
         .encrypt_with_aad(b"hello", &aad.to_bytes())
@@ -78,7 +85,11 @@ fn aad_mismatch_fails_decrypt() {
             ..aad
         },
         ChannelAad {
-            stream_seq: 100,
+            stream_place: place(1, 100),
+            ..aad
+        },
+        ChannelAad {
+            stream_place: place(2, 99),
             ..aad
         },
     ] {
@@ -98,7 +109,7 @@ fn aad_and_plain_paths_do_not_cross() {
         anchor: "VLD0:anchor",
         channel_id: "chan-a",
         author: &[9; 32],
-        stream_seq: 99,
+        stream_place: place(1, 99),
     };
     let plain = mek.encrypt(b"hi").expect("encrypt");
     assert!(mek.decrypt_with_aad(&plain, &aad.to_bytes()).is_err());

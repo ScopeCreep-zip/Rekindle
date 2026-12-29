@@ -39,6 +39,43 @@ pub struct IdentityShown {
     pub communities: usize,
 }
 
+/// An exported identity (`IdentityExport`): whose it is, and its archive.
+/// The archive is sealed by the identity's passphrase.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityExported {
+    pub public_key: String,
+    /// The archive, base64.
+    pub archive: String,
+}
+
+/// The archive is an identity: its length only.
+impl std::fmt::Debug for IdentityExported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdentityExported")
+            .field("archive_len", &self.archive.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The identity an `IdentityImport` installed. It stays locked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityImported {
+    pub public_key: String,
+    pub display_name: String,
+}
+
+/// What an `IdentityRotate` did. The identity is locked afterwards and
+/// unlocks under `new_public_key`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityRotated {
+    pub new_public_key: String,
+    /// How many friends were told of the new key.
+    pub friends_notified: u32,
+}
+
 /// This device's prekey record and its upkeep (`PrekeyStatus`, plan E2.4):
 /// what the CLI's `keys prekeys status`, the debug `pqxdh_bundle_info` and
 /// the status snapshot's `crypto.prekeys` check read.

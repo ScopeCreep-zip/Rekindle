@@ -9,41 +9,25 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::latency::MESSAGE;
 use rekindle_netsim::{Fault, Writes};
-use rekindle_types::message::{SendState, CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
+use rekindle_types::message::{CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
 
 use crate::harness::{eventually, start, SimNode};
-use crate::pair::{accept, is_accepted_friend, key, request, send, talk, LIMIT};
+use crate::pair::{
+    accept, delivered, dm_history, holds_message, is_accepted_friend, key, request, send, talk,
+    LIMIT,
+};
 
 const BODY: &str = "right after the accept";
 
-async fn history(node: &SimNode, peer: &str) -> Vec<rekindle_types::dto::dm::DmMessage> {
-    serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 50,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history")
-}
-
-async fn copies(node: &SimNode, peer: &str, own: bool) -> usize {
-    history(node, peer)
+/// How many copies of `BODY` from `peer` `node` shows.
+async fn copies(node: &SimNode, peer: &str) -> usize {
+    dm_history(node, peer)
         .await
         .iter()
-        .filter(|m| m.is_own == own && m.body == BODY)
+        .filter(|m| !m.is_own && m.body == BODY)
         .count()
-}
-
-async fn delivered(node: &SimNode, peer: &str) -> bool {
-    history(node, peer)
-        .await
-        .iter()
-        .any(|m| m.is_own && m.body == BODY && m.send_state == SendState::Delivered)
 }
 
 /// When an unacknowledged `dm` row is first asked for again
@@ -84,7 +68,7 @@ async fn a_message_sent_before_the_accept_lands_is_held_and_shown_at_the_accept(
         !is_accepted_friend(&nodes[0], &jon).await,
         "the accept has not reached Ida"
     );
-    assert_eq!(copies(&nodes[0], &jon, false).await, 0, "held, not shown");
+    assert_eq!(copies(&nodes[0], &jon).await, 0, "held, not shown");
     sim.fault(Fault::CallHangs {
         node: 0,
         hangs: false,
@@ -95,23 +79,21 @@ async fn a_message_sent_before_the_accept_lands_is_held_and_shown_at_the_accept(
         "the accept's retry reached Ida"
     );
     assert!(
-        eventually(
-            &sim,
-            first_reask().saturating_sub(sent.elapsed()),
-            || async { copies(&nodes[0], &jon, false).await > 0 }
-        )
+        eventually(&sim, first_reask().saturating_sub(sent.elapsed()), || {
+            holds_message(&nodes[0], &jon, BODY)
+        })
         .await,
         "Ida shows the held message at the accept, before any re-ask (after {:?})",
         sent.elapsed()
     );
     let bound = Duration::from_millis(DM_ACK_DELAY_MAX_MS) + MESSAGE.max * 2;
     assert!(
-        eventually(&sim, bound, || delivered(&nodes[1], &ida)).await,
+        eventually(&sim, bound, || delivered(&nodes[1], &ida, BODY)).await,
         "Jon's row settled by Ida's ack of the applied message (after {:?})",
         sent.elapsed()
     );
     tokio::time::sleep(first_reask()).await;
-    assert_eq!(copies(&nodes[0], &jon, false).await, 1, "shown once");
+    assert_eq!(copies(&nodes[0], &jon).await, 1, "shown once");
     // One session: the accept, under the same base key, landed on the
     // session the held message opened (plan E2.5h), so both ways open.
     talk(&sim, &nodes[0], &nodes[1], "after").await;

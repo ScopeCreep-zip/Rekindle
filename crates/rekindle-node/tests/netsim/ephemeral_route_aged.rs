@@ -15,7 +15,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::dm;
 use rekindle_netsim::Netsim;
 
 use crate::harness::{eventually, start};
@@ -42,7 +42,7 @@ async fn typing_after_the_cached_route_aged_out_re_resolves_it() {
     sim.quiesce().await;
     let before = statements(&sim, 0, 1);
     nodes[0]
-        .ok(IpcRequest::DmTyping {
+        .ask(dm::Typing {
             peer_key: key(&nodes[1]),
             typing: true,
         })

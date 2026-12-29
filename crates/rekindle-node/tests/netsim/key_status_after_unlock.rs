@@ -63,7 +63,9 @@ async fn a_member_locked_through_a_rotation_waits_for_the_key_then_reads_the_gap
     assert_eq!(shown_state(&community, 4).await, "current");
     let member = &community.nodes[4];
     let key = member.public_key.clone().expect("an identity");
-    member.ok(IpcRequest::Lock).await;
+    member
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
             MemberRequest::Kick {
@@ -93,10 +95,10 @@ async fn a_member_locked_through_a_rotation_waits_for_the_key_then_reads_the_gap
         "a key holder reads the gap post"
     );
     member
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let events = member.events().await;
     let shown_pending = shown_state(&community, 4).await == "pending";

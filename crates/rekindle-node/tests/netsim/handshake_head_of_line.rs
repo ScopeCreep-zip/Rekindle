@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::Fault;
 use rekindle_types::subscription_events::{PresenceEvent, SubscriptionEvent};
 
@@ -50,16 +50,13 @@ async fn a_lost_accept_answer_holds_back_only_the_frames_that_need_it() {
     // again over this span, its answers lost each time.
     tokio::time::sleep(Duration::from_secs(120)).await;
 
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![bea.clone(), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![bea.clone(), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     // One message round trip and the invite's own work, well inside the
     // outbox's first backoff: the invite goes on its first attempt, not
     // behind the unreceipted accept.

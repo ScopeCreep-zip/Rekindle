@@ -33,12 +33,14 @@ mod friends;
 mod governance;
 mod group_calls;
 mod group_dm;
+mod history_page;
 mod identity;
 mod infoview;
 mod keys;
 mod network;
 mod presence;
 mod skin;
+mod ssh_keys;
 mod transfer;
 mod voice;
 
@@ -162,7 +164,11 @@ async fn dispatch_node(
     match cmd {
         cli::NodeCmd::Start { .. } => unreachable!("node start is handled before connecting"),
         cli::NodeCmd::Stop => {
-            let value = helpers::send(client, rekindle_ipc::protocol::IpcRequest::Shutdown).await?;
+            let value = helpers::send(
+                client,
+                rekindle_ipc::protocol::IpcRequest::from(rekindle_ipc::protocol::node::Shutdown),
+            )
+            .await?;
             if mode.is_structured() {
                 output::format::print_structured(&value, mode)
             } else {

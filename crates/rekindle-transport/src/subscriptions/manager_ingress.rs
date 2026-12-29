@@ -13,8 +13,8 @@ impl SubscriptionManager {
     /// Route a verified gossip envelope. Called by the daemon's
     /// `InboundHandler`.
     ///
-    /// Pipeline: rate limit → Lamport merge → `envelope_into_event` →
-    /// state_effects → dedup → emit.
+    /// Pipeline: rate limit → `envelope_into_event` → state_effects →
+    /// dedup → emit.
     ///
     /// Takes the canonical `CommunityEnvelope`. It used to take a
     /// postcard `GossipPayload` — this track's own near-copy — so a
@@ -24,26 +24,17 @@ impl SubscriptionManager {
         community_id: &str,
         sender_pseudonym: &str,
         envelope: CommunityEnvelope,
-        lamport_ts: u64,
     ) {
         debug!(
             community = community_id,
             sender = %sender_pseudonym,
-            lamport = lamport_ts,
             "sub: on_gossip"
         );
 
-        // Receiver-side admission. These are the two halves of the mesh
-        // that were built but never consulted: `GossipMesh` has carried a
-        // `rate_limiter` and a `clock` since it was written and nothing
-        // called either, so the daemon had no flood protection (the
-        // desktop enforces it in `receiver_limits.rs`) and never advanced
-        // its Lamport clock from received traffic — its own sends were
-        // ordered against a clock that only ever counted itself.
-        //
-        // The guard is scoped so it drops before `process_event`, which
-        // re-enters the manager.
-        if !self.admit(community_id, sender_pseudonym, lamport_ts) {
+        // Receiver-side admission, as the desktop enforces it in
+        // `receiver_limits.rs`. Its guard drops before `process_event`,
+        // which re-enters the manager.
+        if !self.admit(community_id, sender_pseudonym) {
             return;
         }
 
@@ -57,14 +48,14 @@ impl SubscriptionManager {
         }
     }
 
-    /// The sender's per-mesh gossip rate limit and our Lamport merge: the
-    /// admission [`Self::on_gossip`] runs, and a `HeadAdvanced` hint's
-    /// before it is relayed (register S7l). `false` when over the floor.
-    pub fn admit(&self, community_id: &str, sender_pseudonym: &str, lamport_ts: u64) -> bool {
+    /// The sender's per-mesh gossip rate limit: the admission
+    /// [`Self::on_gossip`] runs, and a `HeadAdvanced` hint's before it is
+    /// relayed (register S7l). `false` when over the floor.
+    pub fn admit(&self, community_id: &str, sender_pseudonym: &str) -> bool {
         let admission = {
             let mut meshes = self.meshes().write();
             match meshes.get_mut(community_id) {
-                Some(mesh) => mesh.admit_gossip(sender_pseudonym, lamport_ts),
+                Some(mesh) => mesh.admit_gossip(sender_pseudonym),
                 // Gossip can arrive before `ensure_mesh` has run for this
                 // community. Nothing to meter it against, and the
                 // signature was already verified upstream, so admit it.

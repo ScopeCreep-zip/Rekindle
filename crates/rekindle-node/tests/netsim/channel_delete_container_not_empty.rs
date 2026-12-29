@@ -44,10 +44,12 @@ async fn deleting_a_read_channel_is_held_then_deletes_on_both_members() {
 
     creator
         .ok(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessageSend {
+            ChannelMessageRequest::ChannelSend {
+                community: community.anchor.clone(),
                 channel: channel.clone(),
                 body: "the last word".into(),
                 reply_to: None,
+                draft: None,
             },
         )))
         .await;

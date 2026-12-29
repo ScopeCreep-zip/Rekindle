@@ -1,5 +1,6 @@
 import { commands } from "../../ipc/commands";
 import type { CommunityAuditEntry, CommunityBanView } from "../../ipc/commands/dto";
+import { nodeNowSecs } from "../../ipc/node_time";
 import { communityState, setCommunityState } from "../../stores/community.store";
 import { addToast } from "../../stores/toast.store";
 import { errorMessage } from "../../utils/error";
@@ -139,7 +140,7 @@ export async function handleTimeoutMember(
   try {
     await commands.timeoutMember(communityId, pseudonymKey, durationSeconds, reason);
     // Optimistic update — compute timeout_until in seconds
-    const timeoutUntil = Math.floor(Date.now() / 1000) + durationSeconds;
+    const timeoutUntil = nodeNowSecs() + durationSeconds;
     const community = communityState.communities[communityId];
     if (community) {
       const idx = community.members.findIndex((m) => m.pseudonymKey === pseudonymKey);

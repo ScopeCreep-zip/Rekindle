@@ -1,5 +1,8 @@
 //! Pure thread policy: archive rules, defaults, the message view.
 
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::history_place::HistoryPlace;
+
 use crate::error::ChannelError;
 
 pub fn validate_auto_archive_seconds(secs: u64) -> Result<u64, ChannelError> {
@@ -48,14 +51,30 @@ pub struct ThreadMessageView {
     /// The body did not open under its key generation at its position
     /// (generation not held yet, or not authentic there).
     pub decryption_failed: bool,
-    pub timestamp_ms: u64,
+    /// When its author wrote it: its place in the thread.
+    pub time: rekindle_types::hybrid_time::HybridTime,
     pub is_own: bool,
+    /// Its signed entry mentions us; never set on our own reply.
+    pub mentions_me: bool,
     pub send_state: rekindle_types::message::SendState,
     pub server_message_id: Option<String>,
     /// A sealed reply names its key generation. Pending replies are unsealed.
     pub mek_generation: Option<u64>,
-    /// Its author's stream seq in the thread (the body's position).
-    pub stream_seq: u64,
+    /// Its place in its author's stream in the thread (the body's position).
+    pub stream_place: StreamPlace,
+}
+
+impl ThreadMessageView {
+    /// Where it stands in the thread.
+    #[must_use]
+    pub fn place(&self) -> HistoryPlace {
+        HistoryPlace {
+            time: self.time,
+            author: self.sender_pseudonym.clone(),
+            stream_place: Some(self.stream_place),
+            row: 0,
+        }
+    }
 }
 
 #[cfg(test)]

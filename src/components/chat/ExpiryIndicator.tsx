@@ -1,36 +1,14 @@
-import { type Component, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, createMemo, Show } from "solid-js";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import { remainingShort, remainingText } from "../../utils/disappearing";
 import SkinGlyph from "../common/SkinGlyph";
 
-// One clock for every indicator on the page, running only while one is
-// shown. It only redraws the countdown: the Host deletes the message at
-// its `expireAt` and the window drops it on `messagesExpired`.
-const [now, setNow] = createSignal(Date.now());
-let shown = 0;
-let tick: ReturnType<typeof setInterval> | undefined;
-
-function watchClock(): void {
-  shown += 1;
-  if (tick === undefined) {
-    setNow(Date.now());
-    tick = setInterval(() => setNow(Date.now()), 1000);
-  }
-}
-
-function unwatchClock(): void {
-  shown -= 1;
-  if (shown === 0 && tick !== undefined) {
-    clearInterval(tick);
-    tick = undefined;
-  }
-}
-
 /** A message's disappearing countdown (plan E7.1): the time left until the
  *  Host's `expireAt`, or a still glyph while a received message's timer
- *  waits for it to be displayed. */
+ *  waits for it to be displayed. The Host deletes the message, and the
+ *  window drops it on `messagesExpired`. */
 const ExpiryIndicator: Component<{ expireAt?: number; expireSeconds?: number }> = (props) => {
-  watchClock();
-  onCleanup(unwatchClock);
+  const now = useNodeNow(() => props.expireAt !== undefined);
   const countdown = createMemo(() => {
     const expireAt = props.expireAt;
     return expireAt === undefined ? undefined : { ms: expireAt - now() };

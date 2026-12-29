@@ -1,5 +1,6 @@
 import type { SkinApplied } from "../commands/dto";
-import type { Undecryptable } from "../commands/types";
+import type { HistoryPlace } from "../commands/dto_history";
+import type { ThreadReplyRef, Undecryptable } from "../commands/types";
 
 /**
  * The daemon-vocabulary half of the `community-event` channel.
@@ -14,7 +15,7 @@ import type { Undecryptable } from "../commands/types";
 
 import type { commands, Message } from "../commands";
 import type { EventInfo, GameServer, Thread } from "../commands/types";
-import type { TypingContext, UnreadChanged } from "./chat_events";
+import type { TypingEvent, UnreadChanged } from "./chat_events";
 import type { CommunityEvent } from "./community_events";
 import type { GovernanceEvent } from "./community_governance_events";
 
@@ -231,9 +232,11 @@ type SocialEvent =
         threadId: string;
         messageId: string;
         senderPseudonym: string;
+        /** Where it stands in the thread, as its history lists it. */
+        place: HistoryPlace;
+        /** In milliseconds. */
         timestamp: number;
-        /** `null` from the gossip decoder, which sees only ciphertext. */
-        body: string | null;
+        body: string;
         replyToId: string | null;
       };
     }
@@ -274,7 +277,8 @@ export type ChannelMessageEvent =
         channel: string;
         messageId: string;
         senderPseudonym: string;
-        sequence: number;
+        /** Where it stands in the channel, as its history lists it. */
+        place: HistoryPlace;
         timestamp: number;
         /** `null` when the channel's text key was not cached at emission. */
         body: string | null;
@@ -286,6 +290,8 @@ export type ChannelMessageEvent =
         /** That author as the community names them: the display form a
          *  sender header shows (never the raw key); `null` otherwise. */
         forwardedFromName: string | null;
+        /** The thread reply it shows in the channel; `null` otherwise. */
+        broadcastOf: ThreadReplyRef | null;
         /** The D26 gate hid it (an automod `BlurContent` match). */
         automodBlurred: boolean;
         /** Stored without its body, and why (`body` is `null`); a held post never has it. */
@@ -339,6 +345,7 @@ export type ChannelMessageEvent =
         channel: string;
         senderPseudonym: string;
         throughSeq: number;
+        place: HistoryPlace;
       };
     }
   /** A read reached the head: the author's gap rows through `throughSeq`
@@ -368,15 +375,8 @@ export type CommunitySubscriptionEvent =
   | { social: SocialEvent }
   | { channelMessage: ChannelMessageEvent }
   | { crypto: CryptoEvent }
-  /**
-   * Channel typing. DM typing goes to `chat-event` — `TypingContext`
-   * carries the distinction and the backend routes on it.
-   */
-  | {
-      typing: // `name`: the typist's name as the Host states it, never empty (card name, else short fingerprint).
-        | { started: { context: TypingContext; who: string; name: string } }
-        | { stopped: { context: TypingContext; who: string } };
-    }
+  /** Channel typing. The backend sends direct typing to `chat-event`. */
+  | { typing: TypingEvent }
   | { unreadChanged: UnreadChanged };
 
 export type AnyCommunityEvent = CommunityEvent | CommunitySubscriptionEvent;

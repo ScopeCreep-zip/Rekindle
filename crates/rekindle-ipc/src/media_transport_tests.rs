@@ -57,7 +57,6 @@ fn bus_payload_media_variant_postcard_roundtrip() {
         &ctx,
         BusPayload::Media(frame.clone()),
         SecurityLevel::Internal,
-        std::time::Instant::now(),
     );
     let bytes = encode_frame(&msg).expect("encode");
     let back: Message<BusPayload> = decode_frame(&bytes).expect("decode");
@@ -103,11 +102,12 @@ async fn push_route_receive_end_to_end() {
             &sock,
             server_kp.into_inner(),
             Arc::new(tokio::sync::RwLock::new(registry)),
+            super::NodeClock::of_test(),
         )
         .unwrap(),
     );
-    server.start_event_delivery(Arc::new(rekindle_events::SessionJournal::with_rng(
-        Arc::new(rekindle_utils::random::OsRandom),
+    server.start_event_delivery(Arc::new(rekindle_events::SessionJournal::starting(
+        rekindle_types::epoch::Epoch::restored(1),
     )));
     let srv = Arc::clone(&server);
     tokio::spawn(async move {
@@ -171,11 +171,12 @@ async fn client_origin_media_is_rejected_by_server() {
             &sock,
             server_kp.into_inner(),
             Arc::new(tokio::sync::RwLock::new(ClearanceRegistry::new())),
+            super::NodeClock::of_test(),
         )
         .unwrap(),
     );
-    server.start_event_delivery(Arc::new(rekindle_events::SessionJournal::with_rng(
-        Arc::new(rekindle_utils::random::OsRandom),
+    server.start_event_delivery(Arc::new(rekindle_events::SessionJournal::starting(
+        rekindle_types::epoch::Epoch::restored(1),
     )));
     let srv = Arc::clone(&server);
     tokio::spawn(async move {
@@ -230,11 +231,12 @@ async fn an_unregistered_client_cannot_subscribe() {
             &sock,
             server_kp.into_inner(),
             Arc::new(tokio::sync::RwLock::new(ClearanceRegistry::new())),
+            super::NodeClock::of_test(),
         )
         .unwrap(),
     );
-    server.start_event_delivery(Arc::new(rekindle_events::SessionJournal::with_rng(
-        Arc::new(rekindle_utils::random::OsRandom),
+    server.start_event_delivery(Arc::new(rekindle_events::SessionJournal::starting(
+        rekindle_types::epoch::Epoch::restored(1),
     )));
     let srv = Arc::clone(&server);
     tokio::spawn(async move {

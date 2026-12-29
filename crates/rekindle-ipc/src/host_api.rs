@@ -59,7 +59,8 @@ pub trait HostApi: Send + Sync {
     /// Serve a skin resource to the in-process shell without a wire encoding.
     ///
     /// # Errors
-    /// The same path and package refusals as [`IpcRequest::SkinFile`].
+    /// The same path and package refusals as
+    /// [`SkinRequest::File`](crate::protocol::SkinRequest::File).
     async fn skin_file(
         &self,
         path: &str,

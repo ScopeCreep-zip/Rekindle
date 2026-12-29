@@ -1,4 +1,4 @@
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, FriendRequest, IpcRequest};
 use rekindle_types::intent::IntentKind;
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent};
 
@@ -9,17 +9,17 @@ use crate::host::{held_reviews_of, Host};
 async fn raise(host: &Host, peer: &str) -> HoldOutcome {
     super::raise(
         &host.ctx,
-        IpcRequest::SessionReinitiate {
+        IpcRequest::from(friend::Reinitiate {
             public_key: peer.to_owned(),
-        },
+        }),
         None,
         IntentKind::ReinitiateSession,
         |a, b| {
             matches!(
                 (a, b),
                 (
-                    IpcRequest::SessionReinitiate { public_key: x },
-                    IpcRequest::SessionReinitiate { public_key: y }
+                    IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { public_key: x })),
+                    IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { public_key: y }))
                 ) if x == y
             )
         },

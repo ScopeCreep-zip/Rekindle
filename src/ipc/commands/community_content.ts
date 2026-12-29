@@ -1,5 +1,6 @@
 import { hostInvoke, invoke } from "../invoke";
 import type { VoiceMessageAudioView } from "./community";
+import type { HistoryCursor, HistoryPage } from "./dto_history";
 import type { ImageKind } from "./system";
 import type {
   AutoModRuleInfo,
@@ -26,8 +27,9 @@ export const communityContentCommands = {
       categoryId: categoryId ?? null,
       parentVoiceChannelId: parentVoiceChannelId ?? null,
     }).then((created) => created.id),
-  sendChannelMessage: (channelId: string, body: string, replyToId?: string) =>
+  sendChannelMessage: (communityId: string, channelId: string, body: string, replyToId?: string) =>
     hostInvoke<SendChannelMessageResult>("send_channel_message", {
+      communityId,
       channelId,
       body,
       replyToId: replyToId ?? null,
@@ -130,19 +132,13 @@ export const communityContentCommands = {
       maxJoinsPerInterval,
       joinIntervalSeconds,
     }),
-  getChannelMessages: (channelId: string, limit: number) =>
-    hostInvoke<Message[]>("get_channel_messages", { channelId, limit }),
-  getOlderChannelMessages: (
-    communityId: string,
-    channelId: string,
-    beforeTimestamp: number,
-    limit: number
-  ) =>
-    hostInvoke<Message[]>("get_older_channel_messages", {
-      communityId,
+  /** The newest `limit` messages, only those that stand before `before` when
+   *  given, oldest first. */
+  getChannelMessages: (channelId: string, limit: number, before?: HistoryCursor) =>
+    hostInvoke<HistoryPage<Message>>("get_channel_messages", {
       channelId,
-      beforeTimestamp,
       limit,
+      before: before ?? null,
     }),
   createPoll: (
     communityId: string,

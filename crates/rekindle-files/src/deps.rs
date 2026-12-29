@@ -24,7 +24,9 @@ use crate::cache::ChunkCache;
 use crate::error::FilesError;
 use crate::pinned::PinnedSet;
 use rekindle_types::attachment::{AttachmentBitmap, AttachmentOffer};
+use rekindle_types::hybrid_time::HybridTime;
 pub use rekindle_types::message::ChannelPost;
+use rekindle_types::own_post::OwnPost;
 
 /// Events emitted to the UI as Lost Cargo flows complete.
 #[derive(Debug, Clone)]
@@ -53,22 +55,6 @@ pub enum FilesEvent {
         community_id: String,
         expression_id_hex: String,
     },
-}
-
-/// Column set for [`FilesDeps::insert_channel_message_full`]. Mirrors
-/// `rekindle_db::repo::messages::channel::insert`'s SQL shape; grouping the
-/// fields keeps the trait method under the argument-count budget while
-/// each field stays explicit at the construction site.
-pub struct InsertChannelMessage<'a> {
-    pub owner_key: &'a str,
-    pub channel_id: &'a str,
-    pub sender_key: &'a str,
-    pub message_id: &'a str,
-    pub timestamp_ms: i64,
-    pub mek_generation: u64,
-    pub attachment_json: &'a str,
-    pub flags: u32,
-    pub body: &'a str,
 }
 
 /// The community keys and the chunk caches: all the expression store
@@ -113,8 +99,9 @@ pub trait FileCacheDeps: Send + Sync + 'static {
 pub trait FilesDeps: FileCacheDeps {
     // ── Ports (plan C9.2) ──────────────────────────────────────────
 
-    /// The host's clock: post timestamps and the slowmode state.
-    fn clock(&self) -> Arc<dyn rekindle_utils::Clock>;
+    /// The time of something written now in `community_id`, from the node's
+    /// time authority. Given out once, to be stored and signed with it.
+    fn stamp(&self, community_id: &str) -> HybridTime;
 
     /// The host's RNG: the attachment, message and voice-file ids.
     fn rng(&self) -> Arc<dyn rekindle_utils::RandomSource>;
@@ -167,10 +154,13 @@ pub trait FilesDeps: FileCacheDeps {
 
     // ── DHT operations (async, veilid-core abstracted away) ────────
 
-    /// Store `post`'s outbox `channel_post` row (plan E3.3 slice 7): an
-    /// attachment message's echo is its row already written `queued`; a
-    /// possession entry (`PostEntry::Cached`) has none.
-    async fn queue_post(&self, post: &ChannelPost) -> Result<(), FilesError>;
+    /// Commit `post` on its channel's stream with the message it shows here,
+    /// if any, as every entry of ours is
+    /// (`rekindle_channel::ChannelMessagingDeps::commit_posts`).
+    ///
+    /// # Errors
+    /// The store failed; nothing was stored.
+    async fn commit_post(&self, post: OwnPost) -> Result<(), FilesError>;
 
     /// The entries of `channel_id` (plan E3.3 "Files move onto MSR"):
     /// every member's channel outbox entries of it, verified and linked by
@@ -194,14 +184,6 @@ pub trait FilesDeps: FileCacheDeps {
     ) -> Result<Vec<u8>, FilesError>;
 
     // ── Persistence (async) ────────────────────────────────────────
-
-    async fn insert_channel_message_full(
-        &self,
-        row: InsertChannelMessage<'_>,
-    ) -> Result<(), FilesError>;
-
-    /// Fire-and-forget — update channel_slowmode_state row.
-    fn persist_slowmode_state(&self, community_id: &str, channel_id: &str, now_ms: i64);
 
     /// Update messages.attachment_json.local_path for the row carrying
     /// the given attachment_id after a download completes.

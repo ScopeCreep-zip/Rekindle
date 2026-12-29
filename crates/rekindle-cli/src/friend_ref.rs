@@ -1,13 +1,13 @@
 //! A friend named on the command line (live finding AB2): their public
 //! key, or the exact display name or nickname of one friend on the Host's
-//! friend list (`IpcRequest::FriendList`). The Host takes only keys, so a
+//! friend list (`FriendRequest::List`). The Host takes only keys, so a
 //! name is turned into its friend's key here; a name no friend has, or one
 //! several friends share, is an error naming the matches, never a guess
 //! (threat model: spoofable display fields). Key-only flags (block, verify,
 //! safety number, session reset, requests) do not come through here.
 
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_types::dto::friends::Friend;
 
 use crate::helpers;
@@ -111,7 +111,7 @@ fn describe(friend: &Friend) -> String {
 
 /// The Host's friend list.
 async fn friends(client: &DaemonClient) -> anyhow::Result<Vec<Friend>> {
-    let value = helpers::send(client, IpcRequest::FriendList).await?;
+    let value = helpers::send(client, IpcRequest::from(friend::List)).await?;
     Ok(serde_json::from_value(value)?)
 }
 

@@ -1,7 +1,6 @@
 use rekindle_node::host::settings_view::{SettingsTab, SettingsTabRequest};
 use serde::Serialize;
 use tauri::{Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
 use crate::state::SharedState;
 use crate::window_labels;
@@ -136,11 +135,8 @@ pub async fn open_skin_popup(
     if windows::popup::close_if_open(&app, &window, &name) {
         return Ok(());
     }
-    let skin: rekindle_types::dto::Done<rekindle_types::dto::skin_library::SkinApplied> =
-        crate::host_call::call(
-            &state,
-            rekindle_ipc::protocol::IpcRequest::SkinGet { id: None },
-        )
+    let shown = rekindle_ipc::protocol::skin::Get { id: None };
+    let skin = crate::host_call::ask(&state, shown)
         .await
         .map_err(|e| e.to_string())?;
     let place = windows::popup_place::served_popup(&skin.value.shells, outline, name.as_str())
@@ -206,16 +202,14 @@ pub async fn open_external_url(
             Ok(done) => done,
             Err(rekindle_types::dto::CommandError::IntentRequired(review)) => {
                 // Its commit opens the URL (`commands::intent::intent_commit`).
-                state.pending_link_opens.lock().insert(review.intent_id);
+                state
+                    .held_links
+                    .held(review.intent_id, crate::held_links::Asked::Link);
                 return Err(rekindle_types::dto::CommandError::IntentRequired(review));
             }
             Err(e) => return Err(e),
         };
-    window
-        .app_handle()
-        .opener()
-        .open_url(done.value.as_str(), None::<&str>)
-        .map_err(|e| rekindle_types::dto::CommandError::internal(e.to_string()))?;
+    crate::held_links::open(window.app_handle(), &done.value)?;
     Ok(done)
 }
 

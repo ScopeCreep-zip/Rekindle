@@ -214,9 +214,8 @@ impl InboundHandler for DaemonHandler {
         community_id: &str,
         sender_pseudonym: &str,
         envelope: CommunityEnvelope,
-        lamport_ts: u64,
     ) {
-        self.ingest_gossip(community_id, sender_pseudonym, envelope, lamport_ts)
+        self.ingest_gossip(community_id, sender_pseudonym, envelope)
             .await;
     }
 
@@ -227,7 +226,9 @@ impl InboundHandler for DaemonHandler {
     /// the transport already decremented has changed. That is what makes
     /// a relayed message still attributable to whoever wrote it.
     async fn on_gossip_forward(&self, envelope: &SignedEnvelope) {
-        if !self.relays(&envelope.community_id, &envelope.sender_pseudonym) {
+        if !self.relays(&envelope.community_id, &envelope.sender_pseudonym)
+            || self.is_own(&envelope.community_id, &envelope.sender_pseudonym)
+        {
             return;
         }
         crate::daemon::gossip::forward(&self.gossip_tx, envelope.clone());

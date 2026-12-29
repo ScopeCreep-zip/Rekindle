@@ -3,7 +3,7 @@
 //! either no identity unlocked or a key the identity does not trust.
 
 use rekindle_ipc::message::SecurityLevel;
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, ConnId, HostApi};
 
 use crate::host::gate::tests::host_with_identity as locked_host;
@@ -46,7 +46,7 @@ async fn a_client_refused_on_a_locked_daemon_is_told_no_identity_is_unlocked() {
     // A daemon starts locked: the refusal says so, not that the client
     // lacks trust.
     let (code, message, remediation) = refusal(
-        host.call(client(&host, 1, cli).await, IpcRequest::FriendList)
+        host.call(client(&host, 1, cli).await, IpcRequest::from(friend::List))
             .await,
     );
     assert_eq!(code, 403);
@@ -57,10 +57,12 @@ async fn a_client_refused_on_a_locked_daemon_is_told_no_identity_is_unlocked() {
     // its unlock from the shell, so the client is registered as a bus
     // unlock registers it), and it keeps its clearance while the identity
     // stays unlocked.
-    let unlock = IpcRequest::Unlock {
+    let unlock = IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: ann,
-        passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-    };
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(
+            rekindle_test_fixtures::PASSPHRASE.into(),
+        ),
+    });
     let answer = host.call(Caller::shell(), unlock).await;
     assert!(!matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
     crate::daemon::clients::register_unlocking_client(&host.ctx, &cli)
@@ -68,13 +70,16 @@ async fn a_client_refused_on_a_locked_daemon_is_told_no_identity_is_unlocked() {
         .unwrap();
     let raised = client(&host, 2, cli).await;
     assert_eq!(raised.clearance, SecurityLevel::Admin);
-    let answer = host.call(raised, IpcRequest::FriendList).await;
+    let answer = host.call(raised, IpcRequest::from(friend::List)).await;
     assert!(!matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
 
     // Another key on the unlocked identity is untrusted, and told that.
     let (code, message, _) = refusal(
-        host.call(client(&host, 3, [0x32; 32]).await, IpcRequest::FriendList)
-            .await,
+        host.call(
+            client(&host, 3, [0x32; 32]).await,
+            IpcRequest::from(friend::List),
+        )
+        .await,
     );
     assert_eq!(code, 403);
     assert!(
@@ -84,10 +89,15 @@ async fn a_client_refused_on_a_locked_daemon_is_told_no_identity_is_unlocked() {
 
     // A lock (as a restart does) ends every client's clearance; the
     // refusal names the lock again.
-    let answer = host.call(Caller::shell(), IpcRequest::Lock).await;
+    let answer = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        )
+        .await;
     assert!(!matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
     let lowered = client(&host, 4, cli).await;
     assert_eq!(lowered.clearance, SecurityLevel::Open);
-    let (_, message, _) = refusal(host.call(lowered, IpcRequest::FriendList).await);
+    let (_, message, _) = refusal(host.call(lowered, IpcRequest::from(friend::List)).await);
     assert!(message.contains("this daemon holds none"), "{message}");
 }

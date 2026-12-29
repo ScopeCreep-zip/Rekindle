@@ -165,7 +165,9 @@ async fn quit_is_seen_within_one_gossip_round(seed: u64, quit: Quit) {
     }
     match quit {
         Quit::Lock => {
-            community.nodes[0].ok(IpcRequest::Lock).await;
+            community.nodes[0]
+                .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+                .await;
         }
         Quit::Exit => {
             community.nodes[0]

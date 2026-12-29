@@ -147,6 +147,8 @@ struct VoiceReceiveLoop {
     channel_id: Option<String>,
     report_signing_key: Option<ed25519_dalek::SigningKey>,
     media_liveness: Arc<MediaLiveness>,
+    /// The node's clock (`VoiceSessionDeps::clock`).
+    clock: Arc<dyn rekindle_utils::Clock>,
     /// Origin for the loop's local millisecond clock. Only differences
     /// within it are ever used (DLSR is a duration), so the origin is
     /// arbitrary — it just has to be monotonic and stable for the
@@ -183,6 +185,7 @@ impl VoiceReceiveLoop {
         ));
         Some(Self {
             opener: FrameOpener::new(keys),
+            clock: params.deps.clock(),
             packet_rx: params.packet_rx,
             playback_tx,
             stop: params.stop,
@@ -335,12 +338,12 @@ impl VoiceReceiveLoop {
             );
             participant.last_packet_time = Instant::now();
             // Media-plane proof of life for the presence reconcile.
-            // Wall-clock ms (`timestamp_ms`), NOT `local_ms`: the
-            // ledger is shared with the send loop's receiver-report
-            // path, and the loops' `Instant` origins differ — only the
-            // wall clock is a domain both sides already stamp.
+            // The node's clock, NOT `local_ms`: the ledger is shared with
+            // the send loop's receiver-report path, and the loops'
+            // `Instant` origins differ — only the node's clock is a domain
+            // both sides already stamp.
             self.media_liveness
-                .note(&hex::encode(&sender_key), rekindle_utils::timestamp_ms());
+                .note(&hex::encode(&sender_key), self.clock.now_ms());
 
             if !participant.is_speaking {
                 participant.is_speaking = true;
@@ -411,7 +414,7 @@ impl VoiceReceiveLoop {
 
         // When a frame popped now reaches the speaker: after the playback
         // ring's depth.
-        let played_wall_ms = rekindle_utils::timestamp_ms().saturating_add(u64::from(
+        let played_wall_ms = self.clock.now_ms().saturating_add(u64::from(
             self.playback_depth_ms
                 .load(std::sync::atomic::Ordering::Relaxed),
         ));

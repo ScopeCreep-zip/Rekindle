@@ -91,6 +91,8 @@ pub struct GovernanceDiff {
     pub categories: Vec<CategoryId>,
     /// Channels whose permission-overwrite set changed.
     pub channel_overwrites: Vec<ChannelId>,
+    /// Custom emoji, stickers and sounds added, removed or edited.
+    pub expressions: Vec<[u8; 16]>,
 }
 
 impl GovernanceDiff {
@@ -136,6 +138,7 @@ impl GovernanceState {
             channels,
             categories,
             channel_overwrites,
+            expressions: changed_keys(&self.expressions, &newer.expressions, |e| *e),
         }
     }
 }
@@ -189,6 +192,12 @@ impl IsVacant for crate::state::ChannelState {
 }
 
 impl IsVacant for crate::state::CategoryState {
+    fn is_vacant(&self) -> bool {
+        false
+    }
+}
+
+impl IsVacant for crate::state::ExpressionState {
     fn is_vacant(&self) -> bool {
         false
     }

@@ -1,9 +1,10 @@
 import type { Message } from "../stores/chat.store";
+import { byPlace } from "./message_merge";
 
 /**
  * Our own committed row into a conversation's list, by its stored message
  * id (plan E6.11, the own-row events and the send's answer): the row holding
- * that id is replaced, else the new row joins in time order.
+ * that id is replaced, else the new row joins at its place.
  *
  * A held row keeps its delivery state (`status`, `retry`): the new row is
  * the commit-time snapshot (`queued`), and a held row's state is that same
@@ -20,5 +21,5 @@ export function withOwnRow(messages: Message[], row: Message): Message[] {
     : undefined;
   const next: Message = held ? { ...row, status: held.status, retry: held.retry } : row;
   const rest = held ? messages.filter((m) => m !== held) : messages;
-  return [...rest, next].sort((x, y) => x.timestamp - y.timestamp);
+  return [...rest, next].sort(byPlace);
 }

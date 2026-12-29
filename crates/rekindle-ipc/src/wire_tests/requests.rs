@@ -1,173 +1,60 @@
-use std::collections::BTreeMap;
-
+use rekindle_types::draft::Draft;
 use rekindle_types::dto::local_search::LocalSearchScope;
-use rekindle_types::dto::skin::{
-    OriginalLicence, RegionFit, SkinBase, SkinContrast, SkinCredits, TokenValue,
-};
-use rekindle_types::dto::skin_action::SkinAction;
-use rekindle_types::dto::skin_draft::{SkinDraft, SkinDraftRegion};
-use rekindle_types::dto::skin_library::SkinApplyFailure;
-use rekindle_types::dto::skin_run::SkinSelection;
 use rekindle_types::dto::transfer::TransferTarget;
+use rekindle_types::epoch::Epoch;
 use rekindle_types::game_server::{JoinSource, ServerAddress};
 use rekindle_types::image_kind::ImageKind;
 use rekindle_types::intent::{IntentId, IntentProof};
 use rekindle_types::presence::SessionStatus;
-use rekindle_types::subscription_events::{Cursor, SubscriptionFilter};
+use rekindle_types::read_position::{MessageRef, Seen};
+use rekindle_types::subscription_events::{ConversationRef, Cursor, SubscriptionFilter};
+use rekindle_workspace::layout::{PaneId, Side};
+use rekindle_workspace::session::{SessionId, SessionName};
+use rekindle_workspace::target::Target;
+use rekindle_workspace::workspace::Change;
 
 use crate::message::AgentType;
 use crate::protocol::{
-    GroupCallRequest, GroupDmRequest, InfoviewSubject, IpcRequest, LobbyRequest, ServersRequest,
-    TransferRequest,
+    DraftRequest, FollowingRequest, GroupCallRequest, InfoviewSubject, IpcRequest, ReadingRequest,
+    ServersRequest, TransferRequest, WorkspaceRequest,
 };
 
 use super::community::community_request_samples;
+use super::history_cursor;
+use super::typed::{
+    disappearing_request_samples, dm_request_samples, factor_request_samples,
+    friend_request_samples, group_dm_request_samples, identity_request_samples,
+    lobby_request_samples, node_request_samples, outbox_request_samples,
+    quick_wipe_request_samples, skin_request_samples,
+};
 
 fn server_address() -> ServerAddress {
     ServerAddress::parse("127.0.0.1:27015").expect("server address sample")
 }
 
-fn skin_draft() -> SkinDraft {
-    SkinDraft {
-        name: "Example".into(),
-        description: "A skin".into(),
-        author: "Author".into(),
-        license: "MIT".into(),
-        credits: SkinCredits {
-            authors: vec!["Author".into()],
-            contributors: vec![],
-            url: None,
-            licence: OriginalLicence::NoneStated,
-        },
-        base: SkinBase::Dark,
-        contrast: SkinContrast::Standard,
-        tokens: BTreeMap::from([("padding".into(), TokenValue::Dimension(4))]),
-        from: None,
-        regions: BTreeMap::from([(
-            "titlebar".into(),
-            SkinDraftRegion {
-                path: "/tmp/titlebar.png".into(),
-                fit: RegionFit::Stretch,
-                text_backing: None,
-            },
-        )]),
-    }
-}
-
 pub(super) fn request_samples() -> Vec<IpcRequest> {
     samples!(IpcRequest {
-        Unlock {
-            identity: "identity".into(),
-            passphrase: rekindle_test_fixtures::PASSPHRASE_SPOKEN.to_owned().into(),
-        },
-        Lock,
-        Logout,
-        Status,
-        Shutdown,
-        IdentityCreate {
-            display_name: Some("option".into()),
-            passphrase: rekindle_test_fixtures::PASSPHRASE_SPOKEN.to_owned().into(),
-        },
-        IdentityList,
-        IdentityShow,
-        IdentityExport { passphrase: rekindle_test_fixtures::PASSPHRASE_SPOKEN.to_owned().into() },
-        IdentityImport {
-            archive: "archive".into(),
-            passphrase: rekindle_test_fixtures::PASSPHRASE_SPOKEN.to_owned().into(),
-        },
-        IdentityRotate { passphrase: rekindle_test_fixtures::PASSPHRASE_SPOKEN.to_owned().into() },
-        IdentityDelete { identity: "identity".into() },
-        IdentityWipe,
-        QuickWipeArm {
-            duress_passphrase: rekindle_test_fixtures::PASSPHRASE_SPOKEN.to_owned().into(),
-            shortcut: Some("option".into()),
-        },
-        QuickWipeDisarm,
-        QuickWipeTrigger,
-        IdentitySafetyNumber { peer: "peer".into() },
-        IdentityMarkVerified { peer: "peer".into() },
-        IdentityClearVerification { peer: "peer".into() },
-        FriendAddFromCode {
-            code: "code".into(),
-            message: "message".into(),
-        },
-        FriendAccept { public_key: "public-key".into() },
-        FriendReject { public_key: "public-key".into() },
-        FriendRemove { public_key: "public-key".into() },
-        FriendList,
-        FriendRequests,
-        FriendCancelRequest { public_key: "public-key".into() },
-        FriendRetryHandshake { public_key: "public-key".into() },
-        FriendAddFromInvite { invite: "invite".into() },
-        FriendInviteCreate,
-        FriendInviteList,
-        FriendInviteCancel { invite_id: "invite-id".into() },
-        FriendCode,
-        FriendTokenRotate,
-        FriendBlock { public_key: "public-key".into() },
-        FriendUnblock { public_key: "public-key".into() },
-        FriendBlockedList,
-        FriendSetNickname {
-            public_key: "public-key".into(),
-            nickname: Some("option".into()),
-        },
-        FriendGroupCreate { name: "name".into() },
-        FriendGroupRename {
-            group_id: -5,
-            name: "name".into(),
-        },
-        FriendGroupMove {
-            public_key: "public-key".into(),
-            group_id: Some(-5),
-        },
-        FriendGroupDelete { group_id: -5 },
-        SessionResetStart { public_key: "public-key".into() },
-        SessionReinitiate { public_key: "public-key".into() },
-        SessionResetAccept { public_key: "public-key".into() },
-        SessionResetDecline { public_key: "public-key".into() },
-        IdentityRotationAccept {
-            public_key: "public-key".into(),
-            new_key: "new-key".into(),
-        },
-        IdentityRotationDecline {
-            public_key: "public-key".into(),
-            new_key: "new-key".into(),
-        },
+        Identity => identity_request_samples,
+        Factor => factor_request_samples,
+        Node => node_request_samples,
+        QuickWipe => quick_wipe_request_samples,
+        Friend => friend_request_samples,
         Community => community_request_samples,
         Transfer => transfer_request_samples,
         LocalSearch {
             scope: LocalSearchScope::Conversation { conversation_id: "conversation".into() },
             query: "query".into(),
         },
-        DmSend {
-            peer_key: "peer-key".into(),
-            body: "body".into(),
-            reply_to: Some("option".into()),
-        },
-        DmTyping {
-            peer_key: "peer-key".into(),
-            typing: true,
-        },
-        DmInbox { limit: 3 },
-        DmHistory {
-            peer_key: "peer-key".into(),
-            limit: 3,
-            before: Some(-5),
-        },
-        DmMarkRead {
-            peer_key: "peer-key".into(),
-            rendered_through: Some("option".into()),
-        },
-        OutboxRetry { client_id: "client-id".into() },
-        OutboxDiscard { client_id: "client-id".into() },
+        Dm => dm_request_samples,
+        Reading => reading_request_samples,
+        Following => following_request_samples,
+        Draft => draft_request_samples,
+        Workspace => workspace_request_samples,
+        Outbox => outbox_request_samples,
         GroupDm => group_dm_request_samples,
         GroupCall => group_call_request_samples,
         Lobby => lobby_request_samples,
-        DisappearingSet {
-            conversation: "conversation".into(),
-            seconds: 3,
-        },
-        DisappearingGet { conversation: "conversation".into() },
+        Disappearing => disappearing_request_samples,
         IntentCommit {
             intent_id: IntentId::v7(1_000, [7; 10]),
             proof: IntentProof::Passphrase(rekindle_test_fixtures::PASSPHRASE_SPOKEN.to_owned().into()),
@@ -177,7 +64,7 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
         Undo { id: IntentId::v7(1_000, [7; 10]) },
         Subscribe {
             filters: vec![SubscriptionFilter::all()],
-            from: Some(Cursor { epoch: 1, seq: 2 }),
+            from: Some(Cursor { epoch: Epoch::restored(1), seq: 2 }),
         },
         Unsubscribe { filters: vec![SubscriptionFilter::all()] },
         PrekeyStatus,
@@ -224,40 +111,7 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
             kind: ImageKind::Png,
         },
         AvatarGet { public_key: "public-key".into() },
-        SkinList,
-        SkinImport { bytes: vec![0, 1, 255] },
-        SkinRemove { id: "id".into() },
-        SkinSelect { id: "id".into() },
-        SkinSetLogin { id: "id".into() },
-        SkinKeep {
-            id: "id".into(),
-            keep: true,
-        },
-        SkinGet { id: Some("option".into()) },
-        SkinFile { path: "path".into() },
-        SkinFrames,
-        SkinValidateDraft { draft: skin_draft() },
-        SkinDraftStart { id: Some("option".into()) },
-        SkinExportDraft {
-            draft: skin_draft(),
-            path: "path".into(),
-        },
-        SkinDraftCheck { draft: skin_draft() },
-        SkinExportSchema { path: "path".into() },
-        RunSkinAction {
-            window: "window".into(),
-            node: "node".into(),
-            action: SkinAction::DragWindow,
-        },
-        SkinSelectionSet {
-            window: "window".into(),
-            selection: Some(SkinSelection::Friend { public_key: "friend".into() }),
-        },
-        SkinApplyFailed {
-            window: "window".into(),
-            skin: Some("option".into()),
-            cause: SkinApplyFailure::load_timeout(),
-        },
+        Skin => skin_request_samples,
         GamePresenceSet {
             game_name: "game-name".into(),
             game_id: Some(3),
@@ -318,64 +172,73 @@ fn group_call_request_samples() -> Vec<GroupCallRequest> {
     })
 }
 
-fn group_dm_request_samples() -> Vec<GroupDmRequest> {
-    samples!(GroupDmRequest {
-        Create {
-            name: "name".into(),
-            members: vec!["one".into(), "two".into()],
-            origin_peer: Some("option".into()),
+fn reading_request_samples() -> Vec<ReadingRequest> {
+    let message = || MessageRef {
+        author: "author".into(),
+        message_id: "message-id".into(),
+    };
+    samples!(ReadingRequest {
+        MarkRead {
+            conversation: ConversationRef::thread("community", "thread"),
+            seen: Seen::Messages(vec![message()]),
         },
-        Accept { group_id: "group-id".into() },
-        Decline { group_id: "group-id".into() },
-        Leave { group_id: "group-id".into() },
-        Rename {
-            group_id: "group-id".into(),
-            name: "name".into(),
+        MarkUnread {
+            conversation: ConversationRef::dm("peer-key"),
+            from: message(),
         },
-        Invite {
-            group_id: "group-id".into(),
-            members: vec!["one".into(), "two".into()],
-        },
-        Send {
-            group_id: "group-id".into(),
-            body: "body".into(),
-            reply_to: Some("option".into()),
-        },
-        Typing {
-            group_id: "group-id".into(),
-            typing: true,
-        },
-        List,
-        Messages {
-            group_id: "group-id".into(),
-            limit: 3,
-            before: Some(-5),
-        },
-        MarkRead { group_id: "group-id".into() },
+        UnreadList,
     })
 }
 
-fn lobby_request_samples() -> Vec<LobbyRequest> {
-    samples!(LobbyRequest {
-        Host { group_id: "group-id".into() },
-        Join {
-            group_id: "group-id".into(),
-            lobby_id: "lobby-id".into(),
+fn following_request_samples() -> Vec<FollowingRequest> {
+    samples!(FollowingRequest {
+        ThreadFollow {
+            community: "community".into(),
+            thread_id: "thread-id".into(),
+            following: true,
         },
-        Leave {
-            group_id: "group-id".into(),
-            lobby_id: "lobby-id".into(),
+        ThreadsFollowed {
+            limit: 3,
+            before: Some(history_cursor()),
         },
-        Close {
-            group_id: "group-id".into(),
-            lobby_id: "lobby-id".into(),
+    })
+}
+
+fn draft_request_samples() -> Vec<DraftRequest> {
+    let conversation = || ConversationRef::group("group-id");
+    samples!(DraftRequest {
+        DraftList,
+        DraftGet { conversation: conversation() },
+        DraftSave {
+            conversation: conversation(),
+            from: 3,
+            draft: Draft {
+                text: "text".into(),
+                caret: 2,
+                reply_to: Some("option".into()),
+            },
         },
-        Launch {
-            group_id: "group-id".into(),
-            lobby_id: "lobby-id".into(),
-            server: Some(server_address()),
+    })
+}
+
+fn workspace_request_samples() -> Vec<WorkspaceRequest> {
+    let session = || SessionId::try_from("01".repeat(16)).expect("session id sample");
+    let name = SessionName::try_from("release".to_owned()).expect("session name sample");
+    samples!(WorkspaceRequest {
+        WorkspaceList,
+        WorkspaceCreate { name: name },
+        WorkspaceGet { session: session() },
+        WorkspaceChange {
+            session: session(),
+            change: Change::OpenBeside {
+                target: Target::Threads,
+                kept: true,
+                beside: PaneId(2),
+                side: Side::Right,
+            },
         },
-        Get { group_id: "group-id".into() },
+        WorkspaceDelete { session: session() },
+        WorkspaceReopen { session: session() },
     })
 }
 

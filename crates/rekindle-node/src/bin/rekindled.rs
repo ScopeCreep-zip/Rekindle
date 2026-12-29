@@ -59,7 +59,10 @@ async fn start() -> ExitCode {
 /// to stop, then stop gracefully (plan D3.1).
 async fn run() -> anyhow::Result<rekindle_node::daemon::shutdown::ExitReason> {
     use rekindle_node::host::{self, Host, HostConfig, HostStores, TransportSource};
-    let root = host::claim(rekindle_db::paths::DataRoot::resolve()?)?;
+    let root = host::claim(
+        rekindle_db::paths::DataRoot::resolve()?,
+        std::sync::Arc::new(rekindle_utils::SystemClock),
+    )?;
     let identities = host::identity::list(root.root()).map_err(|e| anyhow::anyhow!("{e}"))?;
     tracing::info!(count = identities.len(), "identity registry read");
     let host = Host::start(HostConfig {
@@ -67,7 +70,6 @@ async fn run() -> anyhow::Result<rekindle_node::daemon::shutdown::ExitReason> {
         stores: HostStores::default(),
         transport: TransportSource::Start(host::user_transport_config()?),
         serve_bus: true,
-        clock: std::sync::Arc::new(rekindle_utils::SystemClock),
         rng: std::sync::Arc::new(rekindle_utils::OsRandom),
         idle: std::sync::Arc::new(rekindle_idle::OsIdle),
         server_query: std::sync::Arc::new(rekindle_game_detect::server_query::UdpServerQuery),

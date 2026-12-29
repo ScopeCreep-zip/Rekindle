@@ -343,8 +343,12 @@ CREATE TABLE IF NOT EXISTS messages (
     sender_key TEXT NOT NULL,
     body TEXT NOT NULL,
     automod_blurred INTEGER NOT NULL DEFAULT 0,
+    -- When it was written (`HybridTime`: wall ms, then tick), from the
+    -- writer's node. Every kind of conversation is ordered by it, then by
+    -- `sender_key`, then by `stream_epoch` and `stream_seq`; nothing else
+    -- orders messages.
     timestamp INTEGER NOT NULL,
-    is_read INTEGER NOT NULL DEFAULT 0,
+    tick INTEGER NOT NULL DEFAULT 0 CHECK (tick BETWEEN 0 AND 4294967295),
     reply_to_id INTEGER REFERENCES messages (id) ON DELETE SET NULL,
     -- A DM's or group DM's parent as its frame named it (the parent's client
     -- id), kept whether or not the parent is held: a reply to a message we
@@ -352,9 +356,13 @@ CREATE TABLE IF NOT EXISTS messages (
     reply_to_client_id TEXT,
     attachment_json TEXT CHECK (json_valid(attachment_json)),
     mek_generation INTEGER,
-    lamport_ts INTEGER DEFAULT 0,
     message_id TEXT,
     forwarded_from_author TEXT,
+    -- The thread reply a channel post repeats ("also send to channel"): its
+    -- thread, and the id its author, who is this row's too, gave it
+    -- (`rekindle_types::thread::ThreadReplyRef`). NULL for any other message.
+    broadcast_thread TEXT,
+    broadcast_reply TEXT,
     flags INTEGER NOT NULL DEFAULT 0,
     -- D22's delivery vocabulary (plan D1, C7.14; `SendState`). Our own
     -- channel post is written `queued`; its `channel_post` outbox row
@@ -371,10 +379,14 @@ CREATE TABLE IF NOT EXISTS messages (
     -- past the slot head of our removal. Read only while `failed`; a retry
     -- clears it.
     failure_reason TEXT,
-    -- A direct message's place in its DM stream (plan E2.5, r10): ours is
-    -- our outbox seq to the peer, a received one the sender's; a
-    -- `ReadUpTo` names it. NULL for a channel message.
+    -- The message's number in its author's own stream to this conversation,
+    -- of any kind: ours is our outbox seq, a received one the sender's.
+    -- Read positions and `ReadUpTo` name it. NULL only for our own message
+    -- not queued yet and for a local row (a gap marker, a timer notice).
+    -- `stream_epoch` is the epoch the number was given in: the two are one
+    -- value (`rekindle_types::epoch::StreamPlace`).
     stream_seq INTEGER CHECK (stream_seq IS null OR stream_seq >= 1),
+    stream_epoch INTEGER CHECK (stream_epoch IS null OR stream_epoch >= 0),
     -- A history gap (plan E2.5, D23): a local marker row, never sent.
     -- The peer's chain entries up to this seq were retired before we
     -- fetched them; body empty, sender the peer. In a channel (plan E3.3)
@@ -382,6 +394,13 @@ CREATE TABLE IF NOT EXISTS messages (
     -- marked in every channel we read. NULL for a message.
     history_gap_through INTEGER
     CHECK (history_gap_through IS null OR history_gap_through >= 1),
+    -- Where a received channel post was read (plan E3.3): its author's
+    -- member record and the chain seq of the outbox entry (`M`/4) that
+    -- carried it. A departure's head names a seq of that chain, so the
+    -- author's posts past it are found here when the departure merges,
+    -- without reading the chain again. NULL for every other row.
+    chain_record TEXT,
+    chain_seq INTEGER CHECK (chain_seq IS null OR chain_seq >= 1),
     -- The message mentions us (plan E3.1, D25): written by the receive
     -- pipeline from `rekindle_channel::mentions`; counts unread mentions.
     mentions_me INTEGER NOT NULL DEFAULT 0 CHECK (mentions_me IN (0, 1)),
@@ -392,10 +411,12 @@ CREATE TABLE IF NOT EXISTS messages (
         undecryptable_reason IS null OR undecryptable_reason IN ('damaged')
     ),
     -- An edited channel message (plan E3.3, rules E1 and E2): when its
-    -- author last edited it (seconds), that edit's author seq (only a
-    -- later one replaces it), and how many edits we applied (a reader caps
-    -- a message at 10). NULL and 0 for an unedited message.
+    -- author last edited it (seconds), that edit's place in its author's
+    -- stream (`edit_epoch`, then `edit_seq`; only a later one replaces it),
+    -- and how many edits we applied (a reader caps a message at 10). NULL
+    -- and 0 for an unedited message.
     edited_at INTEGER,
+    edit_epoch INTEGER NOT NULL DEFAULT 0 CHECK (edit_epoch >= 0),
     edit_seq INTEGER NOT NULL DEFAULT 0 CHECK (edit_seq >= 0),
     edit_count INTEGER NOT NULL DEFAULT 0 CHECK (edit_count BETWEEN 0 AND 10),
     -- The author's tombstone (plan E3.3 E3): when it deleted the message.
@@ -419,6 +440,9 @@ CREATE TABLE IF NOT EXISTS messages (
     -- for a message.
     timer_notice_seconds INTEGER
     CHECK (timer_notice_seconds IS null OR timer_notice_seconds >= 0),
+    CHECK ((stream_seq IS null) = (stream_epoch IS null)),
+    CHECK ((chain_record IS null) = (chain_seq IS null)),
+    CHECK ((broadcast_thread IS null) = (broadcast_reply IS null)),
     CHECK (expire_at IS null OR expire_seconds > 0),
     CHECK (
         timer_notice_seconds IS null
@@ -439,13 +463,16 @@ ON messages (owner_key, conversation_id, sender_key, timestamp);
 CREATE INDEX IF NOT EXISTS idx_messages_expire_at
 ON messages (owner_key, expire_at)
 WHERE expire_at IS NOT null;
-CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages (
-    owner_key, conversation_id, is_read
-)
-WHERE is_read = 0;
 CREATE INDEX IF NOT EXISTS idx_messages_stream_seq
-ON messages (owner_key, conversation_id, sender_key, stream_seq)
+ON messages (
+    owner_key, conversation_id, sender_key, stream_epoch, stream_seq
+)
 WHERE stream_seq IS NOT null;
+-- An author's received posts by the chain entry that carried them: the
+-- posts past a departure's head (repo::messages::channel::drop_past_head).
+CREATE INDEX IF NOT EXISTS idx_messages_chain
+ON messages (owner_key, sender_key, chain_record, chain_seq)
+WHERE chain_seq IS NOT null;
 -- A row with no client id (a channel message from a path that carries
 -- none) is deduplicated by its sender and time; a row with one by its
 -- author's client id, so two messages in one millisecond stay two, and a
@@ -937,26 +964,6 @@ CREATE TABLE IF NOT EXISTS outgoing_invites (
     PRIMARY KEY (owner_key, invite_id)
 );
 
--- Community threads (forum-style sub-conversations within a channel).
-CREATE TABLE IF NOT EXISTS community_threads (
-    owner_key TEXT NOT NULL,
-    community_id TEXT NOT NULL,
-    id TEXT NOT NULL,
-    channel_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    starter_message_id TEXT NOT NULL,
-    creator_pseudonym TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    archived INTEGER NOT NULL DEFAULT 0,
-    auto_archive_seconds INTEGER NOT NULL DEFAULT 0,
-    last_message_at INTEGER NOT NULL DEFAULT 0,
-    message_count INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (owner_key, community_id, id),
-    FOREIGN KEY (owner_key, community_id) REFERENCES communities (
-        owner_key, id
-    ) ON DELETE CASCADE
-);
-
 -- Threads held at receipt because their creator was timed out (plan E3.1
 -- F3g/F3h): the governance merge reads no clock, so receipt is the only
 -- moment to judge; a held thread stays held across a restart.
@@ -984,15 +991,22 @@ CREATE TABLE IF NOT EXISTS thread_messages (
     message_id TEXT NOT NULL,
     sender_pseudonym TEXT NOT NULL,
     body TEXT NOT NULL DEFAULT '',
-    timestamp INTEGER NOT NULL,
+    -- The reply's place (`HybridTime` and its author's `StreamPlace`), as
+    -- `messages` keeps it. Our own has one from the moment it is queued.
+    timestamp INTEGER NOT NULL CHECK (timestamp >= 0),
+    tick INTEGER NOT NULL CHECK (tick BETWEEN 0 AND 4294967295),
+    stream_seq INTEGER NOT NULL CHECK (stream_seq >= 1),
+    stream_epoch INTEGER NOT NULL CHECK (stream_epoch >= 0),
     reply_to_id TEXT,
+    -- The reply mentions us, as `messages.mentions_me`.
+    mentions_me INTEGER NOT NULL DEFAULT 0 CHECK (mentions_me IN (0, 1)),
     UNIQUE (owner_key, community_id, thread_id, sender_pseudonym, message_id),
     FOREIGN KEY (owner_key, community_id) REFERENCES communities (
         owner_key, id
     ) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_thread_messages_thread
-ON thread_messages (owner_key, community_id, thread_id, timestamp);
+ON thread_messages (owner_key, community_id, thread_id, timestamp, tick);
 
 -- Community events (scheduled events with RSVPs).
 CREATE TABLE IF NOT EXISTS community_events (
@@ -1351,42 +1365,154 @@ CREATE TABLE IF NOT EXISTS activity_seen (
     ON DELETE CASCADE
 );
 
--- Read markers (plan E3.1, D25; `rekindle_db::repo::read_markers`): per
--- channel or DM, the device-independent position read up to — a channel
--- message's `lamport_ts`, a DM peer stream's `stream_seq`. A marker only
--- advances. Private: synced only through the personal-sync record, never
--- sent to other members. Unread counts are messages after the marker.
-CREATE TABLE IF NOT EXISTS read_markers (
+-- What this identity has read of each conversation
+-- (`rekindle_db::repo::read_positions`,
+-- `rekindle_types::read_position::ReadPosition`). Private: shared only with
+-- our own devices, never with other members. Unread counts are queries over the
+-- messages that no run in `read_runs` holds; no count is stored.
+--
+-- `conversation_id` is a channel, a thread, a DM's peer or a group. The column
+-- beside it that names its parent row takes the position away with that row. A
+-- channel or thread is told apart by its community as well, since a member of
+-- one community could reuse the id of another's.
+CREATE TABLE IF NOT EXISTS read_positions (
+    id INTEGER PRIMARY KEY,
     owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
-    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('channel', 'dm')),
+    kind TEXT NOT NULL CHECK (kind IN ('channel', 'thread', 'dm', 'group_dm')),
+    conversation_id TEXT NOT NULL,
     community_id TEXT,
-    channel_id TEXT,
     peer_key TEXT,
-    last_read_seq INTEGER NOT NULL CHECK (last_read_seq >= 0),
-    updated_at INTEGER NOT NULL,
-    CHECK ((
-        scope_kind = 'channel'
-        AND community_id IS NOT null
-        AND channel_id IS NOT null
-        AND peer_key IS null
-    )
-    OR (
-        scope_kind = 'dm' AND peer_key IS NOT null AND community_id IS null
-        AND channel_id IS null
-    )),
+    group_id TEXT,
+    -- The position's own epoch, begun each time the conversation is marked
+    -- unread; NULL until the first.
+    epoch INTEGER CHECK (epoch IS null OR epoch >= 0),
+    CHECK ((kind IN ('channel', 'thread')) = (community_id IS NOT null)),
+    CHECK ((kind = 'dm') = (peer_key IS NOT null)),
+    CHECK ((kind = 'group_dm') = (group_id IS NOT null)),
+    CHECK (peer_key IS null OR peer_key = conversation_id),
+    CHECK (group_id IS null OR group_id = conversation_id),
     FOREIGN KEY (owner_key, community_id) REFERENCES communities (
         owner_key, id
     ) ON DELETE CASCADE,
     FOREIGN KEY (owner_key, peer_key) REFERENCES friends (
         owner_key, public_key
+    ) ON DELETE CASCADE,
+    FOREIGN KEY (owner_key, group_id) REFERENCES group_dms (
+        owner_key, group_id
     ) ON DELETE CASCADE
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_read_markers_channel
-ON read_markers (owner_key, community_id, channel_id)
-WHERE scope_kind = 'channel';
-CREATE UNIQUE INDEX IF NOT EXISTS idx_read_markers_dm
-ON read_markers (owner_key, peer_key)
-WHERE scope_kind = 'dm';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_read_positions_community
+ON read_positions (owner_key, kind, community_id, conversation_id)
+WHERE community_id IS NOT null;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_read_positions_direct
+ON read_positions (owner_key, kind, conversation_id)
+WHERE community_id IS null;
+
+-- Consecutive messages of one author, all seen: numbers `first_seq` to
+-- `last_seq` of the author's stream in `stream_epoch`.
+CREATE TABLE IF NOT EXISTS read_runs (
+    position_id INTEGER NOT NULL REFERENCES read_positions (
+        id
+    ) ON DELETE CASCADE,
+    author TEXT NOT NULL,
+    stream_epoch INTEGER NOT NULL CHECK (stream_epoch >= 0),
+    first_seq INTEGER NOT NULL CHECK (first_seq >= 1),
+    last_seq INTEGER NOT NULL CHECK (last_seq >= first_seq),
+    PRIMARY KEY (position_id, author, stream_epoch, first_seq)
+) WITHOUT ROWID;
+
+-- The user's sessions: what is open and where the terminals place it
+-- (`rekindle_db::repo::workspaces`, `rekindle_workspace::Workspace` as JSON).
+-- Generation 0 is the current copy. Generation 1 is the last one before it
+-- that could be read back, so a damaged copy never replaces a good one.
+-- `closed_at` is set while a deleted session can still be opened again.
+CREATE TABLE IF NOT EXISTS workspaces (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    generation INTEGER NOT NULL CHECK (generation IN (0, 1)),
+    revision INTEGER NOT NULL CHECK (revision >= 0),
+    state_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL CHECK (created_at >= 0),
+    saved_at INTEGER NOT NULL CHECK (saved_at >= 0),
+    closed_at INTEGER CHECK (closed_at IS null OR closed_at >= 0),
+    PRIMARY KEY (owner_key, session_id, generation)
+);
+
+-- Unsent text, one draft for each conversation (`rekindle_db::repo::drafts`),
+-- which every terminal and window shares. One that was cleared or sent keeps
+-- its row, empty, so that its revision goes on. It goes with a community we
+-- leave, and only then: a friend or a group that goes away takes no typed text
+-- with it.
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY,
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('channel', 'thread', 'dm', 'group_dm')),
+    conversation_id TEXT NOT NULL,
+    community_id TEXT,
+    -- One higher with every save, clear and send, so a save made from an older
+    -- copy is refused, and so is a repeated send.
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    body TEXT NOT NULL,
+    -- In characters from the start.
+    caret INTEGER NOT NULL CHECK (caret >= 0),
+    reply_to TEXT,
+    saved_at INTEGER NOT NULL CHECK (saved_at >= 0),
+    CHECK ((kind IN ('channel', 'thread')) = (community_id IS NOT null)),
+    FOREIGN KEY (owner_key, community_id) REFERENCES communities (
+        owner_key, id
+    ) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_drafts_community
+ON drafts (owner_key, kind, community_id, conversation_id)
+WHERE community_id IS NOT null;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_drafts_direct
+ON drafts (owner_key, kind, conversation_id)
+WHERE community_id IS null;
+
+-- The threads the user follows (`rekindle_db::repo::followed_threads`). It
+-- says nothing about reading: that is the thread's row in `read_positions`.
+-- A thread no longer followed keeps its row with `following` 0, which tells
+-- the user's own choice from a thread they never decided about.
+CREATE TABLE IF NOT EXISTS followed_threads (
+    owner_key TEXT NOT NULL,
+    community_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    following INTEGER NOT NULL CHECK (following IN (0, 1)),
+    -- When it was last decided (ms).
+    decided_at INTEGER NOT NULL CHECK (decided_at >= 0),
+    PRIMARY KEY (owner_key, community_id, thread_id),
+    FOREIGN KEY (owner_key, community_id) REFERENCES communities (
+        owner_key, id
+    ) ON DELETE CASCADE
+);
+
+-- The newest time the node's time authority gave out or saw
+-- (`rekindle_db::repo::time_floors`), by community, DM peer or group. Kept
+-- apart on purpose: one floor for all would carry a time set in one
+-- community into another and link our names there. Raised in the transaction
+-- that stores the message; a floor outlives its messages, so an expired or
+-- deleted one cannot let a time be given out again. `epoch` is the last one
+-- begun in the scope (`rekindle_types::epoch::Epoch`), written in the
+-- transaction of what it begins; NULL while there was none. The one 'host'
+-- row is for the Host's own event stream and history, and names nobody.
+CREATE TABLE IF NOT EXISTS time_floors (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('community', 'dm', 'group_dm', 'host')),
+    scope TEXT NOT NULL CHECK ((kind = 'host') = (length(scope) = 0)),
+    wall_ms INTEGER NOT NULL CHECK (wall_ms >= 0),
+    tick INTEGER NOT NULL CHECK (tick BETWEEN 0 AND 4294967295),
+    epoch INTEGER CHECK (epoch IS null OR epoch >= 0),
+    PRIMARY KEY (owner_key, kind, scope)
+);
+
+-- Every epoch this store's history was served in, one for each unlock
+-- (`rekindle_db::repo::history_epochs`). A page cursor that names an epoch
+-- not listed here comes from another history, and its reader starts again.
+CREATE TABLE IF NOT EXISTS history_epochs (
+    owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
+    epoch INTEGER NOT NULL CHECK (epoch >= 0),
+    PRIMARY KEY (owner_key, epoch)
+) WITHOUT ROWID;
 
 -- Pending pairing sessions — short-lived rows the existing device
 -- writes when generating a code, the new device drops as it accepts.
@@ -1572,11 +1698,15 @@ CREATE TABLE IF NOT EXISTS outbox (
 CREATE INDEX IF NOT EXISTS idx_outbox_next_at ON outbox (owner_key, next_at);
 
 -- Each stream's last assigned `stream_seq`: a settled row is deleted, and
--- a seq is never handed out twice (the peer acknowledges by it).
+-- a seq is never handed out twice (the peer acknowledges by it). `epoch` is
+-- the one the numbering began in, sent with every number so that a reader can
+-- tell a stream that begins again; NULL for a stream whose numbers never
+-- leave this device.
 CREATE TABLE IF NOT EXISTS outbox_streams (
     owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
     stream TEXT NOT NULL,
     last_seq INTEGER NOT NULL CHECK (last_seq >= 1),
+    epoch INTEGER CHECK (epoch IS null OR epoch >= 0),
     PRIMARY KEY (owner_key, stream)
 );
 
@@ -1641,19 +1771,21 @@ ON group_ring_starts (owner_key, initiator, invitee, started_at);
 -- Per-writer stream cursors (plan E2.5, D23): the highest sequence number
 -- of `writer`'s chain on `stream` this identity has applied (or passed as
 -- a duplicate, or skipped as retired). Committed only after the entry's
--- effect commits. `stream_seq` (plan E2.6 G4) is the writer's outbox stream
--- seq of the entry the cursor was committed on (0: none known): a group
--- member's hints are stored by stream seq
+-- effect commits. `stream_epoch` and `stream_seq` (plan E2.6 G4) are the
+-- place in the writer's outbox stream of the entry the cursor was committed
+-- on (NULL: none known): a group member's hints are stored by that place
 -- without moving the cursor, so a retired stretch is a history gap only
--- when a stream seq between this one and the first entry after the retire
+-- when a number between this one and the first entry after the retire
 -- mark is not held.
 CREATE TABLE IF NOT EXISTS stream_cursors (
     owner_key TEXT NOT NULL REFERENCES identity (public_key) ON DELETE CASCADE,
     stream TEXT NOT NULL,
     writer TEXT NOT NULL,
     seq INTEGER NOT NULL CHECK (seq >= 0),
-    stream_seq INTEGER NOT NULL DEFAULT 0 CHECK (stream_seq >= 0),
+    stream_epoch INTEGER CHECK (stream_epoch IS null OR stream_epoch >= 0),
+    stream_seq INTEGER CHECK (stream_seq IS null OR stream_seq >= 1),
     updated_at INTEGER NOT NULL,
+    CHECK ((stream_seq IS null) = (stream_epoch IS null)),
     PRIMARY KEY (owner_key, stream, writer)
 );
 
@@ -1968,7 +2100,11 @@ CREATE TABLE IF NOT EXISTS channel_post_admission (
     sender TEXT NOT NULL,
     message_id TEXT NOT NULL,
     member_record TEXT NOT NULL,
-    timestamp INTEGER NOT NULL,
+    -- The post's place, as `messages` keeps it.
+    timestamp INTEGER NOT NULL CHECK (timestamp >= 0),
+    tick INTEGER NOT NULL CHECK (tick BETWEEN 0 AND 4294967295),
+    stream_seq INTEGER NOT NULL CHECK (stream_seq >= 1),
+    stream_epoch INTEGER NOT NULL CHECK (stream_epoch >= 0),
     status TEXT NOT NULL CHECK (json_type(status) = 'object'),
     PRIMARY KEY (owner_key, community_id, stream_id, sender, message_id),
     FOREIGN KEY (owner_key, community_id) REFERENCES communities (

@@ -66,9 +66,8 @@ const DUPLICATE_BODY_EXCEPTIONS: &[(&[&str], &str)] = &[
 /// Is this body a single delegating call and nothing else?
 ///
 /// The adapter pattern makes these unavoidable and duplicate-looking:
-/// six different `Deps` traits each declare `increment_lamport`, and
-/// each impl is one line forwarding to the *same*
-/// `state_helpers::increment_lamport`. The shared logic already has one
+/// several `Deps` traits declare the same method (`stamp`, `now_secs`), and
+/// each impl is one line forwarding to the *same* owner. The shared logic already has one
 /// home; the repetition is the trait signatures, which cannot be
 /// deduplicated and carry no logic that can drift.
 ///

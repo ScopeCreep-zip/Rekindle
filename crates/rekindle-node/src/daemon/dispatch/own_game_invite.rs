@@ -22,7 +22,7 @@ pub(super) async fn send(
         return state_error(state, "write");
     }
     let friends = crate::host::adapters::friends::HostFriends::of(ctx);
-    super::friends::answer(
+    super::friends::untyped(
         rekindle_transport::operations::friend::game_invite::send(
             &friends, public_key, game_id, server,
         )

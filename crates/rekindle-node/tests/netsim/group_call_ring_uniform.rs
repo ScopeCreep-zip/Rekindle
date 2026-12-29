@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, GroupCallRequest, IpcRequest};
 
 use super::{eventually, held_group, key, presentations};
 
@@ -171,7 +171,7 @@ async fn uniform_offer_reply_bytes() {
     .await
     .unwrap();
     nodes[2]
-        .ok(IpcRequest::FriendBlock {
+        .ask(friend::Block {
             public_key: caller_key,
         })
         .await;

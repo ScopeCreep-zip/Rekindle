@@ -1,14 +1,15 @@
 //! The channel-message body codec every host shares (architecture §8,
 //! layer 4): AES-256-GCM under the scope key with the channel body AAD
 //! (plan E3.3), `domains::CHANNEL_BODY_AAD ‖ anchor ‖ channel_id ‖ author
-//! ‖ stream_seq_le64` ([`ChannelAad`]).
+//! ‖ stream_epoch_le64 ‖ stream_seq_le64` ([`ChannelAad`]).
 //!
 //! There is no decrypt without AAD: a body is bound to its community,
-//! channel, author and the author's stream position, on every track.
+//! channel, author and the author's stream place, on every track.
 
 use crate::keys::{ChannelAad, MediaEncryptionKey};
 use hkdf::Hkdf;
 use rekindle_types::domains;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::error::CryptoError;
 use sha2::Sha256;
 
@@ -40,8 +41,8 @@ pub struct BodyPosition<'a> {
     pub channel_id: &'a str,
     /// The author's pseudonym.
     pub author: &'a [u8; 32],
-    /// The entry's per-(author, tag) stream seq, frozen at creation.
-    pub stream_seq: u64,
+    /// The entry's place in its author's stream, frozen at creation.
+    pub stream_place: StreamPlace,
 }
 
 impl BodyPosition<'_> {
@@ -50,7 +51,7 @@ impl BodyPosition<'_> {
             anchor: self.anchor,
             channel_id: self.channel_id,
             author: self.author,
-            stream_seq: self.stream_seq,
+            stream_place: self.stream_place,
         }
         .to_bytes()
     }

@@ -2,6 +2,8 @@ use super::{warmable_record_keys, CommunityState};
 use rekindle_governance::state::{GovernanceState, InviteState};
 use rekindle_types::id::PseudonymKey;
 
+const NOW_SECS: u64 = 1_000;
+
 fn invite(creator: PseudonymKey, secrets_key: &str, expires_at: Option<u64>) -> InviteState {
     InviteState {
         code_hash: String::new(),
@@ -48,7 +50,7 @@ fn includes_core_overflow_and_my_invites_excludes_foreign_invites() {
         .insert([3u8; 16], invite(me.clone(), "my-expired", Some(1)));
 
     let cs = community(&me, Some(gov), vec!["ovl-key".to_string()]);
-    let keys = warmable_record_keys(&cs);
+    let keys = warmable_record_keys(&cs, NOW_SECS);
 
     assert!(keys.contains(&"gov-key".to_string()), "anchor key");
     assert!(keys.contains(&"reg-key".to_string()), "registry key");
@@ -69,7 +71,7 @@ fn falls_back_to_community_id_when_no_anchor() {
     let me = PseudonymKey([7u8; 32]);
     let mut cs = community(&me, None, Vec::new());
     cs.anchor = None;
-    let keys = warmable_record_keys(&cs);
+    let keys = warmable_record_keys(&cs, NOW_SECS);
     assert!(
         keys.contains(&"gov-id".to_string()),
         "must fall back to community id as the governance record key"
@@ -85,7 +87,7 @@ fn result_is_sorted_and_deduped() {
         Some(GovernanceState::default()),
         vec!["ovl-a".to_string(), "ovl-a".to_string()],
     );
-    let keys = warmable_record_keys(&cs);
+    let keys = warmable_record_keys(&cs, NOW_SECS);
     let mut sorted = keys.clone();
     sorted.sort();
     assert_eq!(keys, sorted, "keys must be sorted");

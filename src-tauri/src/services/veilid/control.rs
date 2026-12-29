@@ -30,7 +30,7 @@ pub(crate) async fn relayed_control_core(
             // The Host's one ingest (plan GI3, the daemon's `ingest_gossip`
             // calls it too) gates, meters and journals the event.
             if let Ok(host) = crate::state_helpers::host_governance(state) {
-                host.ingest_reaction(community_id, sender_pseudonym, 0, &payload);
+                host.ingest_reaction(community_id, sender_pseudonym, &payload);
             }
             IngestOutcome::default()
         }

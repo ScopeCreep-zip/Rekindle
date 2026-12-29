@@ -3,12 +3,12 @@
 //! Production ops come only from [`crate::op::VerifiedOp::verify`].
 
 use rekindle_types::governance::{
-    AdmissionMode, GenesisCert, GovernanceEntry, GovernanceOp, OpHash, OpRef,
+    AdmissionMode, GenesisCert, GovernanceEntry, GovernanceOp, OpHash, OpRef, ThreadStarter,
 };
-use rekindle_types::id::PseudonymKey;
+use rekindle_types::id::{ChannelId, PseudonymKey, ThreadId};
 
 use crate::op::{OpStamp, VerifiedOp};
-use crate::state::GovernanceState;
+use crate::state::{GovernanceState, ThreadState};
 
 /// The merge's units of work, machine-independent, for the tests that gate
 /// its complexity on counts rather than on wall clock
@@ -75,6 +75,48 @@ pub fn stamp(lamport: u64) -> OpStamp {
     OpStamp {
         lamport,
         hash: OpHash([0; 32]),
+    }
+}
+
+/// The entry that opens the thread "side" in `channel`, about `creator`'s
+/// message `m0`.
+#[must_use]
+pub fn thread_created(
+    creator: &PseudonymKey,
+    thread_id: ThreadId,
+    channel: ChannelId,
+) -> GovernanceEntry {
+    let thread = thread_by(creator, channel);
+    GovernanceEntry::ThreadCreated {
+        thread_id,
+        parent_channel_id: thread.parent_channel_id,
+        name: thread.name,
+        starter: thread.starter,
+        thread_type: thread.thread_type,
+        invited: thread.invited,
+        forum_tag: thread.forum_tag,
+        auto_archive_seconds: thread.auto_archive_seconds,
+    }
+}
+
+/// That thread as the merge holds it, created at [`stamp`] 2.
+#[must_use]
+pub fn thread_by(creator: &PseudonymKey, channel: ChannelId) -> ThreadState {
+    ThreadState {
+        parent_channel_id: channel,
+        name: Some("side".into()),
+        starter: ThreadStarter {
+            author: creator.clone(),
+            message_id: "m0".into(),
+        },
+        thread_type: "public".into(),
+        invited: Vec::new(),
+        forum_tag: None,
+        auto_archive_seconds: 3_600,
+        creator: creator.clone(),
+        created: stamp(2),
+        archived: None,
+        unarchived: None,
     }
 }
 

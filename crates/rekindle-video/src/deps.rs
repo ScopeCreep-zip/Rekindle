@@ -14,6 +14,7 @@
 
 use crate::error::VideoError;
 use rekindle_codec::community::envelope::CommunityEnvelope;
+use rekindle_types::hybrid_time::{HybridTime, ReceivedTime};
 use rekindle_types::video::{Codec, ScalabilityMode};
 
 /// Events emitted to the UI from receive-side flows. Each variant
@@ -48,7 +49,6 @@ pub enum VideoEvent {
         stream_id: [u8; 16],
         relay_host_pseudonym: Option<String>,
         reason: String,
-        lamport: u64,
     },
     MediaCapabilities {
         community_id: String,
@@ -117,12 +117,19 @@ pub trait VideoDeps: Send + Sync + 'static {
     /// channel is dropped before reassembly / decrypt / emit.
     fn local_active_channel(&self, community_id: &str) -> Option<String>;
 
-    /// Next message-clock value. Used by `TopologyChange` writes so
-    /// lamport-LWW dedup works at every receiver.
-    fn increment_lamport(
-        &self,
-        community_id: &str,
-    ) -> Result<u64, rekindle_types::lamport::LamportError>;
+    /// The time of a `TopologyChange` decided now, from the node's time
+    /// authority: after everything seen in `community_id`.
+    ///
+    /// # Errors
+    /// The node is not running.
+    fn stamp(&self, community_id: &str) -> Result<HybridTime, VideoError>;
+
+    /// Where a received change belongs in the order: the time its sender
+    /// gave, or its arrival when that time is too far ahead to trust.
+    ///
+    /// # Errors
+    /// The node is not running.
+    fn place(&self, community_id: &str, received: ReceivedTime) -> Result<HybridTime, VideoError>;
 
     /// Ask `sender` (pseudonym hex) for its media key at `index`
     /// (`VoiceMediaKeyRequest`, plan C7.20): a reassembled frame arrived

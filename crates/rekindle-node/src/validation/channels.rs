@@ -72,25 +72,16 @@ pub(super) fn check_messages(request: &ChannelMessageRequest) -> Checked {
             channel: ch,
             body,
             reply_to,
+            draft: _,
         } => {
             community(c)?;
-            channel(ch)?;
-            opt(reply_to.as_deref(), |r| {
-                text(r, MAX_MESSAGE_ID_LEN, "reply id")
-            })?;
-            message_body(body)
+            check_post(ch, body, reply_to.as_deref())
         }
-        ChannelMessageRequest::ChannelMessagesBefore {
-            community: c,
+        ChannelMessageRequest::ChannelMessages {
             channel: ch,
             limit,
-            ..
+            before: _,
         } => {
-            community(c)?;
-            channel(ch)?;
-            page(*limit)
-        }
-        ChannelMessageRequest::ChannelMessages { channel: ch, limit } => {
             channel(ch)?;
             page(*limit)
         }
@@ -103,11 +94,6 @@ pub(super) fn check_messages(request: &ChannelMessageRequest) -> Checked {
             text(message_id, MAX_MESSAGE_ID_LEN, "message id")?;
             message_body(body)
         }
-        ChannelMessageRequest::ChannelMessageSend {
-            channel: ch,
-            body,
-            reply_to,
-        } => check_post(ch, body, reply_to.as_deref()),
         ChannelMessageRequest::ChannelMessageDelete {
             channel: ch,
             message_id,

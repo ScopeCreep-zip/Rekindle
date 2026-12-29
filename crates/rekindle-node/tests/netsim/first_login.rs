@@ -35,15 +35,17 @@ async fn a_fresh_identity_publishes_within_two_set_latencies() {
     sim.set_ready(reader.index, true);
     let unlocked = tokio::time::Instant::now();
     nodes[0]
-        .ok(IpcRequest::IdentityCreate {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Create {
             display_name: Some("Fay".into()),
             passphrase: PASSPHRASE.into(),
-        })
+        }))
         .await;
     let budget = latency::SET.max * 2;
     let limit = Duration::from_secs(600);
     let profile = loop {
-        let shown = nodes[0].ok(IpcRequest::IdentityShow).await;
+        let shown = nodes[0]
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Show))
+            .await;
         let key = |field: &str| shown[field].as_str().unwrap_or_default().to_string();
         let (profile, friends) = (key("profileDhtKey"), key("friendListDhtKey"));
         let prekeys = nodes[0].prekey_status().await.record_key;
@@ -117,10 +119,10 @@ async fn a_slow_attach_holds_first_login_writes_until_the_network_is_ready() {
     let events = nodes[0].events().await;
     let sets = sim.app_sets(0);
     nodes[0]
-        .ok(IpcRequest::IdentityCreate {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Create {
             display_name: Some("Gil".into()),
             passphrase: PASSPHRASE.into(),
-        })
+        }))
         .await;
     tokio::time::sleep(SLOW_ATTACH).await;
     assert!(
@@ -142,7 +144,9 @@ async fn a_slow_attach_holds_first_login_writes_until_the_network_is_ready() {
     let limit = Duration::from_secs(120);
     let mut held_early = false;
     loop {
-        let shown = nodes[0].ok(IpcRequest::IdentityShow).await;
+        let shown = nodes[0]
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Show))
+            .await;
         let key = |field: &str| shown[field].as_str().unwrap_or_default().to_string();
         let (profile, friends) = (key("profileDhtKey"), key("friendListDhtKey"));
         let prekeys = nodes[0].prekey_status().await.record_key;

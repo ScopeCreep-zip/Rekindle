@@ -99,7 +99,7 @@ async fn a_post_before_the_key_waits_and_is_written_when_the_key_lands() {
         community.history_holds(0, "behind it", limit).await,
         "and the one behind it"
     );
-    let page = community.history(0, None, 50).await.expect("a page");
+    let page = community.history(0, 50).await.expect("a page");
     let at = |body: &str| {
         page.iter()
             .find(|m| m["body"] == body)

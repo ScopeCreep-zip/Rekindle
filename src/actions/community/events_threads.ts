@@ -1,41 +1,16 @@
 import type { CreateEventRequest } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
-import type { SendState } from "../../ipc/commands/types";
+import { newestOf } from "../../ipc/commands/dto_history";
+import type { MessageRef } from "../../ipc/commands/reading";
+import { nodeNowMs } from "../../ipc/node_time";
 import { eventAfter, readMark } from "../../stores/admission_events.store";
-import type { Message } from "../../stores/chat.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
-import { takeEarlySendState } from "../../stores/early_send.store";
 import { addToast } from "../../stores/toast.store";
 import { errorMessage } from "../../utils/error";
 import { mergeRead } from "../../utils/message_merge";
 import { transformMessages } from "../../utils/transformers";
 import { transformEvent } from "./shared";
-
-/**
- * Our own thread post's state once the Host's answer names it (plan FT1),
- * newest fact first: a ChannelSendStatus held because it came before the
- * row knew the id, else a state the Host already applied to the row (its
- * own event named the row, then a status reached it directly), else the
- * answer's own `queued`. A late answer never undoes a newer `failed` or
- * `sent`, nor erases a failure's reason.
- */
-function ownPostState(
-  row: Message | undefined,
-  messageId: string,
-  answered: SendState
-): Pick<Message, "status" | "failureReason"> {
-  const early = takeEarlySendState(messageId);
-  if (early) {
-    if (early.state === "failed")
-      addToast(early.reason ?? "Message not delivered. Resend it.", "error");
-    return { status: early.state as Message["status"], failureReason: early.reason };
-  }
-  if (row?.serverMessageId === messageId && row.status !== undefined && row.status !== "sending") {
-    return { status: row.status, failureReason: row.failureReason };
-  }
-  return { status: answered as Message["status"], failureReason: undefined };
-}
 
 export async function handleLoadEvents(communityId: string): Promise<void> {
   try {
@@ -123,8 +98,8 @@ export async function handleRsvpEvent(
 export async function handleCreateThread(
   communityId: string,
   channelId: string,
-  name: string,
-  starterMessageId: string,
+  name: string | null,
+  starter: MessageRef,
   forumTag?: string | null,
   autoArchiveSeconds?: number
 ): Promise<string | null> {
@@ -133,7 +108,7 @@ export async function handleCreateThread(
       communityId,
       channelId,
       name,
-      starterMessageId,
+      starter,
       forumTag,
       autoArchiveSeconds
     );
@@ -190,31 +165,7 @@ export async function handleCreateForumPost(
       body.trim(),
       forumTag
     );
-    // The starter is ours and the Host named it: shown at once with its send
-    // state (queued until the outbox writes it), so an empty first page of
-    // the thread does not hide it; the page and our own event merge into it
-    // by its id.
-    const prior = (communityState.threadMessages[created.threadId] ?? []).find(
-      (m) => m.serverMessageId === created.starterMessageId
-    );
-    const state = ownPostState(prior, created.starterMessageId, created.starter);
-    const starter: Message = {
-      id: Date.now(),
-      senderId: communityState.communities[communityId]?.myPseudonymKey ?? "",
-      body: body.trim(),
-      timestamp: Date.now(),
-      isOwn: true,
-      serverMessageId: created.starterMessageId,
-      ...state,
-    };
-    // Our own event may have shown the starter first: merged by its id.
-    setCommunityState("threadMessages", created.threadId, (prev) =>
-      prior
-        ? (prev ?? []).map((m) =>
-            m.serverMessageId === created.starterMessageId ? { ...m, ...state } : m
-          )
-        : [...(prev ?? []), starter]
-    );
+    // Its starter is shown from the Host's event, as every reply is.
     await handleLoadChannelThreads(communityId, channelId);
     return created.threadId;
   } catch (e) {
@@ -223,49 +174,28 @@ export async function handleCreateForumPost(
   }
 }
 
+/** Whether the Host took the reply: on a refusal the composer keeps its text. */
 export async function handleSendThreadMessage(
   communityId: string,
   threadId: string,
-  body: string
-): Promise<void> {
-  if (!body.trim()) return;
-  const trimmed = body.trim();
-  const tempId = Date.now();
-  const community = communityState.communities[communityId];
-
-  // Optimistic insert with "sending" status
-  const message: Message = {
-    id: tempId,
-    senderId: community?.myPseudonymKey ?? "",
-    body: trimmed,
-    timestamp: Date.now(),
-    isOwn: true,
-    status: "sending",
-  };
-  setCommunityState("threadMessages", threadId, (prev) => [...(prev ?? []), message]);
-
+  body: string,
+  alsoToChannel: boolean
+): Promise<boolean> {
+  if (!body.trim()) return false;
   const archivedIn = Object.values(communityState.channelThreads)
     .flat()
     .find((t) => t.id === threadId && t.archived)?.channelId;
   try {
-    // The Host's send state (plan FT1): queued in the outbox or sent; a
-    // refusal is the only error. A later change arrives as ChannelSendStatus
-    // by this id, and one that came before this answer wins over it.
-    const sent = await commands.sendThreadMessage(communityId, threadId, trimmed);
-    const row = (communityState.threadMessages[threadId] ?? []).find((m) => m.id === tempId);
-    const state = ownPostState(row, sent.messageId, sent.sendState);
-    setCommunityState("threadMessages", threadId, (msgs) =>
-      msgs.map((m) => (m.id === tempId ? { ...m, serverMessageId: sent.messageId, ...state } : m))
-    );
+    // Shown from the Host's event once it is queued, and its state follows as
+    // `channelSendStatus`, as for a channel post. A refusal is the only error.
+    await commands.sendThreadMessage(communityId, threadId, body.trim(), alsoToChannel);
     // A reply after the archive revives the thread (the Host's listing,
     // `is_thread_archived`): re-read it rather than decide it here.
     if (archivedIn) await handleLoadChannelThreads(communityId, archivedIn);
+    return true;
   } catch (e) {
-    console.error("Thread message refused:", e);
-    addToast(errorMessage(e), "error");
-    setCommunityState("threadMessages", threadId, (msgs) =>
-      msgs.map((m) => (m.id === tempId ? { ...m, status: "failed" as const } : m))
-    );
+    addToast(`Reply not sent: ${errorMessage(e)}`, "error");
+    return false;
   }
 }
 
@@ -277,8 +207,8 @@ export async function handleLoadThreadMessages(
   try {
     const mark = readMark();
     setCommunityState("threadMessages", threadId, (rows) => rows ?? []);
-    const messages = await commands.getThreadMessages(communityId, threadId, limit);
-    const mapped = transformMessages(messages);
+    const page = newestOf(await commands.getThreadMessages(communityId, threadId, limit));
+    const mapped = transformMessages(page.messages);
     // The page may answer after a reply was sent or received (walk 14,
     // M76: the late page replaced our own reply's bubble), and earlier
     // replies may be loaded beyond it: the channel's read merge keeps both,
@@ -321,7 +251,7 @@ export async function handleAddGameServer(
     // Optimistically add to store
     setCommunityState("gameServers", communityId, (prev) => [
       ...(prev ?? []),
-      { id: serverId, gameId, label, address, addedBy: "", createdAt: Date.now() },
+      { id: serverId, gameId, label, address, addedBy: "", createdAt: nodeNowMs() },
     ]);
     return serverId;
   } catch (e) {

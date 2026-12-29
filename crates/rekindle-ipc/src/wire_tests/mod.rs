@@ -1,8 +1,10 @@
 //! Coverage for the cleartext frame codec used inside Noise.
 
 use std::collections::{BTreeMap, HashSet};
-use std::time::Instant;
 
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::history_place::{HistoryCursor, HistoryPlace};
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::intent::{IntentId, IntentKind, Reversibility, UndoOffer};
 use rekindle_types::subscription_events::{
     Cursor, EventCategory, Sequenced, StopReason, StreamFrame, SubscriptionEvent,
@@ -42,6 +44,30 @@ macro_rules! samples {
 
 mod community;
 mod requests;
+mod typed;
+
+fn history_cursor() -> HistoryCursor {
+    let epoch = Epoch::restored(11);
+    HistoryCursor {
+        epoch,
+        place: HistoryPlace {
+            time: HybridTime {
+                wall_ms: 7,
+                tick: 2,
+            },
+            author: "author".into(),
+            stream_place: Some(StreamPlace { epoch, seq: 5 }),
+            row: 9,
+        },
+    }
+}
+
+fn event_cursor() -> Cursor {
+    Cursor {
+        epoch: Epoch::restored(11),
+        seq: 42,
+    }
+}
 
 fn round_trip(name: &str, payload: BusPayload, correlated: bool) -> BusPayload {
     let family = match &payload {
@@ -55,7 +81,6 @@ fn round_trip(name: &str, payload: BusPayload, correlated: bool) -> BusPayload {
         &MessageContext::new(Uuid::nil()),
         payload,
         SecurityLevel::Authenticated,
-        Instant::now(),
     );
     if correlated {
         frame = frame.with_correlation(Uuid::from_u128(1));
@@ -91,7 +116,7 @@ fn golden_events() -> BTreeMap<String, Value> {
 
 #[test]
 fn every_golden_event_crosses_the_bus() {
-    let cursor = Cursor { epoch: 11, seq: 42 };
+    let cursor = event_cursor();
     let mut categories = HashSet::new();
     for (name, json) in golden_events() {
         // The golden corpus also pins JSON for standalone intent vocabulary.
@@ -132,7 +157,7 @@ fn skin_reflow_presentation_crosses_the_bus() {
         "images": []
     }]);
     let event: SubscriptionEvent = serde_json::from_value(skin.clone()).unwrap();
-    let cursor = Cursor { epoch: 11, seq: 42 };
+    let cursor = event_cursor();
     let decoded = round_trip(
         "skin with a compact layout",
         BusPayload::Event(StreamFrame::Event(Box::new(Sequenced { cursor, event }))),
@@ -153,7 +178,7 @@ fn stream_control_frames_cross_the_bus() {
         StreamFrame::HostStopping { .. } => "host stopping",
     };
     for frame in [
-        StreamFrame::Resumed(Cursor { epoch: 11, seq: 42 }),
+        StreamFrame::Resumed(event_cursor()),
         StreamFrame::InvalidSession,
         StreamFrame::HostStopping {
             reason: StopReason::DataWiped,

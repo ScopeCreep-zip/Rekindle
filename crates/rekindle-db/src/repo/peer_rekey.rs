@@ -16,8 +16,8 @@
 //! (a seq is never handed out twice). Our own record to them is replaced
 //! at our next frame (its writer is saved under the old key), so its chain
 //! bookkeeping goes. The rows keyed by their friend row (game totals,
-//! the activity feed's entries and last-seen state, the DM read marker)
-//! move with it.
+//! the activity feed's entries and last-seen state, our read position) move
+//! with it, and so does what we typed to them and did not send.
 
 use rusqlite::{params, Connection};
 
@@ -39,7 +39,7 @@ pub fn rotate_peer(
         (identity_text(owner), identity_text(old), identity_text(new));
     let tx = conn.unchecked_transaction()?;
     // The rows keyed by the friend row (their game totals, the activity
-    // feed's entries and last-seen state, the DM read marker) move with it
+    // feed's entries and last-seen state, our read position) move with it
     // below; their foreign keys are checked at commit.
     tx.execute_batch("PRAGMA defer_foreign_keys = ON;")?;
     let moved = tx.execute(
@@ -69,6 +69,9 @@ pub fn rotate_peer(
              WHERE owner_key = ?1 AND stream = 'dm:' || ?2",
             "UPDATE outbox_streams SET stream = 'dm:' || ?3 \
              WHERE owner_key = ?1 AND stream = 'dm:' || ?2",
+            // The conversation goes on, so its time and epochs do too.
+            "UPDATE time_floors SET scope = ?3 \
+             WHERE owner_key = ?1 AND kind = 'dm' AND scope = ?2",
         ] {
             tx.execute(sql, params![owner_key, old_key, new_key])?;
         }
@@ -89,18 +92,18 @@ pub fn rotate_peer(
             tx.execute(sql, params![owner_key, old_key, new_key])?;
         }
         // What is keyed by their friend row is theirs and moves with it:
-        // the game totals they shared (plan E7.2), what the activity feed
-        // logged and last saw of them (plan E7.15) and our read marker on
-        // their conversation (plan E3.1).
+        // the game totals they shared (plan E7.2) and what the activity feed
+        // logged and last saw of them (plan E7.15).
         for sql in [
             "UPDATE friend_game_totals SET friend_key = ?3 \
              WHERE owner_key = ?1 AND friend_key = ?2",
             "UPDATE activity_log SET subject_key = ?3 WHERE owner_key = ?1 AND subject_key = ?2",
             "UPDATE activity_seen SET friend_key = ?3 WHERE owner_key = ?1 AND friend_key = ?2",
-            "UPDATE read_markers SET peer_key = ?3 WHERE owner_key = ?1 AND peer_key = ?2",
         ] {
             tx.execute(sql, params![owner_key, old_key, new_key])?;
         }
+        super::read_positions::rekey_peer(&tx, &owner_key, &old_key, &new_key)?;
+        super::drafts::rekey_peer(&tx, &owner_key, &old_key, &new_key)?;
         super::friends::rekey_nickname(&tx, &owner_key, &old_key, &new_key)?;
         signal_identities::rotate(&tx, owner, old, new, now_ms)?;
     }

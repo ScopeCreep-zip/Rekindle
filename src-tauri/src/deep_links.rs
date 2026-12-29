@@ -21,7 +21,7 @@
 use std::sync::Arc;
 
 use rekindle_ipc::protocol::LifecycleRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, CommunityRequest, IpcRequest, IpcResponse};
 use rekindle_types::invite::DeepLink;
 use tauri::{AppHandle, Manager};
 
@@ -53,11 +53,11 @@ pub async fn submit(state: &AppState, url: &str) {
                 invite: link.to_url(),
             },
         )),
-        Ok(DeepLink::FriendInvite(invite)) => IpcRequest::FriendAddFromInvite { invite },
-        Ok(DeepLink::Add(code)) => IpcRequest::FriendAddFromCode {
+        Ok(DeepLink::FriendInvite(invite)) => IpcRequest::from(friend::AddFromInvite { invite }),
+        Ok(DeepLink::Add(code)) => IpcRequest::from(friend::AddFromCode {
             code: code.to_url(),
             message: String::new(),
-        },
+        }),
         Ok(DeepLink::Pairing) => {
             crate::event_dispatch::emit_from_state(
                 state,

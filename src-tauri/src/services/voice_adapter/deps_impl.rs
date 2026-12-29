@@ -39,6 +39,10 @@ impl VoiceSessionDeps for VoiceAdapter {
         )
     }
 
+    fn clock(&self) -> Arc<dyn rekindle_utils::Clock> {
+        Arc::clone(&self.state.clock)
+    }
+
     fn owner_key(&self) -> Result<String, VoiceError> {
         state_helpers::current_owner_key(&self.state).map_err(|_| VoiceError::IdentityNotLoaded)
     }
@@ -403,7 +407,7 @@ impl VoiceSessionDeps for VoiceAdapter {
     }
 
     fn log_voice_membership(&self, community_id: &str, channel_id: &str, joined: bool) {
-        io_helpers::log_voice_membership_impl(
+        crate::services::community::analytics::log_voice_membership(
             &self.state,
             &self.pool,
             community_id,

@@ -10,10 +10,6 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ChannelError {
-    /// The community's Lamport clock could not produce a timestamp.
-    #[error(transparent)]
-    Lamport(#[from] rekindle_types::lamport::LamportError),
-
     #[error("community not found: {0}")]
     CommunityNotFound(String),
 
@@ -65,6 +61,10 @@ pub enum ChannelError {
 
     #[error("storage error: {0}")]
     Storage(String),
+
+    /// The draft being sent is not the one stored any more; nothing is sent.
+    #[error("the draft changed before it was sent")]
+    StaleDraft,
 
     #[error("adapter error: {0}")]
     Adapter(String),

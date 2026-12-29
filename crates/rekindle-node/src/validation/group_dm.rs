@@ -4,14 +4,14 @@
 
 use std::collections::HashSet;
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse, LobbyRequest};
+use rekindle_ipc::protocol::{group_dm as group, GroupDmRequest, IpcResponse, LobbyRequest};
 use rekindle_types::group_dm::{MAX_MEMBERS, MAX_NAME_CHARS, MIN_MEMBERS};
 
-use super::friends::client_id;
+use super::dm::client_id;
 use super::{message_body, opt, page, public_key, Checked};
 
 /// A group id: the creator's 16 random bytes, 32 lowercase hex.
-fn group_id(id: &str) -> Checked {
+pub(super) fn group_id(id: &str) -> Checked {
     let hex = id.len() == 32
         && id
             .bytes()
@@ -23,21 +23,6 @@ fn group_id(id: &str) -> Checked {
             400,
             "invalid group id: want 16 bytes as 32 lowercase hex",
         ))
-    }
-}
-
-/// A new group's name (1-[`MAX_NAME_CHARS`] characters, not blank) and
-/// its other members: distinct keys, [`MIN_MEMBERS`]-[`MAX_MEMBERS`] with us.
-/// A timer request (plan E7.1): a friend's key or a group's id, and a
-/// timer of at most four weeks (Signal's presets or a custom value).
-fn disappearing(conversation: &str, seconds: u32) -> Checked {
-    if !rekindle_types::disappearing::valid(seconds) {
-        return Err(IpcResponse::error(400, "the timer is at most four weeks"));
-    }
-    if conversation.len() == 32 {
-        group_id(conversation)
-    } else {
-        public_key(conversation, "conversation")
     }
 }
 
@@ -53,6 +38,8 @@ fn group_name(name: &str) -> Checked {
     Ok(())
 }
 
+/// A new group's name and its other members: distinct keys,
+/// [`MIN_MEMBERS`]-[`MAX_MEMBERS`] with us.
 fn create(name: &str, members: &[String], origin_peer: Option<&str>) -> Checked {
     if origin_peer.is_some_and(|peer| !members.iter().any(|m| m == peer)) {
         return Err(IpcResponse::error(
@@ -107,73 +94,71 @@ fn distinct_keys(members: &[String]) -> Checked {
     Ok(())
 }
 
-pub(super) fn check(request: &IpcRequest) -> Checked {
+/// Check a group-DM request.
+pub(super) fn check(request: &GroupDmRequest) -> Checked {
     match request {
-        IpcRequest::GroupDm(GroupDmRequest::Create {
+        GroupDmRequest::Create(group::Create {
             name,
             members,
             origin_peer,
         }) => create(name, members, origin_peer.as_deref()),
-        IpcRequest::GroupDm(
-            GroupDmRequest::Accept { group_id: id }
-            | GroupDmRequest::Decline { group_id: id }
-            | GroupDmRequest::Leave { group_id: id }
-            | GroupDmRequest::MarkRead { group_id: id }
-            | GroupDmRequest::Typing {
-                group_id: id,
-                typing: _,
-            },
-        )
-        | IpcRequest::Lobby(
-            LobbyRequest::Host { group_id: id } | LobbyRequest::Get { group_id: id },
-        ) => group_id(id),
-        IpcRequest::GroupDm(GroupDmRequest::Invite {
+        GroupDmRequest::Accept(group::Accept { group_id: id })
+        | GroupDmRequest::Decline(group::Decline { group_id: id })
+        | GroupDmRequest::Leave(group::Leave { group_id: id })
+        | GroupDmRequest::Typing(group::Typing {
+            group_id: id,
+            typing: _,
+        }) => group_id(id),
+        GroupDmRequest::Invite(group::Invite {
             group_id: id,
             members,
         }) => invite(id, members),
-        IpcRequest::Lobby(
-            LobbyRequest::Join {
-                group_id: id,
-                lobby_id,
-            }
-            | LobbyRequest::Leave {
-                group_id: id,
-                lobby_id,
-            }
-            | LobbyRequest::Close {
-                group_id: id,
-                lobby_id,
-            }
-            | LobbyRequest::Launch {
-                group_id: id,
-                lobby_id,
-                server: _,
-            },
-        ) => group_id(id).and_then(|()| group_id(lobby_id)),
-        IpcRequest::GroupDm(GroupDmRequest::Rename { group_id: id, name }) => {
+        GroupDmRequest::Rename(group::Rename { group_id: id, name }) => {
             group_id(id).and_then(|()| group_name(name))
         }
-        IpcRequest::GroupDm(GroupDmRequest::Send {
+        GroupDmRequest::Send(group::Send {
             group_id: id,
             body,
             reply_to,
+            draft: _,
         }) => {
             group_id(id)?;
             opt(reply_to.as_deref(), client_id)?;
             message_body(body)
         }
-        IpcRequest::DisappearingSet {
-            conversation,
-            seconds,
-        } => disappearing(conversation, *seconds),
-        IpcRequest::DisappearingGet { conversation } => disappearing(conversation, 0),
-        IpcRequest::GroupDm(GroupDmRequest::List) => Ok(()),
-        IpcRequest::GroupDm(GroupDmRequest::Messages {
+        GroupDmRequest::List(group::List) => Ok(()),
+        GroupDmRequest::Messages(group::Messages {
             group_id: id,
             limit,
             before: _,
         }) => group_id(id).and_then(|()| page(*limit)),
-        other => unreachable!("{} is not a group-DM request", other.name()),
+    }
+}
+
+/// Check a lobby request: its group's id, and the lobby's where it names one.
+pub(super) fn lobby(request: &LobbyRequest) -> Checked {
+    use rekindle_ipc::protocol::lobby::{Close, Get, Host, Join, Launch, Leave};
+    match request {
+        LobbyRequest::Host(Host { group_id: id }) | LobbyRequest::Get(Get { group_id: id }) => {
+            group_id(id)
+        }
+        LobbyRequest::Join(Join {
+            group_id: id,
+            lobby_id,
+        })
+        | LobbyRequest::Leave(Leave {
+            group_id: id,
+            lobby_id,
+        })
+        | LobbyRequest::Close(Close {
+            group_id: id,
+            lobby_id,
+        })
+        | LobbyRequest::Launch(Launch {
+            group_id: id,
+            lobby_id,
+            server: _,
+        }) => group_id(id).and_then(|()| group_id(lobby_id)),
     }
 }
 

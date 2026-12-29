@@ -11,12 +11,14 @@ use async_trait::async_trait;
 use parking_lot::RwLock;
 use rekindle_lifecycle::SessionScope;
 use rekindle_outbox::{
-    AttemptOutcome, Cover, Deadline, Entry, Outbox, OutboxRow, PeerAck, StreamKind,
+    AttemptOutcome, Cover, Deadline, Entry, Outbox, OutboxError, OutboxRow, PeerAck, StreamKind,
 };
 use rekindle_transport::operations::dm::handshake;
 use rekindle_transport::operations::dm::outbox::{self as dm_outbox, DmOutbox, OutgoingDm};
 use rekindle_transport::operations::friend::FriendError;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::message::SendState;
+use rekindle_types::subscription_events::ConversationContext;
 
 use super::senders::outcome;
 use super::{DmEcho, HostOutbox, Senders, StreamSender};
@@ -230,8 +232,9 @@ fn row_attempts(rows: &[OutboxRow]) -> Vec<dm_outbox::RowAttempt<'_>> {
     rows.iter()
         .map(|r| dm_outbox::RowAttempt {
             stream_seq: r.stream_seq,
+            stream_place: r.place(),
             state: r.state,
-            sent_at: r.sent_at,
+            written: r.written,
             payload: &r.payload,
         })
         .collect()
@@ -254,6 +257,20 @@ impl StreamSender for HandshakeSender {
 /// The outbox as a [`DmOutbox`].
 struct DmStream(Arc<Outbox<HostOutbox>>);
 
+/// An entry of our chain in `conversation`.
+fn chain_entry(conversation: &ConversationContext, client_id: String, payload: Vec<u8>) -> Entry {
+    Entry {
+        kind: match conversation {
+            ConversationContext::Dm { .. } => StreamKind::Dm,
+            ConversationContext::GroupDm { .. } => StreamKind::GroupDm,
+        },
+        scope: conversation.id().to_owned(),
+        client_id,
+        payload,
+        deadline: Deadline::Horizon,
+    }
+}
+
 fn handshake_entry(to: &str, client_id: String, payload: Vec<u8>) -> Entry {
     Entry {
         kind: StreamKind::FriendHandshake,
@@ -264,84 +281,42 @@ fn handshake_entry(to: &str, client_id: String, payload: Vec<u8>) -> Entry {
     }
 }
 
-fn failed(e: &rekindle_outbox::OutboxError) -> FriendError {
-    FriendError::Failed(e.to_string())
+fn failed(e: &OutboxError) -> FriendError {
+    match e {
+        OutboxError::StaleDraft => FriendError::StaleDraft,
+        OutboxError::Storage(_) | OutboxError::NotRetryable(_) => {
+            FriendError::Failed(e.to_string())
+        }
+    }
 }
 
 #[async_trait]
 impl DmOutbox for DmStream {
-    async fn enqueue(&self, to: &str, dm: OutgoingDm) -> Result<i64, FriendError> {
-        let entry = Entry {
-            kind: StreamKind::Dm,
-            scope: to.to_owned(),
-            client_id: dm.client_id,
-            payload: dm.payload,
-            deadline: Deadline::Horizon,
-        };
-        let echo = DmEcho {
-            peer_key: to.to_owned(),
-            conversation_type: rekindle_types::message::ConversationType::Dm,
-            sender_key: dm.sender,
-            body: dm.body,
-            timestamp: dm.timestamp,
-            reply_to: dm.reply_to,
-            expire_seconds: dm.expire_seconds,
-        };
-        let enqueued = self.0.enqueue(entry, Some(echo)).await;
-        enqueued.map(|e| e.stream_seq).map_err(|e| failed(&e))
-    }
-
-    async fn enqueue_group(&self, group_id: &str, dm: OutgoingDm) -> Result<i64, FriendError> {
-        let entry = Entry {
-            kind: StreamKind::GroupDm,
-            scope: group_id.to_owned(),
-            client_id: dm.client_id,
-            payload: dm.payload,
-            deadline: Deadline::Horizon,
-        };
-        let echo = DmEcho {
-            peer_key: group_id.to_owned(),
-            conversation_type: rekindle_types::message::ConversationType::GroupDm,
-            sender_key: dm.sender,
-            body: dm.body,
-            timestamp: dm.timestamp,
-            reply_to: dm.reply_to,
-            expire_seconds: dm.expire_seconds,
-        };
-        let enqueued = self.0.enqueue(entry, Some(echo)).await;
-        enqueued.map(|e| e.stream_seq).map_err(|e| failed(&e))
-    }
-
-    async fn enqueue_group_control(
+    async fn enqueue(
         &self,
-        group_id: &str,
-        client_id: String,
-        payload: Vec<u8>,
+        conversation: ConversationContext,
+        dm: OutgoingDm,
     ) -> Result<i64, FriendError> {
-        let entry = Entry {
-            kind: StreamKind::GroupDm,
-            scope: group_id.to_owned(),
-            client_id,
-            payload,
-            deadline: Deadline::Horizon,
+        let entry = chain_entry(&conversation, dm.client_id, dm.payload);
+        let echo = DmEcho {
+            conversation,
+            sender_key: dm.sender,
+            body: dm.body,
+            reply_to: dm.reply_to,
+            expire_seconds: dm.expire_seconds,
+            draft: dm.draft,
         };
-        let enqueued = self.0.enqueue(entry, None).await;
+        let enqueued = self.0.enqueue(entry, Some(echo)).await;
         enqueued.map(|e| e.stream_seq).map_err(|e| failed(&e))
     }
 
     async fn enqueue_control(
         &self,
-        to: &str,
+        conversation: ConversationContext,
         client_id: String,
         payload: Vec<u8>,
     ) -> Result<i64, FriendError> {
-        let entry = Entry {
-            kind: StreamKind::Dm,
-            scope: to.to_owned(),
-            client_id,
-            payload,
-            deadline: Deadline::Horizon,
-        };
+        let entry = chain_entry(&conversation, client_id, payload);
         let enqueued = self.0.enqueue(entry, None).await;
         enqueued.map(|e| e.stream_seq).map_err(|e| failed(&e))
     }
@@ -467,11 +442,11 @@ impl DmOutbox for DmStream {
         self.0.retry(client_id).await.map_err(|e| failed(&e))
     }
 
-    async fn acknowledge(&self, from: &str, stream_seq: i64) -> Result<bool, FriendError> {
+    async fn acknowledge(&self, from: &str, place: StreamPlace) -> Result<bool, FriendError> {
         let stream = StreamKind::Dm.stream(from);
         let acked = self
             .0
-            .acknowledge(&stream, stream_seq, PeerAck::Delivered)
+            .acknowledge(&stream, place, PeerAck::Delivered)
             .await
             .map_err(|e| failed(&e))?;
         if acked {
@@ -479,10 +454,7 @@ impl DmOutbox for DmStream {
         }
         // No row (it settled, or this device lost it): the ack still
         // raises the stored message (register 2026-10-24).
-        let raised = self
-            .0
-            .deliver(StreamKind::Dm, from, Cover::Seq(stream_seq))
-            .await;
+        let raised = self.0.deliver(StreamKind::Dm, from, Cover::At(place)).await;
         raised.map(|n| n > 0).map_err(|e| failed(&e))
     }
 
@@ -499,8 +471,8 @@ impl DmOutbox for DmStream {
         raised.map_err(|e| failed(&e))
     }
 
-    async fn read_up_to(&self, from: &str, stream_seq: i64) -> Result<usize, FriendError> {
-        let read = self.0.read_up_to(StreamKind::Dm, from, stream_seq).await;
+    async fn read_up_to(&self, from: &str, place: StreamPlace) -> Result<usize, FriendError> {
+        let read = self.0.read_up_to(StreamKind::Dm, from, place).await;
         read.map_err(|e| failed(&e))
     }
 

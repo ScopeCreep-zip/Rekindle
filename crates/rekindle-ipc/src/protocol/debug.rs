@@ -3,74 +3,23 @@
 use super::IpcRequest;
 
 mod community;
-mod dm;
-mod friend;
 
-const REDACTED: &str = "***REDACTED***";
-
-/// [RC-16] Custom Debug that redacts every passphrase and archive.
-/// All other variants display their fields normally. Body content is shown
-/// as length only to avoid logging message text.
+/// A domain's requests state their own `Debug`, secrets redacted there. The
+/// flat variants are formatted here: body content as a length only, never
+/// message text.
 impl std::fmt::Debug for IpcRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            // Secret-bearing variants — redact
-            Self::Unlock { identity, .. } => f
-                .debug_struct("Unlock")
-                .field("identity", identity)
-                .field("passphrase", &REDACTED)
-                .finish(),
-            Self::IdentityCreate { display_name, .. } => f
-                .debug_struct("IdentityCreate")
-                .field("display_name", display_name)
-                .field("passphrase", &REDACTED)
-                .finish(),
-            Self::IdentityExport { .. } => f
-                .debug_struct("IdentityExport")
-                .field("passphrase", &REDACTED)
-                .finish(),
-            Self::IdentityImport { archive, .. } => f
-                .debug_struct("IdentityImport")
-                .field("archive_len", &archive.len())
-                .field("passphrase", &REDACTED)
-                .finish(),
-            Self::IdentityRotate { .. } => f
-                .debug_struct("IdentityRotate")
-                .field("passphrase", &REDACTED)
-                .finish(),
+            Self::Identity(request) => std::fmt::Debug::fmt(request, f),
+            Self::Factor(request) => std::fmt::Debug::fmt(request, f),
+            Self::Node(request) => std::fmt::Debug::fmt(request, f),
+            Self::QuickWipe(request) => std::fmt::Debug::fmt(request, f),
+            Self::Dm(request) => std::fmt::Debug::fmt(request, f),
+            Self::Outbox(request) => std::fmt::Debug::fmt(request, f),
+            Self::Disappearing(request) => std::fmt::Debug::fmt(request, f),
 
-            // Variants with message bodies — show length only
-            Self::DmSend {
-                peer_key,
-                body,
-                reply_to,
-            } => f
-                .debug_struct("DmSend")
-                .field("peer_key", peer_key)
-                .field("body_len", &body.len())
-                .field("reply_to", reply_to)
-                .finish(),
-
-            // Everything else — derive-style display
-            Self::Lock => write!(f, "Lock"),
-            Self::Logout => write!(f, "Logout"),
-            Self::Status => write!(f, "Status"),
             Self::PermissionCatalogue => write!(f, "PermissionCatalogue"),
-            Self::IdentityList => write!(f, "IdentityList"),
-            Self::IdentityShow => write!(f, "IdentityShow"),
             Self::PrekeyStatus => write!(f, "PrekeyStatus"),
-            Self::IdentityDelete { identity } => f
-                .debug_struct("IdentityDelete")
-                .field("identity", identity)
-                .finish(),
-            Self::IdentityWipe => f.write_str("IdentityWipe"),
-            Self::QuickWipeArm { shortcut, .. } => f
-                .debug_struct("QuickWipeArm")
-                .field("duress_passphrase", &REDACTED)
-                .field("shortcut", shortcut)
-                .finish(),
-            Self::QuickWipeDisarm => f.write_str("QuickWipeDisarm"),
-            Self::QuickWipeTrigger => f.write_str("QuickWipeTrigger"),
             // `IntentProof`'s own `Debug` redacts a passphrase.
             Self::IntentCommit { intent_id, proof } => f
                 .debug_struct("IntentCommit")
@@ -84,49 +33,7 @@ impl std::fmt::Debug for IpcRequest {
             Self::IntentListHeld => f.write_str("IntentListHeld"),
             Self::GroupDm(request) => std::fmt::Debug::fmt(request, f),
             Self::GroupCall(request) => std::fmt::Debug::fmt(request, f),
-            Self::DisappearingSet {
-                conversation,
-                seconds,
-            } => f
-                .debug_struct("DisappearingSet")
-                .field("conversation", conversation)
-                .field("seconds", seconds)
-                .finish(),
-            Self::DisappearingGet { conversation } => f
-                .debug_struct("DisappearingGet")
-                .field("conversation", conversation)
-                .finish(),
-            Self::FriendAddFromCode { .. }
-            | Self::FriendAccept { .. }
-            | Self::FriendReject { .. }
-            | Self::FriendRemove { .. }
-            | Self::FriendList
-            | Self::FriendRequests
-            | Self::FriendCancelRequest { .. }
-            | Self::FriendRetryHandshake { .. }
-            | Self::FriendAddFromInvite { .. }
-            | Self::FriendInviteCreate
-            | Self::FriendCode
-            | Self::FriendTokenRotate
-            | Self::FriendInviteList
-            | Self::FriendInviteCancel { .. }
-            | Self::FriendBlock { .. }
-            | Self::FriendUnblock { .. }
-            | Self::FriendBlockedList
-            | Self::FriendSetNickname { .. }
-            | Self::FriendGroupCreate { .. }
-            | Self::FriendGroupRename { .. }
-            | Self::FriendGroupMove { .. }
-            | Self::FriendGroupDelete { .. }
-            | Self::SessionResetStart { .. }
-            | Self::SessionReinitiate { .. }
-            | Self::SessionResetAccept { .. }
-            | Self::IdentityRotationAccept { .. }
-            | Self::IdentityRotationDecline { .. }
-            | Self::SessionResetDecline { .. }
-            | Self::IdentitySafetyNumber { .. }
-            | Self::IdentityMarkVerified { .. }
-            | Self::IdentityClearVerification { .. } => self.fmt_friend(f),
+            Self::Friend(request) => std::fmt::Debug::fmt(request, f),
             #[cfg(all(feature = "webdriver-test", debug_assertions))]
             Self::WebdriverPostSkippingLocalPermission {
                 channel,
@@ -148,12 +55,10 @@ impl std::fmt::Debug for IpcRequest {
             Self::Transfer(request) => std::fmt::Debug::fmt(request, f),
             Self::Servers(request) => std::fmt::Debug::fmt(request, f),
             Self::Lobby(request) => std::fmt::Debug::fmt(request, f),
-            Self::DmTyping { .. }
-            | Self::DmInbox { .. }
-            | Self::DmHistory { .. }
-            | Self::DmMarkRead { .. }
-            | Self::OutboxRetry { .. }
-            | Self::OutboxDiscard { .. } => self.fmt_dm(f),
+            Self::Reading(request) => std::fmt::Debug::fmt(request, f),
+            Self::Following(request) => std::fmt::Debug::fmt(request, f),
+            Self::Draft(request) => std::fmt::Debug::fmt(request, f),
+            Self::Workspace(request) => std::fmt::Debug::fmt(request, f),
             Self::Subscribe { filters, from } => f
                 .debug_struct("Subscribe")
                 .field("filter_count", &filters.len())
@@ -196,24 +101,8 @@ impl std::fmt::Debug for IpcRequest {
             | Self::AvatarGet { .. }
             | Self::AuditVerify
             | Self::AuditExport { .. }
-            | Self::SkinList
-            | Self::SkinImport { .. }
-            | Self::SkinRemove { .. }
-            | Self::SkinSelect { .. }
-            | Self::SkinSetLogin { .. }
-            | Self::SkinKeep { .. }
-            | Self::SkinGet { .. }
-            | Self::SkinFile { .. }
-            | Self::SkinFrames
-            | Self::SkinValidateDraft { .. }
-            | Self::SkinDraftStart { .. }
-            | Self::SkinExportDraft { .. }
-            | Self::SkinDraftCheck { .. }
-            | Self::SkinExportSchema { .. }
-            | Self::RunSkinAction { .. }
-            | Self::SkinSelectionSet { .. }
-            | Self::SkinApplyFailed { .. }
             | Self::LinkOpen { .. } => self.fmt_own(f),
+            Self::Skin(request) => std::fmt::Debug::fmt(request, f),
             Self::PresenceSet { .. }
             | Self::GamePresenceSet { .. }
             | Self::GamePresenceClear
@@ -225,8 +114,7 @@ impl std::fmt::Debug for IpcRequest {
             | Self::NetworkPeers
             | Self::AgentRegister { .. }
             | Self::AgentRevoke { .. }
-            | Self::PolicyReload
-            | Self::Shutdown => self.fmt_rest(f),
+            | Self::PolicyReload => self.fmt_rest(f),
         }
     }
 }
@@ -341,67 +229,6 @@ impl IpcRequest {
                 .field("since", since)
                 .field("path", path)
                 .finish(),
-            Self::SkinList => write!(f, "SkinList"),
-            Self::SkinImport { bytes } => f
-                .debug_struct("SkinImport")
-                .field("bytes_len", &bytes.len())
-                .finish(),
-            Self::SkinRemove { id } => f.debug_struct("SkinRemove").field("id", id).finish(),
-            Self::SkinSelect { id } => f.debug_struct("SkinSelect").field("id", id).finish(),
-            Self::SkinSetLogin { id } => f.debug_struct("SkinSetLogin").field("id", id).finish(),
-            Self::SkinKeep { id, keep } => f
-                .debug_struct("SkinKeep")
-                .field("id", id)
-                .field("keep", keep)
-                .finish(),
-            Self::SkinGet { id } => f.debug_struct("SkinGet").field("id", id).finish(),
-            Self::SkinFile { path } => f.debug_struct("SkinFile").field("path", path).finish(),
-            Self::SkinValidateDraft { draft } => f
-                .debug_struct("SkinValidateDraft")
-                .field("tokens", &draft.tokens.len())
-                .finish(),
-            Self::SkinDraftStart { id } => {
-                f.debug_struct("SkinDraftStart").field("id", id).finish()
-            }
-            Self::SkinExportDraft { draft, path } => f
-                .debug_struct("SkinExportDraft")
-                .field("tokens", &draft.tokens.len())
-                .field("path_len", &path.len())
-                .finish(),
-            Self::SkinDraftCheck { draft } => f
-                .debug_struct("SkinDraftCheck")
-                .field("tokens", &draft.tokens.len())
-                .field("regions", &draft.regions.len())
-                .finish(),
-            Self::RunSkinAction {
-                window,
-                node,
-                action,
-            } => f
-                .debug_struct("RunSkinAction")
-                .field("window", window)
-                .field("node_len", &node.len())
-                .field("action", action)
-                .finish(),
-            Self::SkinSelectionSet { window, selection } => f
-                .debug_struct("SkinSelectionSet")
-                .field("window", window)
-                .field("selected", &selection.is_some())
-                .finish(),
-            Self::SkinApplyFailed {
-                window,
-                skin,
-                cause,
-            } => f
-                .debug_struct("SkinApplyFailed")
-                .field("window", window)
-                .field("skin", skin)
-                .field("cause", cause)
-                .finish(),
-            Self::SkinExportSchema { path } => f
-                .debug_struct("SkinExportSchema")
-                .field("path_len", &path.len())
-                .finish(),
             Self::LinkOpen { url } => f
                 .debug_struct("LinkOpen")
                 .field("url_len", &url.len())
@@ -463,7 +290,6 @@ impl IpcRequest {
                 f.debug_struct("AgentRevoke").field("name", name).finish()
             }
             Self::PolicyReload => write!(f, "PolicyReload"),
-            Self::Shutdown => write!(f, "Shutdown"),
 
             // Unreachable: the variants above are the only ones routed here by
             // `fmt`, whose match is exhaustive — a new `IpcRequest` variant is

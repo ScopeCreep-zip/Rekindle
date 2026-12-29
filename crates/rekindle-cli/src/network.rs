@@ -38,7 +38,11 @@ pub async fn cmd_status(
 ) -> anyhow::Result<()> {
     use rekindle_types::display::{Check, StatusSnapshot};
 
-    let value = helpers::send(client, IpcRequest::Status).await?;
+    let value = helpers::send(
+        client,
+        IpcRequest::from(rekindle_ipc::protocol::node::Status),
+    )
+    .await?;
 
     if mode.is_structured() {
         return format::print_structured(&value, mode);
@@ -77,7 +81,7 @@ pub async fn cmd_status(
             checks
         };
 
-        format::print_doctor_checks(&filtered, mode)?;
+        format::print_doctor_checks(&filtered, client.now_ms(), mode)?;
 
         if args.exit_code {
             use rekindle_types::display::CheckStatus;

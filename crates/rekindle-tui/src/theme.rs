@@ -6,11 +6,23 @@
 use std::fmt::Write as _;
 
 use ratatui::style::{Color, Style};
-use ratatui::text::Span;
+use ratatui::symbols::border;
 use rekindle_types::dto::skin::SkinBase;
 use rekindle_types::dto::skin_library::{SkinApplied, SkinPaletteColour};
 
 use crate::colour_depth::ColourDepth;
+
+/// Lines for a terminal without line-drawing characters.
+const PLAIN_TEXT: border::Set<'static> = border::Set {
+    top_left: "+",
+    top_right: "+",
+    bottom_left: "+",
+    bottom_right: "+",
+    vertical_left: "|",
+    vertical_right: "|",
+    horizontal_top: "-",
+    horizontal_bottom: "-",
+};
 
 /// Theme manager wrapping opaline with app-specific extensions.
 pub struct ThemeManager {
@@ -143,11 +155,6 @@ impl ThemeManager {
         self.depth.fit_style(self.theme.style(name).into())
     }
 
-    /// Create a styled span.
-    pub fn span<'a>(&self, style_name: &str, content: &'a str) -> Span<'a> {
-        Span::styled(content, self.style(style_name))
-    }
-
     /// Whether this is a light theme.
     pub fn is_light(&self) -> bool {
         self.theme.is_light()
@@ -158,23 +165,13 @@ impl ThemeManager {
         &self.name
     }
 
-    /// Whether Unicode glyphs are available.
-    pub fn use_unicode(&self) -> bool {
-        self.use_unicode
-    }
-
-    /// Status glyph — uses text labels for accessibility.
-    pub fn status_glyph(&self, pass: bool) -> &'static str {
-        if pass {
-            if self.use_unicode {
-                "●"
-            } else {
-                "[OK]"
-            }
-        } else if self.use_unicode {
-            "○"
+    /// The characters every line and frame is drawn with, plain ones on a
+    /// terminal that has no others.
+    pub const fn lines(&self) -> &'static border::Set<'static> {
+        if self.use_unicode {
+            &border::PLAIN
         } else {
-            "[--]"
+            &PLAIN_TEXT
         }
     }
 

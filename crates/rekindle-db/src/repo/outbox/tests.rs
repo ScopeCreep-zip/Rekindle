@@ -1,9 +1,15 @@
-use rekindle_types::message::SendState;
+use rekindle_types::hybrid_time::HybridTime;
+use rekindle_types::message::{ConversationType, SendState};
+use rekindle_types::subscription_events::ConversationContext;
 use rusqlite::Connection;
 
 use super::*;
 use crate::repo::fixture::{self, OWNER};
-use crate::repo::messages::{own_dm, NewDm};
+use crate::repo::messages::{direct_history, own_message, DmRow, NewDm};
+
+fn own_dm(conn: &Connection, owner: &str, id: &str) -> rusqlite::Result<Option<DmRow>> {
+    own_message(conn, owner, ConversationType::Dm, id)
+}
 
 fn row<'a>(stream: &'a str, client_id: &'a str, next_at: i64) -> NewRow<'a> {
     NewRow {
@@ -15,7 +21,74 @@ fn row<'a>(stream: &'a str, client_id: &'a str, next_at: i64) -> NewRow<'a> {
         next_at,
         deadline: 1_000,
         depends_on: None,
+        epoch: Some(Epoch::restored(5)),
     }
+}
+
+/// The place of number `seq` in the epoch [`row`] brings.
+fn place(seq: u64) -> StreamPlace {
+    StreamPlace {
+        epoch: Epoch::restored(5),
+        seq,
+    }
+}
+
+/// A receipt of an earlier epoch, from before our numbers began again, says
+/// nothing about the messages that carry the same numbers now.
+#[test]
+fn a_receipt_of_another_epoch_moves_nothing() {
+    let conn = fixture::conn();
+    for id in ["a", "b"] {
+        append(&conn, &row("dm:bob", id, 0), Some(&echo())).unwrap();
+    }
+    update(&conn, OWNER, "a", &sent(1, 500)).unwrap();
+    let earlier = StreamPlace {
+        epoch: Epoch::restored(4),
+        seq: 2,
+    };
+    assert_eq!(
+        read_through(&conn, OWNER, "dm:bob", "bob", earlier).unwrap(),
+        []
+    );
+    assert_eq!(
+        deliver_at(&conn, OWNER, "dm:bob", "bob", earlier).unwrap(),
+        []
+    );
+    assert_eq!(unsettled_count(&conn, OWNER).unwrap(), 2);
+    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().send_state;
+    assert_eq!(
+        (state("a"), state("b")),
+        (SendState::Sent, SendState::Queued)
+    );
+}
+
+/// A stream keeps the epoch its first row brought, whatever a later one says,
+/// and a message without one is refused, never stored under a bare number.
+#[test]
+fn a_streams_numbers_stay_in_the_epoch_it_began_in() {
+    let conn = fixture::conn();
+    assert_eq!(stream_epoch(&conn, OWNER, "dm:bob").unwrap(), None);
+    append(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
+    let later = NewRow {
+        epoch: Some(Epoch::restored(9)),
+        ..row("dm:bob", "b", 0)
+    };
+    append(&conn, &later, Some(&echo())).unwrap();
+    let held = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().stream_place;
+    assert_eq!((held("a"), held("b")), (Some(place(1)), Some(place(2))));
+    assert_eq!(
+        stream_epoch(&conn, OWNER, "dm:bob").unwrap(),
+        Some(place(1).epoch)
+    );
+    let row_b = get(&conn, OWNER, "b").unwrap().unwrap();
+    assert_eq!((row_b.epoch, row_b.stream_seq), (Some(place(1).epoch), 2));
+
+    let bare = NewRow {
+        epoch: None,
+        ..row("dm:carol", "c", 0)
+    };
+    append(&conn, &bare, Some(&echo())).unwrap_err();
+    assert!(own_dm(&conn, OWNER, "c").unwrap().is_none());
 }
 
 fn echo() -> NewDm<'static> {
@@ -27,9 +100,8 @@ fn echo() -> NewDm<'static> {
         expire_at: None,
         sender_key: OWNER,
         body: "hi",
-        timestamp: 1,
-        stream_seq: None,
-        is_read: true,
+        time: HybridTime::unordered(1),
+        stream_place: None,
         message_id: "ignored",
         reply_to: None,
         send_state: SendState::Delivered,
@@ -50,36 +122,30 @@ fn sent(attempts: u32, next_at: i64) -> Update<'static> {
 fn the_row_and_its_echo_are_one_write_and_seqs_never_repeat() {
     let conn = fixture::conn();
     assert_eq!(
-        enqueue_with_echo(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap(),
+        append(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap(),
         1
     );
     let echoed = own_dm(&conn, OWNER, "a").unwrap().unwrap();
-    assert_eq!(echoed.row.send_state, SendState::Queued);
+    assert_eq!(echoed.send_state, SendState::Queued);
     assert!(settle(&conn, OWNER, "a", SendState::Delivered).unwrap());
     assert_eq!(
-        own_dm(&conn, OWNER, "a").unwrap().unwrap().row.send_state,
+        own_dm(&conn, OWNER, "a").unwrap().unwrap().send_state,
         SendState::Delivered
     );
     // The settled row is gone; the next one still gets a fresh seq.
-    assert_eq!(
-        enqueue_with_echo(&conn, &row("dm:bob", "b", 0), None).unwrap(),
-        2
-    );
-    assert_eq!(
-        enqueue_with_echo(&conn, &row("dm:carol", "c", 0), None).unwrap(),
-        1
-    );
+    assert_eq!(append(&conn, &row("dm:bob", "b", 0), None).unwrap(), 2);
+    assert_eq!(append(&conn, &row("dm:carol", "c", 0), None).unwrap(), 1);
     // A failed echo insert (duplicate client id) stores no row.
-    assert!(enqueue_with_echo(&conn, &row("dm:bob", "b", 0), None).is_err());
+    assert!(append(&conn, &row("dm:bob", "b", 0), None).is_err());
     assert_eq!(unsettled_count(&conn, OWNER).unwrap(), 2);
 }
 
 #[test]
 fn the_stream_head_blocks_the_rows_behind_it() {
     let conn = fixture::conn();
-    enqueue_with_echo(&conn, &row("dm:bob", "a", 50), None).unwrap();
-    enqueue_with_echo(&conn, &row("dm:bob", "b", 0), None).unwrap();
-    enqueue_with_echo(&conn, &row("dm:carol", "c", 0), None).unwrap();
+    append(&conn, &row("dm:bob", "a", 50), None).unwrap();
+    append(&conn, &row("dm:bob", "b", 0), None).unwrap();
+    append(&conn, &row("dm:carol", "c", 0), None).unwrap();
     let ids = |now| -> Vec<String> {
         due(&conn, OWNER, now, &["friend_handshake"])
             .unwrap()
@@ -106,8 +172,8 @@ fn the_stream_head_blocks_the_rows_behind_it() {
     // ... while any other ordered stream's failed head blocks until it is
     // discarded (a `friend_handshake` row waits only for the row it names,
     // plan HOL1: `a_handshake_row_waits_for_its_named_dependency_...`).
-    enqueue_with_echo(&conn, &row("media_key:dan", "d", 50), None).unwrap();
-    enqueue_with_echo(&conn, &row("media_key:dan", "e", 0), None).unwrap();
+    append(&conn, &row("media_key:dan", "d", 50), None).unwrap();
+    append(&conn, &row("media_key:dan", "e", 0), None).unwrap();
     update(&conn, OWNER, "d", &failed).unwrap();
     assert_eq!(ids(10), ["b", "c"]);
     settle(&conn, OWNER, "d", SendState::Failed).unwrap();
@@ -117,16 +183,21 @@ fn the_stream_head_blocks_the_rows_behind_it() {
 #[test]
 fn expired_rows_and_lookups_by_seq() {
     let conn = fixture::conn();
-    enqueue_with_echo(&conn, &row("dm:bob", "a", 0), None).unwrap();
+    append(&conn, &row("dm:bob", "a", 0), None).unwrap();
     assert_eq!(expired(&conn, OWNER, 999).unwrap().len(), 0);
     assert_eq!(expired(&conn, OWNER, 1_000).unwrap()[0].client_id, "a");
     assert_eq!(
-        get_by_seq(&conn, OWNER, "dm:bob", 1)
+        get_at(&conn, OWNER, "dm:bob", place(1))
             .unwrap()
             .unwrap()
             .client_id,
         "a"
     );
+    let earlier = StreamPlace {
+        epoch: Epoch::restored(4),
+        seq: 1,
+    };
+    assert_eq!(get_at(&conn, OWNER, "dm:bob", earlier).unwrap(), None);
     assert!(get(&conn, OWNER, "zz").unwrap().is_none());
     assert!(update(&conn, OWNER, "zz", &sent(1, 0)).unwrap().is_none());
 }
@@ -148,7 +219,7 @@ fn rows_survive_a_reopen() {
         conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
         conn.execute_batch(crate::SCHEMA).unwrap();
         crate::repo::identity::insert(&conn, OWNER, "me", 0, "aaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
-        enqueue_with_echo(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
+        append(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
     }
     let conn = Connection::open(&path).unwrap();
     let rows = due(&conn, OWNER, 0, &["friend_handshake"]).unwrap();
@@ -164,13 +235,13 @@ fn rows_survive_a_reopen() {
 fn read_through_raises_settled_and_waiting_echoes_at_or_below_the_marker() {
     let conn = fixture::conn();
     for id in ["a", "b", "c", "d"] {
-        enqueue_with_echo(&conn, &row("dm:bob", id, 0), Some(&echo())).unwrap();
+        append(&conn, &row("dm:bob", id, 0), Some(&echo())).unwrap();
     }
     // `a` was delivered and settled; `b` landed and waits; `c` has not
     // landed (the peer read its hint first); `d` is past the marker.
     assert!(settle(&conn, OWNER, "a", SendState::Delivered).unwrap());
     update(&conn, OWNER, "b", &sent(1, 0)).unwrap().unwrap();
-    let raised = read_through(&conn, OWNER, "dm:bob", "bob", 3).unwrap();
+    let raised = read_through(&conn, OWNER, "dm:bob", "bob", place(3)).unwrap();
     assert_eq!(
         raised,
         [
@@ -179,12 +250,12 @@ fn read_through_raises_settled_and_waiting_echoes_at_or_below_the_marker() {
             (3, "c".to_owned())
         ]
     );
-    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().row.send_state;
+    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().send_state;
     assert_eq!((state("a"), state("b")), (SendState::Read, SendState::Read));
     // D22: `c` shows read at once; not landed, its row is kept.
     assert_eq!(state("c"), SendState::Read, "not landed: shown read, kept");
     assert_eq!(
-        read_through(&conn, OWNER, "dm:bob", "bob", 3)
+        read_through(&conn, OWNER, "dm:bob", "bob", place(3))
             .unwrap()
             .len(),
         0,
@@ -193,7 +264,7 @@ fn read_through_raises_settled_and_waiting_echoes_at_or_below_the_marker() {
     assert_eq!(state("d"), SendState::Queued, "past the marker");
     assert_eq!(unsettled_count(&conn, OWNER).unwrap(), 2);
     assert_eq!(
-        read_through(&conn, OWNER, "dm:bob", "bob", 2)
+        read_through(&conn, OWNER, "dm:bob", "bob", place(2))
             .unwrap()
             .len(),
         0
@@ -207,19 +278,25 @@ fn read_through_raises_settled_and_waiting_echoes_at_or_below_the_marker() {
 }
 
 #[test]
-fn a_received_message_keeps_the_senders_stream_seq() {
+fn a_received_message_keeps_its_place_in_the_senders_stream() {
     let conn = fixture::conn();
+    let place = StreamPlace {
+        epoch: Epoch::restored(3),
+        seq: 7,
+    };
     let theirs = NewDm {
         sender_key: "bob",
-        is_read: false,
         message_id: "m1",
-        stream_seq: Some(7),
+        stream_place: Some(place),
         ..echo()
     };
     crate::repo::messages::insert_dm(&conn, &theirs).unwrap();
-    let seq = |id| crate::repo::messages::received_stream_seq(&conn, OWNER, "bob", id).unwrap();
-    assert_eq!(seq("m1"), Some(7));
-    assert_eq!(seq("unknown"), None);
+    let bob = ConversationContext::Dm {
+        peer_key: "bob".into(),
+    };
+    let held = direct_history(&conn, OWNER, &bob, 10, None).unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].stream_place, Some(place));
 }
 
 #[test]
@@ -231,7 +308,7 @@ fn prefix_rows_are_one_sessions_streams_only() {
         ("media_key:c/ch2/bob", "c"),
         ("dm:bob", "d"),
     ] {
-        enqueue_with_echo(&conn, &row(stream, id, 0), None).unwrap();
+        append(&conn, &row(stream, id, 0), None).unwrap();
     }
     let ids: Vec<String> = (prefix_rows(&conn, OWNER, "media_key:c/ch/").unwrap())
         .into_iter()
@@ -240,26 +317,29 @@ fn prefix_rows_are_one_sessions_streams_only() {
     assert_eq!(ids, ["a", "b"]);
 }
 
-/// E2.B F3: a row carries its echo's time, which each attempt's frame
-/// sends, and an echo is never written before our earlier messages in its
-/// conversation (a clock that went back), so our history keeps stream order.
+/// A row carries the whole time its echo was written at, which each
+/// attempt's frame sends, and the conversation's floor is raised with it, so
+/// the next time given out there is later even after a restart.
 #[test]
-fn a_row_carries_when_its_echo_was_written_and_times_follow_the_stream() {
+fn a_row_carries_when_its_echo_was_written_and_raises_the_floor() {
     let conn = fixture::conn();
-    let at = |timestamp| NewDm {
-        timestamp,
-        ..echo()
+    let time = HybridTime {
+        wall_ms: 500,
+        tick: 3,
     };
-    enqueue_with_echo(&conn, &row("dm:bob", "a", 0), Some(&at(500))).unwrap();
-    enqueue_with_echo(&conn, &row("dm:bob", "b", 0), Some(&at(300))).unwrap();
-    enqueue_with_echo(&conn, &row("dm:bob", "c", 0), None).unwrap();
-    let sent_at = |id| get(&conn, OWNER, id).unwrap().unwrap().sent_at;
-    assert_eq!(sent_at("a"), Some(500));
-    assert_eq!(sent_at("b"), Some(500), "never behind the earlier echo");
-    assert_eq!(sent_at("c"), None);
+    let at_500 = NewDm { time, ..echo() };
+    append(&conn, &row("dm:bob", "a", 0), Some(&at_500)).unwrap();
+    append(&conn, &row("dm:bob", "b", 0), None).unwrap();
+    let written = |id| get(&conn, OWNER, id).unwrap().unwrap().written;
+    assert_eq!(written("a"), Some(time));
+    assert_eq!(written("b"), None);
+    assert_eq!(own_dm(&conn, OWNER, "a").unwrap().unwrap().time, time);
     assert_eq!(
-        own_dm(&conn, OWNER, "b").unwrap().unwrap().row.timestamp,
-        500
+        crate::repo::time_floors::all(&conn, OWNER).unwrap(),
+        [(
+            rekindle_types::hybrid_time::TimeScope::Dm("bob".into()),
+            crate::repo::time_floors::Floor { time, epoch: None }
+        )]
     );
 }
 
@@ -269,7 +349,7 @@ fn a_row_carries_when_its_echo_was_written_and_times_follow_the_stream() {
 #[test]
 fn an_ack_before_the_landing_is_kept_until_the_update_reads_it() {
     let conn = fixture::conn();
-    enqueue_with_echo(&conn, &row("dm:bob", "a", 0), None).unwrap();
+    append(&conn, &row("dm:bob", "a", 0), None).unwrap();
     assert!(note_ack(&conn, OWNER, "a", SendState::Read).unwrap());
     assert!(note_ack(&conn, OWNER, "a", SendState::Delivered).unwrap());
     assert_eq!(
@@ -279,7 +359,7 @@ fn an_ack_before_the_landing_is_kept_until_the_update_reads_it() {
         })
     );
     assert!(!note_ack(&conn, OWNER, "a", SendState::Delivered).unwrap());
-    enqueue_with_echo(&conn, &row("dm:bob", "b", 0), None).unwrap();
+    append(&conn, &row("dm:bob", "b", 0), None).unwrap();
     assert_eq!(
         update(&conn, OWNER, "b", &sent(1, 0)).unwrap(),
         Some(Updated { peer_ack: None })
@@ -302,8 +382,8 @@ fn at(state: SendState) -> Update<'static> {
 #[test]
 fn the_echo_state_never_goes_down() {
     let conn = fixture::conn();
-    let state = |id: &str| own_dm(&conn, OWNER, id).unwrap().unwrap().row.send_state;
-    enqueue_with_echo(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
+    let state = |id: &str| own_dm(&conn, OWNER, id).unwrap().unwrap().send_state;
+    append(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
     assert!(note_ack(&conn, OWNER, "a", SendState::Delivered).unwrap());
     assert_eq!(state("a"), SendState::Delivered);
     for lower in [SendState::Queued, SendState::Sent, SendState::Failed] {
@@ -317,7 +397,7 @@ fn the_echo_state_never_goes_down() {
 
     let mut b = echo();
     b.message_id = "b";
-    enqueue_with_echo(&conn, &row("dm:bob", "b", 0), Some(&b)).unwrap();
+    append(&conn, &row("dm:bob", "b", 0), Some(&b)).unwrap();
     update(&conn, OWNER, "b", &at(SendState::Sent)).unwrap();
     update(&conn, OWNER, "b", &at(SendState::Queued)).unwrap();
     assert_eq!(state("b"), SendState::Sent, "a re-handoff keeps sent");
@@ -338,7 +418,7 @@ fn the_echo_state_never_goes_down() {
 fn prefix_rows_are_every_row_still_on_the_streams() {
     let conn = fixture::conn();
     for id in ["a", "b", "c"] {
-        enqueue_with_echo(&conn, &row("friend_handshake:bob", id, 0), None).unwrap();
+        append(&conn, &row("friend_handshake:bob", id, 0), None).unwrap();
     }
     update(&conn, OWNER, "b", &sent(1, 500)).unwrap();
     let wedged = Update {
@@ -360,11 +440,11 @@ fn prefix_rows_are_every_row_still_on_the_streams() {
 fn reschedule_sent_brings_only_landed_rows_forward() {
     let conn = fixture::conn();
     for id in ["late", "soon", "queued"] {
-        enqueue_with_echo(&conn, &row("dm:bob", id, 900), None).unwrap();
+        append(&conn, &row("dm:bob", id, 900), None).unwrap();
     }
     update(&conn, OWNER, "late", &sent(1, 500)).unwrap();
     update(&conn, OWNER, "soon", &sent(1, 50)).unwrap();
-    enqueue_with_echo(&conn, &row("dm:carol", "other", 0), None).unwrap();
+    append(&conn, &row("dm:carol", "other", 0), None).unwrap();
     update(&conn, OWNER, "other", &sent(1, 500)).unwrap();
     assert_eq!(reschedule_sent(&conn, OWNER, "dm:bob", 100).unwrap(), 1);
     let next_at = |id| get(&conn, OWNER, id).unwrap().unwrap().next_at;
@@ -395,7 +475,7 @@ fn chain(conn: &Connection, chain_seq: i64, stream_seq: i64) {
 fn deliver_chain_through_maps_chain_seqs_to_stream_rows() {
     let conn = fixture::conn();
     for id in ["record", "c1", "c2", "c3"] {
-        enqueue_with_echo(&conn, &row("dm:bob", id, 0), Some(&echo())).unwrap();
+        append(&conn, &row("dm:bob", id, 0), Some(&echo())).unwrap();
     }
     // Stream seqs 1..4; the chain starts at the second.
     for (chain_seq, stream_seq) in [(1, 2), (2, 3), (3, 4)] {
@@ -413,7 +493,7 @@ fn deliver_chain_through_maps_chain_seqs_to_stream_rows() {
         [kept("record"), kept("c1"), kept("c2"), kept("c3")],
         [true, false, true, true]
     );
-    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().row.send_state;
+    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().send_state;
     assert_eq!(state("c1"), SendState::Delivered);
     assert_eq!(state("c2"), SendState::Delivered);
     assert_ne!(state("c3"), SendState::Delivered);
@@ -423,16 +503,16 @@ fn deliver_chain_through_maps_chain_seqs_to_stream_rows() {
 /// Review RV3 (f61572a0): an ack that finds no row still raises its echo
 /// to delivered, and never lowers a read one.
 #[test]
-fn deliver_seq_raises_an_echo_with_no_row_and_never_lowers_one() {
+fn deliver_at_raises_an_echo_with_no_row_and_never_lowers_one() {
     let conn = fixture::conn();
     for id in ["sent", "read"] {
-        enqueue_with_echo(&conn, &row("dm:bob", id, 0), Some(&echo())).unwrap();
+        append(&conn, &row("dm:bob", id, 0), Some(&echo())).unwrap();
     }
     assert!(settle(&conn, OWNER, "sent", SendState::Sent).unwrap());
     assert!(settle(&conn, OWNER, "read", SendState::Read).unwrap());
-    deliver_seq(&conn, OWNER, "dm:bob", "bob", 1).unwrap();
-    deliver_seq(&conn, OWNER, "dm:bob", "bob", 2).unwrap();
-    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().row.send_state;
+    deliver_at(&conn, OWNER, "dm:bob", "bob", place(1)).unwrap();
+    deliver_at(&conn, OWNER, "dm:bob", "bob", place(2)).unwrap();
+    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().send_state;
     assert_eq!(state("sent"), SendState::Delivered);
     assert_eq!(state("read"), SendState::Read);
 }
@@ -444,11 +524,11 @@ fn deliver_seq_raises_an_echo_with_no_row_and_never_lowers_one() {
 #[test]
 fn ack_before_and_after_landing() {
     let conn = fixture::conn();
-    enqueue_with_echo(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
-    enqueue_with_echo(&conn, &row("dm:bob", "b", 0), Some(&echo())).unwrap();
-    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().row.send_state;
+    append(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
+    append(&conn, &row("dm:bob", "b", 0), Some(&echo())).unwrap();
+    let state = |id| own_dm(&conn, OWNER, id).unwrap().unwrap().send_state;
     // `a`: the ack first, kept on the queued row; the landing settles it.
-    deliver_seq(&conn, OWNER, "dm:bob", "bob", 1).unwrap();
+    deliver_at(&conn, OWNER, "dm:bob", "bob", place(1)).unwrap();
     assert!(
         get(&conn, OWNER, "a").unwrap().is_some(),
         "kept until it lands"
@@ -470,7 +550,7 @@ fn ack_before_and_after_landing() {
         Landing::Unchanged,
         "monotone"
     );
-    deliver_seq(&conn, OWNER, "dm:bob", "bob", 2).unwrap();
+    deliver_at(&conn, OWNER, "dm:bob", "bob", place(2)).unwrap();
     assert!(
         get(&conn, OWNER, "b").unwrap().is_none(),
         "settled by the ack"
@@ -483,7 +563,7 @@ fn ack_before_and_after_landing() {
 #[test]
 fn a_hand_off_never_lowers_a_landed_row() {
     let conn = fixture::conn();
-    enqueue_with_echo(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
+    append(&conn, &row("dm:bob", "a", 0), Some(&echo())).unwrap();
     assert!(reschedule_queued(&conn, OWNER, "a", 1, 7).unwrap());
     let a = get(&conn, OWNER, "a").unwrap().unwrap();
     assert_eq!((a.state, a.attempts, a.next_at), (SendState::Queued, 1, 7));
@@ -492,7 +572,7 @@ fn a_hand_off_never_lowers_a_landed_row() {
     let a = get(&conn, OWNER, "a").unwrap().unwrap();
     assert_eq!((a.state, a.attempts, a.next_at), (SendState::Sent, 2, 9));
     assert_eq!(
-        own_dm(&conn, OWNER, "a").unwrap().unwrap().row.send_state,
+        own_dm(&conn, OWNER, "a").unwrap().unwrap().send_state,
         SendState::Sent
     );
 }
@@ -518,7 +598,7 @@ fn a_handshake_row_waits_for_its_named_dependency_and_a_dm_row_for_its_place() {
         row("dm:bob", "a", 500),
         row("dm:bob", "b", 0),
     ] {
-        enqueue_with_echo(&conn, &new, None).unwrap();
+        append(&conn, &new, None).unwrap();
     }
     let failed = Update {
         state: SendState::Failed,

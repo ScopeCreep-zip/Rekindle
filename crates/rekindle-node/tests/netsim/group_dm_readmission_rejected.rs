@@ -9,7 +9,7 @@
 //! Cat's re-invite ends hers, and the new admission's first contacts,
 //! bound to both admissions, carry the keys both ways.
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::{Fault, Netsim, Writes};
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
@@ -80,16 +80,13 @@ pub(crate) async fn left_with_first_contact_unanswered() -> Left {
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
     let (bea, cat) = (key(&nodes[1]), key(&nodes[2]));
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "kept".to_owned(),
-                members: vec![bea.clone(), cat.clone()],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "kept".to_owned(),
+            members: vec![bea.clone(), cat.clone()],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }
@@ -118,9 +115,7 @@ pub(crate) async fn left_with_first_contact_unanswered() -> Left {
     // X; Bea's teardown ends every session with Cat, X with them.
     heard(&sim, 2);
     silent(&sim, 1, &rendezvous);
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Leave.request(gid.clone())).await;
     for at in [0, 1] {
         assert!(
             eventually(&sim, LIMIT * 8, || async {

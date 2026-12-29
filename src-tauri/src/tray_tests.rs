@@ -18,6 +18,17 @@ fn set_custom_status_opens_the_status_message_editor() {
     assert_eq!(TrayAction::of("unknown"), None);
 }
 
+/// Without a tray nothing could show a hidden buddy list again, so it is
+/// minimised, where the desktop still lists it.
+#[test]
+fn the_buddy_list_is_hidden_only_where_a_tray_can_show_it_again() {
+    assert_eq!(
+        BuddyListClose::with_tray(true),
+        BuddyListClose::HideToTray
+    );
+    assert_eq!(BuddyListClose::with_tray(false), BuddyListClose::Minimise);
+}
+
 #[test]
 fn the_tray_icon_carries_the_status_dot_and_only_the_app_mark_is_a_template() {
     assert_eq!(TrayIcon::of(None), TrayIcon::LoggedOut);

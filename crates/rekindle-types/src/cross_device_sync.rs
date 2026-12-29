@@ -2,24 +2,37 @@
 //!
 //! Each user owns one personal DFLT record at a stable key derived from
 //! their master identity. The record holds 4 well-known subkeys, each
-//! storing one CRDT-merged document type. All payloads on-the-wire are
-//! AES-256-GCM encrypted with a sync key derived from the master
-//! identity (see `rekindle-secrets::sync_key`).
+//! storing one CRDT-merged document type, then the pages of what was read.
+//! All payloads on-the-wire are AES-256-GCM encrypted with a sync key derived
+//! from the master identity (see `rekindle-secrets::sync_key`).
+
+use std::collections::BTreeSet;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use crate::hybrid_time::HybridTime;
+use crate::read_position::ReadPosition;
+use crate::subscription_events::ConversationRef;
+
 pub const SUBKEY_MANIFEST: u32 = 0;
-pub const SUBKEY_READ_STATE: u32 = 1;
+pub const SUBKEY_ONBOARDING: u32 = 1;
 pub const SUBKEY_PREFERENCES: u32 = 2;
 pub const SUBKEY_DEVICE_LIST: u32 = 3;
+/// The pages of what was read. Which page a conversation is on never changes,
+/// so two devices always join it in one place.
+pub const READ_PAGES: Range<u32> = 4..32;
+/// As many as each hold a whole value: Veilid gives a record 1 MiB, and a
+/// subkey its share of that, 32 KiB at most.
+pub const SUBKEY_COUNT: u16 = 32;
 
 /// Subkey 0 — top-level record listing the communities this identity
-/// participates in. Each device merges by latest-Lamport-per-entry.
+/// participates in. Two devices' lists are joined, and of one community the
+/// later joining stands.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncManifest {
     pub communities: Vec<SyncCommunityRef>,
-    pub lamport: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,53 +43,28 @@ pub struct SyncCommunityRef {
     pub display_name: String,
 }
 
-/// Subkey 1 — per-community, per-channel last-read Lamport. CRDT merge:
-/// max Lamport wins (reading is monotonic — you can't unread a
-/// message; arch §28.4 line 3074).
-///
-/// `onboarding_complete` is layered into the same subkey because it
-/// follows the same monotonic-OR semantics: once any paired device
-/// finishes the onboarding wizard for a community, every other device
-/// must skip it. The map is keyed by community id; entries are only
-/// ever written `true`, never `false` (clearing requires leaving and
-/// rejoining the community, at which point the local SQLite mirror
-/// resets too).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Subkey 1: the communities whose onboarding was finished on one of the
+/// devices, so that the others skip it. A community is only ever added:
+/// leaving and joining again resets the local copy.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ReadState {
-    pub entries: Vec<ReadStateEntry>,
-    /// Map of `community_id` → `true` for communities whose onboarding
-    /// wizard has been completed on at least one paired device. CRDT
-    /// merge is a logical OR (see `merge_read_state` in the host
-    /// crate's cross_device_sync module).
-    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
-    pub onboarding_complete: std::collections::HashMap<String, bool>,
+pub struct OnboardingDone {
+    pub communities: BTreeSet<String>,
 }
 
+/// What this identity has read of one conversation, on a page of
+/// [`READ_PAGES`]. Two devices' entries are joined ([`ReadPosition::join`]), so
+/// neither claims a message that nobody saw, and marking unread on one device
+/// holds on all.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadStateEntry {
-    pub scope: ReadScope,
-    /// The position read up to: a channel message's lamport, a DM peer
-    /// stream's seq (plan E3.1, D25). Merged by max.
-    pub last_read_seq: u64,
+    pub conversation: ConversationRef,
+    pub position: ReadPosition,
 }
 
-/// What a read marker is a position in (plan E3.1, D25).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
-pub enum ReadScope {
-    #[serde(rename_all = "camelCase")]
-    Channel {
-        community_id: String,
-        channel_id: String,
-    },
-    #[serde(rename_all = "camelCase")]
-    Dm { peer_key: String },
-}
-
-/// Subkey 2 — UI / notification preferences. CRDT merge: latest-Lamport
-/// per-field wins (last-writer-wins).
+/// Subkey 2 — UI / notification preferences. The later change replaces them
+/// whole.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncPreferences {
@@ -85,7 +73,9 @@ pub struct SyncPreferences {
     pub language: Option<String>,
     pub quiet_hours_start: Option<String>,
     pub quiet_hours_end: Option<String>,
-    pub lamport: u64,
+    /// From the node that wrote them, whatever a window sends here.
+    #[serde(default)]
+    pub changed_at: HybridTime,
 }
 
 /// Subkey 3 — registered devices. Each device adds itself when paired,
@@ -96,7 +86,6 @@ pub struct SyncPreferences {
 #[serde(rename_all = "camelCase")]
 pub struct DeviceList {
     pub devices: Vec<DeviceListEntry>,
-    pub lamport: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -7,6 +7,7 @@ use rekindle_dm::GroupDmDeps;
 use rekindle_types::dto::dm::DmMessage;
 use rekindle_types::dto::group_dm::{GroupDmView, GroupDmViewMember};
 use rekindle_types::group_dm::{group_call_refused, GroupCallRoster, GroupDmRosterMember};
+use rekindle_types::history_place::{HistoryCursor, HistoryPage};
 
 use super::{friend_error, parse_group_id};
 use crate::operations::friend::{state, FriendError, FriendHost};
@@ -106,20 +107,8 @@ pub async fn find(
         .find(|v| v.group_id == group_id))
 }
 
-/// The group's window displayed its messages (plan E7.1): received ones
-/// whose disappearing timer had not started start it now, as a DM's do at
-/// `mark_read`; a history load alone starts nothing.
-///
-/// # Errors
-/// A malformed id.
-pub async fn mark_read(host: &dyn FriendHost, group_id: &str) -> Result<(), FriendError> {
-    parse_group_id(group_id)?;
-    crate::operations::dm::disappearing::displayed(host, group_id).await;
-    Ok(())
-}
-
-/// The newest `limit` messages of `group_id` before `before` (ms), oldest
-/// first.
+/// The newest `limit` messages of `group_id`, only those that stand before
+/// `before` when given, oldest first.
 ///
 /// # Errors
 /// A malformed id, or the history could not be read.
@@ -127,35 +116,8 @@ pub async fn messages(
     host: &dyn FriendHost,
     group_id: &str,
     limit: u32,
-    before: Option<i64>,
-) -> Result<Vec<DmMessage>, FriendError> {
-    parse_group_id(group_id)?;
-    let owner = state::owner(host)?;
-    let (ok, gid) = (owner.clone(), group_id.to_string());
-    let rows = state::db_call!(host, "read group messages", move |conn| {
-        rekindle_db::repo::group_dm_messages::group_dm_history(conn, &ok, &gid, limit, before)
-    })
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| dm_message(row, &owner))
-        .collect())
-}
-
-/// A stored group row as the group's history answers it (`owner`: ours).
-pub(super) fn dm_message(row: rekindle_db::repo::messages::DmRow, owner: &str) -> DmMessage {
-    DmMessage {
-        id: row.id,
-        message_id: row.message_id,
-        is_own: row.sender_key == owner,
-        sender_id: row.sender_key,
-        body: row.body,
-        timestamp: row.timestamp,
-        send_state: row.send_state,
-        history_gap_through: row.history_gap_through,
-        expire_seconds: row.expire_seconds,
-        expire_at: row.expire_at,
-        timer_notice_seconds: row.timer_notice_seconds,
-        reply_to_id: row.reply_to,
-    }
+    before: Option<HistoryCursor>,
+) -> Result<HistoryPage<DmMessage>, FriendError> {
+    let conversation = super::conversation(&parse_group_id(group_id)?);
+    crate::operations::dm::history(host, conversation, limit, before).await
 }

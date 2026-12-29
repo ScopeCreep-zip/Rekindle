@@ -261,16 +261,6 @@ pub struct KeyStatus {
     pub posting_disabled_reason: Option<String>,
 }
 
-/// One channel's unread messages and mentions after our read marker
-/// (plan E3.1, D25; `UnreadCounts`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChannelUnreadView {
-    pub channel_id: String,
-    pub unread_count: u32,
-    pub mention_count: u32,
-}
-
 /// A channel of a [`CommunityView`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use rekindle_codec::capnp_codec::direct::{DmFrame, DmTypeId};
-use rekindle_ipc::protocol::{GroupCallRequest, GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, group_dm, GroupCallRequest, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_types::dto::group_ring::{GroupRingLegState, GroupRingStatus};
 use rekindle_types::subscription_events::{CallEvent, SubscriptionEvent};
@@ -38,15 +38,12 @@ async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
     let group = nodes[0]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
+        .ask(group_dm::Create {
             name: "Raid".into(),
             members: vec![key(&nodes[1]), key(&nodes[2])],
             origin_peer: None,
-        }))
-        .await
-        .as_str()
-        .unwrap()
-        .to_owned();
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(
             eventually(&sim, LIMIT, || async {
@@ -54,9 +51,9 @@ async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
             })
             .await
         );
-        node.ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        node.ask(group_dm::Accept {
             group_id: group.clone(),
-        }))
+        })
         .await;
     }
     (sim, nodes, group)
@@ -355,7 +352,7 @@ async fn locally_suppressed_group_ring_uses_the_shared_deadline() {
     let suppressed = nodes[1].frontend_events();
     let _cat = nodes[2].frontend_events();
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: key(&nodes[1]),
         })
         .await;

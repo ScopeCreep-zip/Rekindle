@@ -16,6 +16,7 @@ use rekindle_db::ratchet::{discard_pending_init, PeerAddress};
 use rekindle_transport::operations::direct::receive;
 use rekindle_transport::operations::dm::{frame, wire};
 use rekindle_transport::operations::friend::FriendHost;
+use rekindle_utils::{Clock as _, SystemClock};
 
 use super::adapters::friends::HostFriends;
 use super::direct_tests::{ann, befriend, history, text, unapplied};
@@ -24,7 +25,7 @@ use super::Host;
 /// Bob's bundle from his record's head and first slot, as Ann's pick
 /// assembles it.
 pub(super) fn bundle_of(bob: &Identity) -> PreKeyBundle {
-    let now = rekindle_utils::timestamp_ms_i64();
+    let now = SystemClock.now_ms_i64();
     let set = mint_set(bob, &rekindle_utils::OsRandom, now);
     PreKeyBundle::from_record(
         &bob.public_key_bytes(),
@@ -51,8 +52,7 @@ pub(super) fn rejection(
     });
     let mut nonce = [0u8; 16];
     rekindle_utils::RandomSource::fill(&rekindle_utils::OsRandom, &mut nonce);
-    let sealed =
-        frame::seal_presession(from, &ann, &body, nonce, rekindle_utils::timestamp_ms()).unwrap();
+    let sealed = frame::seal_presession(from, &ann, &body, nonce, SystemClock.now_ms()).unwrap();
     wire(&sealed).unwrap()
 }
 
@@ -60,7 +60,7 @@ pub(super) fn rejection(
 /// for a genuine rejection still finds it (and makes it).
 async fn discard(host: &Host, owner: [u8; 32], bob: [u8; 32], hash: [u8; 32]) -> bool {
     let db = host.ctx.db.current().unwrap();
-    let now = rekindle_utils::timestamp_ms_i64();
+    let now = SystemClock.now_ms_i64();
     discard_pending_init(&db, &owner, &PeerAddress::sole_device(bob), hash, now)
         .await
         .unwrap()
@@ -182,7 +182,7 @@ async fn adding_a_friend_waits_for_our_published_profile() {
 /// offline host never runs it), as the bundle a peer's pick assembles.
 pub(super) async fn own_bundle(host: &Host, owner: [u8; 32]) -> PreKeyBundle {
     let local = HostFriends::of(&host.ctx).local_party().unwrap();
-    let now = rekindle_utils::timestamp_ms_i64();
+    let now = SystemClock.now_ms_i64();
     let set = mint_set(&local.identity, &rekindle_utils::OsRandom, now);
     let (head, slot) = (set.head.record.clone(), set.slots[0].record.clone());
     let db = host.ctx.db.current().unwrap();
@@ -195,7 +195,7 @@ pub(super) async fn own_bundle(host: &Host, owner: [u8; 32]) -> PreKeyBundle {
 /// Ann's fresh and consumed one-time prekeys.
 async fn prekey_counts(host: &Host, owner: [u8; 32]) -> (u32, u32) {
     let db = host.ctx.db.current().unwrap();
-    let row = rekindle_db::prekeys::status(&db, &owner, rekindle_utils::timestamp_ms_i64())
+    let row = rekindle_db::prekeys::status(&db, &owner, SystemClock.now_ms_i64())
         .await
         .unwrap()
         .unwrap();
@@ -270,40 +270,44 @@ async fn a_strangers_prekey_init_consumes_nothing() {
 }
 
 /// Plan E2.5: a stream entry that opens a session (the first message after
-/// a rotation, or any send with no session) carries its seq in the init's
-/// content, so the friend acknowledges that copy; with seq 0 it was never
+/// a rotation, or any send with no session) carries its place in the init's
+/// content, so the friend acknowledges that copy; with none it was never
 /// acknowledged and its row waited for a resend, holding its stream.
 #[tokio::test]
-async fn a_first_message_keeps_its_stream_seq() {
+async fn a_first_message_keeps_its_stream_place() {
     let (dir, theirs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (host, owner) = ann(&dir).await;
     let (other, bob) = ann(&theirs).await;
     let (friends, sender) = (HostFriends::of(&host.ctx), HostFriends::of(&other.ctx));
     befriend(&host, owner, bob).await;
     let bundle = own_bundle(&host, owner).await;
-    let first = text(11);
-    let id = rekindle_transport::operations::dm::ack::acknowledged_id(&first).unwrap();
     let sent = frame::initiate_frame(
         &sender,
         &hex::encode(owner),
         bundle,
-        &first,
+        &text(11),
         frame::Position {
-            stream_seq: 4,
+            stream_place: Some(super::test_fixtures::in_stream(4)),
             chain_seq: 0,
         },
     )
     .await
     .unwrap();
     receive(&friends, &wire(&sent).unwrap()).await;
-    let (o, b) = (hex::encode(owner), hex::encode(bob));
-    let seq = host
-        .ctx
-        .db
-        .current()
-        .unwrap()
-        .call(move |conn| rekindle_db::repo::messages::received_stream_seq(conn, &o, &b, &id))
+    let owner = hex::encode(owner);
+    let with_bob = rekindle_types::subscription_events::ConversationContext::Dm {
+        peer_key: hex::encode(bob),
+    };
+    let db = host.ctx.db.current().unwrap();
+    let held = db
+        .call(move |conn| {
+            rekindle_db::repo::messages::direct_history(conn, &owner, &with_bob, 10, None)
+        })
         .await
         .unwrap();
-    assert_eq!(seq, Some(4));
+    assert_eq!(held.len(), 1);
+    assert_eq!(
+        held[0].stream_place,
+        Some(super::test_fixtures::in_stream(4))
+    );
 }

@@ -13,12 +13,14 @@ mod community_end;
 pub(crate) mod dht_write;
 mod dm;
 mod dm_states;
+mod echo;
 mod forum_starters;
 mod governance_op;
 mod governance_publication;
 mod join_inbox;
 mod media_key;
 pub(crate) mod mek_transfer;
+mod new_row;
 mod senders;
 pub(super) mod signaling;
 mod stored;
@@ -28,25 +30,29 @@ mod tests;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rekindle_db::repo::messages::NewDm;
-use rekindle_db::repo::outbox as repo;
+use rekindle_db::repo::{drafts, outbox as repo};
 use rekindle_db::{Db, DbHandle};
 use rekindle_outbox::state::{apply, Moved, Step, StoredSend, Write};
 use rekindle_outbox::{
     AttemptOutcome, Landed, NewOutboxRow, OutboxDeps, OutboxError, OutboxRow, PeerAck, RowUpdate,
     StateChange, StreamKind,
 };
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::TimeScope;
 use rekindle_types::message::SendState;
 use rekindle_utils::{Clock, RandomSource};
 use tokio::sync::broadcast;
 
+use crate::host::time::TimeAuthority;
+use new_row::new_row;
 use stored::stored_of;
 
-pub(super) use channel_post::pending_thread_replies;
+pub(super) use channel_post::{pending_thread_replies, placed};
 pub use channel_post::{post_of_row, ChannelPosts};
 pub(crate) use community_end::{cancel_community_work, MEMBERSHIP_ENDED};
 pub use dht_write::save_unsent;
 pub use dm::OutboxSlot;
+pub use echo::DmEcho;
 pub use governance_op::{GovernanceOps, Published};
 pub use media_key::{MediaKeyCarrier, MediaKeyDelivery, MediaKeyStreams, SESSION_ENDED};
 pub use mek_transfer::MekTransfers;
@@ -55,27 +61,11 @@ pub use senders::{Senders, StreamSender};
 /// How many state changes a slow subscriber may fall behind by.
 const CHANGES: usize = 256;
 
-/// A direct message's local echo, written with its row; its client id is
-/// the row's and it starts `queued`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DmEcho {
-    /// The conversation: the peer, or the group's id (plan E2.6).
-    pub peer_key: String,
-    pub conversation_type: rekindle_types::message::ConversationType,
-    pub sender_key: String,
-    pub body: String,
-    pub timestamp: i64,
-    pub reply_to: Option<String>,
-    /// The timer the message carries (plan E7.1); the outbox's append
-    /// sets our copy's `expire_at` from it.
-    pub expire_seconds: u32,
-}
-
 /// The outbox's host over one unlocked identity.
 pub struct HostOutbox {
     db: Arc<DbHandle>,
     owner_key: String,
-    clock: Arc<dyn Clock>,
+    clock: Arc<TimeAuthority>,
     rng: Arc<dyn RandomSource>,
     senders: Arc<Senders>,
     changes: broadcast::Sender<StateChange>,
@@ -86,7 +76,7 @@ impl HostOutbox {
     pub fn new(
         db: Arc<DbHandle>,
         owner_key: String,
-        clock: Arc<dyn Clock>,
+        clock: Arc<TimeAuthority>,
         rng: Arc<dyn RandomSource>,
         senders: Arc<Senders>,
     ) -> Self {
@@ -120,17 +110,9 @@ impl HostOutbox {
     ) -> Result<Option<Vec<repo::Row>>, OutboxError> {
         let (db, owner) = self.db()?;
         let peer = peer.to_owned();
+        let clock = Arc::clone(&self.clock);
         db.call(move |conn| {
-            let row = repo::NewRow {
-                owner_key: &owner,
-                stream: &unfriended.stream,
-                client_id: &unfriended.client_id,
-                kind: unfriended.kind.as_str(),
-                payload: &unfriended.payload,
-                next_at: unfriended.next_at,
-                deadline: unfriended.deadline,
-                depends_on: None,
-            };
+            let row = new_row(conn, &clock, &owner, &unfriended, None)?;
             rekindle_db::repo::friends::changing_list_when(conn, &owner, list, |conn| {
                 rekindle_db::repo::friends::mark_removing(conn, &owner, &peer, &row)
             })
@@ -148,23 +130,13 @@ impl HostOutbox {
     pub(super) async fn insert_once(&self, row: NewOutboxRow) -> Result<bool, OutboxError> {
         let (db, owner) = self.db()?;
         let stored = row.clone();
+        let clock = Arc::clone(&self.clock);
         let seq = db
             .call(move |conn| {
                 let dep =
                     repo::latest_with_prefix(conn, &owner, &stored.stream, &stored.waits_for)?;
-                let seq = repo::enqueue_once(
-                    conn,
-                    &repo::NewRow {
-                        owner_key: &owner,
-                        stream: &stored.stream,
-                        client_id: &stored.client_id,
-                        kind: stored.kind.as_str(),
-                        payload: &stored.payload,
-                        next_at: stored.next_at,
-                        deadline: stored.deadline,
-                        depends_on: dep.as_deref(),
-                    },
-                )?;
+                let new = new_row(conn, &clock, &owner, &stored, dep.as_deref())?;
+                let seq = repo::enqueue_once(conn, &new)?;
                 if seq.is_some() {
                     let (stream, id) = (&stored.stream, &stored.client_id);
                     repo::take_over_dependents(conn, &owner, stream, &stored.takes_over, id)?;
@@ -231,8 +203,9 @@ pub(super) fn row_of(row: repo::Row) -> Result<OutboxRow, OutboxError> {
         next_at: row.next_at,
         deadline: row.deadline,
         wedge_reason: row.wedge_reason,
-        sent_at: row.sent_at,
+        written: row.written,
         depends_on: row.depends_on,
+        epoch: row.epoch,
     })
 }
 
@@ -254,39 +227,31 @@ impl OutboxDeps for HostOutbox {
 
     async fn insert(&self, row: NewOutboxRow, echo: Option<DmEcho>) -> Result<i64, OutboxError> {
         let (db, owner) = self.db()?;
+        let scope = (echo.as_ref()).map(|echo| TimeScope::from(&echo.conversation));
+        let clock = Arc::clone(&self.clock);
         db.call(move |conn| {
-            let dep = repo::latest_with_prefix(conn, &owner, &row.stream, &row.waits_for)?;
-            let new = repo::NewRow {
-                owner_key: &owner,
-                stream: &row.stream,
-                client_id: &row.client_id,
-                kind: row.kind.as_str(),
-                payload: &row.payload,
-                next_at: row.next_at,
-                deadline: row.deadline,
-                depends_on: dep.as_deref(),
-            };
-            let dm = echo.as_ref().map(|e| NewDm {
-                owner_key: &owner,
-                peer_key: &e.peer_key,
-                conversation_type: e.conversation_type,
-                expire_seconds: e.expire_seconds,
-                expire_at: None,
-                sender_key: &e.sender_key,
-                body: &e.body,
-                timestamp: e.timestamp,
-                is_read: true,
-                message_id: &row.client_id,
-                reply_to: e.reply_to.as_deref(),
-                send_state: SendState::Queued,
-                stream_seq: None,
-            });
-            let seq = repo::enqueue_with_echo(conn, &new, dm.as_ref())?;
-            repo::take_over_dependents(conn, &owner, &row.stream, &row.takes_over, &row.client_id)?;
-            Ok(seq)
+            let tx = conn.unchecked_transaction()?;
+            if let Some(draft) = echo.as_ref().and_then(|echo| echo.draft.as_ref()) {
+                if !drafts::take(&tx, &owner, draft, clock.now_ms())? {
+                    return Ok(None);
+                }
+            }
+            let dep = repo::latest_with_prefix(&tx, &owner, &row.stream, &row.waits_for)?;
+            let new = new_row(&tx, &clock, &owner, &row, dep.as_deref())?;
+            // Stamped here, on the one thread that gives out stream numbers,
+            // so our messages' times always run with their stream; and after
+            // its epoch began, so the time belongs to it.
+            let time = scope.map(|scope| clock.stamp(&scope));
+            let dm = (echo.as_ref().zip(time))
+                .map(|(echo, time)| echo.row(&owner, &row.client_id, time));
+            let seq = repo::append(&tx, &new, dm.as_ref())?;
+            repo::take_over_dependents(&tx, &owner, &row.stream, &row.takes_over, &row.client_id)?;
+            tx.commit()?;
+            Ok(Some(seq))
         })
         .await
-        .map_err(|e| storage(&e))
+        .map_err(|e| storage(&e))?
+        .ok_or(OutboxError::StaleDraft)
     }
 
     async fn due(&self, now: i64) -> Result<Vec<OutboxRow>, OutboxError> {
@@ -346,12 +311,12 @@ impl OutboxDeps for HostOutbox {
     async fn row_at(
         &self,
         stream: &str,
-        stream_seq: i64,
+        place: StreamPlace,
     ) -> Result<Option<OutboxRow>, OutboxError> {
         let (db, owner) = self.db()?;
         let stream = stream.to_owned();
         let row = db
-            .call(move |c| repo::get_by_seq(c, &owner, &stream, stream_seq))
+            .call(move |c| repo::get_at(c, &owner, &stream, place))
             .await;
         row.map_err(|e| storage(&e))?.map(row_of).transpose()
     }
@@ -515,7 +480,7 @@ impl OutboxDeps for HostOutbox {
         &self,
         stream: &str,
         scope: &str,
-        up_to: i64,
+        up_to: StreamPlace,
     ) -> Result<Vec<(i64, String)>, OutboxError> {
         let (db, owner) = self.db()?;
         let (stream, peer) = (stream.to_owned(), scope.to_owned());
@@ -533,7 +498,7 @@ impl OutboxDeps for HostOutbox {
         let (db, owner) = self.db()?;
         let (stream, peer) = (stream.to_owned(), scope.to_owned());
         db.call(move |c| match cover {
-            rekindle_outbox::Cover::Seq(seq) => repo::deliver_seq(c, &owner, &stream, &peer, seq),
+            rekindle_outbox::Cover::At(place) => repo::deliver_at(c, &owner, &stream, &peer, place),
             rekindle_outbox::Cover::ChainThrough(t) => {
                 repo::deliver_chain_through(c, &owner, &stream, &peer, t)
             }

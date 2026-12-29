@@ -1,14 +1,5 @@
 //! Gossip mesh peer tracking helpers and fan-out selection rules.
 
-// `GossipMesh<T>` lived here and was never used — not by this crate, not
-// re-exported from its `lib.rs`, not imported anywhere. It is a leftover
-// from plan item 4.8, which converged the gossip *primitives*
-// (`fanout_degree`, `DEFAULT_TTL`, `LamportClock`, `TokenBucket`) into
-// this crate and left the struct behind. The live mesh is
-// `rekindle_transport::gossip::GossipMesh`, which carries
-// `community_id`, the clock and the rate limiter rather than a bare
-// peer map, and which imports this crate's functions.
-
 /// Compute the mesh fan-out degree for the current online population.
 ///
 /// Architecture §3 line 315: `D = min(N, 6)` for `N ≤ 20`, `6` for

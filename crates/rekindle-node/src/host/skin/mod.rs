@@ -26,6 +26,7 @@ mod community_row_tests;
 mod community_tests;
 mod draft;
 pub(crate) mod failure;
+pub(crate) mod held_press;
 pub(crate) mod ids;
 mod launchers;
 #[cfg(test)]
@@ -45,11 +46,13 @@ mod trial;
 mod world;
 
 use rekindle_db::repo::{preferences, skins};
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{skin, Handle, IpcResponse, Refusal, Request, SkinRequest};
 use rekindle_skin::helper::{self, HelperError, HelperOpts};
 use rekindle_skin::{builtin, conform, manifest, package};
 use rekindle_types::dto::skin::SkinManifest;
 use rekindle_types::dto::skin_library::{SkinEntry, SkinLibrary};
+use rekindle_types::dto::skin_run::{ShellOp, ShellPanel, SkinPressed, SkinRun};
+use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
 use crate::daemon::dispatch::{state_error, DaemonContext};
 use crate::daemon::DaemonState;
@@ -82,63 +85,202 @@ pub(crate) struct SkinState {
     /// The apply failures already told, so N windows failing one skin the
     /// same way publish one `SkinApplyFailed` (`failure`).
     pub(crate) failures: failure::ToldFailures,
+    /// The reviews held for a feature a press asked for, so that their
+    /// commit answers as the press does (`held_press`).
+    pub(crate) held_presses: held_press::HeldPresses,
 }
 
-/// Route one skin request (the router's arm for them).
+/// Route one skin request: the router's one arm for the domain.
 pub(crate) async fn route(
     ctx: &DaemonContext,
     state: DaemonState,
-    request: IpcRequest,
+    request: SkinRequest,
 ) -> IpcResponse {
-    let reads = matches!(
-        request,
-        IpcRequest::SkinList
-            | IpcRequest::SkinGet { .. }
-            | IpcRequest::SkinFile { .. }
-            | IpcRequest::SkinFrames
-    );
-    // A skin write is local: the identity's database and this device's
-    // data root, with no record written to the network. So it needs only
-    // an unlocked identity, and a detached network refuses none (walk 24:
-    // ST9 and ST10, sent while the node was still attaching, were refused
-    // "cannot perform write operation in state 'detached'").
-    if !reads && !state.can_query() {
+    // The library and the editor work on the identity's database and this
+    // device's data root, with no record written to the network. So they
+    // need only an unlocked identity, and a detached network refuses none
+    // (walk 24: ST9 and ST10, sent while the node was still attaching,
+    // were refused "cannot perform write operation in state 'detached'").
+    // What a window applies, presses, selects or reports is answered in
+    // any state: the login window does all four before unlock.
+    let needs_identity = match &request {
+        SkinRequest::List(_)
+        | SkinRequest::Get(_)
+        | SkinRequest::File(_)
+        | SkinRequest::Frames(_)
+        | SkinRequest::RunAction(_)
+        | SkinRequest::SelectionSet(_)
+        | SkinRequest::ApplyFailed(_) => false,
+        SkinRequest::Import(_)
+        | SkinRequest::Remove(_)
+        | SkinRequest::Select(_)
+        | SkinRequest::SetLogin(_)
+        | SkinRequest::Keep(_)
+        | SkinRequest::ValidateDraft(_)
+        | SkinRequest::DraftStart(_)
+        | SkinRequest::ExportDraft(_)
+        | SkinRequest::DraftCheck(_)
+        | SkinRequest::ExportSchema(_) => true,
+    };
+    if needs_identity && !state.can_query() {
         return state_error(state, "write");
     }
-    let answer = match request {
-        IpcRequest::SkinList => list(ctx).await.map(|l| IpcResponse::ok(&l)),
-        IpcRequest::SkinGet { id } => serve::get(ctx, id).await.map(|a| IpcResponse::ok(&a)),
-        IpcRequest::SkinFile { path } => serve::file(ctx, &path).await.map(|f| IpcResponse::ok(&f)),
-        IpcRequest::SkinFrames => serve::frames(ctx).await.map(|f| IpcResponse::ok(&f)),
-        IpcRequest::SkinImport { bytes } => import(ctx, bytes).await.map(|e| IpcResponse::ok(&e)),
-        IpcRequest::SkinRemove { id } => remove(ctx, id).await,
-        IpcRequest::SkinSelect { id } => select(ctx, id).await,
-        IpcRequest::SkinSetLogin { id } => set_login(ctx, id).await,
-        IpcRequest::SkinKeep { id, keep } => match trial::keep(ctx, &id, keep).await {
-            Ok(()) => list(ctx).await.map(|l| IpcResponse::ok(&l)),
-            Err(refused) => Err(refused),
-        },
-        IpcRequest::SkinValidateDraft { draft } => {
-            draft::validate(draft).await.map(|r| IpcResponse::ok(&r))
-        }
-        IpcRequest::SkinDraftStart { id } => {
-            draft::start(ctx, id).await.map(|d| IpcResponse::ok(&d))
-        }
-        IpcRequest::SkinExportDraft { draft, path } => draft::export(ctx, draft, path)
-            .await
-            .map(|a| IpcResponse::ok(&a)),
-        IpcRequest::SkinDraftCheck { draft } => draft::check(ctx, draft)
-            .await
-            .map(|c| IpcResponse::ok(&c.address())),
-        IpcRequest::SkinExportSchema { path } => draft::export_schema(path)
-            .await
-            .map(|()| IpcResponse::ok(&())),
-        other => unreachable!("{} is not a skin request", other.name()),
-    };
-    answer.unwrap_or_else(|refused| refused)
+    request.route(&Skins { ctx }).await
 }
 
+/// What answers every skin request.
+struct Skins<'a> {
+    ctx: &'a DaemonContext,
+}
+
+/// What a handler answers: its request's own type.
+type Told<R> = Result<<R as Request>::Answer, Refusal>;
+
+/// What this module's functions answer. Its refusals are the Host's shared
+/// ones (no identity, no database), which are whole responses.
 type Answer<T> = Result<T, IpcResponse>;
+
+fn told<T>(answer: Answer<T>) -> Result<T, Refusal> {
+    answer.map_err(Refusal::of)
+}
+
+impl Handle<skin::List> for Skins<'_> {
+    async fn handle(&self, _: skin::List) -> Told<skin::List> {
+        told(list(self.ctx).await)
+    }
+}
+
+impl Handle<skin::Get> for Skins<'_> {
+    async fn handle(&self, r: skin::Get) -> Told<skin::Get> {
+        told(serve::get(self.ctx, r.id).await)
+    }
+}
+
+impl Handle<skin::File> for Skins<'_> {
+    async fn handle(&self, r: skin::File) -> Told<skin::File> {
+        told(serve::file(self.ctx, &r.path).await)
+    }
+}
+
+impl Handle<skin::Frames> for Skins<'_> {
+    async fn handle(&self, _: skin::Frames) -> Told<skin::Frames> {
+        told(serve::frames(self.ctx).await)
+    }
+}
+
+impl Handle<skin::Import> for Skins<'_> {
+    async fn handle(&self, r: skin::Import) -> Told<skin::Import> {
+        told(import(self.ctx, r.bytes).await)
+    }
+}
+
+impl Handle<skin::Remove> for Skins<'_> {
+    async fn handle(&self, r: skin::Remove) -> Told<skin::Remove> {
+        told(remove(self.ctx, r.id).await)
+    }
+}
+
+impl Handle<skin::Select> for Skins<'_> {
+    async fn handle(&self, r: skin::Select) -> Told<skin::Select> {
+        told(select(self.ctx, r.id).await)
+    }
+}
+
+impl Handle<skin::SetLogin> for Skins<'_> {
+    async fn handle(&self, r: skin::SetLogin) -> Told<skin::SetLogin> {
+        told(set_login(self.ctx, r.id).await)
+    }
+}
+
+impl Handle<skin::Keep> for Skins<'_> {
+    async fn handle(&self, r: skin::Keep) -> Told<skin::Keep> {
+        told(trial::keep(self.ctx, &r.id, r.keep).await)?;
+        told(list(self.ctx).await)
+    }
+}
+
+impl Handle<skin::ValidateDraft> for Skins<'_> {
+    async fn handle(&self, r: skin::ValidateDraft) -> Told<skin::ValidateDraft> {
+        told(draft::validate(r.draft).await)
+    }
+}
+
+impl Handle<skin::DraftStart> for Skins<'_> {
+    async fn handle(&self, r: skin::DraftStart) -> Told<skin::DraftStart> {
+        told(draft::start(self.ctx, r.id).await)
+    }
+}
+
+impl Handle<skin::ExportDraft> for Skins<'_> {
+    async fn handle(&self, r: skin::ExportDraft) -> Told<skin::ExportDraft> {
+        told(draft::export(self.ctx, r.draft, r.path).await)
+    }
+}
+
+impl Handle<skin::DraftCheck> for Skins<'_> {
+    async fn handle(&self, r: skin::DraftCheck) -> Told<skin::DraftCheck> {
+        told(draft::check(self.ctx, r.draft).await).map(|checked| checked.address())
+    }
+}
+
+impl Handle<skin::ExportSchema> for Skins<'_> {
+    async fn handle(&self, r: skin::ExportSchema) -> Told<skin::ExportSchema> {
+        told(draft::export_schema(r.path).await)
+    }
+}
+
+/// A press the window's shell runs. `HostApi::call` resolved it before
+/// clearance (`actions::resolve`); a feature press never comes here, since
+/// it was replaced by its feature's request. A view switch pressed in a
+/// popup is handed to its launcher, and the window pressed is told so.
+impl Handle<skin::RunAction> for Skins<'_> {
+    async fn handle(&self, r: skin::RunAction) -> Told<skin::RunAction> {
+        let ctx = self.ctx;
+        let run = r.resolved().cloned().ok_or_else(|| {
+            Refusal::new(
+                500,
+                "a skin press reached its handler without being resolved",
+            )
+        })?;
+        if matches!(
+            run,
+            SkinRun::Shell(ShellOp::OpenPanel(ShellPanel::Notifications))
+        ) {
+            ctx.journal.acknowledge_alerts();
+        }
+        ctx.skin.signals.poke();
+        let (run, elsewhere) = actions::addressed(&ctx.skin.launchers, &r.window, run);
+        ctx.skin.views.record(&r.window, &run, elsewhere.as_ref());
+        if let Some((window, op)) = elsewhere {
+            ctx.publish_event(SubscriptionEvent::System(SystemEvent::SkinShell {
+                window,
+                op,
+            }));
+        }
+        Ok(SkinPressed::Run(run))
+    }
+}
+
+/// A changed selection recomposes the Infoviews that follow it (plan
+/// E7.15, IV5).
+impl Handle<skin::SelectionSet> for Skins<'_> {
+    async fn handle(&self, r: skin::SelectionSet) -> Told<skin::SelectionSet> {
+        let ctx = self.ctx;
+        let changed = ctx.skin.selection.get(&r.window) != r.selection;
+        ctx.skin.selection.set(&r.window, r.selection);
+        ctx.skin.signals.poke();
+        if changed {
+            ctx.infoview.selection_changed(&r.window);
+        }
+        Ok(())
+    }
+}
+
+impl Handle<skin::ApplyFailed> for Skins<'_> {
+    async fn handle(&self, r: skin::ApplyFailed) -> Told<skin::ApplyFailed> {
+        told(failure::report(self.ctx, r.window, r.skin, r.cause).await)
+    }
+}
 
 fn not_found(id: &str) -> IpcResponse {
     IpcResponse::error(
@@ -220,14 +362,14 @@ async fn import(ctx: &DaemonContext, bytes: Vec<u8>) -> Answer<SkinEntry> {
     })
 }
 
-/// Why a library change was refused inside its transaction.
-enum Refusal {
+/// Why a package was not removed inside its transaction.
+enum NotRemoved {
     Missing,
     InUse,
 }
 
 /// `SkinRemove`: never the identity's skin in use, nor the one on trial.
-async fn remove(ctx: &DaemonContext, id: String) -> Answer<IpcResponse> {
+async fn remove(ctx: &DaemonContext, id: String) -> Answer<SkinLibrary> {
     let Some(SkinId::Package(hash)) = ids::parse(&id) else {
         return Err(not_found(&id));
     };
@@ -239,20 +381,20 @@ async fn remove(ctx: &DaemonContext, id: String) -> Answer<IpcResponse> {
     let done = db
         .call(move |conn| {
             if preferences::skin_choice(conn, &owner)?.skin_id == skin_id {
-                return Ok(Err(Refusal::InUse));
+                return Ok(Err(NotRemoved::InUse));
             }
             Ok(if skins::remove(conn, &owner, &hash)? {
                 Ok(())
             } else {
-                Err(Refusal::Missing)
+                Err(NotRemoved::Missing)
             })
         })
         .await
         .map_err(|e| failed("skin not removed", e))?;
     match done {
-        Ok(()) => list(ctx).await.map(|l| IpcResponse::ok(&l)),
-        Err(Refusal::Missing) => Err(not_found(&id)),
-        Err(Refusal::InUse) => Err(in_use(&id)),
+        Ok(()) => list(ctx).await,
+        Err(NotRemoved::Missing) => Err(not_found(&id)),
+        Err(NotRemoved::InUse) => Err(in_use(&id)),
     }
 }
 
@@ -266,7 +408,7 @@ fn in_use(id: &str) -> IpcResponse {
 /// `SkinSelect`: the identity's skin. A built-in (or the stored skin
 /// again) is stored at once; any other library skin goes on trial
 /// ("Keep this skin?", [`trial`]) and is stored only when kept.
-async fn select(ctx: &DaemonContext, id: String) -> Answer<IpcResponse> {
+async fn select(ctx: &DaemonContext, id: String) -> Answer<SkinLibrary> {
     let parsed = ids::parse(&id).ok_or_else(|| not_found(&id))?;
     if matches!(parsed, SkinId::Builtin(_)) && !conform::is_builtin(&id) {
         return Err(not_found(&id));
@@ -299,11 +441,11 @@ async fn select(ctx: &DaemonContext, id: String) -> Answer<IpcResponse> {
             serve::announce(ctx).await?;
         }
     }
-    list(ctx).await.map(|l| IpcResponse::ok(&l))
+    list(ctx).await
 }
 
 /// `SkinSetLogin`: a built-in, or a stripped copy of a library package.
-async fn set_login(ctx: &DaemonContext, id: String) -> Answer<IpcResponse> {
+async fn set_login(ctx: &DaemonContext, id: String) -> Answer<SkinLibrary> {
     match ids::parse(&id).ok_or_else(|| not_found(&id))? {
         SkinId::Builtin(_) => {
             if !conform::is_builtin(&id) {
@@ -324,7 +466,7 @@ async fn set_login(ctx: &DaemonContext, id: String) -> Answer<IpcResponse> {
         }
     }
     serve::announce(ctx).await?;
-    list(ctx).await.map(|l| IpcResponse::ok(&l))
+    list(ctx).await
 }
 
 /// The built-ins (the conforming alternate right after Symbiosis), then the

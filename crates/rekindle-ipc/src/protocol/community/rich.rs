@@ -1,5 +1,7 @@
 //! The reactions, threads and polls (plan E3.1), carried as `CommunityRequest::Rich`.
 
+use rekindle_types::history_place::HistoryCursor;
+use rekindle_types::read_position::MessageRef;
 use serde::{Deserialize, Serialize};
 
 use crate::message::SecurityLevel;
@@ -24,12 +26,13 @@ pub enum RichRequest {
         emoji: String,
     },
 
-    /// Open a thread off a channel message; answered with its id.
+    /// Open a thread about the channel message `starter`; answered with its
+    /// id. Without a `name` it is called by how that message begins.
     ThreadCreate {
         community: String,
         channel_id: String,
-        name: String,
-        starter_message_id: String,
+        name: Option<String>,
+        starter: MessageRef,
         forum_tag: Option<String>,
         auto_archive_seconds: Option<u64>,
     },
@@ -58,20 +61,27 @@ pub enum RichRequest {
         channel_id: String,
     },
 
-    /// A page of a thread's messages, oldest first, before
-    /// `before_timestamp` (seconds) when given.
+    /// The latest `limit` messages of a thread, only those that stand before
+    /// `before` when given. Answered with a `HistoryPage` of
+    /// `ChannelMessageView`.
     ThreadMessages {
         community: String,
         thread_id: String,
         limit: u32,
-        before_timestamp: Option<u64>,
+        before: Option<HistoryCursor>,
     },
 
-    /// Post `body` to a thread.
+    /// Post `body` to a thread, and to the thread's channel too when
+    /// `also_to_channel`. Answered with `ThreadReplyOutcome`. When the channel
+    /// would refuse the post, neither is sent.
     ThreadSend {
         community: String,
         thread_id: String,
         body: String,
+        also_to_channel: bool,
+        /// The revision of the thread's draft this was typed as, as in
+        /// `dm::Send`.
+        draft: Option<u64>,
     },
 
     /// Open a forum post: a thread in a forum channel and its starter, one

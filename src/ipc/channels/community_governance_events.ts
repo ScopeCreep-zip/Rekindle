@@ -89,6 +89,7 @@ export type GovernanceEvent =
   | { rolesChanged: { community: string; roles: RoleDisplay[] } }
   | { segmentsChanged: { community: string; segments: SegmentDescriptor[] } }
   | { bansChanged: { community: string } }
+  | { expressionsChanged: { community: string } }
   | { opPublication: { community: string; op: string; state: OpPublicationState } }
   | {
       catchUp: {

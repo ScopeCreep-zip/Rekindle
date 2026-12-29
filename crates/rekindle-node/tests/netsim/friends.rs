@@ -5,7 +5,7 @@
 //! the first message each way opens one from the other's published bundle
 //! (`dm/frame.rs`, `published_bundle`).
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, identity, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 
 use crate::harness::{eventually, start, SimNode, PASSPHRASE};
@@ -15,10 +15,10 @@ use crate::pair::{
 
 /// The unlocked identity's mailbox key, empty before the unlock made one.
 async fn mailbox(node: &SimNode) -> String {
-    node.ok(IpcRequest::IdentityShow).await["mailboxDhtKey"]
-        .as_str()
+    let shown = node.ask(identity::Show).await;
+    shown
+        .and_then(|shown| shown.mailbox_dht_key)
         .unwrap_or_default()
-        .to_string()
 }
 
 /// Ann and Bea befriend and message both ways; Ann rotates, Bea accepts
@@ -48,19 +48,16 @@ async fn rotated_pair(seed: u64) -> (Netsim, Vec<SimNode>, String, String, Strin
     // its review, moves her; Ann's
     // daemon is left locked and unlocks under the new key.
     let rotated = nodes[0]
-        .ok(IpcRequest::IdentityRotate {
+        .ask(identity::Rotate {
             passphrase: PASSPHRASE.into(),
         })
         .await;
-    let new_ann = rotated["new_public_key"]
-        .as_str()
-        .expect("the new key")
-        .to_string();
+    let new_ann = rotated.new_public_key;
     assert_ne!(new_ann, ann);
     nodes[0]
-        .ok(IpcRequest::Unlock {
+        .ask(identity::Unlock {
             identity: new_ann.clone(),
-            passphrase: PASSPHRASE.into(),
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
         })
         .await;
     // Bea's Host holds the rotation for her review (owner ruling R1):
@@ -70,10 +67,10 @@ async fn rotated_pair(seed: u64) -> (Netsim, Vec<SimNode>, String, String, Strin
     assert!(
         eventually(&sim, LIMIT, || async {
             nodes[1]
-                .call(IpcRequest::IdentityRotationAccept {
+                .call(IpcRequest::from(friend::RotationAccept {
                     public_key: ann.clone(),
                     new_key: new_ann.clone(),
-                })
+                }))
                 .await
                 .is_ok()
         })
@@ -148,10 +145,9 @@ async fn an_invite_admits_one_requester() {
     nodes[2].unlock_new_identity("Cat").await;
     let (ann, cat) = (key(&nodes[0]), key(&nodes[2]));
     let invite: rekindle_types::dto::friends::InviteCreated =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendInviteCreate).await)
-            .expect("the invite");
+        nodes[1].ask(friend::InviteCreate).await;
     nodes[0]
-        .ok(IpcRequest::FriendAddFromInvite {
+        .ask(friend::AddFromInvite {
             invite: invite.url.clone(),
         })
         .await;
@@ -161,7 +157,7 @@ async fn an_invite_admits_one_requester() {
     // visibly, and no request of theirs reaches the inviter.
     let events = nodes[2].events().await;
     nodes[2]
-        .ok(IpcRequest::FriendAddFromInvite { invite: invite.url })
+        .ask(friend::AddFromInvite { invite: invite.url })
         .await;
     assert!(
         eventually(&sim, LIMIT, || async {

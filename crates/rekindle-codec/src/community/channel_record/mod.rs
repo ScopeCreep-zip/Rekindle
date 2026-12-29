@@ -6,7 +6,7 @@ mod types;
 
 pub use codec::message_from_entry;
 pub use types::{
-    ChannelAttachmentCached, ChannelDelete, ChannelEdit, ChannelForward, ChannelHandRaise,
+    ChannelAttachmentCached, ChannelBroadcast, ChannelDelete, ChannelEdit, ChannelForward, ChannelHandRaise,
     ChannelMessage, ChannelPollClose, ChannelPollCounted, ChannelPollCreate, ChannelPollVote,
     ChannelReaction, ChannelRecordEntry,
 };

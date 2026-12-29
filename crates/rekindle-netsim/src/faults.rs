@@ -63,6 +63,16 @@ pub enum Fault {
         to: usize,
         matches: fn(&[u8]) -> bool,
     },
+    /// Drop every matching app datagram sent in one direction, its sender's
+    /// retries included, until lifted: `None` lifts every such rule of that
+    /// direction. For a scenario whose premise is that something never
+    /// arrived, which a single drop does not make true of a sender that
+    /// sends again.
+    DropApps {
+        from: usize,
+        to: usize,
+        matches: Option<fn(&[u8]) -> bool>,
+    },
     /// Replace the reply to the next matching app call after it is answered.
     ReplaceNextAppReply {
         from: usize,
@@ -376,6 +386,13 @@ impl Netsim {
                     .faults
                     .drop_next_app
                     .push(AppMatch { from, to, matches });
+            }
+            Fault::DropApps { from, to, matches } => {
+                let rules = &mut self.net.inner.lock().faults.drop_apps;
+                match matches {
+                    Some(matches) => rules.push(AppMatch { from, to, matches }),
+                    None => rules.retain(|rule| rule.from != from || rule.to != to),
+                }
             }
             Fault::ReplaceNextAppReply {
                 from,

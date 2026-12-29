@@ -6,7 +6,7 @@ use rekindle_types::subscription_events::{
     ChannelMessageEvent, ConversationContext, SubscriptionEvent,
 };
 
-use crate::{channel, community, id, pk, text, Sample};
+use crate::{channel, community, id, pk, place, row_place, text, Sample};
 
 pub const NAMES: &[&str] = &[
     "new",
@@ -64,12 +64,16 @@ pub fn samples() -> Vec<Sample> {
                 channel: channel(),
                 message_id: id("msg_", '1'),
                 sender_pseudonym: pk('a'),
-                sequence: 42,
+                place: place('a', 1_760_000_000_000, 42),
                 timestamp: 1_760_000_000_000,
                 body: Some(text("hello channel")),
                 reply_to_message_id: Some("msg_41".into()),
                 forwarded_from_author: Some(pk('b')),
                 forwarded_from_name: Some("bbbb bbbb".into()),
+                broadcast_of: Some(rekindle_types::thread::ThreadReplyRef {
+                    thread_id: "0a".repeat(16),
+                    message_id: format!("{}:{}", pk('a'), id("tmsg_", '3')),
+                }),
                 automod_blurred: true,
                 undecryptable: None,
             },
@@ -81,12 +85,13 @@ pub fn samples() -> Vec<Sample> {
                 channel: channel(),
                 message_id: id("msg_", '2'),
                 sender_pseudonym: pk('a'),
-                sequence: 43,
+                place: place('a', 1_760_000_000_001, 43),
                 timestamp: 1_760_000_000_001,
                 body: None,
                 reply_to_message_id: None,
                 forwarded_from_author: None,
                 forwarded_from_name: None,
+                broadcast_of: None,
                 automod_blurred: false,
                 undecryptable: Some(
                     rekindle_types::dto::channel_message::UndecryptableReason::Damaged.into(),
@@ -117,6 +122,7 @@ pub fn samples() -> Vec<Sample> {
             ChannelMessageEvent::DirectMessageReceived {
                 peer_key: pk('b'),
                 timestamp: 1_760_000_002_000,
+                place: place('b', 1_760_000_002_000, 2),
                 sender_name: Some(text("Bob")),
                 body: Some(text("hi there")),
                 decryption_failed: false,
@@ -147,6 +153,7 @@ pub fn samples() -> Vec<Sample> {
                 pending: true,
                 row: Box::new(ChannelMessageView {
                     id: 0,
+                    place: place('b', 1_700_000_000_000, 1),
                     sender_id: pk('b'),
                     body: String::new(),
                     admission: Some(PostAdmission::Pending {
@@ -158,11 +165,13 @@ pub fn samples() -> Vec<Sample> {
                     timestamp: 1_700_000_000_000,
                     is_own: false,
                     server_message_id: Some(id("msg_", '1')),
+                    reply_to_id: None,
                     reactions: None,
                     pinned: None,
                     poll: None,
                     forwarded_from_author: None,
                     forwarded_from_name: None,
+                    broadcast_of: None,
                     attachment: None,
                     flags: 0,
                     send_state: SendState::Delivered,
@@ -180,6 +189,7 @@ pub fn samples() -> Vec<Sample> {
                 channel: channel(),
                 sender_pseudonym: pk('b'),
                 through_seq: 4,
+                place: row_place('b', 1_760_000_000_000, 9),
             },
         ),
         ev(
@@ -212,6 +222,7 @@ pub fn samples() -> Vec<Sample> {
                 reply_to_id: Some(text("01900000-0000-7000-8000-000000000001")),
                 message: Box::new(rekindle_types::dto::dm::DmMessage {
                     id: 42,
+                    place: place('a', 1_700_000_000_000, 3),
                     message_id: Some(text("01900000-0000-7000-8000-000000000002")),
                     sender_id: pk('a'),
                     body: text("gg"),
@@ -243,6 +254,7 @@ pub fn samples() -> Vec<Sample> {
             ChannelMessageEvent::DmHistoryGap {
                 peer_key: pk('b'),
                 through_seq: 17,
+                place: row_place('b', 1_760_000_000_000, 10),
             },
         ),
         ev(
@@ -253,6 +265,7 @@ pub fn samples() -> Vec<Sample> {
                 set_by: pk('a'),
                 client_id: "0190a0b0-0000-7000-8000-000000000002".into(),
                 timestamp: 1_760_000_003_000,
+                place: row_place('a', 1_760_000_003_000, 11),
             },
         ),
         ev(

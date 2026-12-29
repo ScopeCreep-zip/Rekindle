@@ -8,21 +8,17 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::Fault;
+use rekindle_types::message::SendState;
 
 use crate::harness::{eventually, start, SimNode, PASSPHRASE};
-use crate::pair::{befriend, key, retired, send, talk, talk_until_watched, unretired, LIMIT};
+use crate::pair::{
+    befriend, delivered, dm_history, holds_message, key, own_is, retired, send, talk,
+    talk_until_watched, unretired, LIMIT,
+};
 
 async fn received(node: &SimNode, peer: &str) -> Vec<String> {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history
+    dm_history(node, peer)
+        .await
         .into_iter()
         .filter(|m| !m.is_own)
         .map(|m| m.body)
@@ -104,46 +100,6 @@ async fn lost_hints_are_recovered_from_the_chain_exactly_once_in_order() {
     }
 }
 
-async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history.iter().any(|m| {
-        m.is_own && m.body == body && m.send_state == rekindle_types::message::SendState::Delivered
-    })
-}
-
-async fn failed(node: &SimNode, peer: &str, body: &str) -> bool {
-    shows(node, peer, body, rekindle_types::message::SendState::Failed).await
-}
-
-/// Whether our message `body` to `peer` shows `state`.
-async fn shows(
-    node: &SimNode,
-    peer: &str,
-    body: &str,
-    state: rekindle_types::message::SendState,
-) -> bool {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history
-        .iter()
-        .any(|m| m.is_own && m.body == body && m.send_state == state)
-}
-
 /// The first `StreamRecord` is lost: the outbox resends it until Jon's
 /// `DmAck` names it, and Jon then reads Ida's chain.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -161,12 +117,7 @@ async fn a_lost_stream_record_is_resent_until_acknowledged() {
     tokio::time::sleep(std::time::Duration::from_secs(30)).await;
     sim.fault(Fault::DropMessages { per_mille: 0 });
     assert!(
-        eventually(&sim, LIMIT * 4, || async {
-            received(&nodes[1], &ida)
-                .await
-                .contains(&"first".to_string())
-        })
-        .await,
+        eventually(&sim, LIMIT * 4, || holds_message(&nodes[1], &ida, "first")).await,
         "Jon reads the first message once the resend got through"
     );
     // The chain is readable now: lost hints are recovered from it.
@@ -225,11 +176,11 @@ async fn a_retired_stretch_is_a_stored_history_gap() {
     // Its entry lands before the skew (review LV22 hypothesis A): landed
     // later, it is stamped 31 days on and the retire stops below it.
     assert!(
-        eventually(&sim, LIMIT, || shows(
+        eventually(&sim, LIMIT, || own_is(
             &nodes[0],
             &jon,
             "unread on the chain",
-            rekindle_types::message::SendState::Sent
+            SendState::Sent
         ))
         .await,
         "the missed entry landed"
@@ -239,10 +190,11 @@ async fn a_retired_stretch_is_a_stored_history_gap() {
         ms: 31 * 24 * 60 * 60 * 1000,
     });
     assert!(
-        eventually(&sim, LIMIT, || failed(
+        eventually(&sim, LIMIT, || own_is(
             &nodes[0],
             &jon,
-            "unread on the chain"
+            "unread on the chain",
+            SendState::Failed
         ))
         .await,
         "its row failed at its deadline, shown to Ida"
@@ -266,16 +218,7 @@ async fn a_retired_stretch_is_a_stored_history_gap() {
     });
     send(&nodes[0], &jon, "once more").await;
     let gap = || async {
-        let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-            nodes[1]
-                .ok(IpcRequest::DmHistory {
-                    peer_key: ida.clone(),
-                    limit: 100,
-                    before: None,
-                })
-                .await,
-        )
-        .expect("the history");
+        let history = dm_history(&nodes[1], &ida).await;
         history.iter().any(|m| m.history_gap_through.is_some())
     };
     assert!(
@@ -283,12 +226,7 @@ async fn a_retired_stretch_is_a_stored_history_gap() {
         "Jon's history holds the gap marker"
     );
     assert!(
-        eventually(&sim, LIMIT, || async {
-            received(&nodes[1], &ida)
-                .await
-                .contains(&"once more".to_string())
-        })
-        .await,
+        eventually(&sim, LIMIT, || holds_message(&nodes[1], &ida, "once more")).await,
         "the messages after the gap arrive"
     );
 }
@@ -332,11 +270,11 @@ async fn the_retire_tick_retires_a_quiet_conversation() {
     // Its entry lands before the skew (review LV22 hypothesis A): landed
     // later, it is stamped 31 days on and the retire stops below it.
     assert!(
-        eventually(&sim, LIMIT, || shows(
+        eventually(&sim, LIMIT, || own_is(
             &nodes[0],
             &jon,
             "unread on the chain",
-            rekindle_types::message::SendState::Sent
+            SendState::Sent
         ))
         .await,
         "the missed entry landed"
@@ -346,10 +284,11 @@ async fn the_retire_tick_retires_a_quiet_conversation() {
         ms: 31 * 24 * 60 * 60 * 1000,
     });
     assert!(
-        eventually(&sim, LIMIT, || failed(
+        eventually(&sim, LIMIT, || own_is(
             &nodes[0],
             &jon,
-            "unread on the chain"
+            "unread on the chain",
+            SendState::Failed
         ))
         .await,
         "its row failed at its deadline, shown to Ida"
@@ -369,25 +308,18 @@ async fn the_retire_tick_retires_a_quiet_conversation() {
         offline: false,
     });
     let gap = || async {
-        let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-            nodes[1]
-                .ok(IpcRequest::DmHistory {
-                    peer_key: ida.clone(),
-                    limit: 100,
-                    before: None,
-                })
-                .await,
-        )
-        .expect("the history");
+        let history = dm_history(&nodes[1], &ida).await;
         history.iter().any(|m| m.history_gap_through.is_some())
     };
     // Jon's next unlock catches up (`catch_up_all`) and diffs.
-    nodes[1].ok(IpcRequest::Lock).await;
     nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: jon.clone(),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     assert!(
         eventually(&sim, LIMIT, gap).await,
@@ -424,12 +356,7 @@ async fn a_message_arrives_before_its_append_lands() {
     send(&nodes[0], &jon, "fast").await;
     let sent = tokio::time::Instant::now();
     assert!(
-        eventually(&sim, bound, || async {
-            received(&nodes[1], &ida)
-                .await
-                .contains(&"fast".to_string())
-        })
-        .await,
+        eventually(&sim, bound, || holds_message(&nodes[1], &ida, "fast")).await,
         "Jon has it within {bound:?} (after {:?})",
         sent.elapsed()
     );
@@ -462,12 +389,7 @@ async fn two_messages_back_to_back_both_arrive_before_their_appends_land() {
     // "second" is sent once "first" reached Jon by its hint, while its
     // append (a GET and two SETs) is still in flight.
     assert!(
-        eventually(&sim, bound, || async {
-            received(&nodes[1], &ida)
-                .await
-                .contains(&"first".to_string())
-        })
-        .await,
+        eventually(&sim, bound, || holds_message(&nodes[1], &ida, "first")).await,
         "Jon has the first"
     );
     assert!(

@@ -10,7 +10,7 @@ use rekindle_types::dto::skin_action::SkinAction as A;
 use rekindle_types::dto::skin_run::{CallTarget, GroupCallInvitee, SkinSelection};
 use rekindle_types::friend::GameInfoState;
 
-use super::actions::{Launchers, Selections};
+use super::actions::{pressed, Launchers, Selections};
 use super::rooms::{self, Rooms};
 use crate::daemon::dispatch::DaemonContext;
 
@@ -119,11 +119,8 @@ async fn group_call(
     launchers: &Launchers,
     request: &IpcRequest,
 ) -> Result<Option<GroupCall>, IpcResponse> {
-    let IpcRequest::RunSkinAction {
-        window,
-        action: A::VoiceChat | A::GroupVoiceChat | A::HostGroupVoiceChat | A::HostVoiceChat,
-        ..
-    } = request
+    let Some((window, A::VoiceChat | A::GroupVoiceChat | A::HostGroupVoiceChat | A::HostVoiceChat)) =
+        pressed(request)
     else {
         return Ok(None);
     };
@@ -180,12 +177,9 @@ pub(crate) async fn load(
     request: &IpcRequest,
 ) -> Result<Reads, IpcResponse> {
     let rooms = rooms::load(ctx, selections, launchers, request).await?;
-    let friend_game = match request {
-        IpcRequest::RunSkinAction {
-            window,
-            action: A::JoinFriend,
-            ..
-        } => selections
+    let press = pressed(request);
+    let friend_game = match press {
+        Some((window, A::JoinFriend)) => selections
             .friend(&launchers.selection_window(window))
             .and_then(|key| {
                 ctx.session
@@ -196,26 +190,19 @@ pub(crate) async fn load(
             }),
         _ => None,
     };
-    let show_call = match request {
-        IpcRequest::RunSkinAction {
-            action: A::ShowVoiceWindow,
-            ..
-        } => ctx.skin.signals.show_call(),
+    let show_call = match press {
+        Some((_, A::ShowVoiceWindow)) => ctx.skin.signals.show_call(),
         _ => None,
     };
-    let ringing_call = match request {
-        IpcRequest::RunSkinAction {
-            window,
-            action: A::VoiceChat,
-            ..
-        } => selections
+    let ringing_call = match press {
+        Some((window, A::VoiceChat)) => selections
             .friend(&launchers.selection_window(window))
             .and_then(|key| ctx.skin.signals.ringing_from(&key)),
         _ => None,
     };
     let group_call = group_call(ctx, selections, launchers, request).await?;
-    let in_call = match request {
-        IpcRequest::RunSkinAction { window, action, .. } => {
+    let in_call = match press {
+        Some((window, action)) => {
             let selection = selections.get(&launchers.selection_window(window));
             let group_call = match (&selection, action) {
                 (
@@ -241,8 +228,8 @@ pub(crate) async fn load(
         }
         _ => None,
     };
-    let community = match request {
-        IpcRequest::RunSkinAction { window, .. } => {
+    let community = match press {
+        Some((window, _)) => {
             let selection = selections.get(&launchers.selection_window(window));
             match &selection {
                 Some(SkinSelection::Community { community, .. }) => {

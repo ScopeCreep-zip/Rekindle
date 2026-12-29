@@ -28,15 +28,15 @@ impl std::fmt::Debug for RichRequest {
                 community,
                 channel_id,
                 name,
-                starter_message_id,
+                starter,
                 auto_archive_seconds,
                 ..
             } => f
                 .debug_struct("ThreadCreate")
                 .field("community", community)
                 .field("channel_id", channel_id)
-                .field("name_len", &name.len())
-                .field("starter_message_id", starter_message_id)
+                .field("name_len", &name.as_ref().map(String::len))
+                .field("starter", starter)
                 .field("auto_archive_seconds", auto_archive_seconds)
                 .finish_non_exhaustive(),
             Self::ThreadArchive {
@@ -67,23 +67,27 @@ impl std::fmt::Debug for RichRequest {
                 community,
                 thread_id,
                 limit,
-                before_timestamp,
+                before,
             } => f
                 .debug_struct("ThreadMessages")
                 .field("community", community)
                 .field("thread_id", thread_id)
                 .field("limit", limit)
-                .field("before_timestamp", before_timestamp)
+                .field("older", &before.is_some())
                 .finish(),
             Self::ThreadSend {
                 community,
                 thread_id,
                 body,
+                also_to_channel,
+                draft,
             } => f
                 .debug_struct("ThreadSend")
                 .field("community", community)
                 .field("thread_id", thread_id)
                 .field("body_len", &body.len())
+                .field("also_to_channel", also_to_channel)
+                .field("draft", draft)
                 .finish(),
             Self::CreateForumPost {
                 community,

@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { DeliveryRetry } from "../ipc/channels/chat_events";
+import type { HistoryPlace } from "../ipc/commands/dto_history";
 import type { Message as IpcMessage } from "../ipc/commands/types";
 
 type MessageStatus =
@@ -45,7 +46,10 @@ export interface MessagePoll {
  * duplicated a dozen fields. Extending keeps the shared shape in one
  * place without having to decide, field by field, which side owns it.
  */
-export interface Message extends Omit<IpcMessage, "sendState"> {
+export interface Message extends Omit<IpcMessage, "sendState" | "place"> {
+  /** Absent only for a row the window drew itself, before the Host stored it:
+   *  it stands after every row that has one. */
+  place?: HistoryPlace;
   /** Delivery state: from the backend's `sendState` when a message is
    *  loaded (our own only), then updated locally as a send resolves. */
   status?: MessageStatus;

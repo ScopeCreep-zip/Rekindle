@@ -60,7 +60,13 @@
     flex-direction: column;
     gap: 10px;
     min-height: 0;
-    overflow-y: auto;
+    /* The bar is always reserved (scrollbar.css draws it as an empty gutter
+     * while there is nothing to scroll). With the bar only while scrolling,
+     * WebKit laid each section at the panel's width before the bar and kept
+     * it once the bar appeared: 98 px of content in a 90 px box, its end
+     * under the bar (Combat's and XGlow's info popups, branding spec). */
+    overflow-x: hidden;
+    overflow-y: scroll;
     overflow-wrap: anywhere;
     font-family: var(--font-family-xfire);
   }

@@ -183,6 +183,7 @@ fn a_failed_removal_leaves_the_friend_accepted() {
         next_at: 2,
         deadline: 9,
         depends_on: None,
+        epoch: None,
     };
     fail_on(&conn, "outbox");
     assert!(mark_removing(&conn, OWNER, BOB, &row).is_err());
@@ -245,6 +246,7 @@ fn every_ending_change_fails_its_rows_in_its_own_commit() {
             next_at: 0,
             deadline: i64::MAX,
             depends_on: None,
+            epoch: None,
         };
         mark_removing(c, OWNER, BOB, &row).map(|r| r.expect("the friend is marked removing"))
     };
@@ -430,7 +432,7 @@ fn a_continuing_friendship_keeps_its_rows() {
 /// except the `Unfriended` row it queues, which is then all that is due.
 #[test]
 fn a_removal_cuts_every_unsettled_row_to_the_peer_but_its_own() {
-    use crate::repo::outbox::{due, enqueue_with_echo, NewRow};
+    use crate::repo::outbox::{append, due, NewRow};
     let conn = conn();
     accepted(&conn).unwrap();
     let new = |stream: &'static str, id: &'static str, on: Option<&'static str>| NewRow {
@@ -442,6 +444,7 @@ fn a_removal_cuts_every_unsettled_row_to_the_peer_but_its_own() {
         next_at: 0,
         deadline: 1_000,
         depends_on: on,
+        epoch: None,
     };
     let fh = "friend_handshake:bb";
     for row in [
@@ -450,7 +453,7 @@ fn a_removal_cuts_every_unsettled_row_to_the_peer_but_its_own() {
         new(fh, "GroupDmInvite:1", None),
         new("dm:bb", "m", None),
     ] {
-        enqueue_with_echo(&conn, &row, None).unwrap();
+        append(&conn, &row, None).unwrap();
     }
     mark_removing(&conn, OWNER, BOB, &new(fh, "unfriended:bb", None)).unwrap();
     let ids: Vec<String> = (due(&conn, OWNER, i64::MAX, &["friend_handshake"])

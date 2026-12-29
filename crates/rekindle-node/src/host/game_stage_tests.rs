@@ -97,7 +97,7 @@ async fn a_detected_game_is_shown_only_while_shared_and_not_hidden() {
         crate::host::game::SessionLog::new(
             std::sync::Arc::clone(&ctx.db),
             hex::encode(owner),
-            std::sync::Arc::clone(&ctx.clock),
+            ctx.wall_clock(),
             std::sync::Arc::new(crate::host::adapters::friends::HostFriends::of(ctx)),
         ),
     );

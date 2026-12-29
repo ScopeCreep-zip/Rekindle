@@ -1,28 +1,62 @@
-//! Status dispatch handler: the daemon's `StatusSnapshot`, always
-//! available in any state.
+//! What the node serves of itself: its status, in any state, stopping it,
+//! and the factory reset. Each request answers with the type it names
+//! (`rekindle_ipc::protocol::Request::Answer`).
 
 use std::sync::Arc;
 
-use rekindle_types::display::Check;
+use rekindle_types::display::{Check, StatusSnapshot};
+use rekindle_types::subscription_events::ConversationRef;
 
 use crate::daemon::DaemonState;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::node::{Shutdown, Status, Wipe};
+use rekindle_ipc::protocol::{Handle, IpcResponse, NodeRequest, Refusal, Request};
 
 use super::DaemonContext;
 
-/// Handle Status — always available, any state.
-///
-/// Returns the complete `StatusSnapshot` — compact status, subscription system
-/// health, and full diagnostic checks. Renderers (CLI/TUI) decide display depth.
-pub(crate) async fn handle_status(ctx: &DaemonContext, state: DaemonState) -> IpcResponse {
-    let prekeys = prekey_check(ctx).await;
-    let unread = unread_scopes(ctx).await;
-    status_response(ctx, state, prekeys, unread)
+/// Route one of the node's own requests: the router's one arm for the
+/// domain.
+pub(crate) async fn route(
+    ctx: &DaemonContext,
+    state: DaemonState,
+    request: NodeRequest,
+) -> IpcResponse {
+    request.route(&Node { ctx, state }).await
 }
 
-/// How many channels and DMs have an unread message, derived from the read
-/// markers (plan E3.1, D25); none while locked.
-async fn unread_scopes(ctx: &DaemonContext) -> (usize, usize) {
+/// What answers every request the node serves of itself.
+struct Node<'a> {
+    ctx: &'a DaemonContext,
+    state: DaemonState,
+}
+
+type Answer<R> = Result<<R as Request>::Answer, Refusal>;
+
+/// The complete snapshot: compact status, subscription health and every
+/// diagnostic check. A renderer decides how much to show.
+impl Handle<Status> for Node<'_> {
+    async fn handle(&self, _: Status) -> Answer<Status> {
+        let prekeys = prekey_check(self.ctx).await;
+        let unread = unread_conversations(self.ctx).await;
+        Ok(snapshot(self.ctx, self.state, prekeys, unread))
+    }
+}
+
+impl Handle<Shutdown> for Node<'_> {
+    async fn handle(&self, _: Shutdown) -> Answer<Shutdown> {
+        super::lifecycle::shutdown(self.ctx)
+    }
+}
+
+/// Factory reset: release the unlock, sweep the whole data root
+/// (`host::wipe`), then stop. Protected: the gate reviewed it.
+impl Handle<Wipe> for Node<'_> {
+    async fn handle(&self, _: Wipe) -> Answer<Wipe> {
+        super::identity::wipe_now(self.ctx, self.state).await
+    }
+}
+
+/// How many channels and DMs have an unread message; none while locked.
+async fn unread_conversations(ctx: &DaemonContext) -> (usize, usize) {
     let Some(owner) = (ctx.session.read().as_ref()).map(|s| s.identity.public_key_hex.clone())
     else {
         return (0, 0);
@@ -30,10 +64,18 @@ async fn unread_scopes(ctx: &DaemonContext) -> (usize, usize) {
     let Ok(db) = ctx.db.current() else {
         return (0, 0);
     };
-    db.call(move |conn| rekindle_db::repo::read_markers::unread_scopes(conn, &owner))
+    let waiting = db
+        .call(move |conn| rekindle_db::repo::read_positions::waiting(conn, &owner))
         .await
-        .inspect_err(|e| tracing::warn!(error = %e, "unread scopes unreadable"))
-        .unwrap_or_default()
+        .inspect_err(|e| tracing::warn!(error = %e, "unread conversations unreadable"))
+        .unwrap_or_default();
+    let count = |is_kind: fn(&ConversationRef) -> bool| {
+        waiting.iter().filter(|(of, _)| is_kind(of)).count()
+    };
+    (
+        count(|of| matches!(of, ConversationRef::Channel { .. })),
+        count(|of| matches!(of, ConversationRef::Dm { .. })),
+    )
 }
 
 /// `crypto.prekeys` (plan E2.4): the prekey maintenance keeps fresh slots
@@ -63,13 +105,13 @@ async fn prekey_check(ctx: &DaemonContext) -> Option<Check> {
     })
 }
 
-fn status_response(
+fn snapshot(
     ctx: &DaemonContext,
     state: DaemonState,
     prekeys: Option<Check>,
     (unread_channels, unread_dms): (usize, usize),
-) -> IpcResponse {
-    use rekindle_types::display::{CircuitSummary, StatusSnapshot};
+) -> StatusSnapshot {
+    use rekindle_types::display::CircuitSummary;
 
     let session_guard = ctx.session.read();
     let session = session_guard.as_ref();
@@ -114,7 +156,7 @@ fn status_response(
     let mut checks = build_checks(ctx, state, transport, session);
     checks.extend(prekeys);
 
-    let snapshot = StatusSnapshot {
+    StatusSnapshot {
         state: state.as_str().to_string(),
         has_identity: crate::host::identity::list(&ctx.root).is_ok_and(|e| !e.is_empty()),
         identity_public_key: session.map(|s| s.identity.public_key_hex.clone()),
@@ -150,14 +192,12 @@ fn status_response(
         }),
         circuit_summary,
         checks,
-    };
-
-    IpcResponse::ok(&snapshot)
+    }
 }
 
 /// Build all diagnostic checks across all categories.
 ///
-/// Called by `handle_status` to populate `StatusSnapshot.checks`.
+/// Called by [`snapshot`] to populate `StatusSnapshot.checks`.
 /// No category filtering — the daemon always produces the full set.
 /// Filtering is a client-side rendering concern.
 fn build_checks(

@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::event::EventInfo;
 use crate::game_server::GameServerInfo;
+use crate::history_place::HistoryPlace;
 use crate::thread::ThreadInfo;
 
 /// Social feature events.
@@ -90,21 +91,18 @@ pub enum SocialEvent {
         thread: Box<ThreadInfo>,
     },
     /// A new message was posted in a thread.
-    /// Triggered by: gossip `ControlPayload::ThreadMessage`.
+    /// Triggered by: the Host opening a verified reply from its author's
+    /// outbox, or committing our own. One that cannot be opened is not
+    /// announced: until it is, nothing proves who wrote it.
     ThreadMessagePosted {
         community: String,
         thread_id: String,
         message_id: String,
         sender_pseudonym: String,
+        /// Where it stands in the thread, as its history lists it.
+        place: HistoryPlace,
         timestamp: u64,
-        /// The message text, when the emitter had it in plaintext.
-        ///
-        /// `None` from the gossip decoder, which sees `ciphertext` and
-        /// a `mek_generation` rather than a body — same shape as
-        /// [`super::ChannelMessageEvent::DirectMessageReceived::body`]
-        /// and for the same reason. The desktop decrypts before
-        /// emitting and fills it.
-        body: Option<String>,
+        body: String,
         reply_to_id: Option<String>,
     },
     /// A thread was archived or unarchived.

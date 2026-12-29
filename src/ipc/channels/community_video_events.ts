@@ -78,10 +78,7 @@ export type CommunityVideoEvent =
     }
   | {
       // Architecture §10.6 + §22 — relay change (full mesh ↔ SFU).
-      // `lamport` is the sender's per-community Lamport clock at the
-      // moment of the topology decision; the reassembler uses it to
-      // resolve simultaneous topology changes from multiple peers
-      // (highest lamport wins, with sender_pseudonym as tiebreaker).
+      // The backend already settled which of several racing changes wins.
       type: "videoTopologyChange";
       data: {
         communityId: string;
@@ -90,6 +87,5 @@ export type CommunityVideoEvent =
         streamId: string;
         relayHostPseudonym: string | null;
         reason: string;
-        lamport: number;
       };
     };

@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 use rekindle_events::typing::TypingSessions;
 use rekindle_transport::operations::friend::FriendHost;
 use rekindle_transport::operations::typing;
-use rekindle_types::subscription_events::TypingContext;
+use rekindle_types::subscription_events::ConversationRef;
 
 use rekindle_secrets::channel_body::channel_tag;
 use rekindle_types::channel_keys::KeyScope;
 
-use super::{context, decide, Draft, CHANNEL_TYPING_TTL_MS};
+use super::{decide, Draft, CHANNEL_TYPING_TTL_MS};
 use crate::host::adapters::friends::HostFriends;
 use crate::host::adapters::governance::HostGovernance;
 use crate::host::direct_tests::ann;
@@ -24,8 +24,8 @@ const TYPING_COMMUNITY: &str = "community";
 const TYPING_CHANNEL: &str = "general";
 const TYPIST_BOB: &str = "bob";
 
-fn channel() -> TypingContext {
-    context(TYPING_COMMUNITY, TYPING_CHANNEL)
+fn channel() -> ConversationRef {
+    ConversationRef::channel(TYPING_COMMUNITY, TYPING_CHANNEL)
 }
 
 /// Wait up to `limit` for a `Stopped` frame in `stream`; when it came.
@@ -206,7 +206,8 @@ async fn keyless() -> (tempfile::TempDir, std::sync::Arc<crate::host::Host>) {
 /// When our start in `EDIT_CHANNEL` last went out, if a session is open.
 fn last_sent(host: &crate::host::Host) -> Option<u64> {
     let friends = HostFriends::of(&host.ctx);
-    let sent = (friends.stores().typing_out.lock()).last_sent(&context("c1", EDIT_CHANNEL));
+    let sent = (friends.stores().typing_out.lock())
+        .last_sent(&ConversationRef::channel("c1", EDIT_CHANNEL));
     sent
 }
 
@@ -388,7 +389,7 @@ async fn the_shared_ingest_turns_a_relayed_frame_into_typing() {
     let (_dir, host, mut events) = seeded().await;
     let bob = typist_key(9);
     let tag = channel_tag(&TEXT_KEY, EDIT_CHANNEL);
-    (host.governance()).ingest_typing("c1", &bob, 0, &bob, &tag, CHANNEL_TYPING_TTL_MS);
+    (host.governance()).ingest_typing("c1", &bob, &bob, &tag, CHANNEL_TYPING_TTL_MS);
     let started = next_typing(&mut events, Duration::from_millis(500)).await;
     let started = started.expect("the relayed frame becomes a Started");
     assert!(
@@ -412,7 +413,7 @@ async fn the_shared_ingest_drops_typing_after_our_removal() {
     }
     let bob = typist_key(9);
     let tag = channel_tag(&TEXT_KEY, EDIT_CHANNEL);
-    (host.governance()).ingest_typing("c1", &bob, 0, &bob, &tag, CHANNEL_TYPING_TTL_MS);
+    (host.governance()).ingest_typing("c1", &bob, &bob, &tag, CHANNEL_TYPING_TTL_MS);
     assert_eq!(
         next_typing(&mut events, Duration::from_millis(500)).await,
         None

@@ -7,7 +7,10 @@
 fn claiming_a_root_initializes_sqlite_first() {
     assert!(!rekindle_db::sqlite_initialized());
     let dir = tempfile::tempdir().unwrap();
-    let _claimed =
-        rekindle_node::host::claim(rekindle_db::paths::DataRoot::under(dir.path())).unwrap();
+    let _claimed = rekindle_node::host::claim(
+        rekindle_db::paths::DataRoot::under(dir.path()),
+        std::sync::Arc::new(rekindle_utils::SystemClock),
+    )
+    .unwrap();
     assert!(rekindle_db::sqlite_initialized());
 }

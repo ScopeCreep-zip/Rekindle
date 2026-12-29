@@ -9,15 +9,13 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{skin, IpcRequest};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_skin::{builtin, validate};
-use rekindle_types::dto::skin_library::{
-    SkinApplied, SkinEntry, SkinLibrary, SkinTrial, SKIN_TRIAL_MS,
-};
+use rekindle_types::dto::skin_library::{SkinLibrary, SkinTrial, SKIN_TRIAL_MS};
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, SystemEvent};
 
-use super::skin_requests::{data, run, stand_in};
+use super::skin_requests::{ask, run, stand_in};
 use super::{create_ann, offline_host, status_of};
 use crate::host::Host;
 
@@ -31,31 +29,28 @@ async fn host_with_library_skin(dir: &tempfile::TempDir) -> (std::sync::Arc<Host
         .helper
         .set(stand_in(dir, &Ok(canonical.clone())))
         .unwrap();
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinImport {
-            bytes: canonical.bytes,
-        },
-    )
-    .await;
-    let entry: SkinEntry = data(answer);
+    let import = skin::Import {
+        bytes: canonical.bytes,
+    };
+    let entry = ask(&host, import).await;
     (host, entry.id)
 }
 
 async fn library(host: &Host) -> SkinLibrary {
-    data(host.call(Caller::shell(), IpcRequest::SkinList).await)
+    ask(host, skin::List).await
 }
 
 pub(super) async fn shown(host: &Host) -> String {
-    let applied: SkinApplied = data(
-        host.call(Caller::shell(), IpcRequest::SkinGet { id: None })
-            .await,
-    );
-    applied.id
+    ask(host, skin::Get { id: None }).await.id
 }
 
 async fn select(host: &Host, id: &str) -> SkinLibrary {
-    data(run(host, IpcRequest::SkinSelect { id: id.into() }).await.0)
+    ask(host, skin::Select { id: id.into() }).await
+}
+
+async fn keep(host: &Host, id: &str, keep: bool) -> SkinLibrary {
+    let id = id.to_owned();
+    ask(host, skin::Keep { id, keep }).await
 }
 
 /// The next `SkinTrialChanged` on the journal.
@@ -106,10 +101,10 @@ async fn a_library_skin_is_tried_then_reverted_unless_kept() {
     assert_eq!(shown(&host).await, before);
     let late = run(
         &host,
-        IpcRequest::SkinKeep {
+        IpcRequest::from(skin::Keep {
             id: id.clone(),
             keep: true,
-        },
+        }),
     )
     .await
     .0;
@@ -121,17 +116,7 @@ async fn a_kept_skin_is_stored_and_no_revert_follows() {
     let dir = tempfile::tempdir().unwrap();
     let (host, id) = host_with_library_skin(&dir).await;
     select(&host, &id).await;
-    let kept: SkinLibrary = data(
-        run(
-            &host,
-            IpcRequest::SkinKeep {
-                id: id.clone(),
-                keep: true,
-            },
-        )
-        .await
-        .0,
-    );
+    let kept = keep(&host, &id, true).await;
     assert_eq!(kept.active, id);
     assert!(kept.trial.is_none());
     tokio::time::sleep(Duration::from_millis(SKIN_TRIAL_MS + 2_000)).await;
@@ -145,21 +130,11 @@ async fn revert_now_and_a_built_in_choice_end_the_trial() {
     let (host, id) = host_with_library_skin(&dir).await;
     let before = library(&host).await.active;
     select(&host, &id).await;
-    let removed = run(&host, IpcRequest::SkinRemove { id: id.clone() })
+    let removed = run(&host, IpcRequest::from(skin::Remove { id: id.clone() }))
         .await
         .0;
     assert_eq!(status_of(&removed), Some(409), "the skin on trial stays");
-    let reverted: SkinLibrary = data(
-        run(
-            &host,
-            IpcRequest::SkinKeep {
-                id: id.clone(),
-                keep: false,
-            },
-        )
-        .await
-        .0,
-    );
+    let reverted = keep(&host, &id, false).await;
     assert!(reverted.trial.is_none());
     assert_eq!(shown(&host).await, before);
 
@@ -174,6 +149,10 @@ async fn revert_now_and_a_built_in_choice_end_the_trial() {
     select(&host, &id).await;
     let owner = host.ctx.require_owner().unwrap();
     assert!(host.ctx.skin.trial.current(&owner).is_some());
-    host.call(Caller::shell(), IpcRequest::Lock).await;
+    host.call(
+        Caller::shell(),
+        IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+    )
+    .await;
     assert!(host.ctx.skin.trial.current(&owner).is_none());
 }

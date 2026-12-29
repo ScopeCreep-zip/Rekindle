@@ -6,7 +6,7 @@ use std::time::Duration;
 use rekindle_codec::capnp_codec::direct::DirectBody;
 use rekindle_crypto::Identity;
 use rekindle_db::ratchet::{active_base_key, PeerAddress};
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::Netsim;
 use rekindle_transport::operations::{dm, friend::identity_rotation};
 use rekindle_types::subscription_events::SubscriptionEvent;
@@ -91,7 +91,7 @@ async fn accepting_identity_rotation_revokes_the_already_sealed_confirmation() {
     );
     let release = park_confirmation(&sim, &nodes, &group).await;
     nodes[1]
-        .ok(IpcRequest::IdentityRotationAccept {
+        .ask(friend::RotationAccept {
             public_key: old.clone(),
             new_key: reviewed.clone(),
         })
@@ -110,7 +110,7 @@ async fn committing_a_session_reset_revokes_the_sealed_confirmation_on_each_side
         let responder = 1 - requester;
         let events = nodes[responder].frontend_events();
         nodes[requester]
-            .ok(IpcRequest::SessionResetStart {
+            .ask(friend::ResetStart {
                 public_key: key(&nodes[responder]),
             })
             .await;
@@ -127,9 +127,9 @@ async fn committing_a_session_reset_revokes_the_sealed_confirmation_on_each_side
         let release = park_confirmation(&sim, &nodes, &group).await;
         let before = active_binding(&nodes[1], &nodes[0]).await;
         nodes[responder]
-            .call_held(IpcRequest::SessionResetAccept {
+            .call_held(IpcRequest::from(friend::ResetAccept {
                 public_key: key(&nodes[requester]),
-            })
+            }))
             .await
             .unwrap();
         assert!(
@@ -149,7 +149,7 @@ async fn confirmation_retry_rechecks_the_binding_after_session_reset() {
     let (sim, nodes, group) = held_group(15659).await;
     let events = nodes[1].frontend_events();
     nodes[0]
-        .ok(IpcRequest::SessionResetStart {
+        .ask(friend::ResetStart {
             public_key: key(&nodes[1]),
         })
         .await;
@@ -174,9 +174,9 @@ async fn confirmation_retry_rechecks_the_binding_after_session_reset() {
     );
     let before = active_binding(&nodes[1], &nodes[0]).await;
     nodes[1]
-        .call_held(IpcRequest::SessionResetAccept {
+        .call_held(IpcRequest::from(friend::ResetAccept {
             public_key: key(&nodes[0]),
-        })
+        }))
         .await
         .unwrap();
     assert_ne!(active_binding(&nodes[1], &nodes[0]).await, before);

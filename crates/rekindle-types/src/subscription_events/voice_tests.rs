@@ -15,16 +15,6 @@ fn a_dm_call_is_expressible_and_has_no_community() {
     assert_eq!(dm.community(), None);
     assert_eq!(dm.call_type(), "dm");
     assert_eq!(dm.session_key(), "peer");
-
-    let event = VoiceEvent::LocalJoined {
-        scope: dm,
-        join_handshake: JoinHandshake::Announced,
-        media_ready: VoiceMediaReady {
-            ready: false,
-            reason: "handshake-announced".into(),
-        },
-    };
-    assert_eq!(event.community(), None, "a DM call belongs to no community");
 }
 
 #[test]
@@ -49,8 +39,8 @@ fn community_scope_reports_its_community() {
             display_name: "Ada".into(),
         }],
     };
-    assert_eq!(event.community(), Some("c"));
-    assert_eq!(event.scope().unwrap().session_key(), "ch");
+    let scope = event.scope().unwrap();
+    assert_eq!((scope.community(), scope.session_key()), (Some("c"), "ch"));
 }
 
 /// The daemon IPC is postcard: `flatten` and `tag = "..."` fail

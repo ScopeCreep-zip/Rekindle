@@ -6,30 +6,12 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_protocol::dht::profile::SUBKEY_ROUTE_BLOB;
 use rekindle_records::port::RouteClass;
-use rekindle_types::dto::dm::DmMessage;
-use rekindle_types::message::SendState;
 
 use crate::harness::{eventually, start, SimNode};
-use crate::pair::{befriend, key, send, LIMIT};
-
-async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
-    let history: Vec<DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_owned(),
-            limit: 40,
-            before: None,
-        })
-        .await,
-    )
-    .expect("DM history");
-    history
-        .into_iter()
-        .any(|row| row.body == body && row.is_own && row.send_state == SendState::Delivered)
-}
+use crate::pair::{befriend, delivered, key, send, LIMIT};
 
 /// Alice and Bob are friends and Bob holds Alice's General route; Veilid
 /// then evicts his import of it, the route still alive. Returns the

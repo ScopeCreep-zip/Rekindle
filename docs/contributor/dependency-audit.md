@@ -30,7 +30,6 @@ crate and JavaScript API share a major and minor version.
 | `chacha20` | 0.10.1 | 0.10.2 | Veilid core optimized 0.5.8 uses the shared chacha20 0.10 release line. Cargo cannot split 0.10.1 and 0.10.2. |
 | `clap` | 4.6.6 | 4.6.10 | Veilid core 0.5.8 uses the shared clap 4 release line. |
 | `crossbeam-channel` | 0.5.16 | 0.5.17 | Veilid async-sqlite 0.5.7 uses the shared crossbeam-channel 0.5 release line. |
-| `curve25519-dalek` | 5.0.0 | 5.1.0 | Veilid core optimized 0.5.8 uses the shared curve25519-dalek 5 release line. |
 | `notify-rust` | 4.18.2 | 4.19.0 | notify-rust 4.19.0 enables zbus 6 on non-macOS Unix. Its proxy feature requires bitflags ^2.13.2, which replaces Veilid bitflags 2.13.1. |
 | `objc2` | 0.6.4 | 0.6.5 | Veilid tools 0.5.8 uses the shared objc2 0.6 release line, which links the Objective-C runtime. |
 | `regex` | 1.13.1 | 1.13.2 | Veilid validator 0.20.0 uses the shared regex 1 release line. |

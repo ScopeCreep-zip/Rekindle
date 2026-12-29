@@ -134,7 +134,7 @@ async fn real_ratchet_ingress_refuses_an_authenticated_off_roster_caller() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn real_start_and_ingress_keep_the_selected_group_and_prefer_the_own_profile() {
     use rekindle_db::repo::group_dms;
-    use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+    use rekindle_ipc::protocol::{friend, GroupCallRequest, IpcRequest};
     use rekindle_types::subscription_events::{CallEvent, CallParticipant, SubscriptionEvent};
 
     let (sim, nodes, primary) = held_group(15655).await;
@@ -154,7 +154,7 @@ async fn real_start_and_ingress_keep_the_selected_group_and_prefer_the_own_profi
         session.friends.get_mut(&callee).unwrap().nickname = Some(fingerprint);
     }
     nodes[1]
-        .ok(IpcRequest::FriendSetNickname {
+        .ask(friend::SetNickname {
             public_key: caller.clone(),
             nickname: Some("Caller's local alias".into()),
         })

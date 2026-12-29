@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::presence::SessionStatus;
 use rekindle_types::subscription_events::{
@@ -37,8 +37,7 @@ fn game_seen(events: &Events, peer: &str, name: &str) -> bool {
 }
 
 pub(crate) async fn profile_key(node: &SimNode) -> String {
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(node.ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: rekindle_types::dto::friends::FriendCodeView = node.ask(friend::Code).await;
     code.profile_key
 }
 

@@ -127,7 +127,6 @@ pub async fn handle_voice_signaling(
             topic,
             speakers,
             moderator_pseudonym,
-            lamport: _,
         } => {
             stage::handle_stage_update(
                 &deps,
@@ -141,7 +140,6 @@ pub async fn handle_voice_signaling(
         ControlPayload::SpeakRequest {
             channel_id,
             requester_pseudonym,
-            lamport: _,
         } => {
             stage::handle_speak_request(
                 deps.as_ref(),
@@ -155,7 +153,6 @@ pub async fn handle_voice_signaling(
             requester_pseudonym,
             granted,
             moderator_pseudonym,
-            lamport: _,
         } => {
             stage::handle_speak_response(
                 &deps,

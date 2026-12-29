@@ -44,7 +44,6 @@ fn location_policy_requests_round_trip_on_the_bus() {
 fn round_trip_profile_request(request: SettingsRequest) {
     use crate::message::{Message, MessageContext, SecurityLevel};
     use crate::protocol::BusPayload;
-    use std::time::Instant;
     use uuid::Uuid;
 
     let request = IpcRequest::Community(CommunityRequest::Settings(request));
@@ -53,7 +52,6 @@ fn round_trip_profile_request(request: SettingsRequest) {
         &MessageContext::new(Uuid::nil()),
         BusPayload::Request(Box::new(request)),
         SecurityLevel::Open,
-        Instant::now(),
     );
     let encoded = encode_frame(&message).unwrap();
     let decoded: Message<BusPayload> = decode_frame(&encoded).unwrap();

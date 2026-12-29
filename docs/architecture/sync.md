@@ -13,25 +13,28 @@ session store; the record itself is the rendezvous.
 ## The personal sync record
 
 A single DFLT (single-owner, multi-subkey) record per identity, with
-**4 well-known subkeys** mapped to specific concerns:
+subkeys mapped to specific concerns:
 
 ```text
-DFLT { o_cnt: 4 }
+DFLT { o_cnt: 32 }
 ├── Subkey 0: Sync manifest
 │       Encrypted directory of communities, friends, DM threads, paired
 │       devices — the index a fresh device needs to bootstrap.
 │
-├── Subkey 1: Read state
-│       Per-channel last-read Lamport ts. Reconciles "unread" badges
-│       across devices.
+├── Subkey 1: Finished onboardings
+│       The communities whose onboarding one of the devices finished.
 │
 ├── Subkey 2: Preferences
 │       UI prefs that should follow the user (theme, notification levels,
 │       quiet hours, default audio devices).
 │
-└── Subkey 3: Device list
-        Cross-device authoritative list of paired devices with names,
-        platforms, last-seen timestamps, push-relay routes.
+├── Subkey 3: Device list
+│       Cross-device authoritative list of paired devices with names,
+│       platforms, last-seen timestamps, push-relay routes.
+│
+└── Subkeys 4 to 31: What was read
+        The `ReadPosition` of each channel, thread, DM and group. A hash of
+        the conversation names its page.
 ```
 
 Each subkey is **encrypted at rest** with a key derived from the master
@@ -39,12 +42,7 @@ secret (per-subkey HKDF info string). The DFLT schema means only the
 master-secret holder can write — devices share the master secret via
 the pairing flow below.
 
-```rust
-DHTSchema::DFLT { o_cnt: 4 }
-```
-
-The schema constant lives at
-`rekindle_records::schema::personal_sync_dflt_schema`.
+The schema is `rekindle_records::schema::personal_sync`.
 
 ## Device pairing
 
@@ -113,17 +111,13 @@ Reads and writes go through `services/cross_device_sync/subkey_io.rs`
 which handles the encrypt-then-write / read-then-decrypt:
 
 ```rust
-write_sync_manifest(handle, plaintext)   // subkey 0
-read_sync_manifest(handle)
-write_read_state(handle, plaintext)      // subkey 1
-read_read_state(handle)
-write_preferences(handle, plaintext)     // subkey 2
-read_preferences(handle)
-write_device_list(handle, plaintext)     // subkey 3
-read_device_list(handle)
+read_document::<D>(state, handle, key)          // D names its subkey
+write_document(state, handle, key, ours)        // joins, then writes
 ```
 
-Plaintext is Cap'n Proto-encoded. Each subkey has its own HKDF info
+`D` is a `SyncDocument`: `SyncManifest`, `OnboardingDone`,
+`SyncPreferences` or `DeviceList`. A write reads the record first, and
+fails when it cannot, so nothing unread is replaced. Plaintext is JSON. Each subkey has its own HKDF info
 string so cross-subkey ciphertext-confusion is impossible. Veilid's
 sequence-number write semantics handle conflict detection — a write
 that arrives with a stale `seq` is rejected by the DHT, and the caller
@@ -153,14 +147,13 @@ Merge rules per subkey:
 
 | Subkey | Strategy | Notes |
 | -------- | ---------- | ------- |
-| 0 — manifest | LWW per logical entity (community, friend, DM thread) | Adds and removes are merged; ties broken by `(updated_at, device_id)`. |
-| 1 — read state | Max-Register per channel | Highest known Lamport wins per channel. Matches the user's intuition: marking-read on any device "wins". |
-| 2 — preferences | LWW per setting key | Same tiebreak as manifest. |
+| 0 — manifest | Union of the communities | Of one community, the later joining stands. |
+| 1 — finished onboardings | Grow-only set | |
+| 4 to 31 — what was read | `ReadPosition::join` per conversation | What either device saw. One marked unread since replaces the older position whole. A device writes a page only when it knows something the page does not (`read_state.rs`). |
+| 2 — preferences | LWW, whole | By `changed_at`, which the node gives out (`Host::stamp_after`): later than the change it replaces, also when this device's clock is behind. |
 | 3 — device list | Grow-only set with explicit-removal tombstone | A device unpairs by writing a tombstone with its own `device_id`. |
 
-The merge engine lives at `services/cross_device_sync/merge.rs` and is
-exercised by the property tests in
-`services/cross_device_sync/tests.rs`.
+The merge rules live in `rekindle_sync::cross_device`, with their tests.
 
 ## A new friend's DM chain start (decision 67 item 2)
 
@@ -227,9 +220,9 @@ Cross-device sync uses the same primitives as community catch-up:
   diff that cannot reach the writer's named head stores a gap marker
   (plan E3.3; the per-subkey `GapDetector` is deleted).
 - **`rekindle_sync::history::HistoryAd`** — a lightweight advert of
-  which Lamport ranges a peer holds. Pickup logic in
+  the time of the oldest and newest message a peer holds of a channel.
   `select_best_peer` finds the peer with the widest range that covers a
-  needed Lamport.
+  needed moment.
 - **`FetchQueue`** — bounded retry queue with attempt counters; tasks
   drain into actual `get_dht_value` calls in the cross-cutting service
   layer.
@@ -272,7 +265,8 @@ pairing flow again.
 | Personal record lifecycle | `src-tauri/src/services/cross_device_sync/record.rs` |
 | Pairing handshake (both directions) | `src-tauri/src/services/cross_device_sync/pairing.rs` |
 | Subkey encrypt/decrypt + read/write | `src-tauri/src/services/cross_device_sync/subkey_io.rs` |
-| CRDT merge per subkey | `src-tauri/src/services/cross_device_sync/merge.rs` |
+| CRDT merge per subkey | `crates/rekindle-sync/src/cross_device/` |
+| Sharing what was read | `src-tauri/src/services/cross_device_sync/read_state.rs` |
 | Watch + inspect-poll loop | `src-tauri/src/services/cross_device_sync/watch.rs` |
 | Subkey schema constants | `crates/rekindle-types/src/cross_device_sync.rs` |
 | IPC commands | `src-tauri/src/commands/sync.rs` |

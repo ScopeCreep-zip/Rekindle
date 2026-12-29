@@ -346,12 +346,6 @@ impl VoiceEvent {
             Self::DeviceChanged { .. } => None,
         }
     }
-
-    /// The community this event belongs to, if any.
-    #[must_use]
-    pub fn community(&self) -> Option<&str> {
-        self.scope().and_then(VoiceScope::community)
-    }
 }
 
 #[cfg(test)]

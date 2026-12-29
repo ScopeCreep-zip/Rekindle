@@ -13,6 +13,7 @@ use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_sync::stream::{Held, StreamSink};
 use rekindle_types::channel_keys::KeyScope;
 
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::id::PseudonymKey;
 
 use super::{outbox_stream, Before, OutboxRead, OutboxSink, Standing};
@@ -75,7 +76,7 @@ fn split_entry(
         anchor: "c1",
         channel_id: EDIT_CHANNEL,
         author: &author,
-        stream_seq: 1,
+        stream_place: crate::host::test_fixtures::in_stream(1),
     };
     let entry = OutboxEntry {
         governance_cut: post_governance(signing)
@@ -90,18 +91,18 @@ fn split_entry(
             .collect(),
         prev: None,
         channel_tag: channel_tag(&TEXT_KEY, EDIT_CHANNEL),
-        stream_seq: 1,
+        stream_place: crate::host::test_fixtures::in_stream(1),
         generation: entry_generation,
-        committed_at: 1_000,
+        time: HybridTime {
+            wall_ms: 1_000,
+            tick: 0,
+        },
         entry: ChannelRecordEntry::Message(ChannelMessage {
-            sequence: 1,
             sender_pseudonym: hex::encode(author),
             ciphertext: encrypt_channel_body(key, at, b"hello").unwrap(),
             mek_generation: body_generation,
-            timestamp: 1_000,
             reply_to: None,
             revives: None,
-            lamport_ts: 1,
             message_id: Some("m1".into()),
             attachment: None,
             flags: 0,

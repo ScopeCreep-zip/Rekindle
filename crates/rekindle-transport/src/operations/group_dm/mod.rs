@@ -27,7 +27,7 @@ mod view;
 
 pub use admission::admitted;
 pub(crate) use admission::invited_member;
-pub use content::{report_draft, send};
+pub use content::send;
 pub use inbound::apply;
 pub(crate) use inbound::on_stream_record;
 pub(crate) use pairwise::member_profile;
@@ -40,7 +40,7 @@ pub use pairwise::{
     sweep_own_ended,
 };
 pub use review::{key_changes, send_reviewed};
-pub use view::{find, list, mark_read, messages};
+pub use view::{find, list, messages};
 #[path = "mod_first_contact.rs"]
 pub(crate) mod first_contact;
 
@@ -49,6 +49,7 @@ use rekindle_dm::{DmError, Outbound};
 
 use crate::operations::dm::friend_control;
 use rekindle_types::group_dm::GroupDmRosterMember;
+use rekindle_types::subscription_events::ConversationContext;
 
 use crate::operations::friend::{state, FriendError, FriendHost};
 
@@ -73,6 +74,13 @@ pub(crate) fn friend_error(e: &DmError) -> FriendError {
         DmError::ChainMissing(_) | DmError::AdmissionNotHeld => {
             FriendError::NotReady(e.to_string())
         }
+    }
+}
+
+/// The conversation of the group `id`.
+fn conversation(id: &GroupId) -> ConversationContext {
+    ConversationContext::GroupDm {
+        group_id: rekindle_dm::group::group_id_hex(id),
     }
 }
 

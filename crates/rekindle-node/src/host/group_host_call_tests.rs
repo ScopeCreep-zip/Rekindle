@@ -5,10 +5,12 @@
 //! group's roster, and a 1:1 chat window's still places a 1:1 call.
 
 use rekindle_dm::group::group_id_hex;
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{read, skin, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::dto::skin_action::SkinAction as A;
-use rekindle_types::dto::skin_run::{CallOp, GroupCallInvitee, ShellOp, SkinRun, SkinSelection};
+use rekindle_types::dto::skin_run::{
+    CallOp, GroupCallInvitee, ShellOp, SkinPressed, SkinRun, SkinSelection,
+};
 
 use super::adapters::friends::HostFriends;
 use super::adapters::group_dm::HostGroupDm;
@@ -24,28 +26,19 @@ fn bob() -> String {
 
 /// `action` pressed in `window` with `selection` set first, as the shell
 /// sends them; the run the Host answers with.
-async fn press(
-    host: &Host,
-    window: &str,
-    selection: SkinSelection,
-    action: A,
-) -> serde_json::Value {
-    let set = IpcRequest::SkinSelectionSet {
+async fn press(host: &Host, window: &str, selection: SkinSelection, action: A) -> SkinRun {
+    let set = IpcRequest::from(skin::SelectionSet {
         window: window.to_owned(),
         selection: Some(selection),
-    };
+    });
     assert!(matches!(
         host.call(Caller::shell(), set).await,
         IpcResponse::Ok { .. }
     ));
-    let pressed = IpcRequest::RunSkinAction {
-        window: window.to_owned(),
-        node: "ChatButtonCall".into(),
-        action,
-    };
-    match host.call(Caller::shell(), pressed).await {
-        IpcResponse::Ok { data, .. } => data,
-        other => panic!("{window}: hostVoiceChat refused: {other:?}"),
+    let pressed = skin::RunAction::press(window.to_owned(), "ChatButtonCall".into(), action);
+    match read::<skin::RunAction>(host.call(Caller::shell(), pressed.into()).await) {
+        Ok(SkinPressed::Run(run)) => run,
+        other => panic!("{window}: hostVoiceChat is the shell's to run: {other:?}"),
     }
 }
 
@@ -83,11 +76,11 @@ async fn a_group_windows_host_voice_chat_opens_the_prefilled_start_group_call() 
         group_name: "raid".into(),
         members: vec![invitee(bob(), 'b'), invitee("c".repeat(64), 'c')],
     });
-    assert_eq!(run, serde_json::to_value(&expected).unwrap());
+    assert_eq!(run, expected);
 
     // A 1:1 chat window's Call (its peer selected) places the 1:1 call.
     let peer = SkinSelection::Friend { public_key: bob() };
     let run = press(&host, "chat-bob", peer, A::HostVoiceChat).await;
     let expected = SkinRun::Shell(ShellOp::Call(CallOp::Voice { friend: bob() }));
-    assert_eq!(run, serde_json::to_value(&expected).unwrap());
+    assert_eq!(run, expected);
 }

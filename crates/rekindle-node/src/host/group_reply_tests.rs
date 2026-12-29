@@ -9,7 +9,7 @@ use rekindle_codec::capnp_codec::direct::{DirectBody, DmText};
 use rekindle_dm::sender_key;
 use rekindle_records::chain::ChainEntry;
 use rekindle_sync::stream::StreamSink;
-use rekindle_transport::operations::dm::client_id_text;
+use rekindle_transport::operations::dm::{client_id_text, NewText};
 use rekindle_transport::operations::group_dm::content::{self, stream_name};
 use rekindle_transport::operations::group_dm::messages;
 use rekindle_transport::operations::group_dm::receive::GroupSink;
@@ -18,7 +18,7 @@ use rekindle_utils::OsRandom;
 
 use super::adapters::friends::HostFriends;
 use super::direct_tests::ann;
-use super::group_content_tests::{bob, group, sealed, GID};
+use super::group_content_tests::{bob, group, sealed, words, GID};
 
 fn reply(n: u8, parent: [u8; 16]) -> DirectBody {
     DirectBody::DmText(DmText {
@@ -30,9 +30,8 @@ fn reply(n: u8, parent: [u8; 16]) -> DirectBody {
 }
 
 async fn reply_of(friends: &HostFriends, gid: &str, id: &str) -> Option<Option<String>> {
-    messages(friends, gid, 50, None)
-        .await
-        .unwrap()
+    let page = messages(friends, gid, 50, None).await.unwrap();
+    super::test_fixtures::messages_of(page)
         .into_iter()
         .find(|m| m.message_id.as_deref() == Some(id))
         .map(|m| m.reply_to_id)
@@ -45,12 +44,14 @@ async fn our_group_reply_is_stored_served_and_published_with_its_parent() {
     let friends = HostFriends::of(&host.ctx);
     group(&friends, owner).await;
     let gid = hex::encode(GID);
-    let parent = content::send(&friends, &gid, "first", None).await.unwrap();
+    let parent = content::send(&friends, &gid, words("first")).await.unwrap();
     let mut events = host.ctx.journal.subscribe(None);
 
-    let id = content::send(&friends, &gid, "re: first", Some(&parent))
-        .await
-        .unwrap();
+    let answer = NewText {
+        reply_to: Some(&parent),
+        ..words("re: first")
+    };
+    let id = content::send(&friends, &gid, answer).await.unwrap();
 
     let mut sent = None;
     while let Ok(Some(frame)) =
@@ -76,10 +77,12 @@ async fn our_group_reply_is_stored_served_and_published_with_its_parent() {
         "history serves our reply's parent"
     );
     assert_eq!(reply_of(&friends, &gid, &parent).await, Some(None));
+    let malformed = NewText {
+        reply_to: Some("not-a-client-id"),
+        ..words("x")
+    };
     assert!(
-        content::send(&friends, &gid, "x", Some("not-a-client-id"))
-            .await
-            .is_err(),
+        content::send(&friends, &gid, malformed).await.is_err(),
         "a parent that is not a client id is refused"
     );
 }

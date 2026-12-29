@@ -14,6 +14,7 @@
 //! drops the marker without a reload.
 
 use rekindle_db::repo::history_gap;
+use rekindle_types::hybrid_time::TimeScope;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::message::ConversationType;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
@@ -53,28 +54,38 @@ impl HostChannel {
         let Ok((owner, db)) = self.owner_and_db() else {
             return;
         };
-        let (writer, now) = (hex::encode(author.0), self.ctx().clock.now_ms_i64());
-        let (rows, row_writer) = (channels.clone(), writer.clone());
+        let writer = hex::encode(author.0);
+        let scope = TimeScope::Community(community_id.to_owned());
+        let time = self.ctx().clock.stamp(&scope);
+        let row_writer = writer.clone();
         let stored = db
             .call(move |conn| {
-                for channel in &rows {
+                let mut stored = Vec::with_capacity(channels.len());
+                for channel in channels {
                     let at = (channel.as_str(), ConversationType::Channel);
-                    history_gap::insert(conn, &owner, at, &row_writer, through, now)?;
+                    let placed = (&scope, time);
+                    let place =
+                        history_gap::insert(conn, &owner, at, &row_writer, through, placed)?;
+                    stored.push((channel, place));
                 }
-                Ok(())
+                Ok(stored)
             })
             .await;
-        if let Err(error) = stored {
-            tracing::warn!(community_id, through, %error, "channel outbox gap marker not stored");
-            return;
-        }
-        for channel in channels {
+        let stored = match stored {
+            Ok(stored) => stored,
+            Err(error) => {
+                tracing::warn!(community_id, through, %error, "channel outbox gap marker not stored");
+                return;
+            }
+        };
+        for (channel, place) in stored {
             self.ctx().publish_event(SubscriptionEvent::ChannelMessage(
                 ChannelMessageEvent::ChannelHistoryGap {
                     community: community_id.to_owned(),
                     channel,
                     sender_pseudonym: writer.clone(),
                     through_seq: through,
+                    place,
                 },
             ));
         }

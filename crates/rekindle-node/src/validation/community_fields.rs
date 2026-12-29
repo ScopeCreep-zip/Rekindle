@@ -1,4 +1,4 @@
-//! The audit, game-server, automod, read-marker and block field checks of
+//! The audit, game-server, automod, unread and block field checks of
 //! the community requests (plan E3.1).
 
 use super::{community, name, pseudonym, text, Checked};
@@ -9,22 +9,9 @@ use rekindle_ipc::protocol::MemberRequest;
 use rekindle_ipc::protocol::{ActivityRequest, AuditRequest, UnreadRequest};
 use rekindle_types::game_server;
 
-/// The longest channel or message id a read marker names.
-const MAX_UNREAD_ID_LEN: usize = 128;
-
-/// A read-marker or unread-count request (plan E3.1 G1).
+/// An on-screen request.
 pub(super) fn unread_fields(request: &UnreadRequest) -> Checked {
     match request {
-        UnreadRequest::ChannelMarkRead {
-            community: key,
-            channel,
-            up_to,
-        } => {
-            community(key)?;
-            text(channel, MAX_UNREAD_ID_LEN, "channel")?;
-            text(up_to, MAX_UNREAD_ID_LEN, "message id")
-        }
-        UnreadRequest::UnreadCounts { community: key } => community(key),
         UnreadRequest::MembersOnScreen {
             community: key,
             members,

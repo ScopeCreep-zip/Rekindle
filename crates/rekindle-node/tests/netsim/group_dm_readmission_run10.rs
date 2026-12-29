@@ -3,7 +3,7 @@
 //! the invite. Bea then applies the decline, Ann invites Cat again, and Cat
 //! accepts. Both must read each other.
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::Fault;
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
@@ -21,7 +21,7 @@ async fn a_co_member_paused_across_a_decline_and_the_re_invite_reads_both_ways()
         b: vec![0, 2],
     });
     nodes[2]
-        .call_held(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
+        .call_held(Departure::Decline.request(gid.clone()))
         .await
         .expect("the decline commits while Bea is paused");
     assert!(
@@ -66,16 +66,13 @@ async fn a_declined_invite_sent_again_is_not_held_and_the_re_invite_is_read() {
         node: 2,
         per_mille: 1000,
     });
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "one room".to_owned(),
-                members: vec![key(&nodes[1]), cat.clone()],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "one room".to_owned(),
+            members: vec![key(&nodes[1]), cat.clone()],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }
@@ -86,9 +83,7 @@ async fn a_declined_invite_sent_again_is_not_held_and_the_re_invite_is_read() {
         per_mille: 0,
     });
     accept(&nodes[1], &gid).await;
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Decline.request(gid.clone())).await;
     for node in &nodes[..2] {
         assert!(
             eventually(&sim, LIMIT * 4, || async {

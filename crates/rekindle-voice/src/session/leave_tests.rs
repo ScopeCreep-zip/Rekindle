@@ -16,7 +16,6 @@ use async_trait::async_trait;
 use rekindle_codec::community::envelope::{CommunityEnvelope, ControlPayload, MediaSessionKey};
 use rekindle_lifecycle::SessionScope;
 use rekindle_secrets::media_sender_key::keyring::ChannelSenderKeys;
-use rekindle_types::lamport::LamportError;
 
 use super::rejoin_tests::{Joiner, NoQueuedKeys, CHANNEL, COMMUNITY};
 use crate::signaling::deps::{CommunityVoiceEvent, StageChannelInfo, VoiceSignalingDeps};
@@ -142,9 +141,6 @@ impl VoiceSignalingDeps for Signaling {
         None
     }
     async fn persist_hand_raise(&self, _: String, _: String, _: bool) {}
-    fn next_lamport(&self, _: &str) -> Result<u64, LamportError> {
-        Ok(1)
-    }
     fn stage_speakers(&self, _: &str, _: &str) -> Vec<String> {
         Vec::new()
     }

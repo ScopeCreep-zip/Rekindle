@@ -234,7 +234,6 @@ fn assemble(community: &CommunityRow, load: &CommunityLoad) -> CommunityState {
             .collect::<HashSet<_>>(),
         my_event_rsvps: rsvps_of(id, &load.event_rsvps),
         onboarding_complete: community.onboarding_complete,
-        message_clock: community.message_clock,
         member_profiles: profiles_of(id, &load.members),
         // NULL column: the community never set a policy.
         presence_policy: community.presence_policy.clone().unwrap_or_default(),

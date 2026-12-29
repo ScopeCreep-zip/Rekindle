@@ -4,7 +4,7 @@
 //! once, and a disarmed one is released at once, never at the next unlock
 //! or lock.
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{quick_wipe, read, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::intent::{IntentClass, IntentProof};
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, SystemEvent};
@@ -53,18 +53,18 @@ async fn committing_arm_and_disarm_publishes_the_quick_wipe_state() {
     create_ann(&host).await;
     let mut events = host.ctx.journal.subscribe(None);
 
-    let arm = IpcRequest::QuickWipeArm {
+    let arm = quick_wipe::Arm {
         duress_passphrase: "duress".to_string().into(),
         shortcut: Some("CommandOrControl+Shift+F12".into()),
     };
-    let armed = commit_protected(&host, arm).await;
-    assert!(matches!(armed, IpcResponse::Ok { .. }), "{armed:?}");
+    let armed = commit_protected(&host, arm.into()).await;
+    assert_eq!(read::<quick_wipe::Arm>(armed).ok(), Some(()));
     assert_eq!(
         quick_wipe_changes(&mut events).await,
         vec![(true, Some("CommandOrControl+Shift+F12".to_string()))]
     );
 
-    let disarmed = commit_protected(&host, IpcRequest::QuickWipeDisarm).await;
-    assert!(matches!(disarmed, IpcResponse::Ok { .. }), "{disarmed:?}");
+    let disarmed = commit_protected(&host, quick_wipe::Disarm.into()).await;
+    assert_eq!(read::<quick_wipe::Disarm>(disarmed).ok(), Some(()));
     assert_eq!(quick_wipe_changes(&mut events).await, vec![(false, None)]);
 }

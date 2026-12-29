@@ -18,8 +18,8 @@ pub trait MembershipEventDeps: GovernanceRuntimeDeps {
     /// assignments, not stored here. Fire-and-forget SQLite write.
     fn persist_onboarding_completion(&self, community_id: &str, pseudonym_hex: &str, is_self: bool);
 
-    /// Fire-and-forget: push our own onboarding completion into the
-    /// personal SMPL ReadState so paired devices stop showing the wizard
+    /// Fire-and-forget: add this community to the finished onboardings of the
+    /// personal sync record, so paired devices stop showing the wizard
     /// (architecture §28.4).
     fn push_onboarding_complete_to_sync(&self, community_id: &str);
 }

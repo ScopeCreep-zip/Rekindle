@@ -228,7 +228,9 @@ impl IntentKind {
             | Self::TriggerQuickWipe
             | Self::ImportSkin
             | Self::SetLoginSkin
-            | Self::RemoveSkin => false,
+            | Self::RemoveSkin
+            | Self::EnrolSshKey
+            | Self::RevokeSshKey => false,
         }
     }
 
@@ -453,7 +455,9 @@ impl IntentKind {
             | Self::TriggerQuickWipe
             | Self::ImportSkin
             | Self::SetLoginSkin
-            | Self::RemoveSkin => false,
+            | Self::RemoveSkin
+            | Self::EnrolSshKey
+            | Self::RevokeSshKey => false,
         }
     }
 }

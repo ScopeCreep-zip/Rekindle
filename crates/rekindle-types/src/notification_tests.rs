@@ -33,18 +33,16 @@ fn is_attached_correct() {
 
 #[test]
 fn notification_serializes_round_trip() {
-    let notif = TransportNotification::MessagePosted {
-        community_id: "abc".into(),
-        channel_id: "general".into(),
-        message_id: "msg1".into(),
-        sender_pseudonym: "alice".into(),
-        lamport_ts: 42,
+    let notif = TransportNotification::DmReceived {
+        sender_key: "abc".into(),
+        sender_name: "alice".into(),
+        timestamp: 42,
     };
     let json = serde_json::to_string(&notif).unwrap();
     let parsed: TransportNotification = serde_json::from_str(&json).unwrap();
     match parsed {
-        TransportNotification::MessagePosted { lamport_ts, .. } => {
-            assert_eq!(lamport_ts, 42);
+        TransportNotification::DmReceived { timestamp, .. } => {
+            assert_eq!(timestamp, 42);
         }
         _ => panic!("wrong variant"),
     }

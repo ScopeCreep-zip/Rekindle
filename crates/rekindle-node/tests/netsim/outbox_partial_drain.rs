@@ -34,7 +34,7 @@ fn body(n: u8) -> String {
 /// How many messages of node `i`'s general channel carry `body`, and
 /// whether any row is a history gap marker.
 async fn copies(community: &Community, i: usize, body: &str) -> (usize, bool) {
-    let page = community.history(i, None, 100).await.unwrap_or_default();
+    let page = community.history(i, 100).await.unwrap_or_default();
     let count = page.iter().filter(|m| m["body"] == body).count();
     let gap = page.iter().any(|m| !m["historyGapThrough"].is_null());
     (count, gap)

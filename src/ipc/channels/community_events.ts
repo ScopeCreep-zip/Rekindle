@@ -177,45 +177,6 @@ export type CommunityEvent =
       };
     }
   | {
-      type: "threadCreated";
-      data: {
-        communityId: string;
-        thread: {
-          id: string;
-          channelId: string;
-          name: string;
-          starterMessageId: string;
-          creatorPseudonym: string;
-          forumTag?: string | null;
-          createdAt: number;
-          archived: boolean;
-          autoArchiveSeconds: number;
-          lastMessageAt: number;
-          messageCount: number;
-        };
-      };
-    }
-  | {
-      type: "threadMessageReceived";
-      data: {
-        communityId: string;
-        threadId: string;
-        messageId: string;
-        senderPseudonym: string;
-        body: string;
-        timestamp: number;
-        replyToId: string | null;
-      };
-    }
-  | {
-      type: "threadArchived";
-      data: {
-        communityId: string;
-        threadId: string;
-        archived: boolean;
-      };
-    }
-  | {
       type: "eventCreated";
       data: {
         communityId: string;

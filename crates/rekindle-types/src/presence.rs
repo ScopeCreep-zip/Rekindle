@@ -319,8 +319,8 @@ pub struct OnboardingAnswer {
 #[serde(rename_all = "camelCase")]
 pub struct HistoryRange {
     pub channel_id: ChannelId,
-    pub oldest_lamport: u64,
-    pub newest_lamport: u64,
+    pub oldest_ms: u64,
+    pub newest_ms: u64,
 }
 
 /// W11.2 — wire format for MEK-encrypted history advertisements.

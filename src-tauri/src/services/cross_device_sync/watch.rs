@@ -1,19 +1,16 @@
 //! Personal sync record watch loop (architecture §28.4 line 3071).
 //!
-//! All paired devices `watch_dht_values` on subkeys 0..=3 of the
+//! All paired devices `watch_dht_values` on every subkey of the
 //! shared personal record. When a value change fires, the central
 //! `dht_watch::handle_value_change` dispatcher delegates to
 //! [`try_handle_personal_sync_change`] which decrypts the affected
-//! subkey, merges into local state, and emits a `cross-device-sync`
-//! Tauri event so the frontend re-hydrates.
+//! subkey and merges it into local state.
 
 use rekindle_records::port::OpenIntent;
 use std::sync::Arc;
 
 use rekindle_secrets::sync_key::{decrypt_subkey, SyncKey};
-use rekindle_types::cross_device_sync::{
-    ReadScope, ReadState, SUBKEY_DEVICE_LIST, SUBKEY_MANIFEST,
-};
+use rekindle_types::cross_device_sync::{OnboardingDone, SUBKEY_COUNT};
 
 use super::record::{open_personal_sync_record, PersonalSyncRecordHandle};
 use crate::db_helpers::db_fire;
@@ -21,8 +18,8 @@ use crate::state::AppState;
 use crate::state_helpers;
 use rekindle_db::Db;
 
-/// Open the personal sync record (if one exists) and request a watch
-/// over all 4 active subkeys. Idempotent.
+/// Open the personal sync record (if one exists), request a watch over all
+/// of it, and begin to share what is read. Idempotent.
 pub async fn start_personal_sync_watch(state: &Arc<AppState>, pool: &Db) -> Result<(), String> {
     let Some(handle) = open_personal_sync_record(state, pool).await else {
         return Ok(());
@@ -42,10 +39,7 @@ pub async fn start_personal_sync_watch(state: &Arc<AppState>, pool: &Db) -> Resu
         .await
         .map_err(|e| format!("open personal sync record: {e}"))?;
     if let Err(e) = record_pool
-        .watch(
-            lease,
-            &(SUBKEY_MANIFEST..=SUBKEY_DEVICE_LIST).collect::<Vec<u32>>(),
-        )
+        .watch(lease, &(0..u32::from(SUBKEY_COUNT)).collect::<Vec<u32>>())
         .await
     {
         record_pool.release(lease).await;
@@ -53,8 +47,14 @@ pub async fn start_personal_sync_watch(state: &Arc<AppState>, pool: &Db) -> Resu
     }
     let previous = state.personal_sync_lease.lock().replace(lease);
     if let Some(previous) = previous {
+        // Another call began it meanwhile, and shares already.
         record_pool.release(previous).await;
+        return Ok(());
     }
+    let shared = Arc::clone(state);
+    state_helpers::spawn_in_login_with_token(state, "share what is read", move |stop| {
+        super::read_state::run(shared, handle, stop)
+    });
     Ok(())
 }
 
@@ -80,7 +80,7 @@ pub async fn try_handle_personal_sync_change(
     let sync_key = SyncKey::from_master_secret(&master_secret[..]);
 
     for &subkey in subkeys {
-        if !(SUBKEY_MANIFEST..=SUBKEY_DEVICE_LIST).contains(&subkey) {
+        if subkey >= u32::from(SUBKEY_COUNT) {
             continue;
         }
         let blob = if subkeys.first() == Some(&subkey) && inline_value.is_some() {
@@ -104,12 +104,13 @@ pub async fn try_handle_personal_sync_change(
                 continue;
             }
         };
-        apply_remote_subkey(pool, &handle, subkey, &plaintext);
+        apply_remote_subkey(state, pool, &handle, subkey, &plaintext).await;
     }
     true
 }
 
-fn apply_remote_subkey(
+async fn apply_remote_subkey(
+    state: &Arc<AppState>,
     pool: &Db,
     handle: &PersonalSyncRecordHandle,
     subkey: u32,
@@ -119,7 +120,8 @@ fn apply_remote_subkey(
     // side effect. Unknown subkeys + JSON-decode failures yield `None`
     // and are skipped.
     //
-    // Read state is merged into the DB here. Preferences, the manifest and
+    // What was read goes to the Host, which stores it and tells every
+    // frontend what that leaves unread. Preferences, the manifest and
     // the device list are read on demand by the settings commands; applying
     // a remote change to the live preferences (merged against the local
     // ones) and announcing it is plan step E6 (`preferences-changed`). The
@@ -129,8 +131,18 @@ fn apply_remote_subkey(
         return;
     };
     match decoded {
-        rekindle_sync::RemoteSubkeyDecoded::ReadState(remote) => {
-            merge_read_state_into_db(pool, &handle.owner_key, &handle.device_id, remote);
+        rekindle_sync::RemoteSubkeyDecoded::ReadPage(read) => {
+            let Some(host) = state.host.current() else {
+                return;
+            };
+            let host = host.friend_host();
+            if let Err(e) = rekindle_transport::operations::reading::join(host.as_ref(), read).await
+            {
+                tracing::warn!(subkey, error = %e, "what another device read was not stored");
+            }
+        }
+        rekindle_sync::RemoteSubkeyDecoded::Onboarding(done) => {
+            finish_onboarding(pool, &handle.owner_key, done);
         }
         rekindle_sync::RemoteSubkeyDecoded::Preferences(_)
         | rekindle_sync::RemoteSubkeyDecoded::Manifest(_)
@@ -140,56 +152,17 @@ fn apply_remote_subkey(
     }
 }
 
-/// Merge a paired device's read state into `owner_key`'s rows: the
-/// read markers only advance, and onboarding finished on the other device
-/// finishes here.
-fn merge_read_state_into_db(pool: &Db, owner_key: &str, _device_id: &str, remote: ReadState) {
-    let now = rekindle_utils::timestamp_ms_i64();
+/// Onboarding finished on another device is finished here. The per-community
+/// pseudonym is deterministic per identity (architecture §28.4), so the same
+/// member row exists on every paired device.
+fn finish_onboarding(pool: &Db, owner_key: &str, done: OnboardingDone) {
     let owner_key = owner_key.to_string();
-    db_fire(pool, "merge remote read state", move |conn| {
+    db_fire(pool, "finish onboarding done elsewhere", move |conn| {
         let tx = conn.transaction()?;
-        // A community or friend the other device holds and this one does
-        // not has no marker here (its rows belong to the parent row).
-        for entry in &remote.entries {
-            rekindle_db::repo::read_markers::advance(
-                &tx,
-                &owner_key,
-                &read_marker_scope(&entry.scope),
-                entry.last_read_seq,
-                now,
-            )?;
-        }
-        // Architecture §28.4: the per-community pseudonym is deterministic
-        // per identity, so the same member row exists on every paired
-        // device; marking it here stops the wizard re-showing on the
-        // device that received the update.
-        for (community_id, completed) in &remote.onboarding_complete {
-            if *completed {
-                rekindle_db::repo::members::set_my_onboarding_complete(
-                    &tx,
-                    &owner_key,
-                    community_id,
-                )?;
-            }
+        for community_id in &done.communities {
+            rekindle_db::repo::members::set_my_onboarding_complete(&tx, &owner_key, community_id)?;
         }
         tx.commit()?;
         Ok(())
     });
-}
-
-/// The marker scope a personal-sync read-state entry names.
-fn read_marker_scope(scope: &ReadScope) -> rekindle_db::repo::read_markers::Scope {
-    use rekindle_db::repo::read_markers::Scope;
-    match scope {
-        ReadScope::Channel {
-            community_id,
-            channel_id,
-        } => Scope::Channel {
-            community_id: community_id.clone(),
-            channel_id: channel_id.clone(),
-        },
-        ReadScope::Dm { peer_key } => Scope::Dm {
-            peer_key: peer_key.clone(),
-        },
-    }
 }

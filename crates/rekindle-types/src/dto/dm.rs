@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::history_place::HistoryPlace;
 use crate::message::SendState;
 
 /// One direct message, as a chat window shows it.
@@ -16,6 +17,9 @@ pub struct DmMessage {
     pub body: String,
     /// When it was sent, ms since the epoch.
     pub timestamp: i64,
+    /// Where it stands in its conversation: what windows sort by, and the
+    /// place an older page is asked for before.
+    pub place: HistoryPlace,
     pub is_own: bool,
     /// Our own message's delivery state; `delivered` for a received one.
     pub send_state: SendState,

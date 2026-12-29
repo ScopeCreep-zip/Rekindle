@@ -4,9 +4,10 @@
 
 use std::time::Duration;
 
+use rekindle_types::history_place::{HistoryCursor, HistoryPlace};
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events, SimNode};
+use crate::harness::{eventually, messages, Community, Events, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 
@@ -54,8 +55,8 @@ async fn channel_post_both_ways() {
 }
 
 /// Each member reads the other's post through `get_channel_messages` (the
-/// Host's merge of its rows with the channel record), and
-/// `get_older_channel_messages` pages back from the newest (plan E3.1 E2c).
+/// Host's merge of its rows with the channel record), and the page before the
+/// newest one holds the rest (plan E3.1 E2c).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn channel_history_read() {
     let community = Community::of(2, 214).await;
@@ -81,26 +82,33 @@ async fn channel_history_read() {
         "bea reads ann's post"
     );
 
-    let page = community.history(1, None, 2).await.expect("a page");
-    assert_eq!(page.len(), 2, "a page is cut to its limit");
-    let oldest = page
-        .iter()
-        .filter_map(|m| m["timestamp"].as_u64())
-        .min()
-        .expect("timestamps");
+    let page = community.page(1, None, 2).await.expect("a page");
+    let newest = messages(&page);
+    assert_eq!(newest.len(), 2, "a page is cut to its limit");
+    let cursor = HistoryCursor {
+        epoch: serde_json::from_value(page["epoch"].clone()).expect("the page's epoch"),
+        place: place(&newest[0]),
+    };
     let older = community
-        .history(1, Some(oldest), 100)
+        .page(1, Some(cursor.clone()), 100)
         .await
+        .map(|page| messages(&page))
         .expect("an older page");
-    assert_ne!(older.len(), 0, "there are older messages");
     assert!(
-        older
-            .iter()
-            .all(|m| m["timestamp"].as_u64().is_some_and(|t| t < oldest)),
+        older.iter().all(|m| place(m) < cursor.place),
         "an older page holds only messages before its cursor"
+    );
+    assert_eq!(
+        community.history(1, 100).await.expect("the whole").len(),
+        older.len() + newest.len(),
+        "the two pages miss nothing"
     );
     assert!(
         older.iter().any(|m| m["body"] == "one from ann"),
         "the first post is on the older page"
     );
+}
+
+fn place(message: &serde_json::Value) -> HistoryPlace {
+    serde_json::from_value(message["place"].clone()).expect("a message has a place")
 }

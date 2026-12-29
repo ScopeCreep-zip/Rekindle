@@ -3,6 +3,7 @@
 
 mod activity_feed;
 mod answered_request;
+mod ask;
 mod attachment_outbox;
 mod attachment_round_trip;
 mod audit;
@@ -142,6 +143,7 @@ mod no_timed_inspect;
 mod offline_day;
 mod onboarding;
 mod one_community_rebuild;
+mod only_seen_is_read;
 mod outbox_catch_up;
 mod outbox_handshake;
 mod outbox_partial_drain;
@@ -159,7 +161,6 @@ mod prekeys;
 mod presence_idle_writes;
 mod racing_join;
 mod re_enrol;
-mod read_marker_only_advances;
 mod refriend_after_removal;
 mod refused_request;
 mod rejoin_after_kick;

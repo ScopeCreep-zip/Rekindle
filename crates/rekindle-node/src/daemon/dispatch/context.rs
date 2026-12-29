@@ -10,8 +10,7 @@ use crate::daemon::DaemonState;
 use crate::host::gate::Acknowledged;
 use crate::host::skin::actions::Resolved;
 use rekindle_ipc::protocol::{BusPayload, IpcRequest, IpcResponse, Lane};
-use rekindle_types::dto::skin_run::{ShellOp, ShellPanel, SkinRun};
-use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
+use rekindle_types::subscription_events::ConversationRef;
 
 use crate::daemon::shutdown::{ExitReason, REQUEST_DRAIN_DEADLINE};
 
@@ -105,6 +104,25 @@ impl DaemonContext {
         }
         Err(IpcResponse::error(404, "community not found"))
     }
+
+    /// `conversation` with its community named by its anchor, however the
+    /// frontend named it.
+    pub(crate) fn resolve_conversation(
+        &self,
+        conversation: ConversationRef,
+    ) -> Result<ConversationRef, IpcResponse> {
+        Ok(match conversation {
+            ConversationRef::Channel { community, channel } => ConversationRef::Channel {
+                community: self.resolve_community(&community)?.anchor,
+                channel,
+            },
+            ConversationRef::Thread { community, thread } => ConversationRef::Thread {
+                community: self.resolve_community(&community)?.anchor,
+                thread,
+            },
+            direct @ (ConversationRef::Dm { .. } | ConversationRef::GroupDm { .. }) => direct,
+        })
+    }
 }
 
 /// Move the lifecycle to `next`, or answer 409 if the FSM refuses the edge.
@@ -128,8 +146,7 @@ pub(crate) fn runtime_refused(
             IpcResponse::error(403, format!("{what}: {e}"))
         }
         rekindle_governance_runtime::GovernanceRuntimeError::Malformed
-        | rekindle_governance_runtime::GovernanceRuntimeError::OutOfBounds { .. }
-        | rekindle_governance_runtime::GovernanceRuntimeError::NoMessageId => {
+        | rekindle_governance_runtime::GovernanceRuntimeError::OutOfBounds { .. } => {
             IpcResponse::error(400, format!("{what}: {e}"))
         }
         _ => IpcResponse::error(500, format!("{what}: {e}")),
@@ -289,24 +306,35 @@ impl DaemonContext {
                 Ok(reads) => reads,
                 Err(refused) => return refused,
             };
-        // The action resolves here only (with its reads made once): a run
-        // is the answer once the request is admitted.
-        let (request, run) = match crate::host::skin::actions::resolve(&self.skin, &reads, request)
-        {
-            Ok(Resolved::Request(request)) => {
-                *mapped = Some(crate::host::skin::press_trace::request_kind(&request));
-                (request, None)
-            }
-            Ok(Resolved::Run { request, run }) => {
-                *mapped = Some(crate::host::skin::press_trace::run_kind(&run));
-                (request, Some(run))
-            }
-            Err(refused) => return refused,
-        };
-        let pressed_in = match &request {
-            IpcRequest::RunSkinAction { window, .. } => Some(window.clone()),
+        // The action resolves here only, with its reads made once. A press
+        // the shell runs carries its run to its handler; a feature press is
+        // its feature's request from here on, and `feature` names it.
+        let (request, feature) =
+            match crate::host::skin::actions::resolve(&self.skin, &reads, request) {
+                Ok(Resolved::Other(request)) => (request, None),
+                Ok(Resolved::Feature(request)) => {
+                    *mapped = Some(crate::host::skin::press_trace::request_kind(&request));
+                    let name = request.name();
+                    (request, Some(name))
+                }
+                Ok(Resolved::Run { request, kind }) => {
+                    *mapped = Some(kind);
+                    (request, None)
+                }
+                Err(refused) => return refused,
+            };
+        // A review a press began is committed or cancelled by its id. Which
+        // request it holds is read before the commit runs, since a commit
+        // can lock the identity.
+        let held = &self.skin.held_presses;
+        let cancels = match &request {
+            IpcRequest::IntentCancel { intent_id } => Some(*intent_id),
             _ => None,
         };
+        let feature = feature.or_else(|| match &request {
+            IpcRequest::IntentCommit { intent_id, .. } => held.request_of(*intent_id),
+            _ => None,
+        });
         let required = request.required_clearance();
         if caller.clearance < required {
             return self.clearance_refusal(&request, required, caller);
@@ -342,27 +370,14 @@ impl DaemonContext {
         // Then `validate_request`, the shell's refusals and the intent gate
         // (plan D3.3), which dispatches what may run.
         let answered = crate::host::gate::run(self, request, caller).await;
-        match (run, pressed_in, &answered) {
-            (Some(run), Some(window), IpcResponse::Ok { .. }) => {
-                if matches!(
-                    run,
-                    SkinRun::Shell(ShellOp::OpenPanel(ShellPanel::Notifications))
-                ) {
-                    self.journal.acknowledge_alerts();
-                    self.skin.signals.poke();
-                }
-                let (run, elsewhere) =
-                    crate::host::skin::actions::addressed(&self.skin.launchers, &window, run);
-                self.skin.views.record(&window, &run, elsewhere.as_ref());
-                if let Some((window, op)) = elsewhere {
-                    self.publish_event(SubscriptionEvent::System(SystemEvent::SkinShell {
-                        window,
-                        op,
-                    }));
-                }
-                IpcResponse::ok(&run)
-            }
-            _ => answered,
+        // A feature press is answered as a press, at once or at the commit
+        // of the review it was held for (`host::skin::held_press`).
+        if let Some(intent) = cancels {
+            held.cancelled(intent);
+        }
+        match feature {
+            Some(feature) => held.pressed(feature, answered),
+            None => answered,
         }
     }
 

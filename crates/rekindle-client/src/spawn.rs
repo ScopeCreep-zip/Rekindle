@@ -82,7 +82,9 @@ async fn answering() -> bool {
         return false;
     };
     let answered = client
-        .request_ok(rekindle_ipc::protocol::IpcRequest::Status)
+        .request_ok(rekindle_ipc::protocol::IpcRequest::from(
+            rekindle_ipc::protocol::node::Status,
+        ))
         .await
         .is_ok();
     client.shutdown().await;

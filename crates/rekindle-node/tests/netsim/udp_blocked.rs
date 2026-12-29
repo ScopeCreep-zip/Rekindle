@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_records::port::{RouteClass, RouteState};
 
@@ -89,10 +89,9 @@ async fn a_failed_udp_path_loses_no_friend_accept_call() {
         );
     }
     let invite: rekindle_types::dto::friends::InviteCreated =
-        serde_json::from_value(nodes[0].ok(IpcRequest::FriendInviteCreate).await)
-            .expect("the invite");
+        nodes[0].ask(friend::InviteCreate).await;
     nodes[1]
-        .ok(IpcRequest::FriendAddFromInvite { invite: invite.url })
+        .ask(friend::AddFromInvite { invite: invite.url })
         .await;
     let vic = key(&nodes[1]);
     assert!(eventually(&sim, LIMIT, || has_request_from(&nodes[0], &vic)).await);

@@ -60,6 +60,35 @@ pub struct StatusArgs {
     pub watch: bool,
 }
 
+/// `rekindle identity ssh`.
+#[derive(Subcommand)]
+pub enum SshCmd {
+    /// Let a key of your SSH agent open the unlocked identity. Whoever can
+    /// use that agent can then unlock Rekindle, a host you forward it to
+    /// included.
+    Enroll {
+        /// The key's fingerprint, as `ssh-add -l` shows it; optional when the
+        /// agent holds one key.
+        #[arg(long)]
+        key: Option<String>,
+        /// Read the passphrase from this file (`-` for stdin).
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
+
+    /// The keys that open the unlocked identity.
+    List,
+
+    /// Revoke an SSH key.
+    Revoke {
+        /// Its fingerprint (`rekindle identity ssh list`).
+        key: String,
+        /// Read the passphrase from this file (`-` for stdin).
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
+}
+
 /// Identity management subcommands.
 #[derive(Subcommand)]
 pub enum IdentityCmd {
@@ -99,6 +128,10 @@ pub enum IdentityCmd {
         #[arg(long)]
         passphrase_file: Option<PathBuf>,
     },
+
+    /// SSH keys that open the unlocked identity without its passphrase.
+    #[command(subcommand)]
+    Ssh(SshCmd),
 
     /// Delete an identity from this device (the host asks for its
     /// passphrase).

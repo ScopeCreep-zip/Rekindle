@@ -16,6 +16,7 @@ pub mod erase;
 mod fault;
 mod friend_store;
 mod handle;
+pub mod host_epoch;
 pub mod lock;
 mod open;
 pub mod paths;
@@ -33,7 +34,7 @@ pub use db::Db;
 pub use fault::input_fault;
 pub use friend_store::SqliteFriendStore;
 pub use handle::{DbHandle, DbStillHeld, NotLoggedIn};
-pub use open::{open, DbError, SCHEMA, SCHEMA_VERSION};
+pub use open::{open, open_rekeying, DbError, SCHEMA, SCHEMA_VERSION};
 /// A failed [`Db::call`]: the database thread's error.
 pub use rekindle_asql::Error as CallError;
 /// The database thread's call watch (`rekindle-asql`): a simulator

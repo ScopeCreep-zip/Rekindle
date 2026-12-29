@@ -35,9 +35,10 @@ async fn quick_wipe_changes_drive_registration_and_release() {
     use rekindle_types::subscription_events::{
         Cursor, Sequenced, StopReason, StreamFrame, SystemEvent,
     };
+    let epoch = rekindle_types::epoch::Epoch::restored(1);
     let event = |seq, event| {
         StreamFrame::Event(Box::new(Sequenced {
-            cursor: Cursor { epoch: 1, seq },
+            cursor: Cursor { epoch, seq },
             event,
         }))
     };

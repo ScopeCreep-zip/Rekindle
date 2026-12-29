@@ -1,15 +1,15 @@
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{skin, IpcRequest, IpcResponse};
 use rekindle_types::dto::skin_action::SkinAction;
-use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun};
+use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinPressed, SkinRun};
 
 use super::{run_kind, Press};
 
 fn press(action: SkinAction) -> Press {
-    Press::of(&IpcRequest::RunSkinAction {
-        window: "group-chat-1".into(),
-        node: "CancelButton".into(),
+    Press::of(&IpcRequest::from(skin::RunAction::press(
+        "group-chat-1".into(),
+        "CancelButton".into(),
         action,
-    })
+    )))
     .expect("a RunSkinAction is a press")
 }
 
@@ -20,7 +20,8 @@ fn a_mapped_press_names_its_run_and_never_its_ids() {
         call_id: "secretcallidsecretcallid".into(),
     }));
     let kind = run_kind(&run);
-    let line = press(SkinAction::CancelVoiceChat).line(Some(&kind), &IpcResponse::ok(&run));
+    let answered = IpcResponse::ok(&SkinPressed::Run(run));
+    let line = press(SkinAction::CancelVoiceChat).line(Some(&kind), &answered);
     assert_eq!(
         line,
         "skin action window=group-chat-1 node=CancelButton action=cancelVoiceChat \
@@ -80,5 +81,5 @@ fn trace_logs_the_press_line_at_info() {
 
 #[test]
 fn a_request_that_is_no_press_has_no_line() {
-    assert!(Press::of(&IpcRequest::Status).is_none());
+    assert!(Press::of(&IpcRequest::from(rekindle_ipc::protocol::node::Status)).is_none());
 }

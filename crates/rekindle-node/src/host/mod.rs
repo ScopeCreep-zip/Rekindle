@@ -16,6 +16,7 @@ pub(crate) mod backend_hold;
 #[cfg(test)]
 mod bio_tests;
 pub mod bus_key;
+mod claim;
 mod coalesce;
 pub mod community;
 #[cfg(test)]
@@ -94,7 +95,6 @@ mod owned_record;
 pub mod policy;
 #[cfg(test)]
 mod prekey_tests;
-pub mod read_markers;
 #[cfg(test)]
 mod receive_tests;
 #[cfg(test)]
@@ -112,6 +112,7 @@ pub mod session;
 pub mod settings_view;
 pub mod shell_hooks;
 pub(crate) mod skin;
+pub mod time;
 pub(crate) mod transfers;
 #[cfg(test)]
 mod transition_race_tests;
@@ -131,10 +132,12 @@ pub mod test_fixtures;
 mod wake;
 pub mod watchdog;
 pub mod wipe;
+pub(crate) mod workspace;
 
 use rekindle_db::paths::DataRoot;
 
-pub use runtime::{claim, ClaimedRoot, Host, HostConfig, HostMode, HostStores, TransportSource};
+pub use claim::{claim, ClaimedRoot};
+pub use runtime::{Host, HostConfig, HostMode, HostStores, TransportSource};
 pub use shell_hooks::{EndReason, OwnRecordKeys, ShellHooks, UnlockedView};
 pub use transport_config::user_transport_config;
 

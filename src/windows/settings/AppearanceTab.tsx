@@ -1,6 +1,7 @@
 import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import SkinCredits from "../../components/settings/SkinCredits";
 import SkinTrialPrompt from "../../components/settings/SkinTrialPrompt";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import { ICON_KEY } from "../../icons";
 import {
   type SkinApplyFailed,
@@ -46,7 +47,7 @@ function failureText(f: SkinApplyFailed, name: string): string {
 const AppearanceTab: Component = () => {
   const [library, setLibrary] = createSignal<SkinLibrary | null>(null);
   const [trial, setTrial] = createSignal<SkinTrial | null>(null);
-  const [now, setNow] = createSignal(Date.now());
+  const now = useNodeNow(() => trial() !== null, 250);
   const [error, setError] = createSignal<string | null>(null);
   /** The newest window's report that a skin could not be applied. */
   const [failed, setFailed] = createSignal<SkinApplyFailed | null>(null);
@@ -83,7 +84,6 @@ const AppearanceTab: Component = () => {
 
   onMount(() => {
     refresh();
-    const ticker = window.setInterval(() => setNow(Date.now()), 250);
     const trialSub = subscribeSkinTrial((t) => {
       setTrial(t);
       if (t === null) refresh();
@@ -96,7 +96,6 @@ const AppearanceTab: Component = () => {
       if (f.reverted) refresh();
     });
     onCleanup(() => {
-      window.clearInterval(ticker);
       void trialSub.then((unlisten) => unlisten());
       void skinSub.then((unlisten) => unlisten());
       void failedSub.then((unlisten) => unlisten());

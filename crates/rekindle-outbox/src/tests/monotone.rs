@@ -31,7 +31,7 @@ async fn begun(o: &Outbox<Fake>, kind: StreamKind, id: &str) -> OutboxRow {
 
 async fn ack(o: &Outbox<Fake>, row: &OutboxRow) {
     let acked = o
-        .acknowledge(&row.stream, row.stream_seq, PeerAck::Delivered)
+        .acknowledge(&row.stream, at_seq(row.stream_seq), PeerAck::Delivered)
         .await
         .unwrap();
     assert!(acked, "the row waits for its ack");
@@ -120,7 +120,7 @@ async fn an_ack_before_the_landing_settles_delivered_and_the_landing_publishes_n
 async fn a_lower_ack_after_read_publishes_nothing() {
     let o = outbox();
     let row = begun(&o, StreamKind::Dm, "m1").await;
-    o.acknowledge(&row.stream, row.stream_seq, PeerAck::Read)
+    o.acknowledge(&row.stream, at_seq(row.stream_seq), PeerAck::Read)
         .await
         .unwrap();
     ack(&o, &row).await;

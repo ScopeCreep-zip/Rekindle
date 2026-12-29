@@ -2,26 +2,27 @@
 //! unlock, logout and delete through its one pipeline and intent gate, and
 //! answers the DTOs every frontend renders.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{identity, node, IpcRequest};
 use rekindle_types::dto::identity::{IdentityShown, IdentitySummary, IdentityView};
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::passphrase::Passphrase;
+use rekindle_types::unlock::UnlockProof;
 use tauri::State;
 
 use crate::host_call;
 use crate::state::SharedState;
 
-/// Create a new identity and unlock it (`IpcRequest::IdentityCreate`).
-/// Without a name it is `User_` and its key's first eight characters.
+/// Create a new identity and unlock it (`identity::Create`). Without a name
+/// it is `User_` and its key's first eight characters.
 #[tauri::command]
 pub async fn create_identity(
     passphrase: Passphrase,
     display_name: Option<String>,
     state: State<'_, SharedState>,
 ) -> Result<Done<IdentityView>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::IdentityCreate {
+        identity::Create {
             display_name,
             passphrase,
         },
@@ -29,61 +30,59 @@ pub async fn create_identity(
     .await
 }
 
-/// Unlock an identity with its passphrase (`IpcRequest::Unlock`).
+/// Unlock an identity with its passphrase (`identity::Unlock`).
 #[tauri::command]
 pub async fn login(
     public_key: String,
     passphrase: Passphrase,
     state: State<'_, SharedState>,
 ) -> Result<Done<IdentityView>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Unlock {
+        identity::Unlock {
             identity: public_key,
-            passphrase,
+            proof: UnlockProof::Passphrase(passphrase),
         },
     )
     .await
 }
 
-/// The unlocked identity, or `None` while locked (`IpcRequest::IdentityShow`):
-/// each window hydrates its auth state from it.
+/// The unlocked identity, or `None` while locked (`identity::Show`): each
+/// window hydrates its auth state from it.
 #[tauri::command]
 pub async fn get_identity(
     state: State<'_, SharedState>,
 ) -> Result<Done<Option<IdentityShown>>, CommandError> {
-    host_call::call(&state, IpcRequest::IdentityShow).await
+    host_call::ask(&state, identity::Show).await
 }
 
 /// Log out: the Host ends the session and locks the identity; the node
-/// stays up, and the login window opens (`IpcRequest::Logout`).
+/// stays up, and the login window opens (`identity::Logout`).
 #[tauri::command]
-pub async fn logout(
-    state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(&state, IpcRequest::Logout).await
+pub async fn logout(state: State<'_, SharedState>) -> Result<Done<()>, CommandError> {
+    host_call::ask(&state, identity::Logout).await
 }
 
 /// The identities on this device, oldest first, for the account picker
-/// (`IpcRequest::IdentityList`; no unlock needed).
+/// (`identity::List`; no unlock needed).
 #[tauri::command]
 pub async fn list_identities(
     state: State<'_, SharedState>,
 ) -> Result<Done<Vec<IdentitySummary>>, CommandError> {
-    host_call::call(&state, IpcRequest::IdentityList).await
+    host_call::ask(&state, identity::List).await
 }
 
-/// Delete an identity (`IpcRequest::IdentityDelete`). It is Protected: the
-/// Host holds it for the identity's passphrase, which the intent dialog
-/// asks for, and ends its session first when it is the unlocked one.
+/// Delete an identity (`identity::Delete`). It is Protected: the Host holds
+/// it for the identity's passphrase, which the intent dialog asks for, and
+/// ends its session first when it is the unlocked one.
 #[tauri::command]
 pub async fn delete_identity(
     public_key: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::IdentityDelete {
+        identity::Delete {
             identity: public_key,
         },
     )
@@ -139,15 +138,14 @@ pub async fn audit_export(
     })
 }
 
-/// The Host's lifecycle state (`IpcRequest::Status`): the cold-start read
-/// the login button and the state badges seed from; the `lifecycle-event`
+/// The Host's lifecycle state (`node::Status`): the cold-start read the
+/// login button and the state badges seed from; the `lifecycle-event`
 /// channel pushes transitions live.
 #[tauri::command]
 pub async fn lifecycle_current(
     state: State<'_, SharedState>,
 ) -> Result<Done<rekindle_lifecycle::LifecycleState>, CommandError> {
-    let status: Done<rekindle_types::display::StatusSnapshot> =
-        host_call::call(&state, IpcRequest::Status).await?;
+    let status = host_call::ask(&state, node::Status).await?;
     let value = serde_json::from_value(serde_json::Value::String(status.value.state))
         .map_err(|e| CommandError::internal(format!("the host's lifecycle state: {e}")))?;
     Ok(Done {

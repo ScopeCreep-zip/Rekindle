@@ -33,7 +33,7 @@ async fn a_members_history_ad_is_read_from_its_member_record() {
             .await
             .iter()
             .flat_map(|(_, ads)| ads)
-            .any(|ad| ad.channel_id == channel && ad.oldest_lamport <= ad.newest_lamport)
+            .any(|ad| ad.channel_id == channel && ad.oldest_ms <= ad.newest_ms)
     })
     .await;
     assert!(

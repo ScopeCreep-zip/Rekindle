@@ -80,7 +80,7 @@ Daemon / CLI track:
 | B7 | No `dead_code` | Workspace lint `dead_code = "deny"` | Active |
 | B8 | No `#[allow(dead_code)]` to keep "useful later" helpers | B5 + B7 combined; review-time gate too | Active |
 | B9 | `parking_lot::Mutex` / `RwLock` over `std::sync::Mutex` / `RwLock` | `clippy.toml` `disallowed-methods` | Active |
-| B10 | `rekindle-utils::time::now_*` over `std::time::SystemTime::now` | `clippy.toml` `disallowed-methods` | Active |
+| B10 | The node owns the time. Code reads the `rekindle_utils::Clock` it is given; only `SystemClock` reads the system's, and only where a process starts is one made. No v7 UUIDs. Code the netsim runs also uses `tokio::time`, never `std::time::Instant::now` or `std::thread::sleep` | `cargo xtask check-wall-clock` (syn walk of every crate) + `clippy.toml` `disallowed-methods` | Active |
 | B11 | Cap'n Proto generated modules go at the consuming crate's root (`pub mod foo_capnp { include!(…); }`) | Project convention | Review |
 | B12 | New dependency must be verified on its registry page (slopsquatting defence) | `cargo deny` (`[advisories]`, `[sources]`) + Semgrep `rekindle-no-suspicious-extern-crate` | Active |
 | B13 | DB schema is a single file (`crates/rekindle-db/schema/001_init.sql`); bump `SCHEMA_VERSION` in `crates/rekindle-db/src/open.rs` on change. Queries on shared tables live in `rekindle_db::repo`; SQL and SQLite driver dependencies outside `rekindle-db`, `rekindle-vault`, `rekindle-asql` (plus a shrinking list the E phase empties) fail the gate | Project convention + `cargo xtask check-sqlite` (syn walk + manifest scan) | Active |

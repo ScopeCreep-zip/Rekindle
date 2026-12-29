@@ -76,7 +76,7 @@ pub(crate) enum Command {
     CheckTestFixtures,
     /// Verify session work spawns through a `SessionScope`, not bare `tokio::spawn`.
     CheckBareSpawn,
-    /// Verify code the netsim runs reads no wall clock (`Instant::now`, `SystemTime::now`, …).
+    /// Verify no crate reads the time but through the clock it is given.
     CheckWallClock,
     /// Verify every command and IPC request is classified in the intent table.
     CheckIntentTable,

@@ -21,7 +21,7 @@ provides peer-to-peer transport and distributed storage.
 │  (src-tauri/)                                           │
 ├─────────────────────────────────────────────────────────┤
 │                Pure Rust Crates (33 members)            │
-│  Tier 1   types                                         │
+│  Tier 1   types, workspace                              │
 │  Tier 2   secrets, vault, audit                         │
 │  Tier 3   codec, records, events, idempotency,          │
 │           mek-rotation, analytics                       │
@@ -72,7 +72,7 @@ inventory is [`crates.md`](crates.md); per-crate detail is
 
 | Tier | Crate(s) | Role |
 | ------ | ---------- | ------ |
-| 1 | `rekindle-types` | Shared IDs, enums, error taxonomy. Zero deps on other rekindle crates. |
+| 1 | `rekindle-types`, `rekindle-workspace` | Shared IDs, enums, error taxonomy: zero deps on other rekindle crates. Sessions, tabs and pane layouts as pure types over it. |
 | 2 | `rekindle-secrets`, `rekindle-vault`, `rekindle-audit` | All key material (`secrets`), SQLCipher persistent store (`vault`), tamper-evident BLAKE3 keyed hash chain (`audit`). The sole crypto / persistence boundary. |
 | 3 | `rekindle-codec`, `rekindle-records`, `rekindle-events`, `rekindle-idempotency`, `rekindle-mek-rotation`, `rekindle-analytics`, `rekindle-image` | Signed envelope build / verify, DHT record lifecycle, event dedup + journal, command idempotency, MEK cascade rotation, local-only analytics, the one limited image decoder. |
 | 4 | `rekindle-route`, `rekindle-lifecycle` | Private route allocation + cache; 9-state app FSM + `TransportGuard`. |
@@ -328,9 +328,10 @@ CRDT governance, MEK rotation, plate-gate scaling — lives in
        └─────────────────────┬┴──────────────────────────────┘
                              ▼
                 ┌─────────────────────────────┐
-                │ Receiver: dedup + Lamport   │
-                │ ordering + governance gate  │
-                │ → SQLite + chat-event emit  │
+                │ Receiver: dedup +           │
+                │ governance gate, placed by  │
+                │ the time it was written     │
+                │ → SQLite + live event       │
                 └─────────────────────────────┘
 ```
 

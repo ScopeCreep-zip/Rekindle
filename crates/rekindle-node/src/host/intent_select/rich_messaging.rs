@@ -5,29 +5,11 @@
 use rekindle_idempotency::intent_gate::Selection;
 use rekindle_ipc::protocol::IpcResponse;
 use rekindle_ipc::protocol::RichRequest;
-use rekindle_types::id::ThreadId;
 use rekindle_types::intent::{IntentKind, Reversibility, Subject};
 
 use super::community::{channel_name, community, members};
 use crate::daemon::dispatch::DaemonContext;
-
-/// The parent channel of `thread_id` in `community_id`'s governance.
-fn thread_channel(
-    ctx: &DaemonContext,
-    community_id: &str,
-    thread_id: &str,
-) -> Result<String, IpcResponse> {
-    let not_found = || IpcResponse::error(404, "thread not found");
-    let id: [u8; 16] = (hex::decode(thread_id).ok())
-        .and_then(|bytes| bytes.try_into().ok())
-        .ok_or_else(not_found)?;
-    let gov = ctx
-        .communities
-        .governance_state(community_id)
-        .ok_or_else(not_found)?;
-    let thread = gov.threads.get(&ThreadId(id)).ok_or_else(not_found)?;
-    Ok(hex::encode(thread.parent_channel_id.0))
-}
+use crate::host::adapters::channel::HostChannel;
 
 /// Fill `s` for a reaction, thread or poll write.
 ///
@@ -88,7 +70,10 @@ pub(super) fn selection(
             ..
         } => {
             let (id, _) = community(ctx, c)?;
-            (c.clone(), thread_channel(ctx, &id, thread_id)?)
+            let parent = HostChannel::new(ctx)
+                .thread_parent(&id, thread_id)
+                .map_err(|_| IpcResponse::error(404, "thread not found"))?;
+            (c.clone(), parent)
         }
         other => {
             return Err(IpcResponse::error(

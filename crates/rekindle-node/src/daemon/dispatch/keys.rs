@@ -12,7 +12,7 @@ pub(crate) async fn handle_prekey_status(ctx: &DaemonContext, state: DaemonState
         return state_error(state, "query");
     }
     let host = crate::host::adapters::friends::HostFriends::of(ctx);
-    super::friends::answer(rekindle_transport::operations::prekeys::status(&host).await)
+    super::friends::untyped(rekindle_transport::operations::prekeys::status(&host).await)
 }
 
 pub(crate) fn handle_mek_list(

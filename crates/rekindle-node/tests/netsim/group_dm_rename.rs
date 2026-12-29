@@ -8,9 +8,10 @@
 use std::time::Duration;
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, GroupDmRename};
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::{group_dm, IpcRequest};
 use rekindle_transport::operations::dm::{client_id_text, outbox};
 use rekindle_transport::operations::group_dm::parse_group_id;
+use rekindle_types::subscription_events::ConversationContext;
 
 use crate::group_dm::{three_members, view};
 use crate::harness::{eventually, start};
@@ -21,10 +22,10 @@ async fn the_creator_renames_a_room_for_everyone_and_another_member_cannot() {
     let (sim, mut nodes) = start(3, 126).await;
     let gid = three_members(&sim, &mut nodes).await;
     nodes[0]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Rename {
+        .ask(group_dm::Rename {
             group_id: gid.clone(),
             name: "scrim night".to_string(),
-        }))
+        })
         .await;
     for node in &nodes {
         assert!(
@@ -40,7 +41,7 @@ async fn the_creator_renames_a_room_for_everyone_and_another_member_cannot() {
     }
 
     let refused = nodes[1]
-        .call(IpcRequest::GroupDm(GroupDmRequest::Rename {
+        .call(IpcRequest::from(group_dm::Rename {
             group_id: gid.clone(),
             name: "bea's room".to_string(),
         }))
@@ -81,17 +82,24 @@ async fn a_member_s_forged_rename_is_refused_by_every_receiver() {
     .expect("a rename payload");
     let bea = nodes[1].host.friend_host();
     (bea.outbox().expect("Bea's outbox"))
-        .enqueue_group_control(&gid, client_id_text(&[0xbe; 16]), payload)
+        .enqueue_control(
+            ConversationContext::GroupDm {
+                group_id: gid.clone(),
+            },
+            client_id_text(&[0xbe; 16]),
+            payload,
+        )
         .await
         .expect("Bea's chain takes the entry");
     // Bea's next message rides the same chain, after the rename: once the
     // others hold it they have read past the rename.
     nodes[1]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Send {
+        .ask(group_dm::Send {
             group_id: gid.clone(),
             body: "after the rename".to_string(),
             reply_to: None,
-        }))
+            draft: None,
+        })
         .await;
     for node in [&nodes[0], &nodes[2]] {
         assert!(

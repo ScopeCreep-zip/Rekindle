@@ -52,14 +52,11 @@ fn real_file() -> (Vec<u8>, AttachmentOffer, Vec<Vec<u8>>) {
 fn entries(offer: &AttachmentOffer, uploader: &str, cached: &str) -> Vec<ChannelRecordEntry> {
     vec![
         ChannelRecordEntry::Message(ChannelMessage {
-            sequence: 1,
             sender_pseudonym: uploader.into(),
             ciphertext: Vec::new(),
             mek_generation: 0,
-            timestamp: 0,
             reply_to: None,
             revives: None,
-            lamport_ts: 1,
             message_id: Some("m1".into()),
             attachment: Some(offer.clone()),
             flags: 0,
@@ -73,7 +70,6 @@ fn entries(offer: &AttachmentOffer, uploader: &str, cached: &str) -> Vec<Channel
                 .to_vec(),
             chunk_count: offer.chunk_count,
             author_pseudonym: cached.into(),
-            lamport_ts: 2,
         }),
     ]
 }
@@ -119,7 +115,7 @@ async fn a_silent_first_source_is_skipped_and_the_next_serves_the_file() {
     assert_eq!(assembled, bytes);
     assert_eq!(deps.calls.lock().app_calls.len(), 2, "both sources asked");
     assert_eq!(
-        deps.calls.lock().posts_queued.len(),
+        deps.calls.lock().posts_committed.len(),
         1,
         "possession advertised"
     );
@@ -191,7 +187,7 @@ async fn the_attempt_fails_cleanly_when_every_source_fails() {
     );
     assert_eq!(deps.calls.lock().app_calls.len(), 2, "every source asked");
     assert_eq!(
-        deps.calls.lock().posts_queued.len(),
+        deps.calls.lock().posts_committed.len(),
         0,
         "nothing advertised"
     );

@@ -2,7 +2,10 @@
 //! yields the request today's handler sends, a selection-dependent one the
 //! Host's selection, and a feature gap `NotBuiltYet`.
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse, ServersRequest};
+use rekindle_ipc::protocol::{
+    group_dm, skin, GroupDmRequest, IdentityRequest, IpcRequest, IpcResponse, ServersRequest,
+    SkinRequest,
+};
 use rekindle_types::dto::skin_action::{
     EngineMenu, EngineView, PackUrl, SkinAction as A, SkinSettingsTab,
 };
@@ -31,7 +34,10 @@ fn request(action: &A) -> IpcRequest {
 
 #[test]
 fn feature_actions_yield_the_handlers_requests() {
-    assert!(matches!(request(&A::LogOff), IpcRequest::Logout));
+    assert!(matches!(
+        request(&A::LogOff),
+        IpcRequest::Identity(IdentityRequest::Logout(_))
+    ));
     assert!(matches!(
         request(&A::RefreshServer),
         IpcRequest::Servers(ServersRequest::Refresh)
@@ -177,10 +183,12 @@ fn show_voice_window_shows_the_call_or_voice_session() {
 fn resolve_takes_the_selection_from_the_host() {
     let skin = SkinState::default();
     let selections = &skin.selection;
-    let chat = || IpcRequest::RunSkinAction {
-        window: "buddy-list".into(),
-        node: "ChatButton".into(),
-        action: A::ChatFriend,
+    let chat = || {
+        IpcRequest::from(skin::RunAction::press(
+            "buddy-list".into(),
+            "ChatButton".into(),
+            A::ChatFriend,
+        ))
     };
     assert!(resolve(&skin, &Reads::default(), chat()).is_err());
     selections.set(
@@ -192,18 +200,20 @@ fn resolve_takes_the_selection_from_the_host() {
     assert!(matches!(
         resolve(&skin, &Reads::default(), chat()),
         Ok(Resolved::Run {
-            request: IpcRequest::RunSkinAction { .. },
+            request: IpcRequest::Skin(SkinRequest::RunAction(press)),
             ..
-        })
+        }) if matches!(press.resolved(), Some(SkinRun::Shell(ShellOp::OpenChat { .. })))
     ));
-    let logoff = IpcRequest::RunSkinAction {
-        window: "buddy-list".into(),
-        node: "LogOff".into(),
-        action: A::LogOff,
-    };
+    let logoff = IpcRequest::from(skin::RunAction::press(
+        "buddy-list".into(),
+        "LogOff".into(),
+        A::LogOff,
+    ));
     assert!(matches!(
         resolve(&skin, &Reads::default(), logoff),
-        Ok(Resolved::Request(IpcRequest::Logout))
+        Ok(Resolved::Feature(IpcRequest::Identity(
+            IdentityRequest::Logout(_)
+        )))
     ));
 }
 
@@ -255,7 +265,7 @@ fn room_actions_reach_their_group_dm_ops() {
         assert!(matches!(room(&action, None, &joined), Ok(Mapped::Run(r)) if r == open));
         assert!(matches!(
             room(&action, None, &pending),
-            Ok(Mapped::Request(r)) if matches!(&*r, IpcRequest::GroupDm(GroupDmRequest::Accept { group_id }) if *group_id == g)
+            Ok(Mapped::Request(r)) if matches!(&*r, IpcRequest::GroupDm(GroupDmRequest::Accept(group_dm::Accept { group_id })) if *group_id == g)
         ));
     }
     for action in [A::EnterAttachedRoom, A::EnterRoom] {
@@ -439,7 +449,7 @@ fn add_server_and_delete_room_reach_their_requests() {
     };
     assert!(matches!(
         map(&A::DeleteSelected, Selected::default(), &joined),
-        Ok(Mapped::Request(r)) if matches!(&*r, IpcRequest::GroupDm(GroupDmRequest::Leave { group_id }) if *group_id == g)
+        Ok(Mapped::Request(r)) if matches!(&*r, IpcRequest::GroupDm(GroupDmRequest::Leave(group_dm::Leave { group_id })) if *group_id == g)
     ));
 }
 

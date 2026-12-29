@@ -1,9 +1,11 @@
 //! The skin signals' computation (plan SK2-A4 step 3).
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{skin, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::dto::skin_action::{Capability, SkinAction};
-use rekindle_types::dto::skin_run::{CallTarget, ShellOp, ShellPanel, SkinRun, SkinSelection};
+use rekindle_types::dto::skin_run::{
+    CallTarget, ShellOp, ShellPanel, SkinPressed, SkinRun, SkinSelection,
+};
 use rekindle_types::friend::{FriendState, FriendshipState, GameInfoState, UserStatus};
 use rekindle_types::subscription_events::{
     CallEvent, NetworkEvent, NotificationEvent, OwnRecordsPhase, StreamFrame, SubscriptionEvent,
@@ -354,10 +356,12 @@ async fn an_alert_stays_unread_across_focus_until_the_notifications_panel_opens(
             subject: None,
         })
     };
-    let open = || IpcRequest::RunSkinAction {
-        window: BUDDY_LIST.into(),
-        node: "ButtonNotificationsTab".into(),
-        action: SkinAction::OpenNotifications,
+    let open = || {
+        IpcRequest::from(skin::RunAction::press(
+            BUDDY_LIST.into(),
+            "ButtonNotificationsTab".into(),
+            SkinAction::OpenNotifications,
+        ))
     };
     // Some platforms raise a standing memory notice on unlock. Clear it
     // via the same action before publishing this test's alert.
@@ -379,16 +383,17 @@ async fn an_alert_stays_unread_across_focus_until_the_notifications_panel_opens(
     }
 
     let response = host.call(Caller::shell(), open()).await;
-    let IpcResponse::Ok { data, .. } = response else {
-        panic!("opening notifications: {response:?}");
-    };
     assert_eq!(
-        serde_json::from_value::<SkinRun>(data).unwrap(),
-        SkinRun::Shell(ShellOp::OpenPanel(ShellPanel::Notifications))
+        rekindle_ipc::protocol::read::<skin::RunAction>(response).ok(),
+        Some(SkinPressed::Run(SkinRun::Shell(ShellOp::OpenPanel(
+            ShellPanel::Notifications
+        )))),
+        "opening notifications is the shell's to run"
     );
     buddy_signals_when(&mut events, |set| !set.new_notification).await;
 
-    host.ctx.journal.resync();
+    let begun = host.ctx.clock.begin_host_epoch().unwrap();
+    host.ctx.journal.resync(begun.epoch);
     assert!(
         !host.ctx.journal.has_unread_alert(),
         "resync retains read status"

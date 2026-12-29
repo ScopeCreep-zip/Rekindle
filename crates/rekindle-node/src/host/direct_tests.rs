@@ -12,6 +12,8 @@ use rekindle_db::repo::unprocessed::UnprocessedKey;
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_transport::operations::direct::{self, replay_unprocessed};
+use rekindle_types::hybrid_time::HybridTime;
+use rekindle_types::subscription_events::ConversationContext;
 
 use crate::host::adapters::friends::HostFriends;
 use crate::host::{claim, identity, Host, HostConfig, HostStores, TransportSource};
@@ -32,11 +34,10 @@ pub(super) async fn started_with(
 ) -> Arc<Host> {
     let root = rekindle_db::paths::DataRoot::under(dir.path());
     Host::start(HostConfig {
-        root: claim(root).unwrap(),
+        root: claim(root, Arc::new(rekindle_utils::SystemClock)).unwrap(),
         stores: HostStores::default(),
         transport: TransportSource::Offline,
         serve_bus: false,
-        clock: Arc::new(rekindle_utils::SystemClock),
         rng: Arc::new(rekindle_utils::OsRandom),
         idle: Arc::new(rekindle_idle::OsIdle),
         server_query,
@@ -69,10 +70,12 @@ pub(super) async fn ann_on(host: Arc<Host>) -> (Arc<Host>, [u8; 32]) {
     let unlocked = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: ann.clone(),
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(
@@ -97,14 +100,7 @@ pub(super) const ANN_TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 /// Bob, an accepted friend of Ann's.
 pub(super) async fn befriend(host: &Host, owner: [u8; 32], bob: [u8; 32]) {
-    let (owner, bob) = (hex::encode(owner), hex::encode(bob));
-    host.ctx
-        .db
-        .current()
-        .unwrap()
-        .call(move |conn| rekindle_db::repo::friends::insert_accepted(conn, &owner, &bob, "Bob", 1))
-        .await
-        .unwrap();
+    super::test_fixtures::befriend(host, &hex::encode(owner), &hex::encode(bob)).await;
 }
 
 /// A decrypted, unapplied message from `from`, as the ratchet records it.
@@ -121,7 +117,7 @@ pub(super) async fn pending(
         from,
         n,
         body,
-        rekindle_utils::timestamp_ms_i64(),
+        rekindle_utils::Clock::now_ms_i64(host.ctx.clock.as_ref()),
     )
     .await;
 }
@@ -135,10 +131,10 @@ pub(super) async fn pending_at(
     received_at: i64,
 ) {
     let content = DmContent {
-        stream_seq: 0,
+        stream_place: None,
         chain_seq: 0,
         content_hint: ContentHint::Default,
-        sent_at_ms: 1_700_000_000_000,
+        time: HybridTime::unordered(1_700_000_000_000),
         payload: body.encode().unwrap(),
     }
     .encode()
@@ -167,14 +163,21 @@ pub(super) async fn pending_at(
         .unwrap();
 }
 
+/// Our DM with `peer`.
+pub(super) fn dm_with(peer: [u8; 32]) -> ConversationContext {
+    ConversationContext::Dm {
+        peer_key: hex::encode(peer),
+    }
+}
+
 /// How many messages our conversation with `peer` holds.
 pub(super) async fn history(host: &Host, owner: [u8; 32], peer: [u8; 32]) -> usize {
-    let (o, p) = (hex::encode(owner), hex::encode(peer));
+    let (o, with) = (hex::encode(owner), dm_with(peer));
     host.ctx
         .db
         .current()
         .unwrap()
-        .call(move |conn| rekindle_db::repo::messages::dm_history(conn, &o, &p, 50, None))
+        .call(move |conn| rekindle_db::repo::messages::direct_history(conn, &o, &with, 50, None))
         .await
         .unwrap()
         .len()
@@ -182,7 +185,7 @@ pub(super) async fn history(host: &Host, owner: [u8; 32], peer: [u8; 32]) -> usi
 
 /// How many decrypted messages wait for their apply.
 pub(super) async fn unapplied(host: &Host, owner: [u8; 32]) -> usize {
-    let now = rekindle_utils::timestamp_ms_i64();
+    let now = rekindle_utils::Clock::now_ms_i64(host.ctx.clock.as_ref());
     host.ctx
         .db
         .current()

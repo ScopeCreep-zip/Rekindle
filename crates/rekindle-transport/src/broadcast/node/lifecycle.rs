@@ -133,7 +133,11 @@ impl TransportNode {
         // a login is reachable at once. Their owner waits for readiness.
         ports.routes.want_own();
         let liveness = crate::liveness::Liveness::new(rng, Arc::clone(&ports.routes), sees_inbound);
+        let seen_gossip = Arc::new(parking_lot::RwLock::new(
+            rekindle_codec::dedup::DedupCache::new(config.dedup_cache_capacity),
+        ));
         let node = Self {
+            seen_gossip,
             liveness,
             liveness_handles: Vec::new(),
             ports,
@@ -160,11 +164,11 @@ impl TransportNode {
         self.dispatch_handle = Some(tokio::spawn(
             dispatch::run_dispatch_loop(
                 Arc::clone(&handler),
-                Arc::clone(&self.config),
                 events,
                 shutdown_rx,
                 Arc::clone(&self.ports.messages),
                 Arc::clone(&self.shared_state),
+                Arc::clone(&self.seen_gossip),
                 dispatch::RouteOwners {
                     routes: Arc::clone(&self.ports.routes),
                     peers: Arc::clone(&self.peer_registry),

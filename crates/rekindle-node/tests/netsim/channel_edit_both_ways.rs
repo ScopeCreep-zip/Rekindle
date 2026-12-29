@@ -39,7 +39,7 @@ async fn change(
 /// Node `i`'s reload of the general channel: the message `id`'s body and
 /// edit time, or `None` when it is not shown.
 async fn shown(community: &Community, i: usize, id: &str) -> Option<(String, Option<u64>)> {
-    let page = community.history(i, None, 100).await.ok()?;
+    let page = community.history(i, 100).await.ok()?;
     page.iter().find(|m| m["serverMessageId"] == id).map(|m| {
         (
             m["body"].as_str().unwrap_or("").to_owned(),

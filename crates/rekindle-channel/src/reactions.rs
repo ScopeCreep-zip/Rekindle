@@ -3,7 +3,6 @@
 //! ([`crate::history::build_reaction_groups`]), with the gossip envelope
 //! as the fast path.
 
-use rekindle_codec::community::channel_record::ChannelReaction;
 use rekindle_codec::community::envelope::{CommunityEnvelope, ControlPayload};
 
 use rekindle_types::message::{ChannelPost, PostEntry};
@@ -11,23 +10,6 @@ use rekindle_types::message::{ChannelPost, PostEntry};
 use crate::deps::ChannelMessagingDeps;
 use crate::error::ChannelError;
 use crate::history::MAX_REACTION_KEY_LEN;
-
-/// Pure constructor for the wire `ChannelReaction` payload; the drain
-/// passes the entry's stream seq as `lamport`.
-#[must_use]
-pub fn build_reaction(
-    message_id: String,
-    expression: String,
-    added: bool,
-    lamport: u64,
-) -> ChannelReaction {
-    ChannelReaction {
-        message_id,
-        expression,
-        added,
-        lamport,
-    }
-}
 
 /// Build the `CommunityEnvelope::Control(ReactionAdded|ReactionRemoved)`
 /// for gossip broadcast. The `added` flag selects the variant.
@@ -88,17 +70,15 @@ pub async fn persist_reaction<D: ChannelMessagingDeps>(
         governance_cut: Vec::new(),
         community: community_id.to_owned(),
         channel: channel_id.to_owned(),
-        message: format!(
-            "reaction:{}",
-            hex::encode(rekindle_utils::random::id_bytes_16())
-        ),
+        message: crate::pipeline::random_message_id("reaction:"),
+        time: deps.stamp(community_id),
         entry: PostEntry::Reaction {
             target: message_id.to_owned(),
             emoji: expression.to_owned(),
             added,
         },
     };
-    deps.queue_post(&post).await?;
+    deps.commit_entry(post).await?;
     let envelope = build_reaction_envelope(
         channel_id.to_string(),
         message_id.to_string(),

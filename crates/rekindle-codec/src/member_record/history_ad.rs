@@ -39,8 +39,8 @@ fn encode_ranges(ranges: &[HistoryRange]) -> Result<Vec<u8>, CodecError> {
         for (i, range) in (0u32..).zip(ranges) {
             let mut r = list.reborrow().get(i);
             r.set_channel_id(&range.channel_id.0);
-            r.set_oldest_lamport(range.oldest_lamport);
-            r.set_newest_lamport(range.newest_lamport);
+            r.set_oldest_ms(range.oldest_ms);
+            r.set_newest_ms(range.newest_ms);
         }
     }
     pack(&builder)
@@ -64,8 +64,8 @@ fn decode_ranges(data: &[u8]) -> Result<Vec<HistoryRange>, CodecError> {
                 .map_err(|_| CodecError::Deserialization("history range channel id".into()))?;
             Ok(HistoryRange {
                 channel_id: ChannelId(id),
-                oldest_lamport: r.get_oldest_lamport(),
-                newest_lamport: r.get_newest_lamport(),
+                oldest_ms: r.get_oldest_ms(),
+                newest_ms: r.get_newest_ms(),
             })
         })
         .collect()

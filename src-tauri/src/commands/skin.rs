@@ -2,20 +2,20 @@
 //! on `SystemEvent::SkinChanged`) and Settings → Appearance's library,
 //! choice, trial and login skin. Host calls, one request each.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::skin;
 use rekindle_types::dto::skin::RegionFit;
 use rekindle_types::dto::skin_action::SkinAction;
 use rekindle_types::dto::skin_draft::{SkinDraft, SkinDraftRegion, SkinDraftReport};
 use rekindle_types::dto::skin_library::{SkinApplied, SkinApplyFailure, SkinEntry, SkinLibrary};
-use rekindle_types::dto::skin_run::SkinSelection;
+use rekindle_types::dto::skin_run::{SkinPressed, SkinSelection};
 use rekindle_types::dto::{CommandError, Done};
-use tauri::{State, WebviewWindow};
+use tauri::{Manager as _, State, WebviewWindow};
 
 use crate::host_call;
 use crate::state::SharedState;
 
 /// What this window applies: `id`, or with `None` the skin this device
-/// shows now (`IpcRequest::SkinGet`).
+/// shows now (`skin::Get`).
 #[tauri::command]
 pub async fn get_skin(
     id: Option<String>,
@@ -27,14 +27,14 @@ pub async fn get_skin(
             .await
             .map(|value| Done { value, undo: None });
     }
-    host_call::call(&state, IpcRequest::SkinGet { id }).await
+    host_call::ask(&state, skin::Get { id }).await
 }
 
 /// The skins (Settings → Appearance): the built-ins, the identity's
 /// library, its choice, the device login skin and a trial in progress.
 #[tauri::command]
 pub async fn list_skins(state: State<'_, SharedState>) -> Result<Done<SkinLibrary>, CommandError> {
-    host_call::call(&state, IpcRequest::SkinList).await
+    host_call::ask(&state, skin::List).await
 }
 
 /// Import a `.rkskin` package; the Host validates it in the helper and
@@ -44,7 +44,7 @@ pub async fn import_skin(
     bytes: Vec<u8>,
     state: State<'_, SharedState>,
 ) -> Result<Done<SkinEntry>, CommandError> {
-    host_call::call(&state, IpcRequest::SkinImport { bytes }).await
+    host_call::ask(&state, skin::Import { bytes }).await
 }
 
 /// Remove a library skin (not the one in use or on trial).
@@ -53,7 +53,7 @@ pub async fn remove_skin(
     id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<SkinLibrary>, CommandError> {
-    host_call::call(&state, IpcRequest::SkinRemove { id }).await
+    host_call::ask(&state, skin::Remove { id }).await
 }
 
 /// Choose the identity's skin: a library skin goes on trial and the Host
@@ -63,7 +63,7 @@ pub async fn select_skin(
     id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<SkinLibrary>, CommandError> {
-    host_call::call(&state, IpcRequest::SkinSelect { id }).await
+    host_call::ask(&state, skin::Select { id }).await
 }
 
 /// Settle the "Keep this skin?" trial of `id`.
@@ -73,7 +73,7 @@ pub async fn keep_skin(
     keep: bool,
     state: State<'_, SharedState>,
 ) -> Result<Done<SkinLibrary>, CommandError> {
-    host_call::call(&state, IpcRequest::SkinKeep { id, keep }).await
+    host_call::ask(&state, skin::Keep { id, keep }).await
 }
 
 /// The skin this device's login screen shows, before unlock.
@@ -82,7 +82,7 @@ pub async fn set_login_skin(
     id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<SkinLibrary>, CommandError> {
-    host_call::call(&state, IpcRequest::SkinSetLogin { id }).await
+    host_call::ask(&state, skin::SetLogin { id }).await
 }
 
 /// The skin editor (plan E7.7.5): the Host's report on a draft.
@@ -91,7 +91,7 @@ pub async fn validate_skin_draft(
     draft: SkinDraft,
     state: State<'_, SharedState>,
 ) -> Result<Done<SkinDraftReport>, CommandError> {
-    host_call::call(&state, IpcRequest::SkinValidateDraft { draft }).await
+    host_call::ask(&state, skin::ValidateDraft { draft }).await
 }
 
 /// "Start from the current skin": `id`'s draft, or the skin shown now.
@@ -100,7 +100,7 @@ pub async fn skin_draft_start(
     id: Option<String>,
     state: State<'_, SharedState>,
 ) -> Result<Done<SkinDraft>, CommandError> {
-    host_call::call(&state, IpcRequest::SkinDraftStart { id }).await
+    host_call::ask(&state, skin::DraftStart { id }).await
 }
 
 /// Ask where to save the draft, then have the Host validate and write it:
@@ -119,8 +119,7 @@ pub async fn export_skin_draft(
             undo: None,
         });
     };
-    let done: Done<String> =
-        host_call::call(&state, IpcRequest::SkinExportDraft { draft, path }).await?;
+    let done = host_call::ask(&state, skin::ExportDraft { draft, path }).await?;
     Ok(Done {
         value: Some(done.value),
         undo: done.undo,
@@ -162,13 +161,10 @@ pub async fn import_skin_region(
             text_backing,
         },
     );
-    let checked: Done<String> = host_call::call(
-        &state,
-        IpcRequest::SkinDraftCheck {
-            draft: next.clone(),
-        },
-    )
-    .await?;
+    let check = skin::DraftCheck {
+        draft: next.clone(),
+    };
+    let checked = host_call::ask(&state, check).await?;
     Ok(Done {
         value: Some(next),
         undo: checked.undo,
@@ -191,7 +187,7 @@ pub async fn export_skin_schema(
             undo: None,
         });
     };
-    let done: Done<()> = host_call::call(&state, IpcRequest::SkinExportSchema { path }).await?;
+    let done = host_call::ask(&state, skin::ExportSchema { path }).await?;
     Ok(Done {
         value: true,
         undo: done.undo,
@@ -199,26 +195,34 @@ pub async fn export_skin_schema(
 }
 
 /// A skin node's trigger (plan SK2-A4): the Host's table runs it, a
-/// feature as its own request through the intent gate; any other answers
-/// `dto::skin_run::SkinRun` for the window's shell. The window is the
-/// calling one, by label (lead decision 48): a webview never names
-/// another window's selection.
+/// feature as its own request through the intent gate, any other as a run
+/// for the window's shell. Both answer `dto::skin_run::SkinPressed`, which
+/// says which it was. The window is the calling one, by label (lead
+/// decision 48): a webview never names another window's selection.
 #[tauri::command]
 pub async fn run_skin_action(
     state: State<'_, SharedState>,
     window: tauri::WebviewWindow,
     node: String,
     action: SkinAction,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
-        &state,
-        IpcRequest::RunSkinAction {
-            window: window.label().to_owned(),
-            node,
-            action,
-        },
-    )
-    .await
+) -> Result<Done<SkinPressed>, CommandError> {
+    let press = skin::RunAction::press(window.label().to_owned(), node, action);
+    let done = match host_call::ask(&state, press).await {
+        Ok(done) => done,
+        Err(CommandError::IntentRequired(review)) => {
+            // Its commit opens a link the press was for
+            // (`commands::intent::intent_commit`).
+            state
+                .held_links
+                .held(review.intent_id, crate::held_links::Asked::Press);
+            return Err(CommandError::IntentRequired(review));
+        }
+        Err(refused) => return Err(refused),
+    };
+    if let Some(url) = crate::held_links::pressed_link(&done.value) {
+        crate::held_links::open(window.app_handle(), url)?;
+    }
+    Ok(done)
 }
 
 /// What the calling skin window has selected, kept by the Host by window
@@ -230,7 +234,7 @@ pub async fn set_skin_selection(
     selection: Option<SkinSelection>,
 ) -> Result<Done<()>, CommandError> {
     let window = window.label().to_owned();
-    host_call::call(&state, IpcRequest::SkinSelectionSet { window, selection }).await
+    host_call::ask(&state, skin::SelectionSet { window, selection }).await
 }
 
 /// The calling window could not apply `skin` (`useSkin.ts`: an image did
@@ -253,15 +257,12 @@ pub async fn report_skin_apply_failed(
         });
     }
     let window = window.label().to_owned();
-    host_call::call(
-        &state,
-        IpcRequest::SkinApplyFailed {
-            window,
-            skin: Some(skin),
-            cause,
-        },
-    )
-    .await
+    let failed = skin::ApplyFailed {
+        window,
+        skin: Some(skin),
+        cause,
+    };
+    host_call::ask(&state, failed).await
 }
 
 /// The terminal result of this document's native reveal gate.

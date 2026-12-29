@@ -45,7 +45,6 @@ pub(crate) const TAURI_LIVE_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("add_game_server", Some(IntentKind::AddGameServer)),
     ("remove_game_server", Some(IntentKind::RemoveGameServer)),
     ("get_game_servers", None),
-    ("mark_channel_read", None),
     ("set_members_on_screen", None),
     ("get_unread_counts", None),
     ("join_voice_channel", Some(IntentKind::JoinVoiceChannel)),

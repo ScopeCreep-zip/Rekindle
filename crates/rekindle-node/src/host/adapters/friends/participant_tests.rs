@@ -14,7 +14,7 @@ async fn host_on_sim(dir: &tempfile::TempDir, peer: &str) -> (rekindle_netsim::N
     let root = rekindle_db::paths::DataRoot::under(dir.path());
     let storage_dir = root.data.join("veilid").display().to_string();
     let host = Host::start(HostConfig {
-        root: claim(root).unwrap(),
+        root: claim(root, Arc::clone(&node.clock) as _).unwrap(),
         stores: HostStores::default(),
         transport: TransportSource::Ports {
             config: rekindle_types::config::TransportConfig {
@@ -25,7 +25,6 @@ async fn host_on_sim(dir: &tempfile::TempDir, peer: &str) -> (rekindle_netsim::N
             events: node.events,
         },
         serve_bus: false,
-        clock: Arc::clone(&node.clock) as Arc<dyn rekindle_utils::Clock>,
         rng: Arc::clone(&node.rng) as Arc<dyn rekindle_utils::RandomSource>,
         idle: Arc::clone(&node.idle) as Arc<dyn rekindle_utils::IdleSource>,
         server_query: std::sync::Arc::new(rekindle_game_detect::server_query::UdpServerQuery),
@@ -38,10 +37,10 @@ async fn host_on_sim(dir: &tempfile::TempDir, peer: &str) -> (rekindle_netsim::N
     let created = host
         .call(
             Caller::shell(),
-            IpcRequest::IdentityCreate {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Create {
                 display_name: Some("Ann".into()),
                 passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+            }),
         )
         .await;
     assert!(

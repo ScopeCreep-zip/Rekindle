@@ -14,11 +14,15 @@ use rekindle_types::key_format::{
 };
 
 use rekindle_ipc::noise_keys::validate_agent_name;
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse, ServersRequest};
+use rekindle_ipc::protocol::{factor, FactorRequest, IpcRequest, IpcResponse, ServersRequest};
 
 /// Largest identity archive (base64) an import takes: the bus's whole
 /// application frame (`framing::MAX_APP_FRAME`, 16 MiB).
 const MAX_ARCHIVE_LEN: usize = rekindle_ipc::framing::MAX_APP_FRAME as usize;
+
+/// Largest SSH public key as text: a 16384-bit RSA key is 2764 characters
+/// of base64, and its comment comes with it.
+const MAX_SSH_KEY_LEN: usize = 4096;
 
 /// Largest page a history or inbox query returns: Discord's message-list
 /// `limit` (1-100).
@@ -194,51 +198,14 @@ fn capabilities(capabilities: &[String]) -> Checked {
     Ok(())
 }
 
-/// A new identity's display name, and a passphrase that is not empty.
-/// A new identity: a name, when given, is a valid display name (a blank one
-/// is refused, not taken for none); the passphrase is not empty.
-fn new_identity(display_name: Option<&str>, passphrase: &str) -> Checked {
-    if let Some(name) = display_name {
-        rekindle_types::presence::limits::display_name(name)
-            .map_err(|e| reject("display name", &e))?;
+/// An SSH key's signature: 64 bytes for Ed25519, 2048 for a 16384-bit RSA
+/// key, the largest OpenSSH makes.
+fn ssh_signature(signature: &[u8]) -> Checked {
+    if (64..=2048).contains(&signature.len()) {
+        Ok(())
+    } else {
+        Err(IpcResponse::error(400, "invalid SSH signature"))
     }
-    if passphrase.is_empty() {
-        return Err(IpcResponse::error(400, "invalid passphrase: empty"));
-    }
-    Ok(())
-}
-
-/// A quick-wipe arming (plan E7.1): a duress passphrase, and a panic
-/// shortcut shaped as `app_settings.panic_shortcut`'s CHECK allows
-/// (`Modifier+Key`, letters, digits and `+`, 3 to 64 characters).
-fn quick_wipe_arm(duress_passphrase: &str, shortcut: Option<&str>) -> Checked {
-    if duress_passphrase.is_empty() {
-        return Err(IpcResponse::error(400, "invalid duress passphrase: empty"));
-    }
-    if let Some(s) = shortcut {
-        let shaped = (3..=64).contains(&s.len())
-            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '+')
-            && s.split('+').count() >= 2
-            && s.split('+').all(|part| !part.is_empty());
-        if !shaped {
-            return Err(IpcResponse::error(
-                400,
-                "invalid panic shortcut: Modifier+Key, letters and digits",
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// An identity archive (base64) within the bus's frame.
-fn identity_archive(archive: &str) -> Checked {
-    if archive.is_empty() || archive.len() > MAX_ARCHIVE_LEN {
-        return Err(IpcResponse::error(
-            400,
-            format!("invalid archive: 1 to {MAX_ARCHIVE_LEN} base64 characters"),
-        ));
-    }
-    Ok(())
 }
 
 /// Our own presence, profile and links.
@@ -361,26 +328,13 @@ fn own(request: &IpcRequest) -> Checked {
 pub fn validate_request(request: &IpcRequest) -> Checked {
     match request {
         IpcRequest::GroupCall(request) => group_calls::check(request),
-        // A passphrase is opaque: any bytes may be one (a new identity's
-        // may not be empty, below).
-        IpcRequest::Lock
-        | IpcRequest::Logout
-        | IpcRequest::IdentityList
-        | IpcRequest::IdentityExport { passphrase: _ }
-        | IpcRequest::IdentityRotate { passphrase: _ }
-        | IpcRequest::Status
+        IpcRequest::Identity(request) => identity::check(request),
+        IpcRequest::QuickWipe(request) => identity::quick_wipe(request),
+        // None of the node's own requests has a field.
+        IpcRequest::Node(_)
+        | IpcRequest::Factor(FactorRequest::SshKeyList(_) | FactorRequest::SshKeyRevoke(factor::SshKeyRevoke { id: _ }))
         | IpcRequest::PermissionCatalogue
-        | IpcRequest::Shutdown
-        | IpcRequest::IdentityShow
         | IpcRequest::PrekeyStatus
-        | IpcRequest::FriendList
-        | IpcRequest::FriendRequests
-        | IpcRequest::FriendInviteCreate
-        | IpcRequest::FriendCode
-        | IpcRequest::FriendTokenRotate
-        | IpcRequest::FriendInviteList
-        | IpcRequest::FriendBlockedList
-        | IpcRequest::FriendGroupDelete { group_id: _ }
         | IpcRequest::PresenceGet
         | IpcRequest::GameTotalsGet
         | IpcRequest::HiddenGamesGet
@@ -396,65 +350,32 @@ pub fn validate_request(request: &IpcRequest) -> Checked {
         | IpcRequest::NetworkStatus
         | IpcRequest::NetworkPeers
         | IpcRequest::PolicyReload
-        | IpcRequest::IdentityWipe
-        | IpcRequest::QuickWipeDisarm
-        | IpcRequest::QuickWipeTrigger
         | IpcRequest::IntentListHeld
         | IpcRequest::IntentCancel { .. }
         // The bus server owns subscriptions; dispatch refuses them.
         | IpcRequest::Subscribe { .. }
         | IpcRequest::Unsubscribe { .. } => Ok(()),
 
-        IpcRequest::Unlock {
-            identity,
-            passphrase: _,
+        IpcRequest::Factor(FactorRequest::Query(factor::Query { identity })) => {
+            public_key(identity, "identity")
         }
-        | IpcRequest::IdentityDelete { identity } => public_key(identity, "identity"),
-        IpcRequest::IdentityCreate {
-            display_name,
-            passphrase,
-        } => new_identity(display_name.as_deref(), passphrase),
-        IpcRequest::IdentityImport { archive, .. } => identity_archive(archive),
-        IpcRequest::QuickWipeArm {
-            duress_passphrase,
-            shortcut,
-        } => quick_wipe_arm(duress_passphrase, shortcut.as_deref()),
+        IpcRequest::Factor(FactorRequest::SshKeyEnrol(factor::SshKeyEnrol { key, signature })) => {
+            text(&key.public_key, MAX_SSH_KEY_LEN, "SSH key")?;
+            ssh_signature(signature)
+        }
         IpcRequest::IntentCommit { proof: given, .. } => proof(given),
 
-        IpcRequest::FriendAddFromCode { .. }
-        | IpcRequest::FriendAccept { .. }
-        | IpcRequest::FriendBlock { .. }
-        | IpcRequest::FriendSetNickname { .. }
-        | IpcRequest::FriendGroupMove { .. }
-        | IpcRequest::FriendReject { .. }
-        | IpcRequest::FriendRemove { .. }
-        | IpcRequest::FriendCancelRequest { .. }
-        | IpcRequest::FriendRetryHandshake { .. }
-        | IpcRequest::FriendUnblock { .. }
-        | IpcRequest::SessionResetStart { .. }
-        | IpcRequest::SessionReinitiate { .. }
-        | IpcRequest::SessionResetAccept { .. }
-        | IpcRequest::IdentityRotationAccept { .. }
-        | IpcRequest::IdentityRotationDecline { .. }
-        | IpcRequest::SessionResetDecline { .. }
-        | IpcRequest::FriendAddFromInvite { .. }
-        | IpcRequest::FriendInviteCancel { .. }
-        | IpcRequest::FriendGroupCreate { .. }
-        | IpcRequest::FriendGroupRename { .. }
-        | IpcRequest::DmSend { .. }
-        | IpcRequest::DmTyping { .. }
-        | IpcRequest::DmInbox { .. }
-        | IpcRequest::DmHistory { .. }
-        | IpcRequest::DmMarkRead { .. }
-        | IpcRequest::OutboxRetry { .. }
-        | IpcRequest::OutboxDiscard { .. } => friends::check(request),
-        IpcRequest::GroupDm(GroupDmRequest::Create { .. } | GroupDmRequest::Accept {
-.. } | GroupDmRequest::Decline { .. } | GroupDmRequest::Leave { .. } |
-GroupDmRequest::Rename { .. } | GroupDmRequest::Invite { .. } |
-GroupDmRequest::Send { .. } | GroupDmRequest::Typing { .. } |
-GroupDmRequest::List | GroupDmRequest::Messages { .. } |
-GroupDmRequest::MarkRead { .. }) | IpcRequest::Lobby(_) |
-IpcRequest::DisappearingSet { .. } | IpcRequest::DisappearingGet { .. } => group_dm::check(request),
+        IpcRequest::Friend(request) => friends::check(request),
+        IpcRequest::Dm(request) => dm::check(request),
+        IpcRequest::Outbox(request) => outbox::check(request),
+        IpcRequest::Disappearing(request) => disappearing::check(request),
+        IpcRequest::GroupDm(request) => group_dm::check(request),
+        IpcRequest::Lobby(request) => group_dm::lobby(request),
+        IpcRequest::Reading(request) => reading::check(request),
+        IpcRequest::Following(request) => following::check(request),
+        IpcRequest::Draft(request) => drafts::check(request),
+        // Its ids and names are checked as they are decoded.
+        IpcRequest::Workspace(_) => Ok(()),
         IpcRequest::GameInviteSend {
             public_key: key,
             game_id,
@@ -467,10 +388,7 @@ IpcRequest::DisappearingSet { .. } | IpcRequest::DisappearingGet { .. } => group
         }
         IpcRequest::AvatarGet { public_key: key }
         | IpcRequest::FriendGameTotalsGet { public_key: key }
-        | IpcRequest::FriendBioGet { public_key: key }
-        | IpcRequest::IdentitySafetyNumber { peer: key }
-        | IpcRequest::IdentityMarkVerified { peer: key }
-        | IpcRequest::IdentityClearVerification { peer: key } => public_key(key, "public key"),
+        | IpcRequest::FriendBioGet { public_key: key } => public_key(key, "public key"),
 
         #[cfg(all(feature = "webdriver-test", debug_assertions))]
         IpcRequest::WebdriverPostSkippingLocalPermission { channel, body, reply_to } => {
@@ -508,23 +426,7 @@ IpcRequest::DisappearingSet { .. } | IpcRequest::DisappearingGet { .. } => group
         | IpcRequest::AuditExport { .. }
         | IpcRequest::LinkOpen { .. }
         | IpcRequest::GameLaunch { .. } => own(request),
-        IpcRequest::SkinList
-        | IpcRequest::SkinGet { .. }
-        | IpcRequest::SkinFile { .. }
-        | IpcRequest::SkinFrames
-        | IpcRequest::SkinImport { .. }
-        | IpcRequest::SkinRemove { .. }
-        | IpcRequest::SkinSelect { .. }
-        | IpcRequest::SkinSetLogin { .. }
-        | IpcRequest::SkinKeep { .. }
-        | IpcRequest::SkinValidateDraft { .. }
-        | IpcRequest::SkinDraftStart { .. }
-        | IpcRequest::SkinExportDraft { .. }
-        | IpcRequest::SkinDraftCheck { .. }
-        | IpcRequest::SkinExportSchema { .. }
-        | IpcRequest::RunSkinAction { .. }
-        | IpcRequest::SkinSelectionSet { .. }
-        | IpcRequest::SkinApplyFailed { .. } => crate::host::skin::check(request),
+        IpcRequest::Skin(request) => crate::host::skin::check(request),
         IpcRequest::GamePresenceSet {
             game_name,
             game_id: _,
@@ -568,21 +470,28 @@ mod community_events;
 mod community_fields;
 mod community_onboarding;
 mod community_profile;
+mod disappearing;
+mod dm;
+mod drafts;
 mod expressions;
+mod following;
 mod friends;
 mod group_calls;
 mod group_dm;
+mod identity;
 mod local_search;
+mod outbox;
 #[cfg(test)]
 mod overwrite_target_tests;
 mod pins;
+mod reading;
 mod rich_messaging;
 #[cfg(test)]
 mod tests;
 mod transfers;
 
-/// The conversation a validated `DisappearingSet` or `DisappearingGet` names (plan E7.1): a
-/// group's 32-hex id, else a friend's key.
+/// The conversation a validated timer request names (plan E7.1): a group's
+/// 32-hex id, else a friend's key.
 #[must_use]
 pub fn conversation_kind(conversation: &str) -> rekindle_types::message::ConversationType {
     if conversation.len() == 32 {

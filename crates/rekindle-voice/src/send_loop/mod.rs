@@ -103,6 +103,8 @@ struct VoiceSendLoop {
     media: Option<Arc<crate::transport::roster::MediaRoster>>,
     /// SFrame-seals every outbound frame under our sender key.
     sealer: FrameSealer,
+    /// The node's clock (`VoiceSessionDeps::clock`).
+    clock: Arc<dyn rekindle_utils::Clock>,
 }
 
 /// Entry point: validate params, build loop state, run until shutdown.
@@ -148,6 +150,7 @@ impl VoiceSendLoop {
         ));
         Some(Self {
             sealer: FrameSealer::new(keys),
+            clock: params.deps.clock(),
             capture_rx,
             transport: params.transport,
             stop: params.stop,
@@ -304,7 +307,7 @@ impl VoiceSendLoop {
         };
 
         encoded.sequence = self.sequence;
-        encoded.timestamp = rekindle_utils::timestamp_ms();
+        encoded.timestamp = self.clock.now_ms();
         self.sequence = self.sequence.wrapping_add(1);
 
         {

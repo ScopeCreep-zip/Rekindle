@@ -64,7 +64,7 @@ pub(super) async fn to_chain(
     let payload = super::outbox::payload(body)?;
     let client_id = client_id_text(&mint_client_id(host));
     host.outbox()?
-        .enqueue_control(to, client_id.clone(), payload)
+        .enqueue_control(super::with(to), client_id.clone(), payload)
         .await?;
     tracing::debug!(to = %to, kind = ?body.type_id(), %client_id,
         "control frame committed to the dm chain");

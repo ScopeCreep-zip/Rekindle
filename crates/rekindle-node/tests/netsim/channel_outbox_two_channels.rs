@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest, CommunityRequest, IpcRequest};
 
-use crate::harness::{eventually, Community};
+use crate::harness::{eventually, messages, Community};
 
 const LIMIT: Duration = Duration::from_secs(240);
 
@@ -20,6 +20,7 @@ fn send(community: &Community, channel: &str, body: &str) -> IpcRequest {
             channel: channel.into(),
             body: body.into(),
             reply_to: None,
+            draft: None,
         },
     ))
 }
@@ -31,10 +32,11 @@ async fn holds(community: &Community, i: usize, channel: &str, body: &str) -> bo
             ChannelMessageRequest::ChannelMessages {
                 channel: channel.to_owned(),
                 limit: 100,
+                before: None,
             },
         )))
         .await;
-    page.is_ok_and(|page| (page.as_array().into_iter().flatten()).any(|m| m["body"] == body))
+    page.is_ok_and(|page| messages(&page).iter().any(|m| m["body"] == body))
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

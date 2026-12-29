@@ -26,7 +26,7 @@ pub(super) async fn route(
         CommunityRequest::Settings(request) => route_settings(ctx, state, request).await,
         CommunityRequest::Channels(request) => route_channels(ctx, state, request).await,
         CommunityRequest::Messages(request) => route_messages(ctx, state, request).await,
-        CommunityRequest::Unread(request) => route_unread(ctx, state, request).await,
+        CommunityRequest::Unread(request) => route_unread(ctx, state, request),
         CommunityRequest::Audit(request) => route_audit(ctx, state, request).await,
         CommunityRequest::Activities(request) => route_activities(ctx, state, request).await,
         CommunityRequest::Members(request) => route_members(ctx, state, request).await,
@@ -253,11 +253,7 @@ pub(super) async fn route_messages(
     request: ChannelMessageRequest,
 ) -> IpcResponse {
     match request {
-        // ── Channel ──────────────────────────────────────────────
-        request @ ChannelMessageRequest::ChannelSend { .. } => {
-            channel::route_messages(ctx, state, request).await
-        }
-        request @ (ChannelMessageRequest::ChannelMessageSend { .. }
+        request @ (ChannelMessageRequest::ChannelSend { .. }
         | ChannelMessageRequest::ChannelMessageEdit { .. }
         | ChannelMessageRequest::ChannelMessageDelete { .. }) => {
             channel_message::handle(ctx, state, request).await
@@ -269,10 +265,11 @@ pub(super) async fn route_messages(
         | ChannelMessageRequest::ChannelSetActive { .. }) => {
             channel_message_ops::handle(ctx, state, request).await
         }
-        request @ (ChannelMessageRequest::ChannelMessages { .. }
-        | ChannelMessageRequest::ChannelMessagesBefore { .. }) => {
-            channel_message::handle_read(ctx, state, request).await
-        }
+        ChannelMessageRequest::ChannelMessages {
+            channel,
+            limit,
+            before,
+        } => channel_message::handle_read(ctx, state, &channel, before, limit).await,
         // ── Channel keys ─────────────────────────────────────────
         ChannelMessageRequest::MekList { community } => {
             keys::handle_mek_list(ctx, state, &community)
@@ -288,18 +285,13 @@ pub(super) async fn route_messages(
     }
 }
 
-/// `route` for the read marker requests.
-pub(super) async fn route_unread(
+/// `route` for the on-screen request.
+pub(super) fn route_unread(
     ctx: &DaemonContext,
     state: DaemonState,
     request: UnreadRequest,
 ) -> IpcResponse {
-    match request {
-        // ── Unread (plan E3.1 G1) ────────────────────────────────
-        request @ (UnreadRequest::ChannelMarkRead { .. }
-        | UnreadRequest::UnreadCounts { .. }
-        | UnreadRequest::MembersOnScreen { .. }) => unread::handle(ctx, state, request).await,
-    }
+    unread::handle(ctx, state, request)
 }
 
 /// `route` for the audit and notification default requests.

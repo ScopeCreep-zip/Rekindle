@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, FriendRequest, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_transport::operations::direct::retry_requests;
 use rekindle_transport::operations::friend::FriendHost as _;
@@ -22,16 +22,22 @@ pub(super) async fn ann_and_bob(dir: &tempfile::TempDir) -> (std::sync::Arc<Host
     befriend(&host, owner, bob).await;
     let ann_key = hex::encode(owner);
     assert!(matches!(
-        host.call(Caller::shell(), IpcRequest::Lock).await,
+        host.call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock)
+        )
+        .await,
         IpcResponse::Ok { .. }
     ));
     let unlocked = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: ann_key.clone(),
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(
@@ -73,7 +79,7 @@ fn reinitiate_holds(host: &Host, peer: &str) -> usize {
     let count = std::cell::Cell::new(0);
     host.ctx.intents.retain_held(|held_by, action| {
         if held_by.conn.is_none()
-            && matches!(action, IpcRequest::SessionReinitiate { public_key } if public_key == peer)
+            && matches!(action, IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { public_key })) if public_key == peer)
         {
             count.set(count.get() + 1);
         }

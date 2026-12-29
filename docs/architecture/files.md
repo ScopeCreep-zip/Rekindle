@@ -218,14 +218,13 @@ cargo (chunks) sit at depots (peer caches), porters carry notifications
 
 ```rust
 GovernanceEntry::AttachmentPinned {
-    attachment_id: Uuid,
+    attachment_id: [u8; 16],
     pinned: bool,
-    lamport: u64,
 }
 ```
 
-Pinning is a governance entry — admins with `MANAGE_MESSAGES` (or
-`PIN_MESSAGES` for ordinary pins) write it. Members merge the resulting
+Pinning is a governance entry, ordered by the op that carries it, and
+needs `MANAGE_COMMUNITY`. Members merge the resulting
 `PinnedSet` from the CRDT state and treat the pinned attachments as
 exempt from local LRU eviction.
 

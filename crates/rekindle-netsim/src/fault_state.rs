@@ -40,6 +40,9 @@ pub(crate) struct AppReplyReplacement {
 #[derive(Debug, Default)]
 pub(crate) struct Faults {
     pub drop_next_app: Vec<AppMatch>,
+    /// Rules that drop every datagram they match until they are lifted
+    /// ([`crate::Fault::DropApps`]).
+    pub drop_apps: Vec<AppMatch>,
     pub hold_next_app_message: Vec<AppMatch>,
     pub park_local_message_loss: Vec<ParkedLocalLoss>,
     pub replace_next_app_reply: Vec<AppReplyReplacement>,

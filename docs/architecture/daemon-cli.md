@@ -83,7 +83,7 @@ crates/rekindle-transport/src/
 ├── crypto/            pseudonym derivation, prekeys
 ├── community/         per-community state types
 ├── session/           Session, SessionIdentity, CommunityMembership
-├── gossip.rs          GossipMesh, OnlineMember, DedupCache, LamportClock
+├── gossip.rs          GossipMesh, OnlineMember, DedupCache
 ├── frame.rs           wire framing
 ├── handler.rs         InboundHandler trait + TransportEvent
 ├── query.rs           QueryEngine (read-side aggregation)
@@ -359,7 +359,7 @@ resolved normal-dependency graph and fails if any reaches `veilid-core`,
 | --- | --- | --- |
 | `rekindle-client` | — | `DaemonClient` (requests, `subscribe`, the typed event stream), `spawn::{connect_or_spawn, start_detached, run_foreground}`, `config::load`, `fmt` formatters, `term::use_unicode`, `log::init` (scrubbed file log), `ClientError`, `CLI_BIN`/`cli_cmd!` |
 | `rekindle-cli` | `rekindle` | clap commands, `output/` (text, JSON, JSONL), `watch.rs`, the confirmation and passphrase prompts |
-| `rekindle-tui` | `rekindle-tui` | the ratatui dashboard and views, `[tui]` theming and keybindings (`keymap/`), color-eyre |
+| `rekindle-tui` | `rekindle-tui` | sessions, tabs and panes in a terminal, `[tui]` theming and keys (`keymaps/`), color-eyre |
 
 The desktop app is the `rekindle-desktop` package (product name
 "Rekindle"); it joins the frontends at plan F1.

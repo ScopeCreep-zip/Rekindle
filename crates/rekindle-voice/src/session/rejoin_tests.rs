@@ -108,6 +108,9 @@ impl VoiceSessionDeps for Joiner {
     fn sign_media_session_key(&self, _: &str, _: &str, _: &[u8]) -> Option<Vec<u8>> {
         Some(vec![7; 64])
     }
+    fn clock(&self) -> Arc<dyn rekindle_utils::Clock> {
+        unreachable!("not on the leave path")
+    }
     fn owner_key(&self) -> Result<String, VoiceError> {
         Ok("owner".into())
     }
@@ -337,7 +340,12 @@ fn last_join(joiner: &Joiner) -> (Vec<u8>, Vec<u8>) {
 /// The peer's gossip dedup admits the envelope (the key is a content hash
 /// over these bytes, so equal bytes are one key).
 fn peer_admits(peer: &mut DedupCache, bytes: &[u8]) -> bool {
-    !peer.check_and_insert(COMMUNITY, "walk", &hex::encode(bytes))
+    !peer.check_and_insert(
+        COMMUNITY,
+        "walk",
+        &hex::encode(bytes),
+        std::time::Instant::now(),
+    )
 }
 
 #[tokio::test]

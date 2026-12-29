@@ -1,11 +1,14 @@
-//! Our stored channel rows (`rekindle_db::repo::messages::channel`), the
-//! channel's sequence and slowmode rows (`repo::channels`), and the posts'
-//! rows on the outbox's `channel_post` stream (plan E2.5).
+//! Our entries in channels and threads, committed on the outbox's
+//! `channel_post` stream (plan E2.5) with the messages they show here, and the
+//! stored rows read back (`rekindle_db::repo::messages::channel`).
 
-use rekindle_channel::deps::{ChannelMessageRow, ChannelPost, ChannelSendOutcome};
+use rekindle_channel::deps::{ChannelMessageRow, ChannelPost};
 use rekindle_channel::error::ChannelError;
-use rekindle_db::repo::messages::channel::{self as rows, ChannelMessageInsert};
+use rekindle_db::repo::messages::channel as rows;
 use rekindle_outbox::OutboxError;
+use rekindle_types::draft::SentDraft;
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::own_post::OwnPost;
 
 use super::HostChannel;
 use crate::host::adapters::outbox::ChannelPosts;
@@ -15,66 +18,43 @@ fn stored(e: impl std::fmt::Display) -> ChannelError {
 }
 
 fn outbox(e: &OutboxError) -> ChannelError {
-    ChannelError::Adapter(format!("outbox: {e}"))
+    match e {
+        OutboxError::StaleDraft => ChannelError::StaleDraft,
+        OutboxError::Storage(_) | OutboxError::NotRetryable(_) => {
+            ChannelError::Adapter(format!("outbox: {e}"))
+        }
+    }
 }
 
 impl HostChannel {
-    /// Our own post's row, stored `Queued` before its record write (or
-    /// `AwaitingKey` before its channel's key, plan E3.2 S7l): its outbox
-    /// `channel_post` row moves it from then on (plan E2.5).
-    pub(super) async fn persist_own_post(
+    /// Commit `posts` ([`ChannelPosts::commit`]), each with the governance
+    /// heads its readers judge it by; then the slowmode of their channels
+    /// counts from them, and every frontend is told that the draft is empty.
+    pub(super) async fn commit_posts_impl(
         &self,
-        channel_id: &str,
-        outcome: &ChannelSendOutcome,
-        body: &str,
-        forwarded_from: Option<&str>,
-    ) -> Result<(), ChannelError> {
-        let (owner, db) = self.owner_and_db()?;
-        let (channel, body, outcome) = (channel_id.to_string(), body.to_string(), outcome.clone());
-        let forwarded = forwarded_from.map(str::to_string);
-        db.call(move |conn| {
-            rows::insert(
-                conn,
-                &ChannelMessageInsert {
-                    reply_to: outcome.reply_to.as_deref(),
-                    owner_key: &owner,
-                    channel_id: &channel,
-                    sender_key: &outcome.sender_pseudonym_hex,
-                    body: &body,
-                    timestamp: outcome.timestamp_ms,
-                    is_read: true,
-                    mek_generation: outcome
-                        .mek_generation
-                        .map(|g| i64::try_from(g).unwrap_or(i64::MAX)),
-                    message_id: &outcome.message_id,
-                    // Placed at its stream seq when queued (D22).
-                    lamport_ts: 0,
-                    automod_blurred: false,
-                    forwarded_from_author: forwarded.as_deref(),
-                    flags: 0,
-                    attachment_json: None,
-                    send_state: outcome.send_state,
-                    mentions_me: false,
-                },
-            )
-        })
-        .await
-        .map_err(stored)
-    }
-
-    pub(super) async fn persist_slowmode_impl(
-        &self,
-        community_id: &str,
-        channel_id: &str,
-        now_ms: i64,
-    ) -> Result<(), ChannelError> {
-        let (owner, db) = self.owner_and_db()?;
-        let (community, channel) = (community_id.to_string(), channel_id.to_string());
-        db.call(move |conn| {
-            rekindle_db::repo::channels::set_last_send(conn, &owner, &community, &channel, now_ms)
-        })
-        .await
-        .map_err(stored)
+        mut posts: Vec<OwnPost>,
+        draft: Option<SentDraft>,
+    ) -> Result<Vec<StreamPlace>, ChannelError> {
+        let outgoing = self.channel_posts()?;
+        for own in &mut posts {
+            self.capture_cut(&mut own.post).await?;
+        }
+        let shown: Vec<ChannelPost> = (posts.iter())
+            .filter(|own| own.shown.is_some())
+            .map(|own| own.post.clone())
+            .collect();
+        let places = outgoing
+            .commit(posts, draft.clone())
+            .await
+            .map_err(|e| outbox(&e))?;
+        for post in shown {
+            let written = post.time.wall_ms_i64();
+            self.mark_last_send_at(&post.community, &post.channel, written);
+        }
+        if let Some(draft) = draft {
+            self.ctx().publish_event(draft.emptied());
+        }
+        Ok(places)
     }
 
     pub(super) async fn find_message_impl(
@@ -93,6 +73,7 @@ impl HostChannel {
         Some(ChannelMessageRow {
             sender_key: row.sender_key,
             body: row.body,
+            automod_blurred: row.automod_blurred,
             reply_to: row.reply_to,
         })
     }
@@ -102,41 +83,7 @@ impl HostChannel {
             .ok_or_else(|| ChannelError::Adapter("no unlocked outbox".into()))
     }
 
-    /// Queue our edit or delete `post` on its channel's stream (no echo:
-    /// the change is stored on its target's row).
-    /// Queue our change `post`; its stream seq.
-    pub(crate) async fn queue_change_impl(&self, post: &ChannelPost) -> Result<u64, ChannelError> {
-        self.channel_posts()?
-            .queue_change(post)
-            .await
-            .map_err(|e| outbox(&e))
-    }
-
-    pub(super) async fn queue_post_impl(&self, post: &ChannelPost) -> Result<(), ChannelError> {
-        // An op on other rows has no `messages` row to echo it.
-        let posts = self.channel_posts()?;
-        let post = &self.with_post_cut(post).await?;
-        let queued = if post.entry.has_row() {
-            posts.queue(post).await
-        } else {
-            posts.queue_change(post).await.map(drop)
-        };
-        queued.map_err(|e| outbox(&e))
-    }
-
-    pub(super) async fn queue_waiting_post_impl(
-        &self,
-        post: &ChannelPost,
-        deadline_ms: i64,
-    ) -> Result<(), ChannelError> {
-        self.channel_posts()?
-            .queue_waiting(&self.with_post_cut(post).await?, deadline_ms)
-            .await
-            .map_err(|e| outbox(&e))
-    }
-
-    async fn with_post_cut(&self, post: &ChannelPost) -> Result<ChannelPost, ChannelError> {
-        let mut post = post.clone();
+    async fn capture_cut(&self, post: &mut ChannelPost) -> Result<(), ChannelError> {
         if post.entry.needs_governance_cut() {
             post.governance_cut = rekindle_governance_runtime::post_cut::capture_post_cut(
                 &self.gov,
@@ -146,7 +93,7 @@ impl HostChannel {
             .await
             .map_err(stored)?;
         }
-        Ok(post)
+        Ok(())
     }
 
     pub(super) async fn waiting_posts_impl(&self, community_id: &str) -> Vec<ChannelPost> {

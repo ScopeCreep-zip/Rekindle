@@ -165,7 +165,6 @@ pub(super) fn write_stage_update(
         topic,
         speakers,
         moderator_pseudonym,
-        lamport,
     } = payload
     else {
         unreachable!("write_stage_update: variant mismatch")
@@ -180,7 +179,6 @@ pub(super) fn write_stage_update(
         list.set(i, s.as_str());
     }
     p.set_moderator_pseudonym(moderator_pseudonym);
-    p.set_lamport(*lamport);
     Ok(())
 }
 
@@ -191,14 +189,12 @@ pub(super) fn write_speak_request(
     let ControlPayload::SpeakRequest {
         channel_id,
         requester_pseudonym,
-        lamport,
     } = payload
     else {
         unreachable!("write_speak_request: variant mismatch")
     };
     p.set_channel_id(channel_id);
     p.set_requester_pseudonym(requester_pseudonym);
-    p.set_lamport(*lamport);
 }
 
 pub(super) fn write_speak_response(
@@ -210,7 +206,6 @@ pub(super) fn write_speak_response(
         requester_pseudonym,
         granted,
         moderator_pseudonym,
-        lamport,
     } = payload
     else {
         unreachable!("write_speak_response: variant mismatch")
@@ -219,7 +214,6 @@ pub(super) fn write_speak_response(
     p.set_requester_pseudonym(requester_pseudonym);
     p.set_granted(*granted);
     p.set_moderator_pseudonym(moderator_pseudonym);
-    p.set_lamport(*lamport);
 }
 
 pub(super) fn write_voice_mute(
@@ -413,7 +407,6 @@ pub(super) fn read_stage_update(
         moderator_pseudonym: text_to_string(
             p.get_moderator_pseudonym().map_err(|e| capnp_err(&e))?,
         )?,
-        lamport: p.get_lamport(),
     })
 }
 
@@ -425,7 +418,6 @@ pub(super) fn read_speak_request(
         requester_pseudonym: text_to_string(
             p.get_requester_pseudonym().map_err(|e| capnp_err(&e))?,
         )?,
-        lamport: p.get_lamport(),
     })
 }
 
@@ -441,7 +433,6 @@ pub(super) fn read_speak_response(
         moderator_pseudonym: text_to_string(
             p.get_moderator_pseudonym().map_err(|e| capnp_err(&e))?,
         )?,
-        lamport: p.get_lamport(),
     })
 }
 

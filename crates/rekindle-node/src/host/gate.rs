@@ -13,7 +13,7 @@
 //! acknowledgement of the change ([`Acknowledged`], plan E2.3).
 
 use rekindle_idempotency::intent_gate::{Committed, Gate, GateError, GateOwner, IntentGate};
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{identity, IdentityRequest, IpcRequest, IpcResponse, NodeRequest};
 use rekindle_types::intent::{
     effective_class, kind_of, Classified, Escalation, IntentId, IntentProof, ProofRequired,
     Reversibility,
@@ -80,7 +80,8 @@ impl Acknowledged {
     }
 }
 
-/// Validate, refuse what the shell's window owns, gate, dispatch.
+/// Validate, refuse a bus client what would end the app's own process, gate,
+/// dispatch.
 pub(crate) async fn run(ctx: &DaemonContext, request: IpcRequest, caller: &Caller) -> IpcResponse {
     if let Err(rejection) = crate::validation::validate_request(&request) {
         return rejection;
@@ -198,7 +199,11 @@ async fn commit(
     let passphrase_ok = match (&proof, needs_passphrase) {
         (IntentProof::Passphrase(passphrase), true) => {
             match passphrase_opens(ctx, &held, &owner.identity, passphrase).await {
-                Proof::Duress => return crate::daemon::dispatch::quick_wipe_on_duress(ctx).await,
+                Proof::Duress => {
+                    return crate::daemon::dispatch::quick_wipe_on_duress(ctx)
+                        .await
+                        .into()
+                }
                 Proof::Opens => ctx.identity_attempts.check(&owner.identity, now_ms).is_ok(),
                 Proof::Wrong => false,
             }
@@ -240,9 +245,10 @@ async fn commit(
 /// (none while locked).
 fn identity_of(ctx: &DaemonContext, request: &IpcRequest) -> String {
     match request {
-        IpcRequest::Unlock { identity, .. } | IpcRequest::IdentityDelete { identity } => {
-            identity.clone()
-        }
+        IpcRequest::Identity(
+            IdentityRequest::Unlock(identity::Unlock { identity, .. })
+            | IdentityRequest::Delete(identity::Delete { identity }),
+        ) => identity.clone(),
         _ => ctx.require_owner().unwrap_or_default(),
     }
 }
@@ -283,7 +289,7 @@ async fn passphrase_opens(
 ) -> Proof {
     let root = ctx.root.clone();
     let candidates: Vec<String> =
-        if identity.is_empty() && matches!(request, IpcRequest::IdentityWipe) {
+        if identity.is_empty() && matches!(request, IpcRequest::Node(NodeRequest::Wipe(_))) {
             match super::identity::list(&root) {
                 Ok(entries) => entries.into_iter().map(|e| e.public_key).collect(),
                 Err(e) => {

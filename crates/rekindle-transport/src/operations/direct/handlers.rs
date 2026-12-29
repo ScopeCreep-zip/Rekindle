@@ -6,24 +6,19 @@
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmText, DmTypeId};
 use rekindle_events::typing::TYPING_TTL_MS;
-use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent, TypingContext};
+use rekindle_types::subscription_events::{
+    ChannelMessageEvent, ConversationRef, SubscriptionEvent,
+};
 
 use super::frame::{processed, Opened};
 use super::Routed;
-use crate::operations::dm::{client_id_text, NewDmFields};
+use crate::operations::dm::{client_id_text, ReceivedText};
 use crate::operations::friend::inbound::{self, IncomingFriendAccept, IncomingFriendRequest};
 use crate::operations::friend::{
     bio, game_invite, game_totals, identity_rotation, presence_key, session_reset, state,
     FriendHost,
 };
 use crate::operations::{relay, typing};
-
-/// Where a friend's typing to us shows: their DM.
-fn dm_typing(sender: &str) -> TypingContext {
-    TypingContext::Dm {
-        peer_key: sender.to_string(),
-    }
-}
 
 /// What one apply came to.
 pub(super) enum Applied {
@@ -61,13 +56,13 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
                     host,
                     sender,
                     &opened.body,
-                    opened.stream_seq,
+                    opened.stream_place,
                     opened.chain_seq,
                 )
                 .await;
             }
             // Their message ends their typing (plan E2.3).
-            typing::stopped(host, &dm_typing(sender), sender);
+            typing::stopped(host, &ConversationRef::dm(sender), sender);
         }
         DirectBody::DmAck(a) => crate::operations::dm::ack::on_ack(host, sender, a).await,
         // Ignored, never stored, while our own setting is off (plan E2.5).
@@ -77,9 +72,15 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
         DirectBody::Typing(t) => {
             if t.typing {
                 let name = typing::peer_name(host, sender);
-                typing::started(host, dm_typing(sender), sender, name, TYPING_TTL_MS);
+                typing::started(
+                    host,
+                    ConversationRef::dm(sender),
+                    sender,
+                    name,
+                    TYPING_TTL_MS,
+                );
             } else {
-                typing::stopped(host, &dm_typing(sender), sender);
+                typing::stopped(host, &ConversationRef::dm(sender), sender);
             }
         }
         DirectBody::FriendRequest(r) => {
@@ -167,7 +168,7 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
                     host,
                     sender,
                     &opened.body,
-                    opened.stream_seq,
+                    opened.stream_place,
                     opened.chain_seq,
                 )
                 .await;
@@ -311,13 +312,13 @@ pub(super) async fn apply(host: &dyn FriendHost, opened: Opened) -> Applied {
 
 /// `opened`, applied, was a control entry of its sender's DM chain (plan
 /// RV2c, `dm::friend_control`): step our cursor and acknowledge it
-/// (`dm::ack::committed`; a frame off the stream, stream seq 0, is not).
+/// (`dm::ack::committed`; a frame on no stream is not).
 async fn chain_entry_committed(host: &dyn FriendHost, opened: &Opened) {
     crate::operations::dm::ack::committed(
         host,
         &opened.sender_hex,
         &opened.body,
-        opened.stream_seq,
+        opened.stream_place,
         opened.chain_seq,
     )
     .await;
@@ -331,26 +332,19 @@ async fn direct_message(
     text: &DmText,
     opened: &Opened,
 ) -> bool {
-    let stream_seq = opened.stream_seq;
-    let claimed = i64::try_from(opened.sent_at_ms).unwrap_or(i64::MAX);
-    let message_id = client_id_text(&text.client_id);
-    let reply_to = text.reply_to.as_ref().map(client_id_text);
-    let fields = NewDmFields {
-        peer: sender.to_string(),
+    let stream_place = opened.stream_place;
+    let received = ReceivedText {
+        conversation: crate::operations::dm::with(sender),
         sender: sender.to_string(),
-        body: text.body.clone(),
-        timestamp: claimed,
-        is_read: false,
-        message_id: message_id.clone(),
-        reply_to: reply_to.clone(),
-        send_state: rekindle_types::message::SendState::Delivered,
-        stream_seq: i64::try_from(stream_seq).ok().filter(|s| *s >= 1),
-        expire_seconds: text.expire_seconds,
+        text: text.clone(),
+        written: opened.time,
+        stream_place,
+        unprocessed: opened.unprocessed,
     };
-    let timestamp = match fields.store_received(host, opened.unprocessed).await {
-        Ok((stored, at)) if stored.inserted => at,
+    let place = match received.store(host).await {
+        Ok(Some(place)) => place,
         // A replay of a message already applied: no second unread or event.
-        Ok(_) => return true,
+        Ok(None) => return true,
         Err(e) => {
             tracing::warn!(from = %sender, error = %e, "incoming message not stored");
             return false;
@@ -360,7 +354,7 @@ async fn direct_message(
     // is redacted to its per-process tag by the log scrubber.
     tracing::info!(
         from = %sender,
-        stream_seq,
+        ?stream_place,
         chain_seq = opened.chain_seq,
         "direct message received"
     );
@@ -370,14 +364,15 @@ async fn direct_message(
             body: Some(text.body.clone()),
             decryption_failed: false,
             automod_blurred: false,
-            timestamp: timestamp.cast_unsigned(),
+            timestamp: place.time.wall_ms,
+            place,
             conversation_id: sender.to_string(),
             sender_name: state::friend(host, sender).map(|f| f.display_name),
-            server_message_id: Some(message_id),
-            reply_to_id: reply_to,
+            server_message_id: Some(client_id_text(&text.client_id)),
+            reply_to_id: text.reply_to.as_ref().map(client_id_text),
             is_own: false,
         },
     ));
-    crate::operations::dm::publish_dm_unread(host, sender).await;
+    crate::operations::reading::publish_unread(host, &ConversationRef::dm(sender)).await;
     true
 }

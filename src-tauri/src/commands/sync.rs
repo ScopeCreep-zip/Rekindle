@@ -7,9 +7,8 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::services::cross_device_sync;
-use crate::services::cross_device_sync::PersonalSyncRecordHandle;
+use crate::services::cross_device_sync::{PersonalSyncRecordHandle, SyncDocument};
 use crate::state::{AppState, SharedState};
-use rekindle_db::Db;
 
 #[tauri::command]
 pub async fn ensure_personal_sync_record(state: State<'_, SharedState>) -> Result<String, String> {
@@ -28,31 +27,23 @@ pub async fn start_pairing_session(
 }
 
 #[tauri::command]
-pub async fn read_sync_manifest(
-    state: State<'_, SharedState>,
-) -> Result<Option<SyncManifest>, String> {
-    let pool = state.db.current()?;
-    let (handle, sync_key) = setup(state.inner(), &pool).await?;
-    cross_device_sync::read_sync_manifest(state.inner(), &handle, &sync_key).await
+pub async fn read_sync_manifest(state: State<'_, SharedState>) -> Result<SyncManifest, String> {
+    read(state.inner()).await
 }
 
 #[tauri::command]
 pub async fn write_sync_manifest(
     manifest: SyncManifest,
     state: State<'_, SharedState>,
-) -> Result<(), String> {
-    let pool = state.db.current()?;
-    let (handle, sync_key) = setup(state.inner(), &pool).await?;
-    cross_device_sync::write_sync_manifest(state.inner(), &handle, &sync_key, &manifest).await
+) -> Result<SyncManifest, String> {
+    write(state.inner(), manifest).await
 }
 
 #[tauri::command]
 pub async fn read_sync_preferences(
     state: State<'_, SharedState>,
 ) -> Result<SyncPreferences, String> {
-    let pool = state.db.current()?;
-    let (handle, sync_key) = setup(state.inner(), &pool).await?;
-    cross_device_sync::read_preferences(state.inner(), &handle, &sync_key).await
+    read(state.inner()).await
 }
 
 #[tauri::command]
@@ -60,16 +51,12 @@ pub async fn write_sync_preferences(
     preferences: SyncPreferences,
     state: State<'_, SharedState>,
 ) -> Result<SyncPreferences, String> {
-    let pool = state.db.current()?;
-    let (handle, sync_key) = setup(state.inner(), &pool).await?;
-    cross_device_sync::write_preferences(state.inner(), &handle, &sync_key, preferences).await
+    write(state.inner(), preferences).await
 }
 
 #[tauri::command]
 pub async fn read_paired_devices(state: State<'_, SharedState>) -> Result<DeviceList, String> {
-    let pool = state.db.current()?;
-    let (handle, sync_key) = setup(state.inner(), &pool).await?;
-    cross_device_sync::read_device_list(state.inner(), &handle, &sync_key).await
+    read(state.inner()).await
 }
 
 #[tauri::command]
@@ -77,16 +64,22 @@ pub async fn write_paired_devices(
     devices: DeviceList,
     state: State<'_, SharedState>,
 ) -> Result<DeviceList, String> {
-    let pool = state.db.current()?;
-    let (handle, sync_key) = setup(state.inner(), &pool).await?;
-    cross_device_sync::write_device_list(state.inner(), &handle, &sync_key, devices).await
+    write(state.inner(), devices).await
 }
 
-async fn setup(
-    state: &Arc<AppState>,
-    pool: &Db,
-) -> Result<(PersonalSyncRecordHandle, SyncKey), String> {
-    let handle = cross_device_sync::open_personal_sync_record(state, pool)
+async fn read<D: SyncDocument>(state: &Arc<AppState>) -> Result<D, String> {
+    let (handle, sync_key) = setup(state).await?;
+    cross_device_sync::read_document(state, &handle, &sync_key).await
+}
+
+async fn write<D: SyncDocument>(state: &Arc<AppState>, ours: D) -> Result<D, String> {
+    let (handle, sync_key) = setup(state).await?;
+    cross_device_sync::write_document(state, &handle, &sync_key, ours).await
+}
+
+async fn setup(state: &Arc<AppState>) -> Result<(PersonalSyncRecordHandle, SyncKey), String> {
+    let pool = state.db.current()?;
+    let handle = cross_device_sync::open_personal_sync_record(state, &pool)
         .await
         .ok_or("personal sync record not initialized")?;
     let secret = crate::state_helpers::identity_secret(state).ok_or("no identity")?;

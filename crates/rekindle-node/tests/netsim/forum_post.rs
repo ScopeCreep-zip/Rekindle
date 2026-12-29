@@ -13,6 +13,7 @@ use rekindle_ipc::protocol::{
 use rekindle_netsim::Fault;
 use rekindle_types::message::SendState;
 use rekindle_types::permissions::{CREATE_PUBLIC_THREADS, SEND_IN_THREADS, VIEW_CHANNELS};
+use rekindle_types::read_position::MessageRef;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SocialEvent, SubscriptionEvent};
 use serde_json::Value;
 
@@ -83,6 +84,8 @@ async fn reply(
                 community: community.anchor.clone(),
                 thread_id: thread.to_owned(),
                 body: "a reply".into(),
+                also_to_channel: false,
+                draft: None,
             },
         )))
         .await
@@ -111,6 +114,7 @@ async fn titles(community: &Community, i: usize, forum: &str) -> Vec<String> {
         .collect()
 }
 
+/// The newest messages of `thread` as node `i` reads them, oldest first.
 async fn messages(community: &Community, i: usize, thread: &str) -> Result<Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
@@ -118,10 +122,11 @@ async fn messages(community: &Community, i: usize, thread: &str) -> Result<Value
                 community: community.anchor.clone(),
                 thread_id: thread.to_owned(),
                 limit: 50,
-                before_timestamp: None,
+                before: None,
             },
         )))
         .await
+        .map(|page| page["messages"].clone())
 }
 
 /// Whether node `i` reads `body` in `thread`.
@@ -137,8 +142,11 @@ async fn create_thread(community: &Community, i: usize, channel: &str) -> Result
             RichRequest::ThreadCreate {
                 community: community.anchor.clone(),
                 channel_id: channel.to_owned(),
-                name: "side discussion".into(),
-                starter_message_id: "m1".into(),
+                name: Some("side discussion".into()),
+                starter: MessageRef {
+                    author: community.pseudonym(i).await,
+                    message_id: "m1".into(),
+                },
                 forum_tag: None,
                 auto_archive_seconds: None,
             },
@@ -233,7 +241,7 @@ async fn forum_post_permissions_and_atomic_refusal() {
                         community: scope,
                         thread_id,
                         message_id,
-                        body: Some(body),
+                        body,
                         ..
                     }) if scope == &community.anchor && thread_id == &thread
                         && body == "a reply" && message_id == answer_id
@@ -512,7 +520,6 @@ async fn forum_post_storage_fault_rolls_back_then_retry_commits_once() {
     let after = forum_posts::counts(&db, &community.anchor).await.unwrap();
     assert_eq!(after.ops, before.ops + 1);
     assert_eq!(after.head_seq, before.head_seq + 1);
-    assert_eq!(after.threads, before.threads + 1);
     assert_eq!(after.post_streams, before.post_streams + 1);
     assert_eq!(titles(&community, 0, &forum).await, ["retry me"]);
     assert_send_states(&community, &events, &thread, &created["starterMessageId"]).await;

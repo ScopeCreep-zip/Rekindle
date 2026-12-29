@@ -20,7 +20,7 @@ pub async fn compute_community_analytics(
     let owner_key = state_helpers::current_owner_key(state)?;
     let community_id = community_id.to_string();
     let started = std::time::Instant::now();
-    let now = rekindle_utils::timestamp_ms_i64();
+    let now = state.clock.now_ms_i64();
 
     let owner_for_db = owner_key.clone();
     let cid_for_db = community_id.clone();
@@ -51,49 +51,21 @@ pub async fn compute_community_analytics(
     Ok(analytics)
 }
 
-/// Append a "join" event to the voice session log. Caller passes the
-/// current monotonic timestamp; this is fire-and-forget — analytics
-/// can tolerate dropped log entries.
-pub fn log_voice_join(
+/// Append our own join or leave of a voice channel to the voice session
+/// log. Fire-and-forget: analytics can tolerate dropped log entries.
+pub fn log_voice_membership(
+    state: &SharedState,
     pool: &Db,
-    owner_key: &str,
     community_id: &str,
     channel_id: &str,
-    pseudonym: &str,
+    joined: bool,
 ) {
-    log_voice_event(pool, owner_key, community_id, channel_id, pseudonym, "join");
-}
-
-pub fn log_voice_leave(
-    pool: &Db,
-    owner_key: &str,
-    community_id: &str,
-    channel_id: &str,
-    pseudonym: &str,
-) {
-    log_voice_event(
-        pool,
-        owner_key,
-        community_id,
-        channel_id,
-        pseudonym,
-        "leave",
-    );
-}
-
-fn log_voice_event(
-    pool: &Db,
-    owner_key: &str,
-    community_id: &str,
-    channel_id: &str,
-    pseudonym: &str,
-    event_type: &'static str,
-) {
-    let owner = owner_key.to_string();
+    let owner = state_helpers::owner_key_or_default(state);
+    let pse = state_helpers::my_pseudonym_key(state, community_id).unwrap_or_default();
     let cid = community_id.to_string();
     let chid = channel_id.to_string();
-    let pse = pseudonym.to_string();
-    let ts = rekindle_utils::timestamp_ms_i64();
+    let event_type = if joined { "join" } else { "leave" };
+    let ts = state.clock.now_ms_i64();
     crate::db_helpers::db_fire(pool, "voice session event", move |conn| {
         conn.execute(
             "INSERT INTO voice_session_events \

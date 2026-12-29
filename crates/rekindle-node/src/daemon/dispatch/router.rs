@@ -2,13 +2,12 @@
 //! domain handler, plus the audit-logging helper it calls before routing.
 
 use crate::host::gate::Acknowledged;
-use crate::host::shell_hooks::EndReason;
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
 
 use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
 
 use super::{
-    admin, friends, identity, keys, lifecycle, own, quick_wipe, status, voice, Caller,
+    admin, direct, factors, friends, identity, keys, own, quick_wipe, status, voice, Caller,
     DaemonContext,
 };
 
@@ -45,49 +44,11 @@ async fn route(
 ) -> IpcResponse {
     match request {
         IpcRequest::GroupCall(request) => super::group_calls::route(ctx, state, request).await,
-        // ── Lifecycle (any state) ────────────────────────────────
-        IpcRequest::Status => status::handle_status(ctx, state).await,
-        IpcRequest::Unlock {
-            identity,
-            passphrase,
-        } => lifecycle::handle_unlock(ctx, state, caller, &identity, &passphrase).await,
-        // Both end the unlock (its teardown announces offline first); the
-        // reason tells the shell which window to show.
-        IpcRequest::Lock => lifecycle::handle_lock(ctx, state, EndReason::Lock).await,
-        IpcRequest::Logout => lifecycle::handle_lock(ctx, state, EndReason::Logout).await,
-        IpcRequest::Shutdown => lifecycle::handle_shutdown(ctx),
-
-        // ── Identity ─────────────────────────────────────────────
-        IpcRequest::IdentityCreate {
-            display_name,
-            passphrase,
-        } => {
-            identity::handle_create(ctx, state, caller, display_name.as_deref(), &passphrase).await
-        }
-        IpcRequest::IdentityList => identity::handle_list(ctx),
-        IpcRequest::IdentityShow => identity::handle_show(ctx),
-        IpcRequest::IdentityExport { passphrase } => {
-            identity::handle_export(ctx, state, &passphrase).await
-        }
-        IpcRequest::IdentityImport {
-            archive,
-            passphrase,
-        } => identity::handle_import(ctx, &archive, &passphrase).await,
-        IpcRequest::IdentityRotate { passphrase } => {
-            identity::handle_rotate(ctx, state, &passphrase).await
-        }
-        // Protected: the gate checked the passphrase (plan D3.3).
-        IpcRequest::IdentityDelete { identity } => {
-            identity::handle_delete(ctx, state, &identity).await
-        }
-        IpcRequest::IdentityWipe => identity::handle_wipe(ctx, state).await,
-        // Protected: the gate checked the passphrase (plan E7.1).
-        IpcRequest::QuickWipeArm {
-            duress_passphrase,
-            shortcut,
-        } => quick_wipe::handle_arm(ctx, state, &duress_passphrase, shortcut).await,
-        IpcRequest::QuickWipeDisarm => quick_wipe::handle_disarm(ctx, state).await,
-        IpcRequest::QuickWipeTrigger => quick_wipe::handle_trigger(ctx, state).await,
+        // ── Identities, their factors, the node, the quick wipe ──
+        IpcRequest::Identity(request) => identity::route(ctx, state, request, caller).await,
+        IpcRequest::Factor(request) => factors::route(ctx, state, request).await,
+        IpcRequest::Node(request) => status::route(ctx, state, request).await,
+        IpcRequest::QuickWipe(request) => quick_wipe::route(ctx, state, request).await,
         IpcRequest::IntentListHeld => IpcResponse::ok(&crate::host::held_reviews_of(ctx)),
         // The gate answers these in `HostApi::call`; they never route.
         IpcRequest::IntentCommit { .. }
@@ -104,8 +65,13 @@ async fn route(
             body,
             reply_to,
         } => {
+            let text = super::channel_message::PostText {
+                body,
+                reply_to,
+                draft: None,
+            };
             super::channel_message::handle_post_skipping_local_permission(
-                ctx, state, &channel, &body, reply_to,
+                ctx, state, &channel, text,
             )
             .await
         }
@@ -126,63 +92,25 @@ async fn route(
             super::local_search::handle(ctx, state, scope, query).await
         }
 
-        // ── Friends, DMs and session resets (plan E2.1) ─────────
-        request @ (IpcRequest::FriendAddFromCode { .. }
-        | IpcRequest::FriendAccept { .. }
-        | IpcRequest::FriendReject { .. }
-        | IpcRequest::FriendRemove { .. }
-        | IpcRequest::FriendList
-        | IpcRequest::FriendRequests
-        | IpcRequest::FriendCancelRequest { .. }
-        | IpcRequest::FriendRetryHandshake { .. }
-        | IpcRequest::FriendAddFromInvite { .. }
-        | IpcRequest::FriendInviteCreate
-        | IpcRequest::FriendCode
-        | IpcRequest::FriendTokenRotate
-        | IpcRequest::FriendInviteList
-        | IpcRequest::FriendInviteCancel { .. }
-        | IpcRequest::FriendBlock { .. }
-        | IpcRequest::FriendUnblock { .. }
-        | IpcRequest::FriendBlockedList
-        | IpcRequest::FriendSetNickname { .. }
-        | IpcRequest::FriendGroupCreate { .. }
-        | IpcRequest::FriendGroupRename { .. }
-        | IpcRequest::FriendGroupMove { .. }
-        | IpcRequest::FriendGroupDelete { .. }
-        | IpcRequest::SessionResetStart { .. }
-        | IpcRequest::SessionReinitiate { .. }
-        | IpcRequest::SessionResetAccept { .. }
-        | IpcRequest::IdentityRotationAccept { .. }
-        | IpcRequest::IdentityRotationDecline { .. }
-        | IpcRequest::SessionResetDecline { .. }
-        | IpcRequest::IdentitySafetyNumber { .. }
-        | IpcRequest::IdentityMarkVerified { .. }
-        | IpcRequest::IdentityClearVerification { .. }
-        | IpcRequest::DmSend { .. }
-        | IpcRequest::DmTyping { .. }
-        | IpcRequest::DmInbox { .. }
-        | IpcRequest::DmHistory { .. }
-        | IpcRequest::DmMarkRead { .. }
-        | IpcRequest::OutboxRetry { .. }
-        | IpcRequest::OutboxDiscard { .. }
-        | IpcRequest::GroupDm(
-            GroupDmRequest::Create { .. }
-            | GroupDmRequest::Accept { .. }
-            | GroupDmRequest::Decline { .. }
-            | GroupDmRequest::Leave { .. }
-            | GroupDmRequest::Rename { .. }
-            | GroupDmRequest::Invite { .. }
-            | GroupDmRequest::Send { .. }
-            | GroupDmRequest::Typing { .. }
-            | GroupDmRequest::List
-            | GroupDmRequest::Messages { .. }
-            | GroupDmRequest::MarkRead { .. },
-        )
-        | IpcRequest::Lobby(_)
-        | IpcRequest::DisappearingSet { .. }
-        | IpcRequest::DisappearingGet { .. }) => {
-            friends::route(ctx, state, request, acknowledged).await
+        // ── What was read, in any conversation ──────────────────
+        IpcRequest::Reading(request) => super::reading::handle(ctx, state, request).await,
+
+        // ── What every client of this identity shares ───────────
+        IpcRequest::Following(request) => super::following::handle(ctx, state, request).await,
+        IpcRequest::Draft(request) => super::drafts::handle(ctx, state, request).await,
+        IpcRequest::Workspace(request) => {
+            super::workspace::handle(ctx, state, request, caller.conn)
         }
+
+        // ── Friends, session resets and verification (plans E2.1, E2.3) ──
+        IpcRequest::Friend(request) => friends::route(ctx, state, request, acknowledged).await,
+
+        // ── Direct messages, groups, lobbies, the outbox (plan E2.3) ──
+        IpcRequest::Dm(request) => direct::messages(ctx, state, request, acknowledged).await,
+        IpcRequest::Outbox(request) => direct::outbox(ctx, state, request, acknowledged).await,
+        IpcRequest::Disappearing(request) => direct::timer(ctx, state, request).await,
+        IpcRequest::GroupDm(request) => direct::group(ctx, state, request, acknowledged).await,
+        IpcRequest::Lobby(request) => direct::lobby(ctx, state, request).await,
 
         // ── Keys ─────────────────────────────────────────────────
         IpcRequest::PrekeyStatus => keys::handle_prekey_status(ctx, state).await,
@@ -221,41 +149,7 @@ async fn route(
         | IpcRequest::GameLaunch { .. }) => own::route(ctx, state, request).await,
 
         // ── Skins (plan E7.7.2) ──────────────────────────────────
-        request @ (IpcRequest::RunSkinAction { .. } | IpcRequest::SkinSelectionSet { .. }) => {
-            // A changed selection recomposes the Infoviews that follow it
-            // (plan E7.15, IV5).
-            let changed = match &request {
-                IpcRequest::SkinSelectionSet { window, selection } => {
-                    (ctx.skin.selection.get(window) != *selection).then(|| window.clone())
-                }
-                _ => None,
-            };
-            let answer = crate::host::skin::actions::answer(&ctx.skin.selection, request);
-            ctx.skin.signals.poke();
-            if let Some(window) = changed {
-                ctx.infoview.selection_changed(&window);
-            }
-            answer
-        }
-        request @ IpcRequest::SkinApplyFailed { .. } => {
-            crate::host::skin::failure::report(ctx, request).await
-        }
-        request @ (IpcRequest::SkinList
-        | IpcRequest::SkinGet { .. }
-        | IpcRequest::SkinFile { .. }
-        | IpcRequest::SkinFrames
-        | IpcRequest::SkinImport { .. }
-        | IpcRequest::SkinRemove { .. }
-        | IpcRequest::SkinSelect { .. }
-        | IpcRequest::SkinSetLogin { .. }
-        | IpcRequest::SkinKeep { .. }
-        | IpcRequest::SkinValidateDraft { .. }
-        | IpcRequest::SkinDraftStart { .. }
-        | IpcRequest::SkinExportDraft { .. }
-        | IpcRequest::SkinDraftCheck { .. }
-        | IpcRequest::SkinExportSchema { .. }) => {
-            crate::host::skin::route(ctx, state, request).await
-        }
+        IpcRequest::Skin(request) => crate::host::skin::route(ctx, state, request).await,
 
         IpcRequest::MediaDevicesGet => crate::host::media_devices::read(ctx).await,
         IpcRequest::SetMediaDevice { choice } => {

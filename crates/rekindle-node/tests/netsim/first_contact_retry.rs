@@ -5,7 +5,7 @@
 //! points at a session reset, and once the record reads again Ann's
 //! `FriendRetryHandshake` opens the session and Rae's side is accepted.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::prekeys::HEAD;
 use rekindle_types::subscription_events::FriendEvent;
@@ -70,7 +70,7 @@ async fn a_failed_accept_opens_on_retry() {
         .expect("an owner write");
     sim.fault(Fault::Heal);
     nodes[1]
-        .ok(IpcRequest::FriendRetryHandshake {
+        .ask(friend::RetryHandshake {
             public_key: rae.clone(),
         })
         .await;

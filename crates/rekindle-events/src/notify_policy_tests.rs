@@ -190,6 +190,12 @@ fn call() -> SubscriptionEvent {
     })
 }
 
+/// Where our own sent message stands.
+fn own_place() -> rekindle_types::history_place::HistoryPlace {
+    let time = rekindle_types::hybrid_time::HybridTime::unordered(1);
+    rekindle_types::history_place::HistoryPlace::of(time, "me", None, 1)
+}
+
 /// Our own sent message (plan E6.11) is never a notification: it is not
 /// a candidate, and with every alert on it still shows nothing.
 #[test]
@@ -200,6 +206,7 @@ fn our_own_sent_message_never_notifies() {
         reply_to_id: None,
         message: Box::new(rekindle_types::dto::dm::DmMessage {
             id: 1,
+            place: own_place(),
             message_id: Some("01900000-0000-7000-8000-000000000002".into()),
             sender_id: "me".into(),
             body: "hi".into(),
@@ -230,6 +237,7 @@ fn our_own_sent_group_message_never_notifies() {
         reply_to_id: None,
         message: Box::new(rekindle_types::dto::dm::DmMessage {
             id: 1,
+            place: own_place(),
             message_id: Some("01900000-0000-7000-8000-000000000003".into()),
             sender_id: "me".into(),
             body: "hi".into(),

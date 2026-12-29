@@ -12,7 +12,9 @@
 //! wins. `WindowEvent::Destroyed` removes the entry.
 
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
+use rekindle_ipc::{NodeClock, Timestamp};
 use serde::Serialize;
 use tauri::ipc::Channel;
 
@@ -68,6 +70,16 @@ impl OutboundEnvelope {
             ..self
         }
     }
+}
+
+/// An envelope as it is sent: with the node's time, which every date, age
+/// and countdown the window shows is counted from. Only the router makes one.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowFrame {
+    now: Timestamp,
+    #[serde(flatten)]
+    pub(crate) envelope: OutboundEnvelope,
 }
 
 /// The windows an event is for: specific labels, plus every open window
@@ -129,15 +141,19 @@ impl Audience {
 /// build also counts the ring events each window was sent.
 macro_rules! deliver {
     ($router:expr, $label:expr, $channel:expr, $envelope:expr, $replay:expr) => {{
+        let frame = WindowFrame {
+            now: $router.now(),
+            envelope: $envelope,
+        };
         #[cfg(feature = "webdriver-test")]
         {
             $router
                 .ring_events
-                .deliver($label, $channel, $envelope, $replay)
+                .deliver($label, $channel, frame, $replay)
         }
         #[cfg(not(feature = "webdriver-test"))]
         {
-            WebviewRouter::send($label, $channel, $envelope, $replay)
+            WebviewRouter::send($label, $channel, frame, $replay)
         }
     }};
 }
@@ -145,18 +161,40 @@ macro_rules! deliver {
 /// Live channels by window label.
 #[derive(Default)]
 pub struct WebviewRouter {
-    subs: parking_lot::RwLock<HashMap<String, Channel<OutboundEnvelope>>>,
+    /// The node's time in this run, set once its data root is claimed.
+    clock: OnceLock<Arc<NodeClock>>,
+    subs: parking_lot::RwLock<HashMap<String, Channel<WindowFrame>>>,
     #[cfg(feature = "webdriver-test")]
     pub(crate) ring_events: crate::webdriver::ring_events::RingEvents,
 }
 
 impl WebviewRouter {
+    /// Stamp what is sent from `run`, the node's time in this run. Called once,
+    /// before the first window opens.
+    pub fn begin_run(&self, run: Arc<NodeClock>) {
+        if self.clock.set(run).is_err() {
+            tracing::error!("the run's clock was already set");
+        }
+    }
+
+    /// The node's time, as stamped on a frame sent now.
+    ///
+    /// # Panics
+    /// Before [`Self::begin_run`]. Only a window asks, and none is open then.
+    #[must_use]
+    pub fn now(&self) -> Timestamp {
+        self.clock
+            .get()
+            .expect("the data root is claimed before the first window opens")
+            .now()
+    }
+
     /// Register `channel` for `label`, replacing any earlier one. Send its
     /// snapshot before live delivery can reach the replacement channel.
     pub fn register(
         &self,
         label: String,
-        channel: Channel<OutboundEnvelope>,
+        channel: Channel<WindowFrame>,
         snapshot: impl FnOnce() -> Vec<OutboundEnvelope>,
     ) {
         let mut subs = self.subs.write();
@@ -215,12 +253,12 @@ impl WebviewRouter {
 
     pub(crate) fn send(
         label: &str,
-        channel: &Channel<OutboundEnvelope>,
-        envelope: OutboundEnvelope,
+        channel: &Channel<WindowFrame>,
+        frame: WindowFrame,
         replay: bool,
     ) -> bool {
-        let call = envelope.payload.get("call").is_some();
-        match channel.send(envelope) {
+        let call = frame.envelope.payload.get("call").is_some();
+        match channel.send(frame) {
             Ok(()) => true,
             Err(error) => {
                 if call {

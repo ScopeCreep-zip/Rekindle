@@ -2,7 +2,10 @@ import { transformEvent } from "../../actions/community/shared";
 import type { CommunitySubscriptionEvent } from "../../ipc/channels/community_subscription_events";
 import type { Message } from "../../stores/chat.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { takeEarlySendState } from "../../stores/early_send.store";
 import { addToast } from "../../stores/toast.store";
+import { localMessageId } from "../../utils/local_id";
+import { insertByPlace } from "../../utils/message_merge";
 
 // ── Daemon vocabulary ──────────────────────────────────────────────
 //
@@ -96,48 +99,31 @@ export function reduceSubscriptionContent(event: CommunitySubscriptionEvent): vo
   }
 
   if ("threadMessagePosted" in s) {
-    const { community, threadId, messageId, senderPseudonym, body, timestamp, replyToId } =
+    const { community, threadId, messageId, senderPseudonym, place, body, timestamp, replyToId } =
       s.threadMessagePosted;
-    const c = communityState.communities[community];
     const existing = communityState.threadMessages[threadId] ?? [];
     // A reply already shown (the event repeats, or a page read held it)
     // neither shows nor counts twice.
     if (existing.some((m) => m.serverMessageId === messageId)) return;
-    countThreadReply(threadId, timestamp);
+    countThreadReply(threadId, Math.floor(timestamp / 1000));
 
-    if (c?.myPseudonymKey === senderPseudonym) {
-      // Our own reply, which the Host publishes since the mesh never
-      // echoes it (plan E7.13 M76), queued or sent alike (plan FT1): it
-      // names the bubble waiting for it, whose state stays the Host's
-      // send answer or ChannelSendStatus; shown anew when none waits
-      // (sent from another window, or the bubble was replaced).
-      const waiting = existing.findIndex(
-        (m) =>
-          m.isOwn &&
-          !m.serverMessageId &&
-          m.status === "sending" &&
-          (body === null || m.body === body)
-      );
-      if (waiting >= 0) {
-        setCommunityState("threadMessages", threadId, waiting, "serverMessageId", messageId);
-        return;
-      }
-    }
-
-    // `body` is null when the gossip decoder produced the event: it
-    // sees ciphertext and a MEK generation, not plaintext. Rendering
-    // an empty bubble is what the old `String::new()` did, so this
-    // preserves it rather than dropping the message.
-    const newMsg: Message = {
-      id: 0,
+    // Our own replies are shown only from here, as our channel posts are: the
+    // Host publishes one once it is queued, and its state may have come first.
+    const isOwn = communityState.communities[community]?.myPseudonymKey === senderPseudonym;
+    const early = isOwn ? takeEarlySendState(messageId) : undefined;
+    const reply: Message = {
+      id: localMessageId(),
       senderId: senderPseudonym,
-      body: body ?? "",
+      body,
       timestamp,
-      isOwn: c?.myPseudonymKey === senderPseudonym,
+      place,
+      isOwn,
+      status: isOwn ? ((early?.state as Message["status"]) ?? "queued") : undefined,
+      failureReason: early?.reason,
       serverMessageId: messageId,
       replyToId: replyToId ?? undefined,
     };
-    setCommunityState("threadMessages", threadId, (prev) => [...(prev ?? []), newMsg]);
+    setCommunityState("threadMessages", threadId, (prev) => insertByPlace(prev ?? [], reply));
     return;
   }
 

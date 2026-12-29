@@ -1,9 +1,8 @@
-import { markChannelReadToLatest } from "../../actions/community/channels";
 import { handleLoadExpressions } from "../../actions/community/lifecycle";
 import { handleLoadChannelMessages } from "../../actions/community/messages";
 import { setTypingUsers } from "../../actions/community/shared";
 import type { CommunityEvent } from "../../ipc/channels";
-import type { UnreadChanged } from "../../ipc/channels/chat_events";
+import { type DmHistoryGap, type UnreadChanged, unreadTotal } from "../../ipc/channels/chat_events";
 import type {
   ChannelMessageEvent,
   CommunitySubscriptionEvent,
@@ -14,6 +13,8 @@ import { communityState, setCommunityState } from "../../stores/community.store"
 import { holdEarlySendState } from "../../stores/early_send.store";
 import { linkPreviewKey, setLinkPreviews } from "../../stores/link_preview.store";
 import { addToast } from "../../stores/toast.store";
+import { localMessageId } from "../../utils/local_id";
+import { byPlace, insertByPlace } from "../../utils/message_merge";
 import { transformHistoryGap, transformMessage } from "../../utils/transformers";
 
 type NewChannelMessage = Extract<ChannelMessageEvent, { new: unknown }>["new"];
@@ -119,12 +120,13 @@ function applyDelete(channel: string, messageId: string, removedBy: string | nul
 /// An author's channel outbox gap (`channelHistoryGap`, plan E3.3, D23): the
 /// backend stored the marker row; a loaded channel appends it as its history
 /// would show it, once per (author, seq). Nothing here infers a gap.
-function applyChannelGap(channel: string, sender: string, throughSeq: number): void {
+function applyChannelGap(channel: string, gap: DmHistoryGap): void {
   const msgs = communityState.channelMessages[channel];
   if (!msgs) return;
+  const { peerKey: sender, throughSeq } = gap;
   if (msgs.some((m) => m.senderId === sender && m.historyGapThrough === throughSeq)) return;
-  const marker = transformHistoryGap({ peerKey: sender, throughSeq });
-  setCommunityState("channelMessages", channel, (prev) => [...prev, marker]);
+  const marker = transformHistoryGap(gap);
+  setCommunityState("channelMessages", channel, (prev) => insertByPlace(prev, marker));
 }
 
 /// A read reached the author's head (`channelHistoryGapClosed`): the backend
@@ -231,40 +233,35 @@ function applyNew(post: NewChannelMessage): void {
   const me = communityState.communities[post.community]?.myPseudonymKey;
   const own = !!me && me.toLowerCase() === post.senderPseudonym.toLowerCase();
   const message: Message = {
-    id: Date.now(),
+    id: localMessageId(),
     senderId: post.senderPseudonym,
     body: post.body ?? "",
     decryptionFailed: post.body === null,
     undecryptable: post.undecryptable ?? null,
     automodBlurred: post.automodBlurred,
     timestamp: post.timestamp,
+    place: post.place,
     isOwn: own,
     serverMessageId: post.messageId,
     replyToId: post.replyToMessageId ?? undefined,
     // A live forward draws its label as its history row does (FW1).
     forwardedFromAuthor: post.forwardedFromAuthor ?? null,
     forwardedFromName: post.forwardedFromName,
+    broadcastOf: post.broadcastOf,
   };
-  setCommunityState("channelMessages", post.channel, (prev) => [...(prev ?? []), message]);
+  setCommunityState("channelMessages", post.channel, (prev) => insertByPlace(prev ?? [], message));
 }
 
 /// A channel's unread count is the Host's (`UnreadChanged`), rendered as
-/// is. A count in the channel being viewed is read at once.
+/// is. The channel's list tells the Host what it showed.
 function applyChannelUnread(u: UnreadChanged): void {
-  const ctx = u.context;
-  if (typeof ctx !== "object" || !("channel" in ctx)) return;
-  const { community: communityId, channel: channelId } = ctx.channel;
+  if (u.context === "friendRequests" || !("channel" in u.context.conversation)) return;
+  const { community: communityId, channel: channelId } = u.context.conversation.channel;
+  const count = unreadTotal(u);
   const community = communityState.communities[communityId];
   const chIdx = community?.channels.findIndex((ch) => ch.id === channelId) ?? -1;
   if (chIdx < 0) return;
-  const viewing =
-    communityState.activeCommunity === communityId && communityState.activeChannel === channelId;
-  // A mark names the list's latest stored post; with none loaded the
-  // count shows until the history load reads it.
-  if (viewing && u.count > 0 && markChannelReadToLatest(communityId, channelId)) {
-    return;
-  }
-  setCommunityState("communities", communityId, "channels", chIdx, "unreadCount", u.count);
+  setCommunityState("communities", communityId, "channels", chIdx, "unreadCount", count);
 }
 
 /// Channel-message and social events on the daemon vocabulary.
@@ -320,7 +317,11 @@ export function reduceSubscriptionMessages(event: CommunitySubscriptionEvent): v
       );
     } else if ("channelHistoryGap" in m) {
       const g = m.channelHistoryGap;
-      applyChannelGap(g.channel, g.senderPseudonym, g.throughSeq);
+      applyChannelGap(g.channel, {
+        peerKey: g.senderPseudonym,
+        throughSeq: g.throughSeq,
+        place: g.place,
+      });
     } else if ("channelHistoryGapClosed" in m) {
       const g = m.channelHistoryGapClosed;
       applyChannelGapClosed(g.community, g.senderPseudonym, g.throughSeq);
@@ -333,8 +334,8 @@ export function reduceSubscriptionMessages(event: CommunitySubscriptionEvent): v
       // CP1: a held post was judged, or a new one held (the Host announces a
       // first hold only here). The event carries the post as the Host's
       // history read builds it now: a loaded row is replaced in place, at any
-      // depth of scrollback; a new one inside the loaded window goes in by
-      // time. One older than the window is unloaded history, which the next
+      // depth of scrollback; a new one inside the loaded window goes in at
+      // its place. One before the window is unloaded history, which the next
       // read returns with the same view.
       const a = m.postAdmissionChanged;
       noteAdmissionEvent(a.messageId);
@@ -345,11 +346,8 @@ export function reduceSubscriptionMessages(event: CommunitySubscriptionEvent): v
       const idx = rows.findIndex((r) => r.serverMessageId === a.messageId);
       if (idx >= 0) {
         setCommunityState(list, a.streamId, idx, row);
-      } else if (rows.length === 0 || row.timestamp >= rows[0].timestamp) {
-        setCommunityState(list, a.streamId, (prev) => {
-          const at = prev.findIndex((r) => r.timestamp > row.timestamp);
-          return at < 0 ? [...prev, row] : [...prev.slice(0, at), row, ...prev.slice(at)];
-        });
+      } else if (rows.length === 0 || byPlace(row, rows[0]) >= 0) {
+        setCommunityState(list, a.streamId, (prev) => insertByPlace(prev, row));
       }
     } else if ("expressionAssetReady" in m) {
       // Architecture §18.4 — the eager fetch landed; re-pull the

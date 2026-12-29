@@ -9,7 +9,7 @@ use rekindle_types::id::ChannelId;
 use rekindle_types::subscription_events::{SocialEvent, SubscriptionEvent};
 use rekindle_types::thread::ThreadInfo;
 
-use crate::{channel, community, id, pk, text, Sample};
+use crate::{channel, community, id, pk, place, text, Sample};
 
 pub const NAMES: &[&str] = &[
     "reactionAdded",
@@ -95,7 +95,7 @@ fn event_id() -> String {
 }
 
 fn thread_id() -> String {
-    id("thr_", '6')
+    id("", '6')
 }
 
 /// A fully populated scheduled event at `location`.
@@ -189,7 +189,10 @@ fn messages_and_threads() -> Vec<Sample> {
                     id: thread_id(),
                     channel_id: channel(),
                     name: text("Strategy"),
-                    starter_message_id: id("msg_", '1'),
+                    starter: rekindle_types::read_position::MessageRef {
+                        author: pk('b'),
+                        message_id: id("msg_", '1'),
+                    },
                     creator_pseudonym: pk('a'),
                     forum_tag: Some(text("guides")),
                     created_at: 1_760_000_000_000,
@@ -207,8 +210,9 @@ fn messages_and_threads() -> Vec<Sample> {
                 thread_id: thread_id(),
                 message_id: id("msg_", '7'),
                 sender_pseudonym: pk('e'),
+                place: place('e', 1_760_000_500_000, 5),
                 timestamp: 1_760_000_500_000,
-                body: Some(text("flank left")),
+                body: text("flank left"),
                 reply_to_id: Some(id("msg_", '1')),
             },
         ),

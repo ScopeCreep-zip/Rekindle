@@ -16,6 +16,35 @@ use rekindle_netsim::Fault;
 use crate::harness::Community;
 use crate::moderation::listed;
 
+/// Whether node `reader`'s merged governance state, the state its outbox
+/// reader judges an author by, holds `member` departed.
+fn merged_departed(community: &Community, reader: usize, member: &str) -> bool {
+    use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
+    (community.nodes[reader].host.governance())
+        .governance_state(&community.anchor)
+        .is_some_and(|state| {
+            state.is_departed(&rekindle_types::id::PseudonymKey::from_hex_lossy(member))
+        })
+}
+
+/// Assert node `reader` keeps none of `body`, a post `author` wrote after
+/// its removal: with the network idle, the reader's merged state holds the
+/// author departed (the state every receive path judges by) and its history
+/// has no row of the post. Both are states read once; no stretch of time has
+/// to pass without the post appearing.
+async fn keeps_none(community: &Community, reader: usize, author: &str, body: &str) {
+    community.sim.quiesce().await;
+    assert!(
+        merged_departed(community, reader, author),
+        "node {reader} holds the author departed once the cut heals"
+    );
+    let page = community.history(reader, 100).await.expect("history");
+    assert!(
+        page.iter().all(|m| m["body"].as_str() != Some(body)),
+        "node {reader} holds no row of the removed member's post: {page:?}"
+    );
+}
+
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_kicked_members_slot_write_is_stored_by_no_member() {
     let community = Community::of(3, 151).await;
@@ -41,27 +70,90 @@ async fn a_kicked_members_slot_write_is_stored_by_no_member() {
             .await,
             "node {reader} merges the kick"
         );
+        // The list drops a member on the kick's gossip notice; the outbox
+        // reader judges by the merged state, which holds the removal only
+        // once its signed op merged.
+        assert!(
+            crate::harness::eventually(&community.sim, Duration::from_secs(120), || async {
+                merged_departed(&community, reader, &bea)
+            })
+            .await,
+            "node {reader}'s merged state holds the member departed"
+        );
     }
     let _ = community.post(1, "bea from the cut-off side").await;
     community.sim.fault(Fault::Heal);
-    community.sim.quiesce().await;
     for reader in [0, 2] {
-        assert!(
-            !community
-                .reads(
-                    reader,
-                    "bea from the cut-off side",
-                    Duration::from_secs(120)
-                )
-                .await,
-            "node {reader} never shows the removed member's post"
-        );
-        let page = community.history(reader, None, 100).await.expect("history");
+        keeps_none(&community, reader, &bea, "bea from the cut-off side").await;
+        let page = community.history(reader, 100).await.expect("history");
         assert!(
             page.iter()
                 .all(|m| m["senderId"].as_str() != Some(bea.as_str())),
             "node {reader} holds no entry of the removed member: {page:?}"
         );
+    }
+}
+
+/// A reader pulls an author's outbox and the community's ops from different
+/// records, so it may read a post before the removal of its author merges
+/// there, and store it. The remover is cut off alone when it kicks, so the
+/// other reader still holds the member, reads its post and stores it; when
+/// the cut heals and the kick merges there, that reader judges what it
+/// stored again by the kick's head and drops the post, as the remover's
+/// node never kept it.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_post_stored_before_the_kick_merged_is_dropped_when_it_merges() {
+    let limit = Duration::from_secs(120);
+    let community = Community::of(3, 179).await;
+    let bea = community.pseudonym(1).await;
+    community.sim.fault(Fault::Partition {
+        a: vec![0],
+        b: vec![1, 2],
+    });
+    community.nodes[0]
+        .ok(IpcRequest::Community(CommunityRequest::Members(
+            MemberRequest::Kick {
+                community: community.anchor.clone(),
+                target_pseudonym: bea.clone(),
+                reason: None,
+            },
+        )))
+        .await;
+    assert!(
+        crate::harness::eventually(&community.sim, limit, || async {
+            merged_departed(&community, 0, &bea)
+        })
+        .await,
+        "the remover's merged state holds the member departed"
+    );
+    let _ = community.post(1, "bea across the kick").await;
+    assert!(
+        community.reads(2, "bea across the kick", limit).await,
+        "the reader the kick has not reached stores the member's post"
+    );
+    assert!(
+        !merged_departed(&community, 2, &bea),
+        "the kick has not merged on that reader when it stores the post"
+    );
+    community.sim.fault(Fault::Heal);
+    assert!(
+        crate::harness::eventually(&community.sim, limit, || async {
+            merged_departed(&community, 2, &bea)
+        })
+        .await,
+        "the kick merges on the reader once the cut heals"
+    );
+    assert!(
+        crate::harness::eventually(&community.sim, limit, || async {
+            let page = community.history(2, 100).await.expect("history");
+            page.iter()
+                .all(|m| m["body"].as_str() != Some("bea across the kick"))
+        })
+        .await,
+        "the reader drops the post it stored before the kick merged"
+    );
+    for reader in [0, 2] {
+        keeps_none(&community, reader, &bea, "bea across the kick").await;
     }
 }
 
@@ -109,6 +201,13 @@ async fn a_kicked_members_back_dated_slot_write_is_kept_by_no_member() {
             .await,
             "node {reader} merges the kick"
         );
+        assert!(
+            crate::harness::eventually(&community.sim, Duration::from_secs(120), || async {
+                merged_departed(&community, reader, &bea)
+            })
+            .await,
+            "node {reader}'s merged state holds the member departed"
+        );
         crate::left_slot_write::assert_departure_heads(&community, reader, &bea);
     }
     // Plan E3.3: the member's posts are entries of its own outbox, linked
@@ -125,19 +224,9 @@ async fn a_kicked_members_back_dated_slot_write_is_kept_by_no_member() {
     });
     let _ = community.post(1, "bea back-dated before the kick").await;
     community.sim.fault(Fault::Heal);
-    community.sim.quiesce().await;
     for reader in [0, 2, 3] {
-        assert!(
-            !community
-                .reads(
-                    reader,
-                    "bea back-dated before the kick",
-                    Duration::from_secs(120)
-                )
-                .await,
-            "node {reader} never shows the back-dated post"
-        );
-        let page = community.history(reader, None, 100).await.expect("history");
+        keeps_none(&community, reader, &bea, "bea back-dated before the kick").await;
+        let page = community.history(reader, 100).await.expect("history");
         assert!(
             page.iter()
                 .all(|m| m["body"].as_str() != Some("bea back-dated before the kick")),
@@ -154,7 +243,7 @@ async fn a_kicked_members_back_dated_slot_write_is_kept_by_no_member() {
 /// Node `i`'s own post `body` from its history: its stored send state and
 /// the reason a failed one shows.
 async fn own_state(community: &Community, i: usize, body: &str) -> (String, Option<String>) {
-    let page = community.history(i, None, 100).await.expect("history");
+    let page = community.history(i, 100).await.expect("history");
     let row = (page.iter())
         .find(|m| m["body"].as_str() == Some(body))
         .unwrap_or_else(|| panic!("node {i} holds its post {body:?}: {page:?}"));
@@ -206,6 +295,13 @@ async fn a_post_racing_the_kick_reads_not_delivered_on_the_senders_client() {
             .await,
             "node {reader} merges the kick"
         );
+        assert!(
+            crate::harness::eventually(&community.sim, Duration::from_secs(120), || async {
+                merged_departed(&community, reader, &bea)
+            })
+            .await,
+            "node {reader}'s merged state holds the member departed"
+        );
     }
     let _ = community.post(1, "bea racing the kick").await;
     community.sim.fault(Fault::Heal);
@@ -231,11 +327,6 @@ async fn a_post_racing_the_kick_reads_not_delivered_on_the_senders_client() {
         "the genuine pre-kick post stays sent"
     );
     for reader in [0, 2] {
-        assert!(
-            !community
-                .reads(reader, "bea racing the kick", Duration::from_secs(60))
-                .await,
-            "node {reader} never shows the racing post"
-        );
+        keeps_none(&community, reader, &bea, "bea racing the kick").await;
     }
 }

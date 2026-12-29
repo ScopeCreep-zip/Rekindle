@@ -6,8 +6,8 @@
 //! secret and the copy database re-keyed to it. The registry save is the
 //! switch-over: before it the old identity is untouched and the copies are
 //! removed on failure; after it the old files are removed. The vault's
-//! header (salt and parameters) moves unchanged, so the passphrase and the
-//! database key stay the same.
+//! header moves unchanged, so every factor and the database key stay the
+//! same.
 //!
 //! The rotation is journalled (`rekindle_vault::typed::pending_rotation`,
 //! audit 2026-10-20 R-2) in the old vault before any friend hears of it;
@@ -16,6 +16,7 @@
 
 use rekindle_db::paths::DataRoot;
 use rekindle_db::registry::{self, IdentityEntry};
+use rekindle_types::unlock::UnlockProof;
 use rekindle_vault::typed::pending_rotation::{self, PendingRotation};
 use rekindle_vault::{VaultKey, VaultStore};
 
@@ -23,7 +24,7 @@ use super::{open_vault, remove_files, IdentityError, Stores};
 
 /// Rotate `public_key` to the journalled identity `pending`. The identity
 /// is locked (the caller locked it after telling its friends, which needs
-/// the old key, or the unlock found the journal); `passphrase` opens the
+/// the old key, or the unlock found the journal); `proof` opens the
 /// copies, and a wrong one counts against the identity. The new
 /// identity's set, already published to the same record (plan E2.4), is
 /// re-minted from the journal and its rows are stored under the new key in
@@ -37,7 +38,7 @@ pub async fn rotate(
     stores: &Stores<'_>,
     public_key: &str,
     pending: &PendingRotation,
-    passphrase: &str,
+    proof: &UnlockProof,
     now_ms: u64,
 ) -> Result<IdentityEntry, IdentityError> {
     let new_secret = &*pending.secret;
@@ -65,11 +66,11 @@ pub async fn rotate(
         root,
         stores.attempts,
         public_key,
-        passphrase,
+        proof,
         now_ms,
     )?);
 
-    let copied = build_copy(root, public_key, &new_key, new_secret, passphrase, prekeys).await;
+    let copied = build_copy(root, public_key, &new_key, new_secret, proof, prekeys).await;
     if let Err(e) = copied {
         let _ = remove_files(root, &new_key);
         return Err(e);
@@ -99,7 +100,7 @@ async fn build_copy(
     old: &str,
     new: &str,
     new_secret: &[u8; 32],
-    passphrase: &str,
+    proof: &UnlockProof,
     prekeys: rekindle_crypto::signal::prekey_record::MintedSet,
 ) -> Result<(), IdentityError> {
     let old_vault = root.identity_vault(old);
@@ -108,7 +109,7 @@ async fn build_copy(
     VaultStore::import_files(&root.identity_vault(new), &vault_bytes, &header_bytes)?;
     copy_database(root, old, new)?;
 
-    let (vault, app_db_key) = VaultStore::open(&root.identity_vault(new), passphrase)?;
+    let (vault, app_db_key) = VaultStore::open(&root.identity_vault(new), proof)?;
     vault.put(&VaultKey::IdentityEd25519, new_secret)?;
     pending_rotation::clear(&vault)?;
     drop(vault);

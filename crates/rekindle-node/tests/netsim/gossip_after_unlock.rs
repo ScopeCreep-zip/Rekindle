@@ -17,12 +17,14 @@ async fn no_gossip_send_runs_before_the_overlay_after_an_unlock() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     let member = &community.nodes[1];
     let key = member.public_key.clone().expect("an identity");
-    member.ok(IpcRequest::Lock).await;
     member
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    member
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     tokio::time::sleep(Duration::from_secs(60)).await;
     let missing = crate::logs::warned("overlay missing");

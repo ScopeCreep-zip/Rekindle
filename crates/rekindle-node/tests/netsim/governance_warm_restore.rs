@@ -28,15 +28,16 @@ async fn an_unlock_with_the_network_cut_answers_from_the_cache() {
 async fn relock_offline(community: &Community, i: usize) {
     let node = &community.nodes[i];
     let key = node.public_key.clone().expect("an identity");
-    node.ok(IpcRequest::Lock).await;
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::DhtOffline {
         node: i,
         offline: true,
     });
-    node.ok(IpcRequest::Unlock {
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: key,
-        passphrase: PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+    }))
     .await;
 }
 

@@ -64,7 +64,7 @@ impl SubscriptionManager {
                         for (community, channel, who) in channel_expired {
                             let _ = event_tx.send(SubscriptionEvent::Typing(
                                 events::TypingEvent::Stopped {
-                                    context: events::TypingContext::Channel { community, channel },
+                                    context: events::ConversationRef::Channel { community, channel },
                                     who,
                                 },
                             ));

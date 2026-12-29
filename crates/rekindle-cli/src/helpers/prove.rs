@@ -15,8 +15,8 @@
 use std::path::PathBuf;
 
 use anyhow::Context;
-use rekindle_client::{ClientError, DaemonClient, Ran};
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_client::{review, ClientError, DaemonClient, Ran};
+use rekindle_ipc::protocol::{IpcRequest, Request};
 use rekindle_types::intent::{IntentProof, IntentReview, ProofRequired, Reversibility};
 use zeroize::Zeroizing;
 
@@ -69,7 +69,7 @@ pub async fn send(client: &DaemonClient, request: IpcRequest) -> anyhow::Result<
     loop {
         match answer {
             Ok(ran) => {
-                render_reversibility(&ran, reviewed);
+                render_reversibility(&ran, reviewed, client.now_ms());
                 return Ok(ran.data);
             }
             Err(ClientError::IntentRequired(review)) => {
@@ -80,6 +80,15 @@ pub async fn send(client: &DaemonClient, request: IpcRequest) -> anyhow::Result<
             Err(e) => return Err(e.into()),
         }
     }
+}
+
+/// [`send`] a request that is a type, and read its own answer.
+///
+/// # Errors
+/// As [`send`], or this CLI and the Host were built from different sources.
+pub async fn ask<R: Request>(client: &DaemonClient, request: R) -> anyhow::Result<R::Answer> {
+    let answer = send(client, request.into()).await?;
+    serde_json::from_value(answer).context("an answer from Rekindle cannot be read")
 }
 
 /// Render `review` and obtain the proof it asks for.
@@ -97,7 +106,7 @@ fn prove(review: &IntentReview) -> anyhow::Result<IntentProof> {
     match review.proof {
         ProofRequired::None => Ok(IntentProof::Commit),
         ProofRequired::Commit => {
-            if yes || super::ask_yes_no(&format!("{}?", verb(review)), "--yes")? {
+            if yes || super::ask_yes_no(&format!("{}?", review::title(review)), "--yes")? {
                 Ok(IntentProof::Commit)
             } else {
                 anyhow::bail!("cancelled")
@@ -137,10 +146,6 @@ fn prove(review: &IntentReview) -> anyhow::Result<IntentProof> {
     }
 }
 
-fn verb(review: &IntentReview) -> String {
-    format!("{:?} {}", review.kind, review.subject.label())
-}
-
 /// The review on stderr: as text, or as the JSON object with
 /// `--output json`, so stdout keeps only the result.
 fn render(review: &IntentReview) -> anyhow::Result<()> {
@@ -152,37 +157,26 @@ fn render(review: &IntentReview) -> anyhow::Result<()> {
         writeln!(err, "{json}")?;
         return Ok(());
     }
-    writeln!(
-        err,
-        "{} needs confirmation ({:?}):",
-        verb(review),
-        review.class
-    )?;
-    for fact in &review.facts {
-        writeln!(err, "  - {fact:?}")?;
+    writeln!(err, "Confirm: {}", review::title(review))?;
+    for statement in review::statements(review) {
+        writeln!(err, "  - {statement}")?;
     }
-    for escalation in &review.escalations {
-        writeln!(err, "  ! {escalation:?}")?;
-    }
-    writeln!(
-        err,
-        "  reversibility: {:?}; notifies: {:?}",
-        review.reversibility, review.notifies
-    )?;
     Ok(())
 }
 
 /// How a run can be taken back: after a review, and for a Routine run with
-/// an undo.
-fn render_reversibility(ran: &Ran, reviewed: bool) {
+/// an undo. `now_ms` is the node's time, which the answer carried.
+fn render_reversibility(ran: &Ran, reviewed: bool, now_ms: Option<u64>) {
     use std::io::Write as _;
     // An undo the host offers: the command that takes it, while it lasts.
     if let Some(undo) = &ran.undo {
         if !with_flags(|flags| flags.structured) {
+            let within = now_ms.map_or_else(String::new, |now| {
+                format!(" within {} s", undo.seconds_left(now))
+            });
             let _ = writeln!(
                 std::io::stderr(),
-                "undo within {} s: rekindle undo {}",
-                undo.seconds_left(rekindle_utils::timestamp_ms()),
+                "undo{within}: rekindle undo {}",
                 undo.id.0
             );
         }
@@ -197,6 +191,10 @@ fn render_reversibility(ran: &Ran, reviewed: bool) {
             Reversibility::Undoable | Reversibility::ReversibleByInverse(_)
         );
     if worth && !with_flags(|flags| flags.structured) {
-        let _ = writeln!(std::io::stderr(), "reversibility: {reversibility:?}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "{}",
+            review::reversibility(reversibility)
+        );
     }
 }

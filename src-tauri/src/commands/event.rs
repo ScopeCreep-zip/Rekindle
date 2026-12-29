@@ -4,9 +4,17 @@ use rekindle_types::subscription_events::Cursor;
 use tauri::ipc::Channel;
 use tauri::{State, WebviewWindow};
 
-use crate::event_router::OutboundEnvelope;
+use crate::event_router::{OutboundEnvelope, WindowFrame};
 use crate::event_snapshot::{resume_window, standing_for};
 use crate::state::SharedState;
+
+/// The node's time. A window asks before it draws anything, and again when it
+/// is shown after being hidden; between those, every frame of its event stream
+/// carries it. No window reads its own clock.
+#[tauri::command]
+pub fn node_time(state: State<'_, SharedState>) -> rekindle_ipc::Timestamp {
+    state.event_router.now()
+}
 
 /// Open this window's event stream on `channel`.
 ///
@@ -23,7 +31,7 @@ use crate::state::SharedState;
 #[tauri::command]
 pub async fn subscribe_events(
     window: WebviewWindow,
-    channel: Channel<OutboundEnvelope>,
+    channel: Channel<WindowFrame>,
     from: Option<Cursor>,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {

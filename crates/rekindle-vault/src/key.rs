@@ -140,6 +140,21 @@ pub enum VaultKey {
     /// registry names the new key — `("identity", "pending_rotation")`.
     PendingRotation,
 
+    /// The generation of the vault's header last seen, so that an older one
+    /// put back is refused — `("keyslots", "header_generation")`.
+    HeaderGeneration,
+    /// The vault's sealing key, with which a master key is sealed to each
+    /// keyslot (X25519) — `("keyslots", "sealing_key")`.
+    KeyslotSealingKey,
+    /// The key this device's vault is being moved to, while the identity
+    /// vault's master key is replaced — `("identity", "device_vault_key_next")`.
+    DeviceVaultSecretNext,
+    /// The public key of an SSH key that opens this vault, by its id (hex) in
+    /// the header — `("keyslots", "ssh_key:<len>:<id>")`.
+    SshKeyName {
+        id: String,
+    },
+
     /// A bus client's registered static public key (hex) and its clearance
     /// (plan D1) — `("clients", "client:<len>:<key>")`.
     ClientKey {
@@ -160,6 +175,7 @@ impl VaultKey {
             | Self::PrekeyRecordOwnerKeypair
             | Self::PendingPrekeyOwner
             | Self::DeviceVaultSecret
+            | Self::DeviceVaultSecretNext
             | Self::RequestInboxOwnerKeypair { .. }
             | Self::DmParticipantOwner { .. }
             | Self::GroupRendezvousWriters { .. }
@@ -180,6 +196,9 @@ impl VaultKey {
             | Self::JoinInboxOwnerKeypair { .. }
             | Self::PendingRetirementOwner { .. }
             | Self::PendingDeviceReEnrol => "device",
+            Self::HeaderGeneration | Self::KeyslotSealingKey | Self::SshKeyName { .. } => {
+                "keyslots"
+            }
             Self::ClientKey { .. } => "clients",
         }
     }
@@ -194,11 +213,13 @@ impl VaultKey {
         matches!(
             self,
             Self::DeviceVaultSecret
+                | Self::DeviceVaultSecretNext
                 | Self::DeviceOpKey { .. }
                 | Self::JoinInboxOwnerKeypair { .. }
                 | Self::PendingRetirementOwner { .. }
                 | Self::PendingDeviceReEnrol
                 | Self::PendingPrekeyOwner
+                | Self::SshKeyName { .. }
         )
     }
 
@@ -263,6 +284,10 @@ impl VaultKey {
             Self::PendingDeviceReEnrol => ("pending_device_re_enrol", vec![]),
             Self::AuditMacKey => ("mac_key", vec![]),
             Self::AuditTail => ("tail", vec![]),
+            Self::HeaderGeneration => ("header_generation", vec![]),
+            Self::KeyslotSealingKey => ("sealing_key", vec![]),
+            Self::DeviceVaultSecretNext => ("device_vault_key_next", vec![]),
+            Self::SshKeyName { id } => ("ssh_key", vec![s(id)]),
             Self::ClientKey { public_key } => ("client", vec![s(public_key)]),
         }
     }
@@ -358,6 +383,10 @@ impl VaultKey {
             ("pending_device_re_enrol", []) => Self::PendingDeviceReEnrol,
             ("mac_key", []) => Self::AuditMacKey,
             ("tail", []) => Self::AuditTail,
+            ("header_generation", []) => Self::HeaderGeneration,
+            ("sealing_key", []) => Self::KeyslotSealingKey,
+            ("device_vault_key_next", []) => Self::DeviceVaultSecretNext,
+            ("ssh_key", [id]) => Self::SshKeyName { id: id.clone() },
             ("client", [k]) => Self::ClientKey {
                 public_key: k.clone(),
             },

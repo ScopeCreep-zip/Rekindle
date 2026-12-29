@@ -3,7 +3,7 @@
 //! The `mesh_broadcast` orchestrators are parameterised over this
 //! trait so the crate stays free of `veilid-core`, `tauri`, and
 //! `rusqlite` while still performing the full gossip pipeline
-//! (sign + dedup + lamport-bump + peer-select + supervised fan-out
+//! (sign + dedup + peer-select + supervised fan-out
 //! with route re-resolution on failure).
 
 use std::collections::HashMap;

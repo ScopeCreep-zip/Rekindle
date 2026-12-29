@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, identity, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_types::dht_layout::prekeys::HEAD;
 use rekindle_types::subscription_events::SubscriptionEvent;
@@ -14,24 +14,25 @@ use crate::harness::{eventually, start, SimNode, PASSPHRASE};
 use crate::pair::{befriend, is_accepted_friend, key, LIMIT};
 
 fn rotate() -> IpcRequest {
-    IpcRequest::IdentityRotate {
+    identity::Rotate {
         passphrase: PASSPHRASE.into(),
     }
+    .into()
 }
 
 fn accept_rotation(old: &str, new: &str) -> IpcRequest {
-    IpcRequest::IdentityRotationAccept {
+    IpcRequest::from(friend::RotationAccept {
         public_key: old.to_string(),
         new_key: new.to_string(),
-    }
+    })
 }
 
 /// The unlocked identity's public key as `IdentityShow` reads it.
 async fn shown_key(node: &SimNode) -> String {
-    node.ok(IpcRequest::IdentityShow).await["publicKey"]
-        .as_str()
+    node.ask(identity::Show)
+        .await
         .expect("an unlocked identity")
-        .to_string()
+        .public_key
 }
 
 /// Let simulated time pass, as long as a notice takes to arrive.
@@ -83,11 +84,11 @@ async fn a_rotation_whose_set_cannot_land_tells_no_friend() {
         node: 0,
         offline: false,
     });
-    nodes[0].ok(IpcRequest::Lock).await;
+    nodes[0].ask(identity::Lock).await;
     nodes[0]
-        .ok(IpcRequest::Unlock {
+        .ask(identity::Unlock {
             identity: ann.clone(),
-            passphrase: PASSPHRASE.into(),
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
         })
         .await;
     assert_eq!(shown_key(&nodes[0]).await, ann);
@@ -106,7 +107,7 @@ async fn a_rotation_whose_set_cannot_land_tells_no_friend() {
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     };
-    let new_ann = rotated["new_public_key"]
+    let new_ann = rotated["newPublicKey"]
         .as_str()
         .expect("the new key")
         .to_string();

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::ServerState;
 use crate::framing::encode_frame;
-use crate::message::{Message, SecurityLevel, Timestamp, WIRE_VERSION};
+use crate::message::{fresh_id, Message, SecurityLevel, WIRE_VERSION};
 use crate::protocol::BusPayload;
 
 /// Start forwarding the stream after queuing the subscription reply.
@@ -89,17 +89,17 @@ async fn run(
 /// `frame` as the client decodes it.
 fn encode(state: &ServerState, frame: &StreamFrame) -> Option<Vec<u8>> {
     let community_scope = match frame {
-        StreamFrame::Event(sequenced) => sequenced.event.community().map(String::from),
+        StreamFrame::Event(sequenced) => sequenced.event.scope().community().map(String::from),
         StreamFrame::Resumed(_)
         | StreamFrame::InvalidSession
         | StreamFrame::HostStopping { .. } => None,
     };
     let msg: Message<BusPayload> = Message {
         wire_version: WIRE_VERSION,
-        msg_id: Uuid::now_v7(),
+        msg_id: fresh_id(),
         correlation_id: None,
         sender: Uuid::nil(),
-        timestamp: Timestamp::now(state.epoch),
+        timestamp: Some(state.clock.now()),
         payload: BusPayload::Event(frame.clone()),
         security_level: SecurityLevel::Open,
         verified_sender_name: Some("server".to_string()),

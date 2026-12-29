@@ -124,7 +124,7 @@ pub async fn set_do_not_disturb(
 }
 
 pub async fn is_quiet_hours_active(state: &Arc<AppState>, pool: &Db) -> Result<bool, String> {
-    use chrono::{Timelike, Utc};
+    use chrono::Timelike;
 
     let settings = get_quiet_hours(state, pool).await?;
     if !settings.enabled {
@@ -140,7 +140,9 @@ pub async fn is_quiet_hours_active(state: &Arc<AppState>, pool: &Db) -> Result<b
         .timezone
         .parse()
         .map_err(|e| format!("invalid timezone {}: {e}", settings.timezone))?;
-    let local = Utc::now().with_timezone(&tz);
+    let local = chrono::DateTime::from_timestamp_millis(state.clock.now_ms_i64())
+        .ok_or("the clock is outside the calendar")?
+        .with_timezone(&tz);
     let local_minutes = i64::from(local.hour()) * 60 + i64::from(local.minute());
     let start_minute = settings.start_minute();
     let end_minute = settings.end_minute();

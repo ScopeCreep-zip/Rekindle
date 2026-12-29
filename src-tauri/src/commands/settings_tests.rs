@@ -1,26 +1,27 @@
 use super::*;
 use rekindle_node::host::panic_shortcut::{PanicRoute, UNAVAILABLE};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
+/// The answer, and the chord the Host was asked to arm with: `None` when it
+/// was never asked.
 async fn arm_with(
     shortcut: Option<&str>,
     route: PanicRoute,
-) -> (Result<Done<QuickWipeState>, CommandError>, bool) {
-    let armed = AtomicBool::new(false);
+) -> (Result<Done<()>, CommandError>, Option<Option<String>>) {
+    let asked = Arc::new(parking_lot::Mutex::new(None));
+    let seen = Arc::clone(&asked);
     let answer = arm_checked(shortcut.map(str::to_owned), async { route }, |shortcut| {
-        armed.store(true, Ordering::SeqCst);
+        *seen.lock() = Some(shortcut);
         async move {
             Ok(Done {
-                value: QuickWipeState {
-                    armed: true,
-                    shortcut,
-                },
+                value: (),
                 undo: None,
             })
         }
     })
     .await;
-    (answer, armed.load(Ordering::SeqCst))
+    let asked = asked.lock().take();
+    (answer, asked)
 }
 
 /// A chord this desktop cannot deliver (COSMIC without the portal) is
@@ -29,12 +30,12 @@ async fn arm_with(
 /// half-armed.
 #[tokio::test]
 async fn an_undeliverable_chord_arms_nothing_and_says_why() {
-    let (answer, armed) = arm_with(
+    let (answer, asked) = arm_with(
         Some("CommandOrControl+Shift+F12"),
         PanicRoute::Unavailable(UNAVAILABLE),
     )
     .await;
-    assert!(!armed, "the Host was asked to arm");
+    assert!(asked.is_none(), "the Host was asked to arm");
     assert_eq!(
         answer.expect_err("refused"),
         CommandError::Failed {
@@ -48,8 +49,8 @@ async fn an_undeliverable_chord_arms_nothing_and_says_why() {
 /// A chord that is not one is refused the same way, and arms nothing.
 #[tokio::test]
 async fn an_unparsable_chord_arms_nothing() {
-    let (answer, armed) = arm_with(Some("not a chord"), PanicRoute::OsGrab).await;
-    assert!(!armed);
+    let (answer, asked) = arm_with(Some("not a chord"), PanicRoute::OsGrab).await;
+    assert!(asked.is_none());
     assert!(matches!(
         answer,
         Err(CommandError::Failed { remediation: Some(r), .. }) if r == NOTHING_ARMED
@@ -61,12 +62,10 @@ async fn an_unparsable_chord_arms_nothing() {
 /// goes to the Host with it.
 #[tokio::test]
 async fn without_a_chord_or_with_a_deliverable_one_the_host_arms() {
-    let (answer, armed) = arm_with(None, PanicRoute::Unavailable(UNAVAILABLE)).await;
-    assert!(armed && answer.is_ok());
-    let (answer, armed) = arm_with(Some("CommandOrControl+Shift+F12"), PanicRoute::Portal).await;
-    assert!(armed);
-    assert_eq!(
-        answer.expect("armed").value.shortcut.as_deref(),
-        Some("CommandOrControl+Shift+F12")
-    );
+    let (answer, asked) = arm_with(None, PanicRoute::Unavailable(UNAVAILABLE)).await;
+    assert!(answer.is_ok());
+    assert_eq!(asked, Some(None));
+    let (answer, asked) = arm_with(Some("CommandOrControl+Shift+F12"), PanicRoute::Portal).await;
+    assert!(answer.is_ok());
+    assert_eq!(asked, Some(Some("CommandOrControl+Shift+F12".to_owned())));
 }

@@ -1,6 +1,5 @@
 //! v2.0 CRDT governance state read/write helpers.
 
-use rekindle_types::lamport::{LamportClock, LamportError};
 use std::sync::Arc;
 
 use crate::state::AppState;
@@ -28,29 +27,6 @@ pub fn anchor(state: &Arc<AppState>, community_id: &str) -> Option<String> {
         .and_then(|cs| cs.anchor.clone())
 }
 
-/// Tick the community's message clock and return the new value.
-pub fn next_message_lamport(
-    state: &Arc<AppState>,
-    community_id: &str,
-) -> Result<u64, LamportError> {
-    tick(state, community_id, |cs| &mut cs.message_clock)
-}
-
-fn tick(
-    state: &Arc<AppState>,
-    community_id: &str,
-    clock_of: impl FnOnce(&mut crate::state::CommunityState) -> &mut u64,
-) -> Result<u64, LamportError> {
-    let mut communities = state.communities.write();
-    let cs = communities
-        .get_mut(community_id)
-        .ok_or(LamportError::UnknownCommunity)?;
-    let value = clock_of(cs);
-    let next = LamportClock::new(*value).increment()?;
-    *value = next;
-    Ok(next)
-}
-
 /// Compute effective permissions for an arbitrary pseudonym in a
 /// community channel, given the community's state directly (for callers
 /// that already hold a `&CommunityState`, e.g. from inside a
@@ -73,14 +49,14 @@ pub fn permissions_for_pseudonym(
     cs: &crate::state::CommunityState,
     pseudonym_hex: &str,
     channel_id: Option<&rekindle_types::id::ChannelId>,
+    now_secs: u64,
 ) -> Option<u64> {
     let gov = cs.governance_state.as_ref()?;
     let bytes = hex::decode(pseudonym_hex).ok()?;
     let pseudo_bytes: [u8; 32] = bytes.try_into().ok()?;
     let pseudo = rekindle_types::id::PseudonymKey(pseudo_bytes);
-    let now = rekindle_utils::timestamp_secs();
     Some(rekindle_governance::permissions::compute_permissions(
-        &pseudo, channel_id, gov, now,
+        &pseudo, channel_id, gov, now_secs,
     ))
 }
 
@@ -95,7 +71,7 @@ pub fn permissions_for(
 ) -> Option<u64> {
     let communities = state.communities.read();
     let cs = communities.get(community_id)?;
-    permissions_for_pseudonym(cs, pseudonym_hex, channel_id)
+    permissions_for_pseudonym(cs, pseudonym_hex, channel_id, state.clock.now_secs())
 }
 
 /// Compute effective permissions for the local user in a community channel.
@@ -112,5 +88,5 @@ pub fn my_permissions(
     let Some(pseudo_hex) = cs.my_pseudonym_key.as_deref() else {
         return 0;
     };
-    permissions_for_pseudonym(cs, pseudo_hex, channel_id).unwrap_or(0)
+    permissions_for_pseudonym(cs, pseudo_hex, channel_id, state.clock.now_secs()).unwrap_or(0)
 }

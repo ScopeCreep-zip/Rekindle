@@ -4,15 +4,8 @@ use rekindle_types::id::{ChannelId, ThreadId};
 use super::*;
 
 fn thread() -> GovernanceEntry {
-    GovernanceEntry::ThreadCreated {
-        thread_id: ThreadId([4; 16]),
-        parent_channel_id: ChannelId([5; 16]),
-        name: "side".into(),
-        thread_type: "public".into(),
-        invited: Vec::new(),
-        forum_tag: None,
-        auto_archive_seconds: 3600,
-    }
+    let creator = PseudonymKey([2; 32]);
+    rekindle_governance::fixture::thread_created(&creator, ThreadId([4; 16]), ChannelId([5; 16]))
 }
 
 fn timed_out(member: PseudonymKey) -> GovernanceState {

@@ -41,6 +41,8 @@ pub struct McuParams {
     /// The call's media keys (each sender's own, plan C7.20), for opening
     /// inbound frames and sealing the mixes.
     pub keys: std::sync::Arc<MediaKeys>,
+    /// The node's clock, which the mixes are stamped with.
+    pub clock: std::sync::Arc<dyn rekindle_utils::Clock>,
 }
 
 struct PerSenderState {
@@ -62,6 +64,7 @@ struct McuLoop {
     sequence: u32,
     opener: FrameOpener,
     sealer: FrameSealer,
+    clock: std::sync::Arc<dyn rekindle_utils::Clock>,
     /// Origin for the monotonic millisecond clock handed to each
     /// sender's jitter buffer for arrival stamping and playout timing.
     /// Only differences within it are used, so the origin is arbitrary.
@@ -102,6 +105,7 @@ impl McuLoop {
             sequence: 0,
             opener: FrameOpener::new(std::sync::Arc::clone(&params.keys)),
             sealer: FrameSealer::new(params.keys),
+            clock: params.clock,
             origin: Instant::now(),
         })
     }
@@ -236,7 +240,7 @@ impl McuLoop {
             match self.encoder.encode(&mixed) {
                 Ok(encoded) => {
                     let sequence = self.sequence;
-                    let timestamp = rekindle_utils::timestamp_ms();
+                    let timestamp = self.clock.now_ms();
                     self.sequence = self.sequence.wrapping_add(1);
                     // No key → drop the mix; it is never sent in the clear.
                     let Some(sframe) =

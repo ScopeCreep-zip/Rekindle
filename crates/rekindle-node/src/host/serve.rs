@@ -13,8 +13,12 @@ use crate::daemon::dispatch::DaemonContext;
 use crate::daemon::shutdown::ExitReason;
 
 /// Bind the bus, hand it the journal, start its accept loop, and connect the
-/// host's own subscriber (requests are unicast to it).
-pub(super) async fn serve(ctx: &Arc<DaemonContext>) -> anyhow::Result<Bus> {
+/// host's own subscriber (requests are unicast to it). Every frame is stamped
+/// from `run`, the node's time in this run.
+pub(super) async fn serve(
+    ctx: &Arc<DaemonContext>,
+    run: Arc<rekindle_ipc::NodeClock>,
+) -> anyhow::Result<Bus> {
     let runtime_dir = rekindle_ipc::runtime_dir()?;
     let claim = claim_runtime(&runtime_dir)?;
     let bus_keypair = bus_key::generate_and_publish(&runtime_dir)
@@ -45,6 +49,7 @@ pub(super) async fn serve(ctx: &Arc<DaemonContext>) -> anyhow::Result<Bus> {
         &socket_path,
         bus_keypair.into_inner(),
         Arc::clone(&ctx.registry),
+        run,
     )?);
     tracing::info!(path = %socket_path.display(), "IPC bus server bound");
     server.start_event_delivery(Arc::clone(&ctx.journal));
@@ -104,11 +109,10 @@ fn spawn_bus_subscriber(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(
         async move {
-            // The client id, from the clock and RNG ports (plan C9.2).
-            let mut random = [0u8; 10];
+            // The client id, from the RNG port (plan C9.2).
+            let mut random = [0u8; 16];
             ctx.rng.fill(&mut random);
-            let client_id =
-                uuid::Builder::from_unix_timestamp_millis(ctx.clock.now_ms(), &random).into_uuid();
+            let client_id = uuid::Builder::from_random_bytes(random).into_uuid();
             let client = match rekindle_ipc::BusClient::connect_with_retry(
                 client_id,
                 &socket,

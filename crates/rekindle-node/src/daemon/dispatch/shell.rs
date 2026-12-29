@@ -1,11 +1,9 @@
-//! The requests the GUI's window owns while the host runs in the shell
-//! (plan D3.1, E1.1): the identity lifecycle and the process. The Host runs
-//! every unlock and lock (`host::unlock`), but in the shell the session is
-//! the window's: the user opened it there, and the window owns the process,
-//! so a bus client cannot lock, change or remove that identity, nor stop the
-//! process, from under it. The window's own calls are never refused.
+//! The one request a bus client may not make of a Host that runs in the
+//! desktop app: to stop the process, which is the app's and not only the
+//! Host's. The session is nobody's: any client with the proof unlocks, any
+//! client locks, and every frontend follows (`host::unlock`).
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{IpcRequest, IpcResponse, NodeRequest};
 
 use super::DaemonContext;
 use rekindle_ipc::{Caller, ConnId};
@@ -17,28 +15,14 @@ pub(crate) fn refusal(
     request: &IpcRequest,
     caller: &Caller,
 ) -> Option<IpcResponse> {
-    if ctx.mode != crate::host::HostMode::Shell || caller.conn == ConnId::Shell {
-        return None;
-    }
-    let owner = ctx.require_owner().ok();
-    let owned = match request {
-        // Unlocking the identity the window holds attaches this client.
-        IpcRequest::Unlock { identity, .. } => owner.as_deref() != Some(identity.as_str()),
-        IpcRequest::IdentityDelete { identity, .. } => owner.as_deref() == Some(identity.as_str()),
-        IpcRequest::Lock
-        | IpcRequest::Logout
-        | IpcRequest::IdentityCreate { .. }
-        | IpcRequest::IdentityRotate { .. }
-        | IpcRequest::IdentityWipe
-        | IpcRequest::QuickWipeTrigger
-        | IpcRequest::Shutdown => true,
-        _ => false,
-    };
-    owned.then(|| {
+    let stops_the_app = matches!(request, IpcRequest::Node(NodeRequest::Shutdown(_)))
+        && ctx.mode == crate::host::HostMode::Shell
+        && caller.conn != ConnId::Shell;
+    stops_the_app.then(|| {
         IpcResponse::error_with_remediation(
             409,
-            format!("{} is done from the Rekindle window", request.name()),
-            "use the Rekindle window, or quit it and run rekindled",
+            "the Rekindle app is running, and stopping would close it",
+            "quit the app from its tray menu",
         )
     })
 }

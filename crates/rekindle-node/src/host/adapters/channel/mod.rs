@@ -18,6 +18,8 @@ use rekindle_channel::ChannelSendResult;
 use rekindle_ipc::protocol::IpcResponse;
 use rekindle_lifecycle::{ScopeClosed, SessionScope};
 use rekindle_records::port::RecordPort;
+use rekindle_types::draft::SentDraft;
+use rekindle_types::subscription_events::ConversationRef;
 
 use crate::daemon::dispatch::DaemonContext;
 use crate::host::adapters::governance::HostGovernance;
@@ -26,6 +28,7 @@ mod admission;
 
 mod blocks;
 pub(crate) mod changes;
+mod departed_posts;
 pub mod deps_impl;
 mod events;
 pub(crate) mod held_changes;
@@ -120,9 +123,8 @@ impl HostChannel {
     }
 
     /// Send `body` to `channel_id` of `community_id`, as a reply to the
-    /// message at sequence `reply_to` when given: the pipeline seals it,
-    /// stores our row, writes our slot of the channel record, gossips the
-    /// notification and queues the post on the outbox.
+    /// message `reply_to` when given, typed as the channel's draft at revision
+    /// `draft` when given.
     ///
     /// # Errors
     /// The pipeline's refusal or failure.
@@ -132,11 +134,20 @@ impl HostChannel {
         channel_id: &str,
         body: &str,
         reply_to: Option<String>,
+        draft: Option<u64>,
     ) -> Result<ChannelSendResult, ChannelError> {
         self.refuse_removed(community_id)?;
-        let sent =
-            rekindle_channel::send_channel_message(self, community_id, channel_id, body, reply_to)
-                .await?;
+        let conversation = ConversationRef::channel(community_id, channel_id);
+        let draft = SentDraft::at(draft, conversation, body, reply_to.as_deref());
+        let sent = rekindle_channel::send_channel_message(
+            self,
+            community_id,
+            channel_id,
+            body,
+            reply_to,
+            draft,
+        )
+        .await?;
         self.gov.end_channel_typing(community_id, channel_id);
         Ok(sent)
     }
@@ -178,6 +189,7 @@ pub(crate) fn refusal(error: &ChannelError) -> IpcResponse {
     let code = match error {
         ChannelError::PermissionDenied(_) => 403,
         ChannelError::ChannelNotFound(_) | ChannelError::CommunityNotFound(_) => 404,
+        ChannelError::StaleDraft => rekindle_types::draft::STALE,
         ChannelError::Adapter(message) if message.starts_with("slowmode active") => 429,
         ChannelError::Adapter(message) if message.starts_with("forum channels") => 400,
         _ => 500,

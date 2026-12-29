@@ -4,9 +4,13 @@
 //! A row update writes the local echo's `messages.send_state` in the same
 //! transaction, so the projection never disagrees with its row.
 
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::message::SendState;
 use rusqlite::{params, Connection, OptionalExtension as _};
 
+use super::chain_entries::sql_seq;
+use super::messages::channel::{self, ChannelMessageInsert};
 use super::messages::{insert_dm, NewDm};
 
 /// A send intent to store.
@@ -23,6 +27,10 @@ pub struct NewRow<'a> {
     /// The client id this row waits for: a handshake in its stream, or
     /// the governance op that creates a forum starter's thread.
     pub depends_on: Option<&'a str>,
+    /// The epoch its stream is numbered in ([`stream_epoch`]), or, for the
+    /// stream's first row, the one the time authority began for it. `None` for
+    /// a stream whose numbers never leave this device.
+    pub epoch: Option<Epoch>,
 }
 
 /// One stored send intent.
@@ -38,13 +46,16 @@ pub struct Row {
     pub next_at: i64,
     pub deadline: i64,
     pub wedge_reason: Option<String>,
-    /// When the message was written: its local echo's timestamp, which
-    /// every attempt's frame carries as its send time, so the peer orders
-    /// it by when it was written, not by the attempt that reached them
-    /// (E2.B F3); `None` for a send with no echo.
-    pub sent_at: Option<i64>,
+    /// When the message was written: its local echo's time, which every
+    /// attempt's frame carries, so the peer orders it by when it was
+    /// written, not by the attempt that reached them; `None` for a send
+    /// with no echo.
+    pub written: Option<HybridTime>,
     /// The client id of a row this one waits for.
     pub depends_on: Option<String>,
+    /// The epoch its stream is numbered in; every frame that carries
+    /// `stream_seq` carries it too.
+    pub epoch: Option<Epoch>,
 }
 
 /// A row's new scheduling and state, as the engine settled one attempt.
@@ -55,23 +66,6 @@ pub struct Update<'a> {
     pub next_at: i64,
     pub deadline: i64,
     pub wedge_reason: Option<&'a str>,
-}
-
-/// Store `row` at the end of its stream, with its local echo (a direct
-/// message, written `queued` under the row's client id) in the same
-/// transaction. Returns the row's `stream_seq`.
-///
-/// # Errors
-/// The write failed; nothing is stored.
-pub fn enqueue_with_echo(
-    conn: &Connection,
-    row: &NewRow<'_>,
-    echo: Option<&NewDm<'_>>,
-) -> rusqlite::Result<i64> {
-    let tx = conn.unchecked_transaction()?;
-    let seq = append(&tx, row, echo)?;
-    tx.commit()?;
-    Ok(seq)
 }
 
 /// Store `rows`, in order, each at the end of its stream with no echo, in
@@ -158,7 +152,8 @@ pub fn fill_payload(
 /// Store `row` at the end of its stream, with its local echo if any (written
 /// `queued` under the row's client id and seq), inside the caller's
 /// transaction (a friend's removal stores its `Unfriended` row with the
-/// state, plan audit D-1). Returns the row's `stream_seq`.
+/// state, plan audit D-1; a direct message empties the draft it was typed as).
+/// Returns the row's `stream_seq`.
 ///
 /// # Errors
 /// The write failed.
@@ -167,88 +162,116 @@ pub fn append(
     row: &NewRow<'_>,
     echo: Option<&NewDm<'_>>,
 ) -> rusqlite::Result<i64> {
-    let seq = next_seq(conn, row)?;
+    let next = next_number(conn, row)?;
     let echo_id = match echo {
         Some(dm) => {
-            let timestamp = written_at(conn, row.owner_key, dm)?;
+            let written_ms = sql_seq(dm.time.wall_ms)?;
             let dm = NewDm {
                 owner_key: row.owner_key,
                 message_id: row.client_id,
                 send_state: SendState::Queued,
-                stream_seq: Some(seq),
-                timestamp,
+                stream_place: Some(next.place()?),
                 // Our own copy's timer runs from its send (plan E7.1).
-                expire_at: rekindle_types::disappearing::expire_at(timestamp, dm.expire_seconds),
+                expire_at: rekindle_types::disappearing::expire_at(written_ms, dm.expire_seconds),
                 ..*dm
             };
             Some(insert_dm(conn, &dm)?.id)
         }
         None => None,
     };
-    insert_row(conn, row, seq, echo_id)?;
-    Ok(seq)
+    insert_row(conn, row, next.seq, echo_id)?;
+    Ok(next.seq)
 }
 
-/// The time our echo `dm` is written at: its own, or our newest message in
-/// its conversation's when the clock went back, so our messages' times
-/// never run against their stream order (the history orders by time,
-/// E2.B F3).
-fn written_at(conn: &Connection, owner_key: &str, dm: &NewDm<'_>) -> rusqlite::Result<i64> {
-    let newest: Option<i64> = conn.query_row(
-        "SELECT MAX(timestamp) FROM messages WHERE owner_key = ?1 AND conversation_id = ?2 \
-         AND conversation_type = ?3 AND sender_key = ?1",
-        params![owner_key, dm.peer_key, dm.conversation_type.as_str()],
-        |r| r.get(0),
-    )?;
-    Ok(newest.map_or(dm.timestamp, |t| t.max(dm.timestamp)))
-}
-
-/// Store `row` at the end of its stream with our channel post
-/// `message_id`, already written `queued`, as its echo (a post's
-/// `messages.send_state` only this row moves from then on), the echo
-/// taking the row's seq as its `stream_seq` and `lamport_ts` (D22: our
-/// post's place is its per-stream seq, as a direct message's,
-/// [`append`]). Returns the row's `stream_seq`.
+/// Store `row`, an entry of our channel posts, at the end of its stream, with
+/// the message it shows here, if it has one, written at the same place: both or
+/// neither, in the caller's transaction or in one of its own. From then on only
+/// the row moves that message's state. A post that waits for its channel's key
+/// is `awaiting_key` ([`waiting`]). Returns its place in the stream.
 ///
 /// # Errors
-/// The write failed, or no queued post is `message_id`; nothing is stored.
-pub fn enqueue_for_message(
+/// The write failed; nothing is stored.
+pub fn enqueue_post(
     conn: &Connection,
     row: &NewRow<'_>,
-    message_id: &str,
-) -> rusqlite::Result<i64> {
-    let tx = conn.unchecked_transaction()?;
-    let echo_id: i64 = tx.query_row(
-        "SELECT id FROM messages WHERE owner_key = ?1 AND message_id = ?2 \
-         AND conversation_type = 'channel' AND send_state = 'queued'",
-        params![row.owner_key, message_id],
-        |r| r.get(0),
-    )?;
-    let seq = next_seq(&tx, row)?;
-    place_echo(&tx, echo_id, seq)?;
-    insert_row(&tx, row, seq, Some(echo_id))?;
-    tx.commit()?;
-    Ok(seq)
+    message: Option<&ChannelMessageInsert<'_>>,
+    state: SendState,
+) -> rusqlite::Result<StreamPlace> {
+    super::friends::atomically(conn, |tx| {
+        let next = next_number(tx, row)?;
+        let place = next.place()?;
+        let echo_id = message
+            .map(|message| {
+                let placed = ChannelMessageInsert {
+                    stream_place: Some(place),
+                    send_state: state,
+                    ..*message
+                };
+                channel::insert(tx, &placed)
+            })
+            .transpose()?;
+        insert_row(tx, row, next.seq, echo_id)?;
+        if state == SendState::AwaitingKey {
+            waiting::hold(tx, row)?;
+        }
+        Ok(place)
+    })
 }
 
-/// Our channel post `echo_id` is at `seq` of its stream: its `stream_seq`,
-/// and its `lamport_ts`, which orders it as its readers order it (they
-/// store the entry's stream seq there).
-fn place_echo(conn: &Connection, echo_id: i64, seq: i64) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE messages SET stream_seq = ?2, lamport_ts = ?2 WHERE id = ?1",
-        params![echo_id, seq],
-    )?;
-    Ok(())
+/// A number a stream gave out, and the epoch it was given in.
+struct Numbered {
+    seq: i64,
+    epoch: Option<Epoch>,
 }
 
-fn next_seq(conn: &Connection, row: &NewRow<'_>) -> rusqlite::Result<i64> {
+impl Numbered {
+    /// The place a message is stored and sent at. A stream that carries
+    /// messages has an epoch, so one without is an error, never a bare number.
+    fn place(&self) -> rusqlite::Result<StreamPlace> {
+        let epoch = self.epoch.ok_or_else(|| {
+            rusqlite::Error::ToSqlConversionFailure("a message's stream has no epoch".into())
+        })?;
+        let seq = u64::try_from(self.seq)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        Ok(StreamPlace { epoch, seq })
+    }
+}
+
+/// The epoch `stream` is numbered in; `None` when it has given out no number
+/// yet, or its numbers never leave this device.
+///
+/// # Errors
+/// The query failed.
+pub fn stream_epoch(
+    conn: &Connection,
+    owner_key: &str,
+    stream: &str,
+) -> rusqlite::Result<Option<Epoch>> {
+    let held = conn
+        .query_row(
+            "SELECT epoch FROM outbox_streams WHERE owner_key = ?1 AND stream = ?2",
+            params![owner_key, stream],
+            |r| super::time_floors::epoch_at(r, 0),
+        )
+        .optional()?;
+    Ok(held.flatten())
+}
+
+/// The next number of `row`'s stream. The first one stores the epoch `row`
+/// brings, and every later one is in that epoch.
+fn next_number(conn: &Connection, row: &NewRow<'_>) -> rusqlite::Result<Numbered> {
+    let begun = row.epoch.map(|e| sql_seq(e.get())).transpose()?;
     conn.query_row(
-        "INSERT INTO outbox_streams (owner_key, stream, last_seq) VALUES (?1, ?2, 1) \
+        "INSERT INTO outbox_streams (owner_key, stream, last_seq, epoch) VALUES (?1, ?2, 1, ?3) \
          ON CONFLICT(owner_key, stream) DO UPDATE SET last_seq = last_seq + 1 \
-         RETURNING last_seq",
-        params![row.owner_key, row.stream],
-        |r| r.get(0),
+         RETURNING last_seq, epoch",
+        params![row.owner_key, row.stream, begun],
+        |r| {
+            Ok(Numbered {
+                seq: r.get(0)?,
+                epoch: super::time_floors::epoch_at(r, 1)?,
+            })
+        },
     )
 }
 
@@ -496,12 +519,12 @@ pub fn unsettled_count(conn: &Connection, owner_key: &str) -> rusqlite::Result<i
 mod reads;
 use reads::parse_state;
 pub use reads::{
-    due, expired, get, get_by_seq, latest_with_prefix, next_wake, pending_stream_rows, prefix_rows,
+    due, expired, get, get_at, latest_with_prefix, next_wake, pending_stream_rows, prefix_rows,
     stored_state, stream_rows, waiting_for_key,
 };
 
 mod waiting;
-pub use waiting::{enqueue_waiting_for_message, release_waiting};
+pub use waiting::release_waiting;
 
 mod ending;
 mod forum_starters;
@@ -513,7 +536,7 @@ pub use ending::{
     fail_group, fail_to_peer, queue_friend_list, supersede, Ended, ListWrite, FRIEND_LIST_STREAM,
 };
 pub use receipts::{
-    deliver_chain_through, deliver_seq, land, note_ack, read_through, reschedule_queued, Landing,
+    deliver_at, deliver_chain_through, land, note_ack, read_through, reschedule_queued, Landing,
 };
 pub use takeover::take_over_dependents;
 
@@ -539,6 +562,7 @@ pub(crate) fn queue_for_test(
         next_at: 0,
         deadline: i64::MAX,
         depends_on: None,
+        epoch: Some(Epoch::restored(1)),
     };
-    enqueue_with_echo(conn, &row, None).unwrap()
+    append(conn, &row, None).unwrap()
 }

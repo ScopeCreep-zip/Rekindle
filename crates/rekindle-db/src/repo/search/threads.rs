@@ -15,9 +15,9 @@ pub fn search_thread_messages_table(
     req: &MessageSearch,
 ) -> Result<Vec<SearchHit>, rusqlite::Error> {
     let order = match req.sort {
-        SearchSort::Relevance => "rank ASC, t.timestamp DESC",
-        SearchSort::Newest => "t.timestamp DESC",
-        SearchSort::Oldest => "t.timestamp ASC",
+        SearchSort::Relevance => "rank ASC, t.timestamp DESC, t.tick DESC",
+        SearchSort::Newest => "t.timestamp DESC, t.tick DESC",
+        SearchSort::Oldest => "t.timestamp ASC, t.tick ASC",
     };
 
     // The thread_messages table has community_id but not channel_id —

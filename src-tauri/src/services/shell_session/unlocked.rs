@@ -165,6 +165,16 @@ fn network_stages(
     // (`ShellHooks::community_records_ready`).
     services::community::start_peer_reliability_flush(Arc::clone(state), pool.clone());
 
+    // The record our devices share, when this identity has one (→ E5.2).
+    let (sync_state, sync_pool) = (Arc::clone(state), pool.clone());
+    scope.spawn_or_drop("personal sync", async move {
+        if let Err(e) =
+            services::cross_device_sync::start_personal_sync_watch(&sync_state, &sync_pool).await
+        {
+            tracing::warn!(error = %e, "the record shared with other devices is not watched");
+        }
+    });
+
     // The desktop's reaction to our routes (→ E3.1/E3.4/E4.1).
     let (route_app, route_state) = (app.clone(), Arc::clone(state));
     scope.spawn_with_token("route reaction", |stop| {

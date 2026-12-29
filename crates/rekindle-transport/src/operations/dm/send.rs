@@ -362,7 +362,7 @@ async fn route_send_datagram_into(
 
 /// `body` framed as the entry `at` of our outbox stream (and chain) to `to`
 /// (plan E2.5): a ratchet message carrying the seqs the peer's `DmAck` names and
-/// `sent_at_ms`, when the entry was written (E2.B F3),
+/// `time`, when the entry was written,
 /// behind the verification gate like any send of its kind.
 ///
 /// # Errors
@@ -373,7 +373,7 @@ pub(crate) async fn stream_frame(
     to: &str,
     body: &DirectBody,
     at: frame::Position,
-    sent_at_ms: u64,
+    time: rekindle_types::hybrid_time::HybridTime,
 ) -> Result<DmFrame, FriendError> {
     let type_id = body.type_id();
     if type_id.carrier() != Carrier::Ratchet {
@@ -384,7 +384,7 @@ pub(crate) async fn stream_frame(
     if !crate::operations::friend::verification::is_protective(type_id) {
         crate::operations::friend::verification::require_acknowledged(host, to).await?;
     }
-    frame::ratchet_frame_at(host, to, body, hint_for(type_id), at, sent_at_ms).await
+    frame::ratchet_frame_at(host, to, body, hint_for(type_id), at, time).await
 }
 
 /// Attempt a queued receipt (`DmAck` or `ReadUpTo`): the route blob it

@@ -1,19 +1,19 @@
-import { batch } from "solid-js";
 import { reconcile } from "solid-js/store";
 import { handleRefreshFriends } from "../actions/buddy.actions";
 import {
   handleIncomingMessage,
-  handleResetUnread,
   handleTypingIndicator,
   upsertOwnMessage,
 } from "../actions/chat.actions";
 import { applyTimerChanged, withoutExpired } from "../actions/disappearing.actions";
 import { subscribeChatEvents, type UnlistenFn } from "../ipc/channels";
 import type { DmHistoryGap, DmSendStatus, FriendEvent } from "../ipc/channels/chat_events";
-import { conversationId } from "../ipc/channels/chat_events";
+import { conversationId, unreadTotal } from "../ipc/channels/chat_events";
 import { chatState, setChatState } from "../stores/chat.store";
 import { applyCoCreatorEvent } from "../stores/co-creator.store";
 import { friendsState, setFriendsState } from "../stores/friends.store";
+import { localMessageId } from "../utils/local_id";
+import { insertByPlace } from "../utils/message_merge";
 import { transformDmMessage, transformHistoryGap, transformNewFriend } from "../utils/transformers";
 
 // A DM we sent changed delivery state (`dmSendStatus`): the
@@ -52,20 +52,18 @@ function applyHistoryGap(gap: DmHistoryGap): void {
     return;
   }
   if (convo.messages.some((m) => m.historyGapThrough === gap.throughSeq)) return;
-  setChatState("conversations", gap.peerKey, "messages", (msgs) => [...msgs, marker]);
+  setChatState("conversations", gap.peerKey, "messages", (msgs) => insertByPlace(msgs, marker));
 }
 
 export function subscribeBuddyListChatEvents(): Promise<UnlistenFn> {
   return subscribeChatEvents((event) => {
     // A DM's unread count is the Host's (`UnreadChanged`), rendered as is.
     if ("unreadChanged" in event) {
-      const { context, count } = event.unreadChanged;
-      if (
-        typeof context === "object" &&
-        "dm" in context &&
-        friendsState.friends[context.dm.peerKey]
-      ) {
-        setFriendsState("friends", context.dm.peerKey, "unreadCount", count);
+      const { context } = event.unreadChanged;
+      if (context === "friendRequests" || !("dm" in context.conversation)) return;
+      const { peerKey } = context.conversation.dm;
+      if (friendsState.friends[peerKey]) {
+        setFriendsState("friends", peerKey, "unreadCount", unreadTotal(event.unreadChanged));
       }
       return;
     }
@@ -295,20 +293,18 @@ export function subscribeDmChatEvents(
       const dm = event.channelMessage.directMessageReceived;
       if (dm.peerKey === getOwnKey()) return;
       if (dm.conversationId !== peerId) return;
-      batch(() => {
-        // `isOwn`: we sent it, from another of our devices (E5.3).
-        handleIncomingMessage(peerId, {
-          id: Date.now(),
-          senderId: dm.isOwn ? getOwnKey() : dm.peerKey,
-          body: dm.body ?? "",
-          decryptionFailed: dm.decryptionFailed,
-          automodBlurred: dm.automodBlurred,
-          timestamp: dm.timestamp,
-          isOwn: dm.isOwn,
-          serverMessageId: dm.serverMessageId ?? undefined,
-          replyToId: dm.replyToId ?? undefined,
-        });
-        handleResetUnread(peerId);
+      // `isOwn`: we sent it, from another of our devices (E5.3).
+      handleIncomingMessage(peerId, {
+        id: localMessageId(),
+        senderId: dm.isOwn ? getOwnKey() : dm.peerKey,
+        body: dm.body ?? "",
+        decryptionFailed: dm.decryptionFailed,
+        automodBlurred: dm.automodBlurred,
+        timestamp: dm.timestamp,
+        place: dm.place,
+        isOwn: dm.isOwn,
+        serverMessageId: dm.serverMessageId ?? undefined,
+        replyToId: dm.replyToId ?? undefined,
       });
       onIncoming();
       return;

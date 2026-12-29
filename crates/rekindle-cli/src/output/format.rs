@@ -135,14 +135,19 @@ pub fn print_list(items: &[String], mode: OutputMode) -> anyhow::Result<()> {
 /// Print doctor check results in text or JSON format.
 ///
 /// Text format uses ASCII labels [PASS]/[WARN]/[FAIL] for accessibility.
-/// JSON format includes all check metadata.
+/// JSON format includes all check metadata, dated `now_ms`, the node's time.
 pub fn print_doctor_checks(
     checks: &[rekindle_types::display::Check],
+    now_ms: Option<u64>,
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     if mode.is_structured() {
+        let timestamp = now_ms
+            .and_then(|ms| i64::try_from(ms).ok())
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .map(|at| at.to_rfc3339());
         let output = serde_json::json!({
-            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "timestamp": timestamp,
             "version": env!("CARGO_PKG_VERSION"),
             "summary": {
                 "pass": checks.iter().filter(|c| c.status == rekindle_types::display::CheckStatus::Pass).count(),

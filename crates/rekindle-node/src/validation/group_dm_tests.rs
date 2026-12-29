@@ -22,7 +22,7 @@ fn create_bounds_name_and_members() {
 #[test]
 fn a_rename_names_a_group_within_the_name_bounds() {
     let rename = |group_id: String, name: &str| {
-        check(&IpcRequest::GroupDm(GroupDmRequest::Rename {
+        check(&GroupDmRequest::from(group::Rename {
             group_id,
             name: name.to_owned(),
         }))

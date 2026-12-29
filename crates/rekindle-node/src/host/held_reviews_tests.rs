@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, FriendRequest, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::intent::{IntentId, IntentKind, IntentProof};
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent};
@@ -17,8 +17,8 @@ fn same(a: &IpcRequest, b: &IpcRequest) -> bool {
     matches!(
         (a, b),
         (
-            IpcRequest::SessionReinitiate { .. },
-            IpcRequest::SessionReinitiate { .. }
+            IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { .. })),
+            IpcRequest::Friend(FriendRequest::Reinitiate(friend::Reinitiate { .. }))
         )
     )
 }
@@ -29,9 +29,9 @@ async fn raise(host: &Host, peer: &str) -> (IntentId, Option<IntentId>) {
     let mut events = host.subscribe(None).await.unwrap();
     crate::host::backend_hold::raise(
         &host.ctx,
-        IpcRequest::SessionReinitiate {
+        IpcRequest::from(friend::Reinitiate {
             public_key: peer.to_owned(),
-        },
+        }),
         None,
         IntentKind::ReinitiateSession,
         same,
@@ -95,7 +95,11 @@ async fn the_lock_drops_the_held_set() {
     raise(&host, &bob).await;
     assert_eq!(held(&host).len(), 1);
     assert!(matches!(
-        host.call(Caller::shell(), IpcRequest::Lock).await,
+        host.call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock)
+        )
+        .await,
         IpcResponse::Ok { .. }
     ));
     assert_eq!(held(&host).len(), 0);

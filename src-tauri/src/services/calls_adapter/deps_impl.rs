@@ -47,7 +47,7 @@ impl CallSignalingDeps for CallsAdapter {
     async fn group_roster(&self, group_id: &str) -> Result<GroupCallRoster, CallError> {
         let owner = self.owner_key()?;
         let id = group_id.to_string();
-        let now_ms = rekindle_utils::timestamp_ms_i64();
+        let now_ms = self.state.clock.now_ms_i64();
         self.pool
             .call(move |conn| rekindle_db::repo::group_dms::call_roster(conn, &owner, &id, now_ms))
             .await
@@ -205,7 +205,7 @@ impl CallSignalingDeps for CallsAdapter {
         let task_state = Arc::clone(&self.state);
         let app = self.app_handle.clone();
         let pool = self.pool.clone();
-        let now = rekindle_utils::timestamp_ms();
+        let now = self.now_ms();
         let remaining = expires_at_ms.saturating_sub(now);
         let ring = std::time::Duration::from_millis(remaining.max(1));
         state_helpers::spawn_in_login_with_token(
@@ -272,7 +272,7 @@ impl CallSignalingDeps for CallsAdapter {
         let state = Arc::clone(&self.state);
         let app = self.app_handle.clone();
         let pool = self.pool.clone();
-        let now = rekindle_utils::timestamp_ms();
+        let now = self.now_ms();
         let sleep_ms = expires_at_ms.saturating_sub(now);
 
         let ring = std::time::Duration::from_millis(sleep_ms);

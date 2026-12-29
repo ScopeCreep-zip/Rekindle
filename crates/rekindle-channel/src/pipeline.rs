@@ -1,13 +1,21 @@
-//! Channel send and forward orchestrators (plan E3.3): a post is stored
-//! `queued` in our `messages` row and queued on the channel's
-//! `channel_post` outbox stream; the stream's sender seals it and appends
-//! it to our member record's channel outbox (`M`/4,
-//! [`crate::outbox_send::drain_posts`]), and the outbox moves its state.
+//! Our channel posts (plan E3.3): written, forwarded, or a thread reply shown
+//! in its channel too. Each is prepared, then committed with the message it
+//! shows here ([`ChannelMessagingDeps::commit_posts`]), then announced to our
+//! own frontends; the stream's sender seals it and appends it to our member
+//! record's channel outbox (`M`/4, [`crate::outbox_send::drain_posts`]), and the
+//! outbox moves its state. Nothing is stored for a post that is refused, so its
+//! text is still the user's to send.
 
+use rekindle_types::draft::SentDraft;
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::message::{ChannelPost, PostEntry, SendState};
+use rekindle_types::own_post::{OwnPost, ShownPost};
 use rekindle_types::permissions::{BYPASS_SLOWMODE, SEND_MESSAGES};
+use rekindle_types::thread::ThreadReplyRef;
 
-use crate::deps::{ChannelMessagingDeps, ChannelSendOutcome, SentChannelMessageEcho};
+use crate::awaiting_key::{must_wait, release_if_keyed, KEY_WAIT_MS};
+use crate::deps::{ChannelMessagingDeps, SentChannelMessageEcho};
 use crate::error::ChannelError;
 use crate::send::slowmode_check;
 
@@ -50,29 +58,26 @@ pub(crate) fn random_message_id(prefix: &str) -> String {
     )
 }
 
-/// Send-result returned to the orchestrator caller.
+/// A post that is queued.
 #[derive(Debug, Clone)]
 pub struct ChannelSendResult {
-    pub status: String,
+    pub state: SendState,
     pub message_id: String,
-    pub sender_pseudonym: String,
     pub timestamp_ms: u64,
-    pub body: String,
 }
 
-/// Send a channel post: refused in a forum channel, without
-/// `SEND_MESSAGES` or under slowmode (with the `BYPASS_SLOWMODE`
-/// shortcut); waits for the channel's key when we hold none
-/// ([`crate::awaiting_key`]); else stored `queued` with its outbox row.
-pub async fn send_channel_message<D: ChannelMessagingDeps>(
+/// Whether we may post in `channel_id` at `now_ms`: refused in a forum
+/// channel, without `SEND_MESSAGES`, or under slowmode (with the
+/// `BYPASS_SLOWMODE` shortcut).
+///
+/// # Errors
+/// The channel is unknown, or a rule above refuses the post.
+pub(crate) fn check_may_post<D: ChannelMessagingDeps>(
     deps: &D,
     community_id: &str,
     channel_id: &str,
-    body: &str,
-    reply_to: Option<String>,
-) -> Result<ChannelSendResult, ChannelError> {
-    let timestamp_ms = i64::try_from(deps.now_secs() * 1000).unwrap_or(i64::MAX);
-
+    now_ms: i64,
+) -> Result<(), ChannelError> {
     let info = deps
         .channel_info(community_id, channel_id)
         .ok_or_else(|| ChannelError::ChannelNotFound(channel_id.into()))?;
@@ -82,93 +87,133 @@ pub async fn send_channel_message<D: ChannelMessagingDeps>(
         ));
     }
     deps.require_channel_permission(community_id, Some(channel_id), SEND_MESSAGES)?;
-    enforce_slowmode_with_bypass(deps, community_id, channel_id, timestamp_ms)?;
-
-    let sender_key = deps
-        .my_pseudonym_hex(community_id)
-        .or_else(|| deps.owner_key())
-        .ok_or_else(|| ChannelError::PseudonymKeyMissing(community_id.into()))?;
-    // No key for the channel yet, or an earlier post still waits for it:
-    // queued until the key comes, never refused (plan E3.2 S7l, F9-1).
-    if crate::awaiting_key::must_wait(deps, community_id, channel_id).await? {
-        let composed = crate::awaiting_key::Composed {
-            community_id,
-            channel_id,
-            body,
-            reply_to,
-            sender_key,
-            timestamp_ms,
-        };
-        return crate::awaiting_key::queue_awaiting_key(deps, composed).await;
-    }
-    let message_id = random_message_id("msg_");
-    // The row's place is its stream seq, given when it is queued (D22).
-    let outcome = ChannelSendOutcome {
-        message_id: message_id.clone(),
-        sender_pseudonym_hex: sender_key.clone(),
-        ciphertext: Vec::new(),
-        mek_generation: None,
-        timestamp_ms,
-        reply_to,
-        send_state: SendState::Queued,
-    };
-    deps.persist_sent_message(community_id, channel_id, &outcome, body)
-        .await?;
-    deps.mark_last_send_at(community_id, channel_id, timestamp_ms);
-    deps.persist_slowmode_state(community_id, channel_id, timestamp_ms)
-        .await?;
-    let status = queue(
-        deps,
-        community_id,
-        channel_id,
-        &message_id,
-        PostEntry::Message,
-    )
-    .await;
-
-    let timestamp_u64 = u64::try_from(timestamp_ms).unwrap_or_default();
-    deps.emit_chat_event_local(&SentChannelMessageEcho {
-        community_id: community_id.to_string(),
-        message_id: message_id.clone(),
-        sender_pseudonym: sender_key.clone(),
-        timestamp_ms: timestamp_u64,
-        body: body.to_string(),
-        channel_id: channel_id.to_string(),
-        forwarded_from_author: None,
-    });
-
-    Ok(ChannelSendResult {
-        status,
-        message_id,
-        sender_pseudonym: sender_key,
-        timestamp_ms: timestamp_u64,
-        body: body.to_string(),
-    })
+    enforce_slowmode_with_bypass(deps, community_id, channel_id, now_ms)
 }
 
-/// Queue our stored post `message_id` on its channel's stream; the state
-/// name for the caller (`failed` when the row could not be stored).
-async fn queue<D: ChannelMessagingDeps>(
+/// Send `body` to `channel_id`, a reply to the message `reply_to` when given,
+/// typed as `draft` when given.
+///
+/// # Errors
+/// It is refused ([`check_may_post`]), we hold no pseudonym, or the commit
+/// failed; nothing is sent.
+pub async fn send_channel_message<D: ChannelMessagingDeps>(
     deps: &D,
     community_id: &str,
     channel_id: &str,
-    message_id: &str,
-    entry: PostEntry,
-) -> String {
-    let post = ChannelPost {
-        governance_cut: Vec::new(),
-        community: community_id.to_string(),
-        channel: channel_id.to_string(),
-        message: message_id.to_string(),
-        entry,
+    body: &str,
+    reply_to: Option<String>,
+    draft: Option<SentDraft>,
+) -> Result<ChannelSendResult, ChannelError> {
+    let shown = ShownPost {
+        body: body.to_string(),
+        reply_to,
+        ..ShownPost::default()
     };
-    match deps.queue_post(&post).await {
-        Ok(()) => SendState::Queued.as_str().to_string(),
-        Err(error) => {
-            tracing::warn!(%error, message = %post.message, "queueing the channel post failed");
-            deps.emit_delivery_failed(community_id, channel_id, message_id);
-            SendState::Failed.as_str().to_string()
+    let post = prepare_post(deps, community_id, channel_id, shown, PostEntry::Message).await?;
+    commit_post(deps, post, draft).await
+}
+
+/// Our thread reply `reply`, to be shown in the thread's `channel_id` too.
+///
+/// # Errors
+/// As [`send_channel_message`].
+pub(crate) async fn prepare_broadcast<D: ChannelMessagingDeps>(
+    deps: &D,
+    community_id: &str,
+    channel_id: &str,
+    body: &str,
+    reply: ThreadReplyRef,
+) -> Result<OwnPost, ChannelError> {
+    let shown = ShownPost {
+        body: body.to_string(),
+        broadcast_of: Some(reply.clone()),
+        ..ShownPost::default()
+    };
+    prepare_post(
+        deps,
+        community_id,
+        channel_id,
+        shown,
+        PostEntry::Broadcast { reply },
+    )
+    .await
+}
+
+/// Check and stamp a post that shows `shown`. With no key for the channel yet,
+/// or an earlier post still waiting for it, the post waits for the key, for at
+/// most [`KEY_WAIT_MS`]; it is never refused for that (plan E3.2 S7l, F9-1).
+async fn prepare_post<D: ChannelMessagingDeps>(
+    deps: &D,
+    community_id: &str,
+    channel_id: &str,
+    shown: ShownPost,
+    entry: PostEntry,
+) -> Result<OwnPost, ChannelError> {
+    let time: HybridTime = deps.stamp(community_id);
+    check_may_post(deps, community_id, channel_id, time.wall_ms_i64())?;
+    let sender = deps
+        .my_pseudonym_hex(community_id)
+        .or_else(|| deps.owner_key())
+        .ok_or_else(|| ChannelError::PseudonymKeyMissing(community_id.into()))?;
+    let waits = must_wait(deps, community_id, channel_id).await?;
+    Ok(OwnPost {
+        post: ChannelPost {
+            governance_cut: Vec::new(),
+            community: community_id.to_string(),
+            channel: channel_id.to_string(),
+            message: random_message_id("msg_"),
+            time,
+            entry,
+        },
+        shown: Some(ShownPost { sender, ..shown }),
+        waits_until: waits.then(|| time.wall_ms_i64().saturating_add(KEY_WAIT_MS)),
+    })
+}
+
+async fn commit_post<D: ChannelMessagingDeps>(
+    deps: &D,
+    post: OwnPost,
+    draft: Option<SentDraft>,
+) -> Result<ChannelSendResult, ChannelError> {
+    let places = deps.commit_posts(vec![post.clone()], draft).await?;
+    let place = (places.first().copied())
+        .ok_or_else(|| ChannelError::Adapter("a stored post has no place".into()))?;
+    Ok(announce_post(deps, post, place).await)
+}
+
+/// Show `own`, committed at `stream_place`, to our own frontends. It is sent
+/// whatever happens here, so nothing here is an error.
+pub(crate) async fn announce_post<D: ChannelMessagingDeps>(
+    deps: &D,
+    own: OwnPost,
+    stream_place: StreamPlace,
+) -> ChannelSendResult {
+    let state = own.state();
+    let OwnPost { post, shown, .. } = own;
+    let shown = shown.unwrap_or_default();
+    deps.emit_chat_event_local(&SentChannelMessageEcho {
+        community_id: post.community.clone(),
+        message_id: post.message.clone(),
+        sender_pseudonym: shown.sender,
+        time: post.time,
+        stream_place,
+        body: shown.body,
+        channel_id: post.channel.clone(),
+        reply_to: shown.reply_to,
+        broadcast_of: shown.broadcast_of,
+        forwarded_from_author: shown.forwarded_from,
+    });
+    if state == SendState::AwaitingKey {
+        // After the echo: a frontend has no row to mark before it.
+        deps.emit_send_state(&post.community, &post.channel, &post.message, state);
+        if let Err(error) = release_if_keyed(deps, &post.community, &post.channel).await {
+            tracing::warn!(%error, "a queued post waits for its channel's next key");
         }
+    }
+    ChannelSendResult {
+        state,
+        message_id: post.message,
+        timestamp_ms: post.time.wall_ms,
     }
 }
 
@@ -185,95 +230,38 @@ pub struct ForwardChannelMessageParams<'a> {
     pub dest_channel: &'a str,
 }
 
-/// Forward a cached source message into a destination channel: stored
-/// `queued` with its outbox row, the source's body sealed when the stream
-/// drains it. Cross-community-safe because pseudonyms aren't linkable
-/// across community-scoped derivations (architecture §6.5).
+/// Forward a cached source message into a destination channel, the source's
+/// body sealed when the stream drains it. Cross-community-safe because
+/// pseudonyms aren't linkable across community-scoped derivations
+/// (architecture §6.5).
+///
+/// # Errors
+/// As [`send_channel_message`], or we do not hold the source.
 pub async fn forward_channel_message<D: ChannelMessagingDeps>(
     deps: &D,
     params: ForwardChannelMessageParams<'_>,
 ) -> Result<ChannelSendResult, ChannelError> {
-    let ForwardChannelMessageParams {
-        source_community: _source_community_id,
-        source_channel: source_channel_id,
-        source_message: source_message_id,
-        dest_community: dest_community_id,
-        dest_channel: dest_channel_id,
-    } = params;
-    deps.require_channel_permission(dest_community_id, Some(dest_channel_id), SEND_MESSAGES)?;
-
-    let dest_info = deps
-        .channel_info(dest_community_id, dest_channel_id)
-        .ok_or_else(|| ChannelError::ChannelNotFound(dest_channel_id.into()))?;
-    if dest_info.is_forum {
-        return Err(ChannelError::Adapter(
-            "forum channels accept posts only through thread creation".into(),
-        ));
-    }
-
-    let timestamp_ms = i64::try_from(deps.now_secs() * 1000).unwrap_or(i64::MAX);
-    enforce_slowmode_with_bypass(deps, dest_community_id, dest_channel_id, timestamp_ms)?;
-
     let source = deps
-        .find_channel_message_by_id(source_channel_id, source_message_id)
+        .find_channel_message_by_id(params.source_channel, params.source_message)
         .await
         .ok_or_else(|| ChannelError::Adapter("source message not in local cache".into()))?;
-
-    let forwarder_pseudonym = deps
-        .my_pseudonym_hex(dest_community_id)
-        .or_else(|| deps.owner_key())
-        .ok_or_else(|| ChannelError::PseudonymKeyMissing(dest_community_id.into()))?;
-    let new_message_id = random_message_id("msg_");
-    let outcome = ChannelSendOutcome {
-        message_id: new_message_id.clone(),
-        sender_pseudonym_hex: forwarder_pseudonym.clone(),
-        ciphertext: Vec::new(),
-        mek_generation: None,
-        timestamp_ms,
-        reply_to: None,
-        send_state: SendState::Queued,
+    let shown = ShownPost {
+        body: source.body,
+        forwarded_from: Some(source.sender_key.clone()),
+        ..ShownPost::default()
     };
-    deps.persist_forwarded_message(
-        dest_community_id,
-        dest_channel_id,
-        &outcome,
-        &source.body,
-        &source.sender_key,
-    )
-    .await?;
-    deps.mark_last_send_at(dest_community_id, dest_channel_id, timestamp_ms);
-    deps.persist_slowmode_state(dest_community_id, dest_channel_id, timestamp_ms)
-        .await?;
     let entry = PostEntry::Forward {
-        original_channel: source_channel_id.to_string(),
-        original_message: source_message_id.to_string(),
-        original_author: source.sender_key.clone(),
+        original_channel: params.source_channel.to_string(),
+        original_message: params.source_message.to_string(),
+        original_author: source.sender_key,
     };
-    let status = queue(
+    let post = prepare_post(
         deps,
-        dest_community_id,
-        dest_channel_id,
-        &new_message_id,
+        params.dest_community,
+        params.dest_channel,
+        shown,
         entry,
     )
-    .await;
-
-    let timestamp_u64 = u64::try_from(timestamp_ms).unwrap_or_default();
-    deps.emit_chat_event_local(&SentChannelMessageEcho {
-        community_id: dest_community_id.to_string(),
-        message_id: new_message_id.clone(),
-        sender_pseudonym: forwarder_pseudonym.clone(),
-        timestamp_ms: timestamp_u64,
-        body: source.body.clone(),
-        channel_id: dest_channel_id.to_string(),
-        forwarded_from_author: Some(source.sender_key),
-    });
-
-    Ok(ChannelSendResult {
-        status,
-        message_id: new_message_id,
-        sender_pseudonym: forwarder_pseudonym,
-        timestamp_ms: timestamp_u64,
-        body: source.body,
-    })
+    .await?;
+    commit_post(deps, post, None).await
 }

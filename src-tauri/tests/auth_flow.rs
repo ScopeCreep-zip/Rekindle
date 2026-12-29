@@ -21,11 +21,10 @@ async fn test_env(dir: &std::path::Path) -> (DataRoot, SharedState) {
     let root = DataRoot::under(dir);
     let state: SharedState = Arc::new(AppState::default());
     let host = rekindle_node::host::Host::start(rekindle_node::host::HostConfig {
-        root: rekindle_node::host::claim(root.clone()).unwrap(),
+        root: rekindle_node::host::claim(root.clone(), Arc::clone(&state.clock)).unwrap(),
         stores: state.host_stores(),
         transport: rekindle_node::host::TransportSource::Offline,
         serve_bus: false,
-        clock: Arc::new(rekindle_utils::SystemClock),
         rng: Arc::new(rekindle_utils::OsRandom),
         idle: Arc::new(rekindle_idle::OsIdle),
         server_query: std::sync::Arc::new(rekindle_game_detect::server_query::UdpServerQuery),
@@ -33,6 +32,7 @@ async fn test_env(dir: &std::path::Path) -> (DataRoot, SharedState) {
     })
     .await
     .unwrap();
+    state.event_router.begin_run(host.run_clock());
     state.host.set(host);
     (root, state)
 }
@@ -44,10 +44,10 @@ async fn create(
 ) -> Result<IdentityView, CommandError> {
     host_call::call(
         state,
-        IpcRequest::IdentityCreate {
+        IpcRequest::from(rekindle_ipc::protocol::identity::Create {
             display_name: name.map(str::to_owned),
             passphrase: passphrase.into(),
-        },
+        }),
     )
     .await
     .map(|done| done.value)
@@ -60,19 +60,22 @@ async fn login(
 ) -> Result<IdentityView, CommandError> {
     host_call::call(
         state,
-        IpcRequest::Unlock {
+        IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: public_key.into(),
-            passphrase: passphrase.into(),
-        },
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(passphrase.into()),
+        }),
     )
     .await
     .map(|done| done.value)
 }
 
 async fn logout(state: &SharedState) {
-    host_call::call::<serde_json::Value>(state, IpcRequest::Logout)
-        .await
-        .expect("logout");
+    host_call::call::<serde_json::Value>(
+        state,
+        IpcRequest::from(rekindle_ipc::protocol::identity::Logout),
+    )
+    .await
+    .expect("logout");
 }
 
 fn code(error: &CommandError) -> u32 {
