@@ -313,7 +313,7 @@ impl Composers {
                     ComposerEffect::Explain(why) => return Wanted::Explain(why),
                     ComposerEffect::Save { from, draft } => (
                         Asked::Save,
-                        IpcRequest::Draft(DraftRequest::DraftSave {
+                        IpcRequest::Draft(DraftRequest::Save {
                             conversation: conversation.clone(),
                             from,
                             draft,
@@ -321,7 +321,7 @@ impl Composers {
                     ),
                     ComposerEffect::Read => (
                         Asked::Read,
-                        IpcRequest::Draft(DraftRequest::DraftGet {
+                        IpcRequest::Draft(DraftRequest::Get {
                             conversation: conversation.clone(),
                         }),
                     ),
@@ -371,11 +371,11 @@ impl Composers {
         };
         if matches!(of, ConversationRef::Thread { .. }) {
             let mark = if self.goes_to_channel(of) { "x" } else { " " };
-            title.push_str(&format!("   [{mark}] also to channel"));
+            title = format!("{title}   [{mark}] also to channel");
         }
         let length = draft.text.chars().count();
         if length > MAX_MESSAGE_LEN {
-            title.push_str(&format!("   {length} of {MAX_MESSAGE_LEN}"));
+            title = format!("{title}   {length} of {MAX_MESSAGE_LEN}");
         }
         let cells = cells(area.width);
         let [head, body] = [

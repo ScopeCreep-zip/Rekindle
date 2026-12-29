@@ -282,9 +282,11 @@ fn request_timeout(request: &IpcRequest) -> Duration {
         | IpcRequest::Node(NodeRequest::Wipe(_))
         | IpcRequest::QuickWipe(_)
         | IpcRequest::IntentCommit { .. }
-        | IpcRequest::Friend(FriendRequest::AddFromCode(friend::AddFromCode { .. }))
-        | IpcRequest::Friend(FriendRequest::Accept(friend::Accept { .. }))
-        | IpcRequest::Friend(FriendRequest::RetryHandshake(friend::RetryHandshake { .. }))
+        | IpcRequest::Friend(
+            FriendRequest::AddFromCode(friend::AddFromCode { .. })
+            | FriendRequest::Accept(friend::Accept { .. })
+            | FriendRequest::RetryHandshake(friend::RetryHandshake { .. }),
+        )
         | IpcRequest::Dm(DmRequest::Send(_) | DmRequest::Inbox(_))
         | IpcRequest::Outbox(OutboxRequest::Retry(_))
         | IpcRequest::GroupDm(

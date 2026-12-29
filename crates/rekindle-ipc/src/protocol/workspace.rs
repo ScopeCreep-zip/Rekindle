@@ -16,18 +16,24 @@ use crate::protocol::Lane;
 pub enum WorkspaceRequest {
     /// Every session, oldest first, the deleted ones that can still be
     /// opened again among them (`Vec<SessionEntry>`).
-    WorkspaceList,
+    #[serde(rename = "WorkspaceList")]
+    List,
     /// Make a session with only its home tab (`SessionEntry`).
-    WorkspaceCreate { name: SessionName },
+    #[serde(rename = "WorkspaceCreate")]
+    Create { name: SessionName },
     /// The session as it is now (`Workspace`): on attaching, and after a
     /// missed revision.
-    WorkspaceGet { session: SessionId },
+    #[serde(rename = "WorkspaceGet")]
+    Get { session: SessionId },
     /// Change what is open or where it is placed (`ChangeAnswer`).
-    WorkspaceChange { session: SessionId, change: Change },
+    #[serde(rename = "WorkspaceChange")]
+    Change { session: SessionId, change: Change },
     /// Delete a session. It can be opened again for a while.
-    WorkspaceDelete { session: SessionId },
+    #[serde(rename = "WorkspaceDelete")]
+    Delete { session: SessionId },
     /// Open a deleted session again (`SessionEntry`).
-    WorkspaceReopen { session: SessionId },
+    #[serde(rename = "WorkspaceReopen")]
+    Reopen { session: SessionId },
 }
 
 /// A session in the list.
@@ -56,12 +62,12 @@ pub struct ChangeAnswer {
 impl WorkspaceRequest {
     pub(crate) fn class(&self) -> (&'static str, Lane, SecurityLevel) {
         let (name, lane) = match self {
-            Self::WorkspaceList => ("WorkspaceList", Lane::Query),
-            Self::WorkspaceCreate { .. } => ("WorkspaceCreate", Lane::Write),
-            Self::WorkspaceGet { .. } => ("WorkspaceGet", Lane::Query),
-            Self::WorkspaceChange { .. } => ("WorkspaceChange", Lane::Write),
-            Self::WorkspaceDelete { .. } => ("WorkspaceDelete", Lane::Write),
-            Self::WorkspaceReopen { .. } => ("WorkspaceReopen", Lane::Write),
+            Self::List => ("WorkspaceList", Lane::Query),
+            Self::Create { .. } => ("WorkspaceCreate", Lane::Write),
+            Self::Get { .. } => ("WorkspaceGet", Lane::Query),
+            Self::Change { .. } => ("WorkspaceChange", Lane::Write),
+            Self::Delete { .. } => ("WorkspaceDelete", Lane::Write),
+            Self::Reopen { .. } => ("WorkspaceReopen", Lane::Write),
         };
         (name, lane, SecurityLevel::Authenticated)
     }

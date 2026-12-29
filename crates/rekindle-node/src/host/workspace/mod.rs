@@ -159,7 +159,7 @@ impl DaemonContext {
         name_is_free(&held, &name, &id)?;
         let entry = self.add_session(&mut held, id, name);
         self.publish_event(SubscriptionEvent::Workspace(
-            WorkspaceEvent::SessionsChanged,
+            WorkspaceEvent::SessionListStale,
         ));
         Ok(entry)
     }
@@ -193,7 +193,7 @@ impl DaemonContext {
         self.to_save(&mut held[at]);
         self.keep_one(&mut held);
         self.publish_event(SubscriptionEvent::Workspace(
-            WorkspaceEvent::SessionsChanged,
+            WorkspaceEvent::SessionListStale,
         ));
         Ok(())
     }
@@ -209,7 +209,7 @@ impl DaemonContext {
         held[at].deleted_at = None;
         self.to_save(&mut held[at]);
         self.publish_event(SubscriptionEvent::Workspace(
-            WorkspaceEvent::SessionsChanged,
+            WorkspaceEvent::SessionListStale,
         ));
         Ok(held[at].entry())
     }
@@ -226,7 +226,7 @@ impl DaemonContext {
         held.workspace = workspace;
         if listed(held) != before {
             self.publish_event(SubscriptionEvent::Workspace(
-                WorkspaceEvent::SessionsChanged,
+                WorkspaceEvent::SessionListStale,
             ));
         }
         self.to_save(held);
@@ -463,7 +463,7 @@ async fn save_one(
             state: &workspace,
             closed_at,
         };
-        repo::save(conn, &owner, copy, now)
+        repo::save(conn, &owner, &copy, now)
     })
     .await
     .map_err(|e| e.to_string())

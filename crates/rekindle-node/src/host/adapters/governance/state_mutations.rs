@@ -216,9 +216,7 @@ impl HostGovernance {
             async move {
                 let channel = crate::host::adapters::channel::HostChannel::of_governance(&host);
                 for author in authors {
-                    channel
-                        .drop_posts_past_departure(&community, &author)
-                        .await;
+                    channel.drop_posts_past_departure(&community, &author).await;
                 }
             },
         );

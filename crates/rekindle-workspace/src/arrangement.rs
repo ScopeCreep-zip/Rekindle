@@ -128,8 +128,7 @@ impl Arrangement {
     pub fn layout(&self, tab: &TabKey) -> Layout {
         self.tabs
             .get(tab)
-            .map(|placed| placed.layout.clone())
-            .unwrap_or_default()
+            .map_or_default(|placed| placed.layout.clone())
     }
 
     /// This arrangement, holding exactly the panes `session` has open: closed

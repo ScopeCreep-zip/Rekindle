@@ -123,7 +123,7 @@ impl Stretch {
     }
 }
 
-fn hpke_failed(e: rekindle_types::error::CryptoError) -> VaultError {
+fn hpke_failed(e: impl std::fmt::Display) -> VaultError {
     VaultError::Aead(e.to_string())
 }
 

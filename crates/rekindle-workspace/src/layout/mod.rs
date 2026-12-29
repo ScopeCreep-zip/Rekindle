@@ -128,7 +128,7 @@ impl Layout {
     /// Every pane in reading order, minimised or not.
     #[must_use]
     pub fn panes(&self) -> Vec<PaneId> {
-        self.root.as_ref().map(Node::panes).unwrap_or_default()
+        self.root.as_ref().map_or_default(Node::panes)
     }
 
     /// The panes on the stage, in reading order.

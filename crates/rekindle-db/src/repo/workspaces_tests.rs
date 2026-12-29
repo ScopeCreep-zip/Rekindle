@@ -15,7 +15,7 @@ fn put(conn: &Connection, session_id: &str, panes: u8, at: u64, closed_at: Optio
         state: &State { panes },
         closed_at,
     };
-    save(conn, OWNER, new, at).unwrap();
+    save(conn, OWNER, &new, at).unwrap();
 }
 
 fn stored(conn: &Connection) -> Vec<Stored<State>> {
@@ -49,7 +49,7 @@ fn a_damaged_copy_gives_back_the_one_before_it_and_says_so() {
     damage(&conn, PREVIOUS);
     assert_eq!(stored(&conn)[0].loaded, None, "listed, and not readable");
     remove(&conn, OWNER, "main").unwrap();
-    assert!(stored(&conn).is_empty());
+    assert_eq!(stored(&conn), Vec::new());
 }
 
 #[test]
@@ -92,5 +92,5 @@ fn a_deleted_session_can_be_opened_again_until_it_is_forgotten() {
 
     put(&conn, "main", 1, 70, Some(70));
     forget_closed(&conn, OWNER, 71).unwrap();
-    assert!(stored(&conn).is_empty());
+    assert_eq!(stored(&conn), Vec::new());
 }

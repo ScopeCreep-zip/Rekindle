@@ -207,9 +207,9 @@ fn following_request_samples() -> Vec<FollowingRequest> {
 fn draft_request_samples() -> Vec<DraftRequest> {
     let conversation = || ConversationRef::group("group-id");
     samples!(DraftRequest {
-        DraftList,
-        DraftGet { conversation: conversation() },
-        DraftSave {
+        List,
+        Get { conversation: conversation() },
+        Save {
             conversation: conversation(),
             from: 3,
             draft: Draft {
@@ -225,10 +225,10 @@ fn workspace_request_samples() -> Vec<WorkspaceRequest> {
     let session = || SessionId::try_from("01".repeat(16)).expect("session id sample");
     let name = SessionName::try_from("release".to_owned()).expect("session name sample");
     samples!(WorkspaceRequest {
-        WorkspaceList,
-        WorkspaceCreate { name: name },
-        WorkspaceGet { session: session() },
-        WorkspaceChange {
+        List,
+        Create { name: name },
+        Get { session: session() },
+        Change {
             session: session(),
             change: Change::OpenBeside {
                 target: Target::Threads,
@@ -237,8 +237,8 @@ fn workspace_request_samples() -> Vec<WorkspaceRequest> {
                 side: Side::Right,
             },
         },
-        WorkspaceDelete { session: session() },
-        WorkspaceReopen { session: session() },
+        Delete { session: session() },
+        Reopen { session: session() },
     })
 }
 

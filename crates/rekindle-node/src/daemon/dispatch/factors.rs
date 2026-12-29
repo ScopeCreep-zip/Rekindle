@@ -79,25 +79,36 @@ impl Factors<'_> {
 }
 
 impl Handle<Query> for Factors<'_> {
-    async fn handle(&self, r: Query) -> Answer<Query> {
-        crate::host::identity::factors(&self.ctx.root, &r.identity)
-            .map_err(|e| Refusal::of(identity_error(&e)))
+    fn handle(&self, r: Query) -> impl std::future::Future<Output = Answer<Query>> + Send {
+        std::future::ready(
+            crate::host::identity::factors(&self.ctx.root, &r.identity)
+                .map_err(|e| Refusal::of(identity_error(&e))),
+        )
     }
 }
 
 impl Handle<SshKeyEnrol> for Factors<'_> {
-    async fn handle(&self, r: SshKeyEnrol) -> Answer<SshKeyEnrol> {
-        self.writable()?;
-        self.on_vault(|vault| vault.enrol_key(&r.key, &r.signature))
+    fn handle(
+        &self,
+        r: SshKeyEnrol,
+    ) -> impl std::future::Future<Output = Answer<SshKeyEnrol>> + Send {
+        std::future::ready(
+            self.writable()
+                .and_then(|()| self.on_vault(|vault| vault.enrol_key(&r.key, &r.signature))),
+        )
     }
 }
 
 impl Handle<SshKeyList> for Factors<'_> {
-    async fn handle(&self, _: SshKeyList) -> Answer<SshKeyList> {
-        if !self.state.can_query() {
-            return Err(Refusal::of(state_error(self.state, "query")));
-        }
-        self.on_vault(VaultStore::enrolled_keys)
+    fn handle(
+        &self,
+        _: SshKeyList,
+    ) -> impl std::future::Future<Output = Answer<SshKeyList>> + Send {
+        std::future::ready(if self.state.can_query() {
+            self.on_vault(VaultStore::enrolled_keys)
+        } else {
+            Err(Refusal::of(state_error(self.state, "query")))
+        })
     }
 }
 

@@ -89,7 +89,10 @@ impl DedupCache {
                 self.entries.remove(&oldest);
             }
         }
-        self.order.push_back((hash, now + SEEN_FOR));
+        // An instant too far ahead to add to lapses at once: the id is then
+        // new again on its next sight, never remembered for ever.
+        let lapses = now.checked_add(SEEN_FOR).unwrap_or(now);
+        self.order.push_back((hash, lapses));
         self.entries.insert(hash);
         false
     }

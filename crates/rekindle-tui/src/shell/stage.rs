@@ -99,7 +99,7 @@ pub fn draw(
             let why = if view.zoomed { "ZOOMED  " } else { "" };
             note = format!("{why}{nth} of {}", all.len());
         } else if !open.kept {
-            note = "browsing".to_owned();
+            "browsing".clone_into(&mut note);
         }
         heading(&name, &note, is_focused, scene.theme, title, canvas);
         let shown = Shown {

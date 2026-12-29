@@ -139,8 +139,7 @@ fn a_domain_keeps_the_names_its_requests_had() {
         domains()
             .into_iter()
             .find(|(name, _)| *name == domain)
-            .map(|(_, leaves)| leaves)
-            .unwrap_or_default()
+            .map_or_default(|(_, leaves)| leaves)
     };
     assert_eq!(
         named("Factor"),

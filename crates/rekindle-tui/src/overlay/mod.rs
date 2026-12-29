@@ -32,7 +32,7 @@ const WIDEST: u16 = 78;
 
 pub enum Over {
     Picker(Box<Picker>),
-    Prompt(Prompt),
+    Prompt(Box<Prompt>),
     Review(Box<Review>),
     Labels(Labels),
 }
@@ -47,7 +47,7 @@ impl Overlay for Over {
     }
 
     fn closes(&self) -> bool {
-        !matches!(self, Self::Review(review) if review.review.cancel_sends)
+        !matches!(self, Self::Review(review) if review.held.cancel_sends)
     }
 }
 

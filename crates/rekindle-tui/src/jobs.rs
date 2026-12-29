@@ -159,12 +159,11 @@ impl Jobs {
         let client = Arc::clone(client);
         let name = request.name();
         self.0.spawn(async move {
-            match client.ask_as(request).await {
-                Ok(answer) => Some(done(answer)),
-                Err(_) => {
-                    tracing::warn!(request = name, "not answered");
-                    None
-                }
+            if let Ok(answer) = client.ask_as(request).await {
+                Some(done(answer))
+            } else {
+                tracing::warn!(request = name, "not answered");
+                None
             }
         });
     }

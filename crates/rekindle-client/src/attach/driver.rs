@@ -273,7 +273,7 @@ impl Attached {
         let attempt = self.attachment.attempt();
         self.changing = true;
         self.jobs.spawn(async move {
-            let request = WorkspaceRequest::WorkspaceChange { session, change };
+            let request = WorkspaceRequest::Change { session, change };
             Done::Changed(attempt, ask(&client, request).await)
         });
     }
@@ -307,7 +307,7 @@ impl Attached {
                     self.step(Event::Changed(session, Revision(*revision)));
                 }
             }
-            SubscriptionEvent::Workspace(WorkspaceEvent::SessionsChanged) => {
+            SubscriptionEvent::Workspace(WorkspaceEvent::SessionListStale) => {
                 self.step(Event::ListChanged);
             }
             _ => {}
@@ -384,13 +384,13 @@ async fn steps(
         Some(session) => session,
         None => first_session(&client).await.map_err(reading)?,
     };
-    ask(&client, WorkspaceRequest::WorkspaceGet { session })
+    ask(&client, WorkspaceRequest::Get { session })
         .await
         .map_err(reading)
 }
 
 async fn first_session(client: &DaemonClient) -> Result<SessionId, ClientError> {
-    let sessions: Vec<SessionEntry> = ask(client, WorkspaceRequest::WorkspaceList).await?;
+    let sessions: Vec<SessionEntry> = ask(client, WorkspaceRequest::List).await?;
     sessions
         .into_iter()
         .find(|session| !session.deleted)
@@ -399,7 +399,7 @@ async fn first_session(client: &DaemonClient) -> Result<SessionId, ClientError> 
 }
 
 async fn read(client: &DaemonClient, attempt: Attempt, session: SessionId) -> Event {
-    match ask(client, WorkspaceRequest::WorkspaceGet { session }).await {
+    match ask(client, WorkspaceRequest::Get { session }).await {
         Ok(workspace) => Event::Current(attempt, workspace),
         Err(e) => refusal(&e).map_or(Event::Failed(attempt, Stage::ReadingSession), |refused| {
             Event::Refused(attempt, refused)
@@ -411,7 +411,7 @@ async fn read(client: &DaemonClient, attempt: Attempt, session: SessionId) -> Ev
 async fn until_let_in(client: &DaemonClient, attempt: Attempt) -> Event {
     loop {
         tokio::time::sleep(UNLOCK_POLL).await;
-        match ask::<Vec<SessionEntry>>(client, WorkspaceRequest::WorkspaceList).await {
+        match ask::<Vec<SessionEntry>>(client, WorkspaceRequest::List).await {
             Ok(_) => return Event::Unlocked(attempt),
             Err(ClientError::ConnectionLost { .. }) => return Event::Lost(attempt),
             Err(_) => {}

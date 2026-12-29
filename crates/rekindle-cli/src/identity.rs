@@ -108,13 +108,12 @@ pub async fn cmd_unlock(
                 None
             })
     };
-    let proof = match by_agent {
-        Some(proof) => proof,
-        None => {
-            let file = args.passphrase_file.as_deref();
-            let passphrase = helpers::read_passphrase("Passphrase", file)?;
-            UnlockProof::Passphrase(passphrase.as_str().into())
-        }
+    let proof = if let Some(proof) = by_agent {
+        proof
+    } else {
+        let file = args.passphrase_file.as_deref();
+        let passphrase = helpers::read_passphrase("Passphrase", file)?;
+        UnlockProof::Passphrase(passphrase.as_str().into())
     };
     shown(client, identity::Unlock { identity, proof }, mode).await
 }

@@ -430,8 +430,9 @@ impl Action {
             Self::FirstUnread | Self::Search | Self::SelectMode | Self::MarkRead => {
                 &[(state.place != Place::Timeline, NO_CONVERSATION)]
             }
-            Self::FollowThread => &[(!state.in_thread, "This is not a thread")],
-            Self::AlsoToChannel => &[(!state.in_thread, "This is not a thread")],
+            Self::FollowThread | Self::AlsoToChannel => {
+                &[(!state.in_thread, "This is not a thread")]
+            }
             Self::Insert | Self::Attach | Self::Send | Self::EditLast => {
                 &[(!state.writable, "You cannot write here")]
             }

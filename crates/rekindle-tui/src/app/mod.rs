@@ -350,7 +350,6 @@ impl App {
             MouseEventKind::ScrollDown => self.scroll(cell, Action::Next),
             MouseEventKind::ScrollUp => self.scroll(cell, Action::Previous),
             MouseEventKind::Down(MouseButton::Left) => self.click(cell),
-            MouseEventKind::Drag(MouseButton::Left) => {}
             MouseEventKind::ScrollLeft => self.slide(-SLIDE),
             MouseEventKind::ScrollRight => self.slide(SLIDE),
             MouseEventKind::Up(MouseButton::Left) => self.release(cell),
@@ -506,8 +505,7 @@ impl App {
     fn layout(&self) -> Layout {
         self.workspace()
             .zip(self.view())
-            .map(|(workspace, view)| view.layout(workspace))
-            .unwrap_or_default()
+            .map_or_default(|(workspace, view)| view.layout(workspace))
     }
 
     fn copy(&mut self, text: &str) {

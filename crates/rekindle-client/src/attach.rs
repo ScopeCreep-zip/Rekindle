@@ -143,7 +143,7 @@ pub enum Event {
     Reset(Attempt),
     /// `WorkspaceEvent::SessionChanged`.
     Changed(SessionId, Revision),
-    /// `WorkspaceEvent::SessionsChanged`: ours may be the one deleted.
+    /// `WorkspaceEvent::SessionListStale`: ours may be the one deleted.
     ListChanged,
     /// `StreamFrame::HostStopping`.
     Stopping(StopReason),

@@ -287,8 +287,7 @@ impl Store {
     pub fn unread(&self, of: &ConversationRef) -> Unread {
         self.conversations
             .get(of)
-            .map(Conversation::unread)
-            .unwrap_or_default()
+            .map_or_default(Conversation::unread)
     }
 
     /// What waits in `tab`: each conversation once, however many panes show

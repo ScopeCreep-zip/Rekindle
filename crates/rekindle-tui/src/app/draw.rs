@@ -41,8 +41,7 @@ impl App {
             let state = app.snapshot();
             app.keymap
                 .chord_for(app.table(), Action::Reconnect, &state)
-                .map(|binding| chord_label(&binding.keys))
-                .unwrap_or_default()
+                .map_or_default(|binding| chord_label(&binding.keys))
         };
         let text = match self.attached.attachment().state() {
             State::Locked => {
@@ -85,7 +84,10 @@ impl App {
                 })
                 .collect()
         };
-        let back = self.focus.back(&state).map(|back| back.label());
+        let back = self
+            .focus
+            .back(&state)
+            .map(super::super::input::mode::Back::label);
         let mode = self.focus.mode();
         let writing = mode == Mode::Insert && self.focus.overlays().next().is_none();
         let Some((workspace, current)) = self.attached.attachment().shown() else {
@@ -175,8 +177,7 @@ impl App {
     fn drop_stale_labels(&mut self) {
         let revision = self
             .workspace()
-            .map(|workspace| workspace.session().revision())
-            .unwrap_or_default();
+            .map_or_default(|workspace| workspace.session().revision());
         let stage = self.screen.stage;
         self.focus.close_where(
             |over| matches!(over, Over::Labels(labels) if !labels.fits(revision, stage)),

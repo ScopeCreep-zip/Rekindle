@@ -41,7 +41,10 @@ impl App {
     }
 
     pub(super) fn is_there(&self, place: &Place) -> bool {
-        let Some(session) = self.workspace().map(|held| held.session()) else {
+        let Some(session) = self
+            .workspace()
+            .map(rekindle_workspace::workspace::Workspace::session)
+        else {
             return false;
         };
         if *session.id() != place.session {
@@ -450,8 +453,7 @@ impl App {
 
     pub(super) fn sidebar_rows(&self) -> Vec<Row> {
         self.view()
-            .map(|view| sidebar::rows(&view.tab, &view.folded, &self.store))
-            .unwrap_or_default()
+            .map_or_default(|view| sidebar::rows(&view.tab, &view.folded, &self.store))
     }
 
     // ── The mouse ────────────────────────────────────────────────────

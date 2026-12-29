@@ -316,7 +316,7 @@ impl App {
                 }
             }
             Asking::NewSession => self.named(text, |app, name| {
-                let request = WorkspaceRequest::WorkspaceCreate { name };
+                let request = WorkspaceRequest::Create { name };
                 app.ask(IpcRequest::Workspace(request), After::Session);
             }),
             Asking::RenameSession => self.named(text, |app, name| {
@@ -430,7 +430,7 @@ impl App {
             Verdict::Proved(proof) => {
                 if let Some(client) = self.host() {
                     let after = review.after.unwrap_or(After::Nothing);
-                    self.jobs.commit(&client, review.review, proof, after);
+                    self.jobs.commit(&client, review.held, proof, after);
                 }
             }
         }
@@ -438,7 +438,7 @@ impl App {
 
     pub(super) fn cancel_review(&mut self, review: Review) {
         let request = IpcRequest::IntentCancel {
-            intent_id: review.review.intent_id,
+            intent_id: review.held.intent_id,
         };
         self.ask(request, After::Nothing);
         if let Some(after) = review.after {
@@ -464,7 +464,7 @@ impl App {
                 .any(|held| held.review.intent_id == review.intent_id)
         };
         self.focus.close_where(|over| {
-            matches!(over, Over::Review(review) if review.after.is_none() && !is_held(&review.review))
+            matches!(over, Over::Review(review) if review.after.is_none() && !is_held(&review.held))
         });
         let shown = self
             .focus

@@ -240,6 +240,7 @@ impl std::fmt::Debug for RunAction {
             .field("window", &self.window)
             .field("node_len", &self.node.len())
             .field("action", &self.action)
+            .field("resolved", &self.resolved.is_some())
             .finish()
     }
 }

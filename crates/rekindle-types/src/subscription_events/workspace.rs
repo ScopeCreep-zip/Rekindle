@@ -80,7 +80,8 @@ pub enum WorkspaceEvent {
     SessionChanged { session: String, revision: u64 },
     /// A session was created, renamed or deleted: the list is out of date.
     /// Triggered by: the Host's session list changing.
-    SessionsChanged,
+    #[serde(rename = "sessionsChanged")]
+    SessionListStale,
     /// The stored draft of a conversation is at `revision` now. A frontend that
     /// made this revision ignores it.
     /// Triggered by: a frontend saving, clearing or sending a draft.

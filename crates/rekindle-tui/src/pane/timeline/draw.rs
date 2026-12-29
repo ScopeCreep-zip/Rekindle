@@ -153,13 +153,10 @@ pub(super) fn threads_by_message<'a>(
     let ConversationRef::Channel { community, channel } = of else {
         return Vec::new();
     };
-    store
-        .community(community)
-        .map(|held| {
-            held.threads
-                .values()
-                .filter(|thread| thread.channel_id == *channel)
-                .collect()
-        })
-        .unwrap_or_default()
+    store.community(community).map_or_default(|held| {
+        held.threads
+            .values()
+            .filter(|thread| thread.channel_id == *channel)
+            .collect()
+    })
 }

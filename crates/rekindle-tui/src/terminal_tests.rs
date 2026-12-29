@@ -35,7 +35,7 @@ fn everything_written_on_entering_is_undone_on_leaving() {
         let mut undoing = modes(&off, 'l');
         undoing.sort();
         assert_eq!(undone, undoing, "{turned:?}");
-        assert!(!undone.is_empty());
+        assert_ne!(undone, [] as [std::string::String; 0]);
     }
 }
 

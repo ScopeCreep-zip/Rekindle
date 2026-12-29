@@ -28,6 +28,127 @@ use crate::store::InVoice;
 /// How far a key moves a border, in thousandths of the stage.
 const BORDER: u16 = 30;
 
+/// What the longer arms of [`App::act`] do, each on its own.
+impl App {
+    fn focus_last(&mut self) {
+        let last = self
+            .workspace()
+            .zip(self.view())
+            .and_then(|(workspace, view)| view.last_used(workspace));
+        match last {
+            Some(pane) => self.go_to_pane(pane),
+            None => self.say(Level::Info, "No other pane was used"),
+        }
+    }
+
+    /// Open the focused pane's target again beside it, on `side`.
+    fn split(&mut self, side: Side) {
+        if let Some(pane) = self.focused() {
+            let change = Change::OpenBeside {
+                target: pane.target.clone(),
+                kept: true,
+                beside: pane.id,
+                side,
+            };
+            self.leave();
+            self.change(change);
+        }
+    }
+
+    fn go_to_nth_tab(&mut self, action: Action) {
+        let tab = action
+            .tab()
+            .and_then(|nth| self.workspace()?.session().tabs().nth(nth));
+        match tab {
+            Some(tab) => self.go_to_tab(tab),
+            None => self.say(Level::Info, "There is no such tab"),
+        }
+    }
+
+    fn reopen_session(&mut self) {
+        let deleted = self.store.sessions.iter().rev();
+        let last = deleted.clone().find(|session| session.deleted);
+        match last.map(|session| session.id.clone()) {
+            Some(session) => {
+                let request = WorkspaceRequest::Reopen { session };
+                self.ask(IpcRequest::Workspace(request), After::Session);
+            }
+            None => self.say(Level::Info, "No session was deleted"),
+        }
+    }
+
+    fn next_match(&mut self, forward: bool) {
+        let mut found = true;
+        self.on_timeline(|timeline, held| found = timeline.next_match(forward, held));
+        if !found {
+            self.say(Level::Info, "Nothing here matches");
+        }
+    }
+
+    /// Begin a reply to the selected message; in a thread, to the thread.
+    fn reply(&mut self, in_thread: bool) {
+        let id = self
+            .selection()
+            .pop()
+            .filter(|_| !in_thread)
+            .and_then(|row| row.id);
+        if let Some(of) = self.conversation() {
+            let wanted = self.composers.reply(&of, id);
+            self.want(wanted);
+            self.focus.enter(Mode::Insert);
+        }
+    }
+
+    fn edit_last(&mut self) {
+        let last = self.conversation().and_then(|of| {
+            let held = self.store.conversation(&of)?;
+            let mut rows = held.rows().rev();
+            rows.find(|row| row.own && row.text().is_some()).cloned()
+        });
+        match last {
+            Some(row) => self.edit_message(&row),
+            None => self.say(Level::Info, "You wrote nothing here yet"),
+        }
+    }
+
+    fn download(&mut self) {
+        if let (Some(of), Some(row)) = (self.conversation(), self.selection().pop()) {
+            let name = row.file.as_ref().map(|file| file.filename.clone());
+            // Only a name: what an uploader sent is never a path.
+            let name = name.unwrap_or_default().replace(['/', '\\'], "_");
+            self.prompt(Asking::SaveFile(of, row.place), &name);
+        }
+    }
+
+    fn join_voice(&mut self) {
+        if let Some(Target::Voice { community, channel }) =
+            self.focused().map(|pane| pane.target.clone())
+        {
+            let scope = VoiceScope::Community {
+                community: community.into(),
+                channel: channel.into(),
+            };
+            self.join(InVoice {
+                scope,
+                muted: false,
+                deafened: false,
+            });
+        }
+    }
+
+    /// Mute or deafen in the room we are in: the same room, other flags.
+    fn toggle_voice(&mut self, action: Action) {
+        if let Some(mut voice) = self.store.in_voice.clone() {
+            if action == Action::Mute {
+                voice.muted = !voice.muted;
+            } else {
+                voice.deafened = !voice.deafened;
+            }
+            self.join(voice);
+        }
+    }
+}
+
 impl App {
     pub(super) fn act(&mut self, action: Action) {
         if self.focus.overlays().next().is_some() && self.act_in_overlay(action) {
@@ -51,33 +172,9 @@ impl App {
                 self.focus_side(side);
             }
             Action::FocusNext => self.focus_next(),
-            Action::FocusLast => {
-                let last = self
-                    .workspace()
-                    .zip(self.view())
-                    .and_then(|(workspace, view)| view.last_used(workspace));
-                match last {
-                    Some(pane) => self.go_to_pane(pane),
-                    None => self.say(Level::Info, "No other pane was used"),
-                }
-            }
-            Action::SplitRight | Action::SplitDown => {
-                let side = if action == Action::SplitDown {
-                    Side::Down
-                } else {
-                    Side::Right
-                };
-                if let Some(pane) = self.focused() {
-                    let change = Change::OpenBeside {
-                        target: pane.target.clone(),
-                        kept: true,
-                        beside: pane.id,
-                        side,
-                    };
-                    self.leave();
-                    self.change(change);
-                }
-            }
+            Action::FocusLast => self.focus_last(),
+            Action::SplitRight => self.split(Side::Right),
+            Action::SplitDown => self.split(Side::Down),
             Action::Zoom => {
                 if let Some((_, view)) = self.here() {
                     view.zoomed = !view.zoomed;
@@ -103,8 +200,7 @@ impl App {
             Action::PaneLabels => {
                 let revision = self
                     .workspace()
-                    .map(|workspace| workspace.session().revision())
-                    .unwrap_or_default();
+                    .map_or_default(|workspace| workspace.session().revision());
                 let labels = Labels::new(revision, self.screen.stage, &self.tiled());
                 self.focus.open(Over::Labels(labels));
             }
@@ -144,20 +240,11 @@ impl App {
             | Action::Tab6
             | Action::Tab7
             | Action::Tab8
-            | Action::Tab9 => {
-                let tab = action
-                    .tab()
-                    .and_then(|nth| self.workspace()?.session().tabs().nth(nth));
-                match tab {
-                    Some(tab) => self.go_to_tab(tab),
-                    None => self.say(Level::Info, "There is no such tab"),
-                }
-            }
+            | Action::Tab9 => self.go_to_nth_tab(action),
             Action::OpenTab => {
                 let open: Vec<TabKey> = self
                     .workspace()
-                    .map(|workspace| workspace.session().tabs().collect())
-                    .unwrap_or_default();
+                    .map_or_default(|workspace| workspace.session().tabs().collect());
                 let rows = places::communities(&self.store, &open);
                 self.pick("Open a community", rows);
             }
@@ -183,28 +270,17 @@ impl App {
             Action::RenameSession => {
                 let name = self
                     .workspace()
-                    .map(|workspace| workspace.session().name().as_str().to_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|workspace| workspace.session().name().as_str().to_owned());
                 self.prompt(Asking::RenameSession, &name);
             }
             Action::DeleteSession => {
                 let id = self.workspace().map(|held| held.session().id().clone());
                 if let Some(session) = id {
-                    let request = WorkspaceRequest::WorkspaceDelete { session };
+                    let request = WorkspaceRequest::Delete { session };
                     self.ask(IpcRequest::Workspace(request), After::Nothing);
                 }
             }
-            Action::ReopenSession => {
-                let deleted = self.store.sessions.iter().rev();
-                let last = deleted.clone().find(|session| session.deleted);
-                match last.map(|session| session.id.clone()) {
-                    Some(session) => {
-                        let request = WorkspaceRequest::WorkspaceReopen { session };
-                        self.ask(IpcRequest::Workspace(request), After::Session);
-                    }
-                    None => self.say(Level::Info, "No session was deleted"),
-                }
-            }
+            Action::ReopenSession => self.reopen_session(),
             Action::Detach => self.quit = true,
 
             Action::GoTo => self.pick_place(),
@@ -254,27 +330,9 @@ impl App {
             Action::OpenAnother | Action::AcceptBeside => self.open_chosen(true),
             Action::Out => self.out(),
             Action::Search => self.prompt(Asking::Search, ""),
-            Action::NextMatch | Action::PreviousMatch => {
-                let forward = action == Action::NextMatch;
-                let mut found = true;
-                self.on_timeline(|timeline, held| found = timeline.next_match(forward, held));
-                if !found {
-                    self.say(Level::Info, "Nothing here matches");
-                }
-            }
-            Action::Reply => {
-                // A thread's replies are to the thread.
-                let id = self
-                    .selection()
-                    .pop()
-                    .filter(|_| !state.in_thread)
-                    .and_then(|row| row.id);
-                if let Some(of) = self.conversation() {
-                    let wanted = self.composers.reply(&of, id);
-                    self.want(wanted);
-                    self.focus.enter(Mode::Insert);
-                }
-            }
+            Action::NextMatch => self.next_match(true),
+            Action::PreviousMatch => self.next_match(false),
+            Action::Reply => self.reply(state.in_thread),
             Action::React => {
                 if let (Some(of), Some(row)) = (self.conversation(), self.selection().pop()) {
                     self.prompt(Asking::React(of, row.place), "");
@@ -285,27 +343,10 @@ impl App {
                     self.edit_message(&row);
                 }
             }
-            Action::EditLast => {
-                let last = self.conversation().and_then(|of| {
-                    let held = self.store.conversation(&of)?;
-                    let mut rows = held.rows().rev();
-                    rows.find(|row| row.own && row.text().is_some()).cloned()
-                });
-                match last {
-                    Some(row) => self.edit_message(&row),
-                    None => self.say(Level::Info, "You wrote nothing here yet"),
-                }
-            }
+            Action::EditLast => self.edit_last(),
             Action::Copy => self.copy_selection(),
-            Action::Reveal => self.on_timeline(|timeline, held| timeline.reveal(held)),
-            Action::Download => {
-                if let (Some(of), Some(row)) = (self.conversation(), self.selection().pop()) {
-                    let name = row.file.as_ref().map(|file| file.filename.clone());
-                    // Only a name: what an uploader sent is never a path.
-                    let name = name.unwrap_or_default().replace(['/', '\\'], "_");
-                    self.prompt(Asking::SaveFile(of, row.place), &name);
-                }
-            }
+            Action::Reveal => self.on_timeline(Timeline::reveal),
+            Action::Download => self.download(),
             Action::Delete
             | Action::PinMessage
             | Action::Retry
@@ -336,32 +377,9 @@ impl App {
                 _ => self.say(Level::Info, "Files can only be sent in a channel"),
             },
 
-            Action::JoinVoice => {
-                if let Some(Target::Voice { community, channel }) =
-                    self.focused().map(|pane| pane.target.clone())
-                {
-                    let scope = VoiceScope::Community {
-                        community: community.into(),
-                        channel: channel.into(),
-                    };
-                    self.join(InVoice {
-                        scope,
-                        muted: false,
-                        deafened: false,
-                    });
-                }
-            }
+            Action::JoinVoice => self.join_voice(),
             Action::LeaveVoice => self.ask(IpcRequest::VoiceLeave, After::Voice(None)),
-            Action::Mute | Action::Deafen => {
-                if let Some(mut voice) = self.store.in_voice.clone() {
-                    if action == Action::Mute {
-                        voice.muted = !voice.muted;
-                    } else {
-                        voice.deafened = !voice.deafened;
-                    }
-                    self.join(voice);
-                }
-            }
+            Action::Mute | Action::Deafen => self.toggle_voice(action),
 
             Action::WindowMode => self.focus.enter(Mode::Window),
             Action::SelectMode => {
@@ -571,6 +589,7 @@ impl App {
     }
 
     pub(super) fn prompt(&mut self, asking: Asking, text: &str) {
-        self.focus.open(Over::Prompt(Prompt::new(asking, text)));
+        self.focus
+            .open(Over::Prompt(Box::new(Prompt::new(asking, text))));
     }
 }

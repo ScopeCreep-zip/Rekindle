@@ -35,7 +35,7 @@ pub const UNREAD_NESTED: &[&str] = &[
 pub fn variant_name(e: &WorkspaceEvent) -> &'static str {
     match e {
         WorkspaceEvent::SessionChanged { .. } => "sessionChanged",
-        WorkspaceEvent::SessionsChanged => "sessionsChanged",
+        WorkspaceEvent::SessionListStale => "sessionsChanged",
         WorkspaceEvent::DraftChanged { .. } => "draftChanged",
         WorkspaceEvent::ThreadFollowChanged { .. } => "threadFollowChanged",
     }
@@ -56,7 +56,7 @@ pub fn nested_names(e: &WorkspaceEvent) -> Vec<&'static str> {
             vec![conversation_name(conversation)]
         }
         WorkspaceEvent::SessionChanged { .. }
-        | WorkspaceEvent::SessionsChanged
+        | WorkspaceEvent::SessionListStale
         | WorkspaceEvent::ThreadFollowChanged { .. } => vec![],
     }
 }
@@ -93,7 +93,7 @@ pub fn samples() -> Vec<Sample> {
                 revision: 42,
             },
         ),
-        ev("sessionsChanged", WorkspaceEvent::SessionsChanged),
+        ev("sessionsChanged", WorkspaceEvent::SessionListStale),
         ev(
             "threadFollowChanged",
             WorkspaceEvent::ThreadFollowChanged {

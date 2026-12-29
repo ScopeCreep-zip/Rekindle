@@ -147,11 +147,14 @@ impl SubscriptionEvent {
             // device's job: one OS toast, one inbox, whatever the source.
             // A review is the identity's, whichever window or client acts.
             // A transfer is the device's: its file is on this machine.
+            // Every frontend shows the sessions, and a draft follows the user
+            // to whichever of them they type in next.
             Self::Notification(_)
             | Self::Network(_)
             | Self::IntentPending { .. }
             | Self::HeldReviews(_)
-            | Self::Transfer(_) => EventScope::Device,
+            | Self::Transfer(_)
+            | Self::Workspace(_) => EventScope::Device,
             Self::System(e) => match e {
                 SystemEvent::RaidDetected { community, .. }
                 | SystemEvent::AutoModAlert { community, .. }
@@ -175,9 +178,6 @@ impl SubscriptionEvent {
                 UnreadContext::Conversation(conversation) => EventScope::conversation(conversation),
                 UnreadContext::FriendRequests => EventScope::Device,
             },
-            // Every frontend shows the sessions, and a draft follows the user
-            // to whichever of them they type in next.
-            Self::Workspace(_) => EventScope::Device,
         }
     }
 }

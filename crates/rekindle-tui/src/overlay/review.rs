@@ -35,7 +35,8 @@ pub enum Verdict {
 }
 
 pub struct Review {
-    pub review: IntentReview,
+    /// The review the Host holds.
+    pub held: IntentReview,
     /// What its answer is for. `None` when the Host began it, not a request
     /// of ours.
     pub after: Option<After>,
@@ -50,7 +51,7 @@ impl Review {
     #[must_use]
     pub fn new(review: IntentReview, after: Option<After>) -> Self {
         Self {
-            review,
+            held: review,
             after,
             on: On::default(),
             acknowledged: false,
@@ -63,13 +64,13 @@ impl Review {
     #[must_use]
     pub fn takes_text(&self) -> bool {
         matches!(
-            self.review.proof,
+            self.held.proof,
             ProofRequired::TypeSubject | ProofRequired::Passphrase
         )
     }
 
     pub fn insert(&mut self, text: &str) {
-        match self.review.proof {
+        match self.held.proof {
             ProofRequired::TypeSubject => {
                 self.typed
                     .write(|editor, draft| Some(editor.insert(text.trim_end(), draft)));
@@ -84,7 +85,7 @@ impl Review {
         match action {
             Action::Next | Action::Previous => {
                 let mut order = vec![On::Cancel, On::Commit];
-                if self.review.proof == ProofRequired::Acknowledge {
+                if self.held.proof == ProofRequired::Acknowledge {
                     order.insert(1, On::Acknowledge);
                 }
                 let at = order.iter().position(|on| *on == self.on).unwrap_or(0);
@@ -100,7 +101,7 @@ impl Review {
                 On::Acknowledge => self.acknowledged = !self.acknowledged,
                 On::Commit => return self.proof().map(Verdict::Proved),
             },
-            Action::DeleteCharacterBack if self.review.proof == ProofRequired::Passphrase => {
+            Action::DeleteCharacterBack if self.held.proof == ProofRequired::Passphrase => {
                 self.passphrase.pop();
             }
             _ => {
@@ -114,7 +115,7 @@ impl Review {
     /// The proof, when it is complete.
     fn proof(&self) -> Option<IntentProof> {
         let typed = &self.typed.text.text;
-        match self.review.proof {
+        match self.held.proof {
             ProofRequired::None | ProofRequired::Commit => Some(IntentProof::Commit),
             ProofRequired::Acknowledge => self.acknowledged.then_some(IntentProof::Acknowledged),
             ProofRequired::TypeSubject => {
@@ -132,7 +133,7 @@ impl Review {
     }
 
     fn lines(&self, cells: usize) -> Vec<String> {
-        statements(&self.review)
+        statements(&self.held)
             .iter()
             .flat_map(|said| {
                 let said = Safe::block(said);
@@ -150,7 +151,7 @@ impl Review {
     }
 
     pub fn draw(&self, theme: &ThemeManager, area: Rect, buffer: &mut Buffer) -> Option<Position> {
-        let name = Safe::line(&title(&self.review));
+        let name = Safe::line(&title(&self.held));
         let inside = framed(
             &format!("Confirm: {}", name.as_str()),
             "",
@@ -206,10 +207,10 @@ impl Review {
         lower: Rect,
         buffer: &mut Buffer,
     ) -> Option<Position> {
-        match self.review.proof {
+        match self.held.proof {
             ProofRequired::None | ProofRequired::Commit => None,
             ProofRequired::Acknowledge => {
-                let said = self.review.acknowledgement.as_deref().unwrap_or_default();
+                let said = self.held.acknowledgement.as_deref().unwrap_or_default();
                 let mark = if self.acknowledged { "x" } else { " " };
                 let line = format!("[{mark}] {}", Safe::line(said).as_str());
                 let style = if self.on == On::Acknowledge {
@@ -221,7 +222,7 @@ impl Review {
                 None
             }
             ProofRequired::TypeSubject => {
-                let name = Safe::line(self.review.subject.typed_name());
+                let name = Safe::line(self.held.subject.typed_name());
                 Line::raw(format!("Type this to confirm: {}", name.as_str())).render(area, buffer);
                 input_line("> ", &self.typed.text, theme, lower, buffer)
             }

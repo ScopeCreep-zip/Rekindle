@@ -70,7 +70,7 @@ impl Contents {
     /// A row that can be chosen when something can be done with it.
     fn entry(&mut self, text: &str, right: &str, detail: Option<String>, choices: Vec<Choice>) {
         let text = Safe::line(text);
-        let item = (!choices.is_empty()).then(|| Item::Entry(self.choices.len()));
+        let item = (!choices.is_empty()).then_some(Item::Entry(self.choices.len()));
         if item.is_some() {
             self.choices.push(choices);
         }

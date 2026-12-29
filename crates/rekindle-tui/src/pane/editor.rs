@@ -77,9 +77,10 @@ impl Editor {
             Action::DeleteCharacterBack | Action::DeleteCharacter
         );
         if !one_character {
-            text[from..to].clone_into(&mut self.cut);
+            (text.get(from..to).unwrap_or_default()).clone_into(&mut self.cut);
         }
-        Some(placed(draft, [&text[..from], &text[to..]].concat(), from))
+        let kept = [up_to(text, from), from_at(text, to)].concat();
+        Some(placed(draft, kept, from))
     }
 
     fn remember(&mut self, draft: &Draft) {
@@ -161,8 +162,19 @@ pub fn on_screen(text: &str, at: usize, cells: usize) -> (usize, usize) {
     (line, column.min(cells))
 }
 
+/// The text before byte `at`. Every `at` here is a character's start, taken
+/// from the text itself; one that is not gives the whole text, never a panic.
+fn up_to(text: &str, at: usize) -> &str {
+    text.get(..at).unwrap_or(text)
+}
+
+/// The text from byte `at` on; nothing when `at` is no character's start.
+fn from_at(text: &str, at: usize) -> &str {
+    text.get(at..).unwrap_or_default()
+}
+
 fn placed(draft: &Draft, text: String, at: usize) -> Draft {
-    let caret = text[..at].chars().count();
+    let caret = up_to(&text, at).chars().count();
     Draft {
         text,
         caret: u32::try_from(caret).unwrap_or(u32::MAX),
@@ -197,7 +209,8 @@ fn at_column(text: &str, line: usize, column: usize, cells: usize) -> usize {
         return text.len();
     };
     let mut taken = 0;
-    for (at, grapheme) in text[range.clone()].grapheme_indices(true) {
+    let line = text.get(range.clone()).unwrap_or_default();
+    for (at, grapheme) in line.grapheme_indices(true) {
         if taken >= column {
             return range.start + at;
         }
@@ -207,21 +220,21 @@ fn at_column(text: &str, line: usize, column: usize, cells: usize) -> usize {
 }
 
 fn previous(text: &str, at: usize) -> usize {
-    text[..at]
+    up_to(text, at)
         .grapheme_indices(true)
         .next_back()
         .map_or(0, |(start, _)| start)
 }
 
 fn next(text: &str, at: usize) -> usize {
-    text[at..]
+    from_at(text, at)
         .graphemes(true)
         .next()
         .map_or(text.len(), |grapheme| at + grapheme.len())
 }
 
 fn word_start(text: &str, at: usize) -> usize {
-    text[..at]
+    up_to(text, at)
         .split_word_bound_indices()
         .rev()
         .find(|(_, word)| !word.trim().is_empty())
@@ -229,18 +242,18 @@ fn word_start(text: &str, at: usize) -> usize {
 }
 
 fn word_end(text: &str, at: usize) -> usize {
-    text[at..]
+    from_at(text, at)
         .split_word_bound_indices()
         .find(|(_, word)| !word.trim().is_empty())
         .map_or(text.len(), |(start, word)| at + start + word.len())
 }
 
 fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map_or(0, |newline| newline + 1)
+    up_to(text, at).rfind('\n').map_or(0, |newline| newline + 1)
 }
 
 fn line_end(text: &str, at: usize) -> usize {
-    text[at..]
+    from_at(text, at)
         .find('\n')
         .map_or(text.len(), |newline| at + newline)
 }

@@ -90,7 +90,8 @@ pub fn drop_past_head(
     head: u64,
     dropped_at: u64,
 ) -> rusqlite::Result<Vec<PostKey>> {
-    let head = i64::try_from(head).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+    let head =
+        i64::try_from(head).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
     let mut stmt = conn.prepare(
         "UPDATE messages SET body = '', edited_at = NULL, attachment_json = NULL, deleted_at = ?5 \
          WHERE owner_key = ?1 AND conversation_type = 'channel' AND sender_key = ?2 COLLATE NOCASE \

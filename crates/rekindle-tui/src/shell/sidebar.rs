@@ -22,8 +22,7 @@ pub fn rows(tab: &TabKey, folded: &HashSet<String>, store: &Store) -> Vec<Row> {
         TabKey::Home => people(folded, store),
         TabKey::Community(key) => store
             .community(key.as_str())
-            .map(|community| channels(community, folded, store))
-            .unwrap_or_default(),
+            .map_or_default(|community| channels(community, folded, store)),
     };
     rows.push(Row::note(""));
     let waiting = store.followed.iter().map(|thread| thread.unread).sum();

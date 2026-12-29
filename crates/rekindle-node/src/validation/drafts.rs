@@ -12,9 +12,9 @@ const MAX_DRAFT: usize = 65_536;
 
 pub(super) fn check(request: &DraftRequest) -> Checked {
     match request {
-        DraftRequest::DraftList => Ok(()),
-        DraftRequest::DraftGet { conversation: c } => conversation(c),
-        DraftRequest::DraftSave {
+        DraftRequest::List => Ok(()),
+        DraftRequest::Get { conversation: c } => conversation(c),
+        DraftRequest::Save {
             conversation: c,
             from: _,
             draft,

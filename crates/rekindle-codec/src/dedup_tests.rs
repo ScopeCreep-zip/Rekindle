@@ -48,7 +48,9 @@ fn an_id_is_remembered_for_its_time_and_no_longer() {
     let mut cache = DedupCache::new(10);
     let first = Instant::now();
     assert!(!cache.check_and_insert("c", "s", "msg", first));
-    let late = first + SEEN_FOR - Duration::from_millis(1);
+    let late = (first + SEEN_FOR)
+        .checked_sub(Duration::from_millis(1))
+        .expect("a millisecond before the lapse");
     assert!(cache.check_and_insert("c", "s", "msg", late));
     // The late copy did not renew it.
     assert!(!cache.check_and_insert("c", "s", "msg", first + SEEN_FOR));

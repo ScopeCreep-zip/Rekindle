@@ -1,8 +1,8 @@
 use super::*;
 
-fn badge(rank: Rank, count: u32) -> Option<Badge> {
+fn badge(rank: Rank, count: u32) -> Badge {
     let count = NonZeroU32::new(count).expect("a non-zero count");
-    Some(Badge { rank, count })
+    Badge { rank, count }
 }
 
 fn messages(messages: u32) -> Unread {
@@ -29,7 +29,7 @@ fn one_mention_outranks_any_number_of_messages() {
         ..Unread::default()
     };
     let all: Unread = [busy, mentioned].into_iter().sum();
-    assert_eq!(all.badge(), badge(Rank::Mention, 1));
+    assert_eq!(all.badge(), Some(badge(Rank::Mention, 1)));
 }
 
 #[test]
@@ -42,11 +42,14 @@ fn reading_the_mention_leaves_the_messages() {
         mentions: 0,
         ..unread
     };
-    assert_eq!(read.badge(), badge(Rank::Message, 5));
+    assert_eq!(read.badge(), Some(badge(Rank::Message, 5)));
 }
 
 #[test]
 fn counts_add_up_without_starting_over() {
-    assert_eq!((messages(2) + messages(3)).badge(), badge(Rank::Message, 5));
+    assert_eq!(
+        (messages(2) + messages(3)).badge(),
+        Some(badge(Rank::Message, 5))
+    );
     assert_eq!(messages(u32::MAX) + messages(1), messages(u32::MAX));
 }

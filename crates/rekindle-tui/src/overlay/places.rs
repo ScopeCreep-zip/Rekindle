@@ -66,10 +66,7 @@ pub fn places(store: &Store, recent: &[Target], session: &SessionId) -> Vec<Row>
 }
 
 fn row(target: Target, sign: char, name: &str, of: &str, store: &Store) -> (Target, Row) {
-    let unread = target
-        .conversation()
-        .map(|of| store.unread(&of))
-        .unwrap_or_default();
+    let unread = target.conversation().map_or_default(|of| store.unread(&of));
     let row = Row {
         unread,
         right: of.to_owned(),

@@ -107,7 +107,7 @@ pub async fn fetch(client: &DaemonClient, need: Need) -> Result<Arrived, ClientE
         Need::Requests => Arrived::Requests(client.ask(friend::Requests).await?),
         Need::Groups => Arrived::Groups(client.ask(group_dm::List).await?),
         Need::Sessions => {
-            let request = IpcRequest::Workspace(WorkspaceRequest::WorkspaceList);
+            let request = IpcRequest::Workspace(WorkspaceRequest::List);
             Arrived::Sessions(client.ask_as(request).await?)
         }
         Need::Unread => {

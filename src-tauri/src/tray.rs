@@ -68,10 +68,12 @@ impl BuddyListClose {
 
 pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if !host_has_tray() {
-        tracing::warn!("no app-indicator library on this system: Rekindle runs without a tray icon");
+        tracing::warn!(
+            "no app-indicator library on this system: Rekindle runs without a tray icon"
+        );
         return Ok(());
     }
-    let online =MenuItem::with_id(app, "status-online", "Online", true, None::<&str>)?;
+    let online = MenuItem::with_id(app, "status-online", "Online", true, None::<&str>)?;
     let away = MenuItem::with_id(app, "status-away", "Away", true, None::<&str>)?;
     let busy = MenuItem::with_id(app, "status-busy", "Busy", true, None::<&str>)?;
     let offline = MenuItem::with_id(app, "status-offline", "Appear Offline", true, None::<&str>)?;

@@ -119,8 +119,8 @@ impl Handle<Remove> for Friends<'_> {
 }
 
 impl Handle<List> for Friends<'_> {
-    async fn handle(&self, _: List) -> Answer<List> {
-        Ok(ops::friends(&self.host))
+    fn handle(&self, _: List) -> impl std::future::Future<Output = Answer<List>> + Send {
+        std::future::ready(Ok(ops::friends(&self.host)))
     }
 }
 
@@ -271,12 +271,15 @@ impl Handle<RotationAccept> for Friends<'_> {
 }
 
 impl Handle<RotationDecline> for Friends<'_> {
-    async fn handle(&self, r: RotationDecline) -> Answer<RotationDecline> {
-        answered(ops::identity_rotation::decline(
+    fn handle(
+        &self,
+        r: RotationDecline,
+    ) -> impl std::future::Future<Output = Answer<RotationDecline>> + Send {
+        std::future::ready(answered(ops::identity_rotation::decline(
             &self.host,
             &r.public_key,
             &r.new_key,
-        ))
+        )))
     }
 }
 

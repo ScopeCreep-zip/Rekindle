@@ -141,7 +141,7 @@ fn a_border_moves_past_a_minimised_neighbour() {
 fn the_only_pane_can_be_minimised_and_restored() {
     let layout = row(&[1]);
     let empty = layout.minimise(pane(1)).unwrap();
-    assert!(empty.tiled().is_empty());
+    assert_eq!(empty.tiled(), Vec::new());
     assert_eq!(empty.restore(pane(1)).unwrap(), layout);
 }
 

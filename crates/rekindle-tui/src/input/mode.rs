@@ -312,23 +312,20 @@ impl<O: Overlay> Focus<O> {
             }
             self.over.pop();
         }
-        let chord = match self.over.last_mut() {
-            Some(Layer::Chord(chord)) => chord,
-            _ => {
-                let table = self.table();
-                return match keymap.resolve(table, &[key], state) {
-                    Resolved::Run(action) => self.run(action, table, &[key], keymap, state, now),
-                    Resolved::More => {
-                        self.over.push(Layer::Chord(Chord {
-                            table,
-                            typed: vec![key],
-                            begun: now,
-                        }));
-                        Pressed::Pending
-                    }
-                    Resolved::Nothing => Pressed::Unbound(key),
-                };
-            }
+        let Some(Layer::Chord(chord)) = self.over.last_mut() else {
+            let table = self.table();
+            return match keymap.resolve(table, &[key], state) {
+                Resolved::Run(action) => self.run(action, table, &[key], keymap, state, now),
+                Resolved::More => {
+                    self.over.push(Layer::Chord(Chord {
+                        table,
+                        typed: vec![key],
+                        begun: now,
+                    }));
+                    Pressed::Pending
+                }
+                Resolved::Nothing => Pressed::Unbound(key),
+            };
         };
         if key == Key::BACKSPACE {
             if chord.typed.pop().is_none() {

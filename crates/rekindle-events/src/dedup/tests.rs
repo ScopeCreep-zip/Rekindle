@@ -80,7 +80,7 @@ fn unread_changed_never_deduped() {
 #[test]
 fn workspace_changes_are_never_merged() {
     let mut dedup = EventDedup::new(100, 300);
-    let event = SubscriptionEvent::Workspace(WorkspaceEvent::SessionsChanged);
+    let event = SubscriptionEvent::Workspace(WorkspaceEvent::SessionListStale);
     assert!(dedup.check(&event, NOW_MS));
     assert!(dedup.check(&event, NOW_MS));
 }

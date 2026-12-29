@@ -58,13 +58,12 @@ pub fn discover_sources_in_entries(
     // one channel state gives one source order on every run.
     let mut latest: Vec<Possession> = Vec::new();
     let mut slot_of: HashMap<String, usize> = HashMap::new();
-    let mut keep = |next: Possession| match slot_of.get(&next.source.pseudonym) {
-        Some(&slot) => {
+    let mut keep = |next: Possession| {
+        if let Some(&slot) = slot_of.get(&next.source.pseudonym) {
             if next.uploader || !latest[slot].uploader {
                 latest[slot] = next;
             }
-        }
-        None => {
+        } else {
             slot_of.insert(next.source.pseudonym.clone(), latest.len());
             latest.push(next);
         }

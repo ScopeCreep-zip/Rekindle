@@ -20,8 +20,8 @@ use rekindle_types::id::PseudonymKey;
 
 use super::HostGovernance;
 use crate::host::adapters::channel::not_delivered::fail_not_delivered;
-use rekindle_db::repo::messages::channel::PostKey;
 use crate::host::adapters::channel::HostChannel;
+use rekindle_db::repo::messages::channel::PostKey;
 
 /// What a post written past our removal reads (plan E3.2 S9, F9-3).
 pub(crate) const REMOVED_NOT_DELIVERED: &str = "Not delivered: you were removed from the community";

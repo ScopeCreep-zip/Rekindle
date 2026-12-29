@@ -50,12 +50,12 @@ async fn a_change_just_before_a_lock_is_there_after_the_unlock() {
     let host = offline_host(&dir).await;
     let ann = create_ann(&host).await.public_key;
     let first: Vec<SessionEntry> =
-        serde_json::from_value(ask(&host, WorkspaceRequest::WorkspaceList).await).unwrap();
+        serde_json::from_value(ask(&host, WorkspaceRequest::List).await).unwrap();
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].name, name(FIRST_SESSION));
 
     let session = first[0].id.clone();
-    let change = WorkspaceRequest::WorkspaceChange {
+    let change = WorkspaceRequest::Change {
         session: session.clone(),
         change: open_threads(),
     };

@@ -12,8 +12,8 @@ use crate::state::SharedState;
 /// is shown after being hidden; between those, every frame of its event stream
 /// carries it. No window reads its own clock.
 #[tauri::command]
-pub fn node_time(state: State<'_, SharedState>) -> rekindle_ipc::Timestamp {
-    state.event_router.now()
+pub async fn node_time(state: State<'_, SharedState>) -> Result<rekindle_ipc::Timestamp, String> {
+    Ok(state.event_router.now())
 }
 
 /// Open this window's event stream on `channel`.

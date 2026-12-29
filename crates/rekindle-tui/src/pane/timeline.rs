@@ -407,7 +407,7 @@ impl Timeline {
                     && row.repeats.is_none()
             });
         if !continues {
-            lines.push(self.header(row, draw));
+            lines.push(Self::header(row, draw));
         }
         if let Some(parent) = &row.reply_to {
             lines.push(draw.quote(parent));
@@ -430,7 +430,7 @@ impl Timeline {
         lines
     }
 
-    fn header(&self, row: &Message, draw: &Draw<'_>) -> Line<'static> {
+    fn header(row: &Message, draw: &Draw<'_>) -> Line<'static> {
         let muted = draw.theme.style("muted");
         let name = draw.store.author(draw.of, &row.author);
         let name_style = if row.own {

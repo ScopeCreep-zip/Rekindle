@@ -20,9 +20,9 @@ pub(crate) async fn handle(
         return state_error(state, "query");
     }
     let answered = match request {
-        DraftRequest::DraftList => list(ctx).await,
-        DraftRequest::DraftGet { conversation } => get(ctx, conversation).await,
-        DraftRequest::DraftSave {
+        DraftRequest::List => list(ctx).await,
+        DraftRequest::Get { conversation } => get(ctx, conversation).await,
+        DraftRequest::Save {
             conversation,
             from,
             draft,

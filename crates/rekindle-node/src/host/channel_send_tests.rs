@@ -167,7 +167,7 @@ async fn a_reply_typed_as_a_draft_is_sent_once() {
         .message_id;
 
     let conversation = ConversationRef::channel("c1", SEND_CHANNEL);
-    let save = DraftRequest::DraftSave {
+    let save = DraftRequest::Save {
         conversation: conversation.clone(),
         from: 0,
         draft: Draft {
@@ -188,7 +188,7 @@ async fn a_reply_typed_as_a_draft_is_sent_once() {
     assert_eq!(code(&refusal(&repeated)), rekindle_types::draft::STALE);
     assert_eq!(stored_rows(&host, &owner).await, 2);
 
-    let get = DraftRequest::DraftGet { conversation };
+    let get = DraftRequest::Get { conversation };
     let left: StoredDraft = ok(&host, IpcRequest::Draft(get)).await;
     assert_eq!((left.draft.is_empty(), left.revision), (true, revision + 1));
     let stored = channel

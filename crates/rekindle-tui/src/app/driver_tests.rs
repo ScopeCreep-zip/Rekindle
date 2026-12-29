@@ -236,9 +236,11 @@ impl Driver {
         let shown = Rc::clone(&self.shown);
         while !holds(&shown.text.borrow()) {
             let changed = tokio::time::timeout_at(deadline, shown.changed.notified());
-            if self.during(changed).await.is_err() {
-                panic!("not on screen: {what}\n{}", shown.text.borrow());
-            }
+            assert!(
+                self.during(changed).await.is_ok(),
+                "not on screen: {what}\n{}",
+                shown.text.borrow()
+            );
         }
     }
 

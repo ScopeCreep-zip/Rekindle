@@ -49,7 +49,7 @@ pub struct Stored<T> {
 pub fn save<T: Serialize + DeserializeOwned>(
     conn: &Connection,
     owner_key: &str,
-    new: NewCopy<'_, T>,
+    new: &NewCopy<'_, T>,
     now_ms: u64,
 ) -> rusqlite::Result<()> {
     let json = serde_json::to_string(new.state)

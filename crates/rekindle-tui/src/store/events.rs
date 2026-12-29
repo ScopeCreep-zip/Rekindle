@@ -42,7 +42,7 @@ impl Store {
                 Vec::new()
             }
             SubscriptionEvent::Workspace(event) => match event {
-                WorkspaceEvent::SessionsChanged => vec![Need::Sessions],
+                WorkspaceEvent::SessionListStale => vec![Need::Sessions],
                 WorkspaceEvent::ThreadFollowChanged { .. } => {
                     vec![Need::Followed(None), Need::Unread]
                 }

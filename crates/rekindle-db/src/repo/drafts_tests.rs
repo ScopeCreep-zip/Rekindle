@@ -50,7 +50,7 @@ fn a_draft_is_sent_once() {
         sent: put_text(&conn, &dm(), "hi", 5),
     };
     assert!(take(&conn, OWNER, &sent, 6).unwrap());
-    assert!(conversations(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(conversations(&conn, OWNER).unwrap(), Vec::new());
     assert!(!take(&conn, OWNER, &sent, 7).unwrap(), "a repeat");
 
     // Typed again after it, the same words are another draft.

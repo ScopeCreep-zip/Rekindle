@@ -84,13 +84,12 @@ pub fn open(identity: &VaultStore, path: &Path) -> Result<VaultStore, VaultError
 /// No key is held, or a store was not written.
 pub fn rekey(identity: &VaultStore, device: &mut VaultStore) -> Result<(), VaultError> {
     let from = held(identity, &VaultKey::DeviceVaultSecret)?.ok_or(VaultError::NotFound)?;
-    let to = match held(identity, &VaultKey::DeviceVaultSecretNext)? {
-        Some(to) => to,
-        None => {
-            let to = random();
-            identity.put(&VaultKey::DeviceVaultSecretNext, to.as_slice())?;
-            to
-        }
+    let to = if let Some(to) = held(identity, &VaultKey::DeviceVaultSecretNext)? {
+        to
+    } else {
+        let to = random();
+        identity.put(&VaultKey::DeviceVaultSecretNext, to.as_slice())?;
+        to
     };
     let (old, new) = (raw_keys(&from), raw_keys(&to));
     device.encrypt_again(&old.0, &new.0, new.1)?;

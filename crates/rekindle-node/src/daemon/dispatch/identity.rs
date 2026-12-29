@@ -118,8 +118,8 @@ impl Handle<Create> for Identities<'_> {
 
 /// The registry, oldest first, in any state (it holds no secret).
 impl Handle<List> for Identities<'_> {
-    async fn handle(&self, _: List) -> Answer<List> {
-        host_identity::list(&self.ctx.root)
+    fn handle(&self, _: List) -> impl std::future::Future<Output = Answer<List>> + Send {
+        let listed = host_identity::list(&self.ctx.root)
             .and_then(|entries| {
                 entries
                     .into_iter()
@@ -133,7 +133,8 @@ impl Handle<List> for Identities<'_> {
                     })
                     .collect::<Result<Vec<_>, _>>()
             })
-            .map_err(|e| refused(&e))
+            .map_err(|e| refused(&e));
+        std::future::ready(listed)
     }
 }
 
@@ -159,7 +160,14 @@ impl Handle<Logout> for Identities<'_> {
 
 /// The unlocked identity's public data, `None` while locked.
 impl Handle<Show> for Identities<'_> {
-    async fn handle(&self, _: Show) -> Answer<Show> {
+    fn handle(&self, _: Show) -> impl std::future::Future<Output = Answer<Show>> + Send {
+        std::future::ready(self.shown())
+    }
+}
+
+impl Identities<'_> {
+    /// The unlocked identity as [`Show`] answers it.
+    fn shown(&self) -> Answer<Show> {
         let session = self.ctx.session.read();
         let Some(session) = session.as_ref() else {
             return Ok(None);

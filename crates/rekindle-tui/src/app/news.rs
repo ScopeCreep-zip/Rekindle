@@ -246,10 +246,10 @@ fn membership(event: &MembershipEvent, store: &Store) -> Option<(Level, String)>
                 held.map_or("a community", |held| held.view.name.as_str())
             );
             if let Some(by) = removed_by_name {
-                text.push_str(&format!(" by {by}"));
+                text = format!("{text} by {by}");
             }
             if let Some(why) = reason.as_ref().filter(|why| !why.is_empty()) {
-                text.push_str(&format!(": {}", Safe::line(why).as_str()));
+                text = format!("{text}: {}", Safe::line(why).as_str());
             }
             (Level::Warning, text)
         }

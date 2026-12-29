@@ -39,7 +39,7 @@ fn every_read_page_and_the_finished_onboardings_round_trip() {
         else {
             panic!("subkey {subkey} is a page");
         };
-        assert_eq!(entries, [entry.clone()]);
+        assert_eq!(entries, std::slice::from_ref(&entry));
     }
     let done = OnboardingDone {
         communities: ["c1".to_owned()].into(),

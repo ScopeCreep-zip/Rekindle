@@ -56,7 +56,7 @@ fn an_epoch_goes_with_the_transaction_of_what_it_begins() {
     let tx = conn.unchecked_transaction().unwrap();
     begin_epoch(&tx, OWNER, &scope, at(10, 0), Epoch::restored(10)).unwrap();
     tx.rollback().unwrap();
-    assert!(all(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(all(&conn, OWNER).unwrap(), Vec::new());
 }
 
 #[test]
@@ -78,5 +78,5 @@ fn scopes_of_one_name_and_different_kinds_are_apart() {
 fn a_time_too_large_for_a_row_is_an_error() {
     let conn = fixture::conn();
     raise(&conn, OWNER, &TimeScope::Dm("p".into()), at(u64::MAX, 0)).unwrap_err();
-    assert!(all(&conn, OWNER).unwrap().is_empty());
+    assert_eq!(all(&conn, OWNER).unwrap(), Vec::new());
 }

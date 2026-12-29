@@ -42,8 +42,8 @@ impl Handle<Status> for Node<'_> {
 }
 
 impl Handle<Shutdown> for Node<'_> {
-    async fn handle(&self, _: Shutdown) -> Answer<Shutdown> {
-        super::lifecycle::shutdown(self.ctx)
+    fn handle(&self, _: Shutdown) -> impl std::future::Future<Output = Answer<Shutdown>> + Send {
+        std::future::ready(super::lifecycle::shutdown(self.ctx))
     }
 }
 

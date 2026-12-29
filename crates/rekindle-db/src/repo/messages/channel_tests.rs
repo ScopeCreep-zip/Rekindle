@@ -242,6 +242,10 @@ fn posts_read_past_a_departures_head_are_dropped_once() {
         Vec::<PostKey>::new()
     );
     let unheaded = drop_past_head(&conn, OWNER, "alice", "rec", 0, 99).unwrap();
-    assert_eq!(unheaded.len(), 1, "with no head, the post at seq 1 goes too");
+    assert_eq!(
+        unheaded.len(),
+        1,
+        "with no head, the post at seq 1 goes too"
+    );
     assert_eq!(shown(&conn), ["rejoined"]);
 }

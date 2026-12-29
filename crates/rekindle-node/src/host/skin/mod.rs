@@ -234,7 +234,17 @@ impl Handle<skin::ExportSchema> for Skins<'_> {
 /// it was replaced by its feature's request. A view switch pressed in a
 /// popup is handed to its launcher, and the window pressed is told so.
 impl Handle<skin::RunAction> for Skins<'_> {
-    async fn handle(&self, r: skin::RunAction) -> Told<skin::RunAction> {
+    fn handle(
+        &self,
+        r: skin::RunAction,
+    ) -> impl std::future::Future<Output = Told<skin::RunAction>> + Send {
+        std::future::ready(self.pressed(&r))
+    }
+}
+
+impl Skins<'_> {
+    /// What follows an admitted press.
+    fn pressed(&self, r: &skin::RunAction) -> Told<skin::RunAction> {
         let ctx = self.ctx;
         let run = r.resolved().cloned().ok_or_else(|| {
             Refusal::new(
@@ -264,7 +274,10 @@ impl Handle<skin::RunAction> for Skins<'_> {
 /// A changed selection recomposes the Infoviews that follow it (plan
 /// E7.15, IV5).
 impl Handle<skin::SelectionSet> for Skins<'_> {
-    async fn handle(&self, r: skin::SelectionSet) -> Told<skin::SelectionSet> {
+    fn handle(
+        &self,
+        r: skin::SelectionSet,
+    ) -> impl std::future::Future<Output = Told<skin::SelectionSet>> + Send {
         let ctx = self.ctx;
         let changed = ctx.skin.selection.get(&r.window) != r.selection;
         ctx.skin.selection.set(&r.window, r.selection);
@@ -272,7 +285,7 @@ impl Handle<skin::SelectionSet> for Skins<'_> {
         if changed {
             ctx.infoview.selection_changed(&r.window);
         }
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 

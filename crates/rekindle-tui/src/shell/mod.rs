@@ -245,7 +245,7 @@ fn dock_labels(view: &Viewpoint, scene: Scene<'_>) -> Vec<Label> {
             Label {
                 hit: Hit::Dock(pane.id),
                 text: format!("{} {title}", at + 1),
-                unread: of.map(|of| scene.store.unread(&of)).unwrap_or_default(),
+                unread: of.map_or_default(|of| scene.store.unread(&of)),
                 current: false,
             }
         })

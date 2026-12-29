@@ -19,14 +19,14 @@ pub(crate) fn handle(
         return state_error(state, "query");
     }
     match request {
-        WorkspaceRequest::WorkspaceList => IpcResponse::ok(&ctx.sessions()),
-        WorkspaceRequest::WorkspaceCreate { name } => answer(ctx.create_session(name)),
-        WorkspaceRequest::WorkspaceGet { session } => answer(ctx.workspace(&session)),
-        WorkspaceRequest::WorkspaceChange { session, change } => {
+        WorkspaceRequest::List => IpcResponse::ok(&ctx.sessions()),
+        WorkspaceRequest::Create { name } => answer(ctx.create_session(name)),
+        WorkspaceRequest::Get { session } => answer(ctx.workspace(&session)),
+        WorkspaceRequest::Change { session, change } => {
             answer(ctx.change_session(&session, change, conn))
         }
-        WorkspaceRequest::WorkspaceDelete { session } => answer(ctx.delete_session(&session)),
-        WorkspaceRequest::WorkspaceReopen { session } => answer(ctx.reopen_session(&session)),
+        WorkspaceRequest::Delete { session } => answer(ctx.delete_session(&session)),
+        WorkspaceRequest::Reopen { session } => answer(ctx.reopen_session(&session)),
     }
 }
 

@@ -36,7 +36,7 @@ impl App {
                 continue;
             };
             if self.left_unread.as_ref() == Some(&of)
-                || self.store.unread(&of) == Default::default()
+                || self.store.unread(&of) == rekindle_types::attention::Unread::default()
             {
                 continue;
             }
@@ -46,7 +46,9 @@ impl App {
             let rows = pane.timeline.seen(held);
             seen.push((
                 of,
-                rows.into_iter().filter_map(|row| row.reference()).collect(),
+                rows.into_iter()
+                    .filter_map(super::super::store::message::Message::reference)
+                    .collect(),
             ));
         }
         for (of, rows) in seen {
