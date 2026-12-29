@@ -28,7 +28,7 @@ fn a_friendship_that_ends_forgets_its_dm_cursor() {
 /// G4: the cursor records its entry's place in the writer's stream; a cursor
 /// that absorbed a remembered seq past the entry keeps the older one.
 #[test]
-fn a_cursor_records_its_entrys_stream_place() {
+fn a_cursor_records_the_stream_place_of_its_entry() {
     let conn = fixture::conn();
     let at = (OWNER, "group_dm:g", "w");
     let place = |epoch, seq| StreamPlace {

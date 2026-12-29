@@ -233,8 +233,8 @@ fn store(
         None if key.is_held(tx, owner)? => tx.query_row(
             "INSERT INTO read_positions \
              (owner_key, kind, conversation_id, community_id, peer_key, group_id, epoch) \
-             VALUES (?1, ?2, ?3, ?4, IIF(?2 = 'dm', ?3, NULL), \
-                     IIF(?2 = 'group_dm', ?3, NULL), ?5) RETURNING id",
+             VALUES (?1, ?2, ?3, ?4, CASE WHEN ?2 = 'dm' THEN ?3 END, \
+                     CASE WHEN ?2 = 'group_dm' THEN ?3 END, ?5) RETURNING id",
             params![owner, key.kind, key.id, key.community, epoch],
             |row| row.get(0),
         )?,

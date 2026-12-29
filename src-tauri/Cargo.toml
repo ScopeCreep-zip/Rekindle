@@ -86,7 +86,7 @@ notify-rust = "=4.18.2"
 # The panic shortcut on a Wayland session (plan E7.1, `portal_shortcuts.rs`):
 # the GlobalShortcuts portal over the session bus. The same zbus 5 notify-rust
 # already brings in; no new crate.
-zbus = "=5.19.0"
+zbus = "=5.19.1"
 # tauri-plugin-window-state removed — causes infinite windowDidMove loop on macOS
 # with prevent_exit(), see tauri#11489
 

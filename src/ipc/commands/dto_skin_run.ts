@@ -148,7 +148,7 @@ export type SkinPressed =
   | { kind: "run"; arg: SkinRun }
   | { kind: "requested"; arg: { request: string; value: unknown } };
 
-export type SkinRun =
+type SkinRun =
   | { kind: "shell"; arg: ShellOp }
   /** No Rekindle feature yet: `message` is the Host's words for the
    *  window to show (the action's name and its plan row). */

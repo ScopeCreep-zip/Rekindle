@@ -1,7 +1,7 @@
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { reportShown, reportUnread } from "../actions/reading.actions";
 import type { ConversationRef } from "../ipc/channels/chat_events";
-import type { MessageRef } from "../ipc/commands/reading";
+import type { MessageRef } from "../ipc/commands/types";
 import type { Message } from "../stores/chat.store";
 import { addToast } from "../stores/toast.store";
 import { errorMessage } from "../utils/error";

@@ -32,7 +32,7 @@ import {
 } from "../../ipc/channels";
 import { commands } from "../../ipc/commands";
 import type { ShellOp } from "../../ipc/commands/dto_skin_run";
-import type { MessageRef } from "../../ipc/commands/reading";
+import type { MessageRef } from "../../ipc/commands/types";
 import type { Message } from "../../stores/chat.store";
 import type { Thread } from "../../stores/community.store";
 import { communityState, setCommunityState } from "../../stores/community.store";

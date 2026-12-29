@@ -3,7 +3,7 @@
 
 import type { HybridTime } from "./dto_history";
 
-export type VideoTrackLabel ="camera" | "screen" | (string & {});
+export type VideoTrackLabel = "camera" | "screen" | (string & {});
 
 export type VideoTopologyReason =
   | "initial"

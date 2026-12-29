@@ -42,7 +42,7 @@ crate and JavaScript API share a major and minor version.
 | `tokio-util` | 0.7.19 | 0.7.20 | Veilid tools 0.5.8 uses the shared tokio-util 0.7 release line. |
 | `walkdir` | 2.5.0 | 2.5.1 | Veilid jni 0.22.4 uses the shared walkdir 2 release line. |
 | `windows` | 0.62.2 | 0.101.0 | Tauri 2.13.0 returns a Windows 0.62.2 `HWND`, which goes directly into the Win32 region functions. |
-| `zbus` | 5.19.0 | 6.6.0 | The GlobalShortcuts portal needs the zbus proxy feature. zbus 6.6.0 requires bitflags ^2.13.2 with that feature, and Cargo replaces the shared Veilid bitflags 2.13.1. |
+| `zbus` | 5.19.1 | 6.9.0 | The GlobalShortcuts portal needs the zbus proxy feature. zbus 6.6.0 requires bitflags ^2.13.2 with that feature (6.9.0 not checked), and Cargo replaces the shared Veilid bitflags 2.13.1. 5.19.1 is the 5 line's release without RUSTSEC-2026-0724. |
 | `zeroize` | 1.9.0 | 1.9.2 | Veilid core 0.5.8 uses the shared zeroize 1 release line. |
 
 ## Pre-audit checklist

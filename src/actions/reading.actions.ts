@@ -1,6 +1,6 @@
 import type { ConversationRef } from "../ipc/channels/chat_events";
 import { commands } from "../ipc/commands";
-import type { MessageRef } from "../ipc/commands/reading";
+import type { MessageRef } from "../ipc/commands/types";
 import { addToast } from "../stores/toast.store";
 import { errorMessage } from "../utils/error";
 

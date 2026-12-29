@@ -123,7 +123,7 @@ fn one_order_whatever_the_arrival() {
 }
 
 #[test]
-fn a_stored_message_raises_its_communitys_floor() {
+fn a_stored_message_raises_the_floor_of_its_community() {
     let conn = fixture::conn();
     fixture::community(&conn, "c");
     insert(&conn, &row("new", 30, 2)).unwrap();

@@ -19,7 +19,7 @@ fn next_is_always_later() {
 }
 
 #[test]
-fn a_communitys_channels_and_threads_share_one_scope() {
+fn the_channels_and_threads_of_a_community_share_one_scope() {
     let channel = ConversationRef::channel("c", "ch");
     let thread = ConversationRef::thread("c", "t");
     assert_eq!(TimeScope::from(&channel), TimeScope::from(&thread));

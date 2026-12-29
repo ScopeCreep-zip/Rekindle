@@ -9,7 +9,7 @@ export interface HybridTime {
 }
 
 /** A number in one author's stream, with the epoch it was given in. */
-export interface StreamPlace {
+interface StreamPlace {
   epoch: number;
   seq: number;
 }

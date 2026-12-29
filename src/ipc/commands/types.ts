@@ -9,7 +9,17 @@ import type {
   RoutePauseCause,
 } from "../channels/notification_events";
 import type { HistoryPlace } from "./dto_history";
-import type { MessageRef } from "./reading";
+
+/** A message by its author's own id for it (`read_position::MessageRef`):
+ *  two authors can use the same id. */
+export interface MessageRef {
+  author: string;
+  messageId: string;
+}
+
+/** What the reader saw (`read_position::Seen`). `everything` is the user's own
+ *  choice to mark a whole conversation, never what a window infers. */
+export type Seen = { messages: MessageRef[] } | "everything";
 
 /** D22's delivery vocabulary (`rekindle_types::message::SendState`). */
 /** Why a stored message's body could not be read (the Host's words in `reasonText`). */

@@ -1,7 +1,7 @@
 import { type Component, createEffect, createMemo, For, onCleanup, onMount, Show } from "solid-js";
 import { useShownMessages } from "../../hooks/useShownMessages";
 import type { ConversationRef } from "../../ipc/channels/chat_events";
-import type { MessageRef } from "../../ipc/commands/reading";
+import type { MessageRef } from "../../ipc/commands/types";
 import type { Message } from "../../stores/chat.store";
 import {
   bulkSelection,

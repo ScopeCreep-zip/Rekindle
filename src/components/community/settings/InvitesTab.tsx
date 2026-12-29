@@ -186,11 +186,7 @@ const InvitesTab: Component<InvitesTabProps> = (props) => {
                   Uses: {invite.uses} / {invite.maxUses}
                   {" \u00B7 "}
                   Expires: {formatExpiry(invite.expiresAt)}
-                  <Show
-                    when={
-                      invite.expiresAt !== null && invite.expiresAt <= nodeNowSecs()
-                    }
-                  >
+                  <Show when={invite.expiresAt !== null && invite.expiresAt <= nodeNowSecs()}>
                     {" (expired)"}
                   </Show>
                 </span>

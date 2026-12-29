@@ -2,7 +2,7 @@ import { createMemo, createSignal } from "solid-js";
 import { typingUsers } from "../../actions/community.actions";
 import type { EditMode } from "../../components/chat/message_input/types";
 import type { ChannelCapability, CommunityCapability } from "../../ipc/commands/dto_capabilities";
-import type { MessageRef } from "../../ipc/commands/reading";
+import type { MessageRef } from "../../ipc/commands/types";
 import { nodeNowSecs } from "../../ipc/node_time";
 import type { Message } from "../../stores/chat.store";
 import type { ScheduledEvent, Thread } from "../../stores/community.store";

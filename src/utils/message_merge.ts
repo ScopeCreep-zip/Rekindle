@@ -47,9 +47,7 @@ export function mergeRead(
     if (newerThanRead(held)) return true;
     if (read.some((m) => sameRow(m, held))) return false;
     return (
-      !held.place ||
-      comparePlaces(held.place, oldest) < 0 ||
-      comparePlaces(held.place, newest) > 0
+      !held.place || comparePlaces(held.place, oldest) < 0 || comparePlaces(held.place, newest) > 0
     );
   });
   const fresh = read.filter((m) => !kept.some((held) => sameRow(m, held)));

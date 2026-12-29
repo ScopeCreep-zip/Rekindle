@@ -2,7 +2,7 @@ import type { CreateEventRequest } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
 import { newestOf } from "../../ipc/commands/dto_history";
-import type { MessageRef } from "../../ipc/commands/reading";
+import type { MessageRef } from "../../ipc/commands/types";
 import { nodeNowMs } from "../../ipc/node_time";
 import { eventAfter, readMark } from "../../stores/admission_events.store";
 import { communityState, setCommunityState } from "../../stores/community.store";

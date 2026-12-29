@@ -8,12 +8,12 @@ import type {
 } from "./dto";
 import type { PermissionCatalogue } from "./dto_capabilities";
 import type { HistoryCursor, HistoryPage } from "./dto_history";
-import type { MessageRef } from "./reading";
 import type {
   CreateEventRequest,
   EventInfo,
   ExclusionGroupEdit,
   Message,
+  MessageRef,
   PresencePolicyField,
   PresenceSharingPolicy,
   Thread,
