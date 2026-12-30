@@ -3,6 +3,7 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 use rekindle_client::review::{statements, title};
@@ -11,11 +12,14 @@ use rekindle_types::intent::{IntentProof, IntentReview, ProofRequired};
 use zeroize::Zeroizing;
 
 use super::{framed, input_line};
+use crate::a11y::{Node, Role};
 use crate::input::action::Action;
 use crate::jobs::After;
 use crate::pane::editor::Field;
-use crate::text::{wrap, Safe};
-use crate::theme::ThemeManager;
+use crate::pane::list::wrap;
+use crate::text::Safe;
+use crate::tokens::{Glyph, State, Theme, Token};
+use crate::words::overlay as words;
 
 /// What Enter does now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -150,10 +154,64 @@ impl Review {
             .collect()
     }
 
-    pub fn draw(&self, theme: &ThemeManager, area: Rect, buffer: &mut Buffer) -> Option<Position> {
+    /// The review as a node: everything it states, the proof it takes, and
+    /// its two answers, the one Enter gives having the keyboard. A
+    /// passphrase is a place to type with no value: nothing of it is said.
+    #[must_use]
+    pub fn node(&self, key: String, area: Rect, focused: bool) -> Node {
+        let name = Safe::line(&title(&self.held));
+        let mut children: Vec<Node> = statements(&self.held)
+            .iter()
+            .enumerate()
+            .map(|(at, said)| {
+                let said = Safe::block(said);
+                Node::new(format!("said{at}"), Role::Item, said.as_str())
+            })
+            .collect();
+        match self.held.proof {
+            ProofRequired::None | ProofRequired::Commit => {}
+            ProofRequired::Acknowledge => {
+                let said = self.held.acknowledgement.as_deref().unwrap_or_default();
+                let mut node = Node::new("acknowledge", Role::Item, Safe::line(said).as_str());
+                node.selected = Some(self.acknowledged);
+                node.focused = focused && self.on == On::Acknowledge;
+                children.push(node);
+            }
+            ProofRequired::TypeSubject => {
+                let asked = Safe::line(self.held.subject.typed_name());
+                let asks = format!("{}: {}", words::TYPE_TO_CONFIRM, asked.as_str());
+                let mut node = Node::new("typed", Role::Composer, asks);
+                node.value = Some(self.typed.text.text.clone());
+                children.push(node);
+            }
+            ProofRequired::Passphrase => {
+                children.push(Node::new(
+                    "passphrase",
+                    Role::Composer,
+                    words::PASSPHRASE_TO_CONFIRM,
+                ));
+            }
+        }
+        for (on, key, label) in [
+            (On::Cancel, "cancel", words::CANCEL),
+            (On::Commit, "commit", words::COMMIT),
+        ] {
+            let mut node = Node::new(key, Role::Item, label);
+            node.selected = Some(self.on == on);
+            node.focused = focused && self.on == on;
+            node.actions = vec!["accept"];
+            children.push(node);
+        }
+        let named = format!("{}: {}", words::CONFIRM, name.as_str());
+        let mut dialog = Node::new(key, Role::Dialog, named).at(area);
+        dialog.actions = vec!["escape"];
+        dialog.with(children)
+    }
+
+    pub fn draw(&self, theme: &Theme, area: Rect, buffer: &mut Buffer) -> Option<Position> {
         let name = Safe::line(&title(&self.held));
         let inside = framed(
-            &format!("Confirm: {}", name.as_str()),
+            &format!("{}: {}", words::CONFIRM, name.as_str()),
             "",
             theme,
             area,
@@ -166,7 +224,7 @@ impl Review {
         ])
         .areas(inside);
         for (y, line) in (facts.top()..facts.bottom()).zip(self.lines(usize::from(facts.width))) {
-            Line::raw(line).render(
+            Line::styled(line, theme.text(Token::Body)).render(
                 Rect {
                     y,
                     height: 1,
@@ -183,18 +241,21 @@ impl Review {
         let cursor = self.draw_proof(theme, proof, lower, buffer);
         let button = |on: On, text: &str| {
             let chosen = self.on == on;
-            let mark = if chosen { ">" } else { " " };
+            let mark = if chosen { theme.glyph(Glyph::Bar) } else { " " };
+            // The one chosen is a filled word; the one that acts is in the
+            // tone of what cannot be undone.
+            let filled = theme.weight(Modifier::BOLD | Modifier::REVERSED);
             let style = match (chosen, on) {
-                (true, On::Commit) => theme.style("error_style").bold().reversed(),
-                (true, _) => theme.style("keyword").bold().reversed(),
-                (false, _) => theme.style("muted"),
+                (true, On::Commit) => theme.text(Token::Error).patch(filled),
+                (true, On::Cancel | On::Acknowledge) => theme.state(State::Focused).patch(filled),
+                (false, _) => theme.text(Token::Muted),
             };
             Span::styled(format!("{mark}[{text}]"), style)
         };
         Line::from(vec![
-            button(On::Cancel, "Cancel"),
+            button(On::Cancel, words::CANCEL),
             Span::raw("   "),
-            button(On::Commit, "Do it"),
+            button(On::Commit, words::COMMIT),
         ])
         .render(buttons, buffer);
         cursor
@@ -202,39 +263,43 @@ impl Review {
 
     fn draw_proof(
         &self,
-        theme: &ThemeManager,
+        theme: &Theme,
         area: Rect,
         lower: Rect,
         buffer: &mut Buffer,
     ) -> Option<Position> {
+        let body = theme.text(Token::Body);
+        let lead = format!("{} ", theme.glyph(Glyph::Bar));
         match self.held.proof {
             ProofRequired::None | ProofRequired::Commit => None,
             ProofRequired::Acknowledge => {
                 let said = self.held.acknowledgement.as_deref().unwrap_or_default();
-                let mark = if self.acknowledged { "x" } else { " " };
-                let line = format!("[{mark}] {}", Safe::line(said).as_str());
-                let style = if self.on == On::Acknowledge {
-                    theme.style("keyword").reversed()
+                let mark = theme.glyph(if self.acknowledged {
+                    Glyph::Checked
                 } else {
-                    theme.style("keyword")
+                    Glyph::Unchecked
+                });
+                let line = format!("{mark} {}", Safe::line(said).as_str());
+                let style = if self.on == On::Acknowledge {
+                    theme
+                        .state(State::Focused)
+                        .patch(theme.weight(Modifier::REVERSED))
+                } else {
+                    theme.text(Token::Accent)
                 };
                 Line::styled(line, style).render(lower, buffer);
                 None
             }
             ProofRequired::TypeSubject => {
                 let name = Safe::line(self.held.subject.typed_name());
-                Line::raw(format!("Type this to confirm: {}", name.as_str())).render(area, buffer);
-                input_line("> ", &self.typed.text, theme, lower, buffer)
+                let asks = format!("{}: {}", words::TYPE_TO_CONFIRM, name.as_str());
+                Line::styled(asks, body).render(area, buffer);
+                input_line(&lead, &self.typed.text, theme, lower, buffer)
             }
             ProofRequired::Passphrase => {
-                Line::raw("Your passphrase, to confirm").render(area, buffer);
-                let count = self.passphrase.chars().count();
-                let masked = Draft {
-                    text: "*".repeat(count),
-                    caret: u32::try_from(count).unwrap_or(u32::MAX),
-                    reply_to: None,
-                };
-                input_line("> ", &masked, theme, lower, buffer)
+                Line::styled(words::PASSPHRASE_TO_CONFIRM, body).render(area, buffer);
+                // A secret shows nothing about itself, not even its length.
+                input_line(&lead, &Draft::default(), theme, lower, buffer)
             }
         }
     }

@@ -3,7 +3,7 @@ use rekindle_types::history_place::{HistoryPage, HistoryPlace};
 use rekindle_types::hybrid_time::HybridTime;
 
 use super::super::list::Move;
-use super::Timeline;
+use super::{Columns, Timeline, TEXT_KEEPS};
 use crate::store::conversation::Conversation;
 use crate::store::message::{Direct, Message};
 
@@ -73,6 +73,51 @@ fn a_search_ignores_case_and_goes_round() {
     assert_eq!(selected(&timeline, &held), "m4");
     timeline.search(Some("nothing like it".into()));
     assert!(!timeline.next_match(true, &held));
+}
+
+#[test]
+fn header_columns_give_way_in_order_as_the_pane_narrows() {
+    // A five-cell time and a three-cell name.
+    let at = |pane: usize| Columns::of(pane, 5, 3);
+    let all = Columns {
+        notes: true,
+        time: true,
+        name: 3,
+    };
+    let no_notes = Columns {
+        notes: false,
+        time: true,
+        name: 3,
+    };
+    let name_only = Columns {
+        notes: false,
+        time: false,
+        name: 3,
+    };
+    assert_eq!(at(120), all);
+    assert_eq!(at(TEXT_KEEPS + 8), all);
+    assert_eq!(at(TEXT_KEEPS + 7), no_notes);
+    assert_eq!(at(TEXT_KEEPS), no_notes);
+    assert_eq!(at(TEXT_KEEPS - 1), name_only);
+    // The name is cut only when the pane is narrower than it.
+    assert_eq!(
+        at(2),
+        Columns {
+            notes: false,
+            time: false,
+            name: 2
+        }
+    );
+    assert_eq!(at(0).name, 0);
+    // Nothing given up comes back at a narrower width.
+    let mut before = at(200);
+    for pane in (0..200).rev() {
+        let now = at(pane);
+        assert!(u8::from(now.notes) <= u8::from(before.notes), "{pane}");
+        assert!(u8::from(now.time) <= u8::from(before.time), "{pane}");
+        assert!(now.name <= before.name, "{pane}");
+        before = now;
+    }
 }
 
 #[test]

@@ -40,6 +40,63 @@ fn what_is_typed_is_saved_then_sent_and_stays_until_the_host_took_it() {
     assert_eq!(composers.text(&of).expect("open").text, "hello");
 }
 
+/// Type `text` and send it, the Host taking each step.
+fn sent(composers: &mut Composers, of: &ConversationRef, text: &str, at: u64) {
+    composers.insert(of, text);
+    composers.send(of);
+    composers.answered(of, Asked::Save, Ok(json!({ "at": at })));
+    composers.answered(of, Asked::Send, Ok(json!({})));
+}
+
+fn text(composers: &Composers, of: &ConversationRef) -> String {
+    composers.text(of).expect("open").text.clone()
+}
+
+#[test]
+fn what_was_sent_is_recalled_and_what_was_being_written_comes_back() {
+    let (mut composers, of) = opened();
+    let nothing = composers.recall(&of, true);
+    assert!(matches!(nothing.as_slice(), [Wanted::Explain(_)]));
+    sent(&mut composers, &of, "first", 1);
+    sent(&mut composers, &of, "second", 2);
+    assert_eq!(text(&composers, &of), "", "a sent text leaves the composer");
+    composers.insert(&of, "half a thought");
+
+    composers.recall(&of, true);
+    assert_eq!(text(&composers, &of), "second");
+    composers.recall(&of, true);
+    assert_eq!(text(&composers, &of), "first");
+    composers.recall(&of, true);
+    assert_eq!(text(&composers, &of), "first", "the oldest is the end");
+    composers.recall(&of, false);
+    assert_eq!(text(&composers, &of), "second");
+    composers.recall(&of, false);
+    assert_eq!(text(&composers, &of), "half a thought");
+    assert!(composers.recall(&of, false).is_empty(), "nothing is later");
+    assert_eq!(text(&composers, &of), "half a thought");
+}
+
+#[test]
+fn a_recalled_text_that_is_edited_is_what_is_being_written() {
+    let (mut composers, of) = opened();
+    sent(&mut composers, &of, "first", 1);
+    composers.recall(&of, true);
+    composers.insert(&of, "!");
+    assert!(composers.recall(&of, false).is_empty());
+    assert_eq!(text(&composers, &of), "first!");
+    // A send the Host refuses is not among what was sent.
+    composers.send(&of);
+    composers.answered(&of, Asked::Save, Ok(json!({ "at": 2 })));
+    let refused = ClientError::Daemon {
+        code: 429,
+        message: "Slow mode".into(),
+        remediation: None,
+    };
+    composers.answered(&of, Asked::Send, Err(refused));
+    composers.recall(&of, true);
+    assert_eq!(text(&composers, &of), "first");
+}
+
 #[test]
 fn an_answer_lost_with_the_link_is_settled_by_the_draft() {
     let (mut composers, of) = opened();

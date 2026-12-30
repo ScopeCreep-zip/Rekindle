@@ -19,6 +19,7 @@ use crate::shell::stage::{to_area, Scene};
 use crate::shell::strip::Strip;
 use crate::shell::Hit;
 use crate::view::{Place, Reveal};
+use crate::words::edge;
 
 impl App {
     /// Where this terminal is now.
@@ -251,18 +252,19 @@ impl App {
     /// ours has the whole stage because the user asked for that.
     fn past_the_edge(&mut self, side: Side) {
         let zoomed = self.view().is_some_and(|view| view.zoomed);
-        match crate::terminal::tmux_pane().filter(|_| !zoomed) {
-            Some(pane) => crate::terminal::hand_over(&pane, side),
+        let env = crate::term::Env::of_process(true);
+        match crate::term::tmux_pane(&env).filter(|_| !zoomed) {
+            Some(pane) => crate::term::hand_over(&pane, side),
             None => self.no_pane(side),
         }
     }
 
     pub(super) fn no_pane(&mut self, side: Side) {
         let text = match side {
-            Side::Left => "No pane to the left",
-            Side::Right => "No pane to the right",
-            Side::Up => "No pane above",
-            Side::Down => "No pane below",
+            Side::Left => edge::NONE_LEFT,
+            Side::Right => edge::NONE_RIGHT,
+            Side::Up => edge::NONE_ABOVE,
+            Side::Down => edge::NONE_BELOW,
         };
         self.say(Level::Info, text);
     }
@@ -358,7 +360,7 @@ impl App {
             return;
         };
         let ConversationRef::Channel { community, .. } = &of else {
-            self.say(Level::Info, "Threads begin on a channel's messages");
+            self.say(Level::Info, edge::THREADS_ON_CHANNELS);
             return;
         };
         // A reply shown here leads to where it was written.
@@ -416,31 +418,8 @@ impl App {
         }
     }
 
-    /// The next thing that waits for the user, the most pressing first.
-    pub(super) fn next_attention(&mut self) {
-        let here = self.conversation();
-        let next = self
-            .store
-            .waiting()
-            .filter(|(of, _)| Some(*of) != here.as_ref())
-            .filter_map(|(of, unread)| Some((unread.badge()?.rank, of.clone())))
-            // The conversation breaks a tie, so that asking twice moves on
-            // the same way.
-            .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
-        if let Some(target) = next.and_then(|(_, of)| self.target_of(&of)) {
-            self.open(target, false);
-            self.on_timeline(|timeline, held| {
-                timeline.go(crate::pane::list::Move::FirstUnread, held);
-            });
-        } else if self.store.requests.is_empty() {
-            self.say(Level::Info, "Nothing waits for you");
-        } else {
-            self.show(crate::overlay::page::Page::Friends);
-        }
-    }
-
     /// What shows `of`: a voice room's text is shown in the room.
-    fn target_of(&self, of: &ConversationRef) -> Option<Target> {
+    pub(super) fn target_of(&self, of: &ConversationRef) -> Option<Target> {
         let room = of
             .community()
             .filter(|_| matches!(of, ConversationRef::Channel { .. }))
@@ -464,9 +443,15 @@ impl App {
             return;
         };
         let (_, y) = cell;
-        if let Hit::Overlay = hit {
-            self.click_overlay(y);
-            return;
+        match hit {
+            Hit::Overlay => return self.click_overlay(y),
+            Hit::Menu => return,
+            Hit::Session(_)
+            | Hit::Tab(_)
+            | Hit::OpenTab
+            | Hit::Sidebar
+            | Hit::Pane(_)
+            | Hit::Dock(_) => {}
         }
         // What an overlay covers in part cannot be reached beside it.
         if self.focus.overlays().next().is_some() {
@@ -509,7 +494,7 @@ impl App {
                     self.choose(item, false);
                 }
             }
-            Hit::Overlay => {}
+            Hit::Overlay | Hit::Menu => {}
         }
     }
 

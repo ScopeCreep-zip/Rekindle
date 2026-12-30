@@ -22,6 +22,7 @@ use self::list::{Item, List, Row};
 use self::timeline::{say, Timeline};
 use crate::store::Store;
 use crate::text::Safe;
+use crate::words::standing as words;
 
 /// Where this client is in what a pane shows.
 #[derive(Debug, Clone, Default)]
@@ -44,13 +45,13 @@ pub enum Standing {
 pub fn standing(target: &Target, store: &Store) -> Standing {
     match target {
         Target::Unreadable { .. } => {
-            return Standing::Gone("What was in this pane could not be read back.".into());
+            return Standing::Gone(words::PANE_UNREADABLE.into());
         }
         Target::Group { group } => {
             return match &store.groups {
-                None => Standing::Waiting("Waiting for your groups to load.".into()),
+                None => Standing::Waiting(words::GROUPS_LOADING.into()),
                 Some(_) if store.group(group.as_str()).is_none() => {
-                    Standing::Gone("You are no longer in this group.".into())
+                    Standing::Gone(words::GROUP_LEFT.into())
                 }
                 Some(_) => Standing::Here,
             };
@@ -65,8 +66,7 @@ pub fn standing(target: &Target, store: &Store) -> Standing {
         return Standing::Here;
     };
     let Some(community) = store.community(key.as_str()) else {
-        let text = "Waiting for this community to finish loading. Your place is kept.";
-        return Standing::Waiting(text.into());
+        return Standing::Waiting(words::COMMUNITY_LOADING.into());
     };
     let (Target::Channel { channel, .. } | Target::Voice { channel, .. }) = target else {
         return Standing::Here;
@@ -74,9 +74,9 @@ pub fn standing(target: &Target, store: &Store) -> Standing {
     if community.channel(channel.as_str()).is_some() {
         Standing::Here
     } else if community.view.catch_up.is_some() {
-        Standing::Waiting("Waiting for this community to catch up.".into())
+        Standing::Waiting(words::CATCHING_UP.into())
     } else {
-        Standing::Gone("This channel was deleted.".into())
+        Standing::Gone(words::CHANNEL_DELETED.into())
     }
 }
 
@@ -126,10 +126,10 @@ pub fn is_forum(of: &ConversationRef, store: &Store) -> bool {
 
 const fn nothing(target: &Target) -> &'static str {
     match target {
-        Target::Channel { .. } => "Nothing was posted here yet.",
-        Target::Threads => "You follow no threads. Reply in one, or press the follow key.",
-        Target::Activity => "Nothing has happened yet.",
-        _ => "There is nothing here.",
+        Target::Channel { .. } => words::NO_POSTS,
+        Target::Threads => words::NO_THREADS,
+        Target::Activity => words::NO_ACTIVITY,
+        _ => words::EMPTY,
     }
 }
 
@@ -204,8 +204,8 @@ fn members(community: &Community, store: &Store) -> Vec<Row> {
             group = Some(&member.group);
             let name = match &member.group {
                 MemberGroup::Role { name, .. } => Safe::line(name),
-                MemberGroup::Online => Safe::line("Online"),
-                MemberGroup::Offline => Safe::line("Offline"),
+                MemberGroup::Online => Safe::line(words::ONLINE),
+                MemberGroup::Offline => Safe::line(words::OFFLINE),
             };
             rows.push(Row {
                 heading: true,
@@ -240,7 +240,7 @@ fn threads(store: &Store) -> Vec<Row> {
         .filter_map(|thread| {
             let of = ConversationRef::thread(&thread.community, &thread.thread_id);
             let target = Target::try_from(&of).ok()?;
-            let name = Safe::line(thread.name.as_deref().unwrap_or("Thread"));
+            let name = Safe::line(thread.name.as_deref().unwrap_or(words::THREAD));
             let last = format_time_short(thread.place.time.wall_ms_i64().cast_unsigned());
             let community = store.community(&thread.community);
             let channel = community.and_then(|community| community.channel_of(&of));
@@ -249,7 +249,7 @@ fn threads(store: &Store) -> Vec<Row> {
                     format!("{} #{}", community.view.name, channel.name)
                 }
                 (Some(community), None) => community.view.name.clone(),
-                (None, _) => "not loaded".to_owned(),
+                (None, _) => words::UNLOADED.to_owned(),
             });
             Some(Row {
                 unread: thread.unread,

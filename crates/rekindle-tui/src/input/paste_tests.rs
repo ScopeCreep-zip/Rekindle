@@ -1,12 +1,12 @@
 use std::time::Duration;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use terminput::{KeyCode, KeyEvent};
 use tokio::time::Instant;
 
 use super::{Burst, Input};
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code)
 }
 
 /// Type `keys`, `gap` apart, then wait.

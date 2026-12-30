@@ -21,6 +21,7 @@ use rekindle_workspace::workspace::Change;
 use super::answers::reason;
 use super::{App, NOT_SENT};
 use crate::input::action::{Action, Place as At};
+use crate::input::key::Key;
 use crate::input::keymap::KeymapError;
 use crate::jobs::After;
 use crate::overlay::page::{Contents, Page};
@@ -32,6 +33,8 @@ use crate::overlay::toast::Level;
 use crate::overlay::Over;
 use crate::pane::list::{Item, Row};
 use crate::pane::requests;
+use crate::words::asking as words;
+use crate::words::{Act, Moment};
 
 /// The Host's code for a proof that was wrong: the review is still held.
 const WRONG_PROOF: u32 = 401;
@@ -44,6 +47,13 @@ impl App {
 
     pub(super) fn pick(&mut self, title: &str, rows: Vec<Row>) {
         let picker = Picker::new(title, rows, self.notify());
+        self.focus.open(Over::Picker(Box::new(picker)));
+    }
+
+    /// A picker of `rows`, each [`Item::Entry`] doing its one of `choices`.
+    pub(super) fn pick_with(&mut self, title: &str, rows: Vec<Row>, choices: Vec<Vec<Choice>>) {
+        let mut picker = Picker::new(title, Vec::new(), self.notify());
+        picker.fill(rows, choices);
         self.focus.open(Over::Picker(Box::new(picker)));
     }
 
@@ -65,7 +75,7 @@ impl App {
             .filter_map(|pane| Some(session.pane(*pane)?.target.clone()))
             .collect();
         let rows = places::places(&self.store, &recent, session.id());
-        self.pick("Go to", rows);
+        self.pick(words::GO_TO, rows);
     }
 
     /// Show a page. What it holds comes once the Host answered.
@@ -81,17 +91,24 @@ impl App {
 
     pub(super) fn fill_page(&mut self, page: &Page, contents: Result<Contents, ClientError>) {
         let mut contents = contents.unwrap_or_else(|error| Contents {
-            title: "Not loaded".to_owned(),
+            title: crate::words::fault::DID_NOT_LOAD.to_owned(),
             rows: vec![Row::note(reason(&error))],
             choices: Vec::new(),
         });
         if *page == Page::Doctor {
-            let kind = if self.theme.is_light() {
-                "light"
-            } else {
-                "dark"
-            };
+            let kind = words::polarity(self.theme.is_light());
             contents.note(&format!("theme {} ({kind})", self.theme.name()));
+            for missed in self.theme.missed() {
+                contents.note(missed);
+            }
+            // What this terminal can do, each with how it is known.
+            for (what, value, evidence) in &self.terminal_facts {
+                contents.note(&format!("{what}: {value} ({evidence})"));
+            }
+            // What a bounded place holds, and what gave way at its limit.
+            let (waiting, dropped) = self.store.early();
+            contents.note(&words::early(waiting, dropped));
+            contents.note(&words::pictures(self.store.pictures.len()));
         }
         for over in self.focus.overlays_mut() {
             if let Over::Picker(picker) = over {
@@ -195,16 +212,20 @@ impl App {
                 }
                 self.take_choice(choice);
             }
-            Err(choices) => self.pick_about("What to do", choices),
+            Err(choices) => self.pick_about(words::WHAT_TO_DO, choices),
         }
     }
 
     fn take_choice(&mut self, choice: Choice) {
         match choice.does {
             Err(why) => self.say(Level::Info, &format!("{}: {why}", choice.label)),
-            Ok(Does::Ask(request)) => self.ask(*request, After::Say("Done")),
+            Ok(Does::Ask(request)) => {
+                self.ask(*request, After::Say(Act::Other.at(Moment::Worked)));
+            }
             Ok(Does::Copy(text)) => self.copy(&text),
+            Ok(Does::Link(to)) => self.ask_link(to),
             Ok(Does::Show(page)) => self.show(page),
+            Ok(Does::Theme(name)) => self.use_theme(&name),
             Ok(Does::Open(target)) => {
                 self.focus.close_where(|_| true);
                 self.open(target, false);
@@ -232,11 +253,11 @@ impl App {
                 let refuse = IpcRequest::from(friend::Reject { public_key: key() });
                 let block = IpcRequest::from(friend::Block { public_key: key() });
                 let choices = vec![
-                    Choice::ask("Accept", accept),
-                    Choice::ask("Refuse", refuse),
-                    Choice::ask("Block", block),
+                    Choice::ask(words::ACCEPT, accept),
+                    Choice::ask(words::REFUSE, refuse),
+                    Choice::ask(words::BLOCK_THEM, block),
                 ];
-                self.pick_about("Friend request", choices);
+                self.pick_about(words::FRIEND_REQUEST, choices);
             }
             Item::Invite(group_id) => {
                 let accept = group_dm::Accept {
@@ -244,10 +265,10 @@ impl App {
                 };
                 let decline = group_dm::Decline { group_id };
                 let choices = vec![
-                    Choice::ask("Join the group", IpcRequest::from(accept)),
-                    Choice::ask("Decline", IpcRequest::from(decline)),
+                    Choice::ask(words::JOIN_GROUP, IpcRequest::from(accept)),
+                    Choice::ask(words::DECLINE, IpcRequest::from(decline)),
                 ];
-                self.pick_about("Group invite", choices);
+                self.pick_about(words::GROUP_INVITE, choices);
             }
             Item::Member {
                 community,
@@ -276,7 +297,7 @@ impl App {
         let state = self.snapshot();
         if state.place == At::Timeline {
             let rows = places::message(self.table(), &self.keymap, &state);
-            self.pick("This message", rows);
+            self.pick(words::THIS_MESSAGE, rows);
         } else {
             self.open_chosen(false);
         }
@@ -312,7 +333,7 @@ impl App {
                     found = timeline.next_match(false, held);
                 });
                 if !found {
-                    self.say(Level::Info, "Nothing here matches");
+                    self.say(Level::Info, crate::words::refusal::NO_MATCH);
                 }
             }
             Asking::NewSession => self.named(text, |app, name| {
@@ -343,11 +364,22 @@ impl App {
                         path: full_path(text),
                     };
                     let request = IpcRequest::Community(CommunityRequest::Pins(request));
-                    self.ask(request, After::Say("The file is on its way"));
+                    self.ask(request, After::Say(words::FILE_ON_ITS_WAY));
                 }
             }
             Asking::Post(of) => self.post(of, text),
             Asking::Key(action) => self.bind(action, text),
+            // Only `y` is yes. Anything else leaves what was written, and
+            // says so, since nothing else on screen would.
+            Asking::ClearDraft(of) => {
+                if text.trim().eq_ignore_ascii_case("y") {
+                    let wanted = self.composers.empty(&of);
+                    self.want(wanted);
+                    self.tell_typing();
+                } else {
+                    self.say(Level::Info, words::KEPT_DRAFT);
+                }
+            }
         }
     }
 
@@ -369,7 +401,7 @@ impl App {
     fn ask_if(&mut self, request: Option<IpcRequest>) {
         match request {
             Some(request) => self.ask(request, After::Nothing),
-            None => self.say(Level::Info, "That message is gone"),
+            None => self.say(Level::Info, words::MESSAGE_GONE),
         }
     }
 
@@ -378,7 +410,7 @@ impl App {
             return;
         };
         let Some((title, body)) = text.split_once('|') else {
-            self.say(Level::Info, "Write a title, then |, then the text");
+            self.say(Level::Info, words::POST_FORM);
             return;
         };
         let after = After::Post(community.clone());
@@ -400,14 +432,18 @@ impl App {
     fn bind(&mut self, action: Action, chord: &str) {
         let table = crate::input::keymap::Table::Normal;
         let rules = KeyRules::Always(action.name().to_owned());
+        // The line to keep it with names the keys as a keymap writes them,
+        // whatever way they were typed here.
+        let as_written = Key::parse_chord(chord).map(|keys| {
+            let written: Vec<String> = keys.into_iter().map(Key::written).collect();
+            written.join(" ")
+        });
+        let chord = as_written.as_deref().unwrap_or(chord);
         let setting = format!("tui.keys.{}.\"{chord}\"", table.name());
         match self.keymap.bind(table, chord, &rules, true) {
             Ok(()) => {
                 let keep = format!("{setting} = \"{}\"", action.name());
-                self.say(
-                    Level::Done,
-                    &format!("To keep it, add to config.toml: {keep}"),
-                );
+                self.say(Level::Done, &words::keep_key(&keep));
             }
             Err(problem) => {
                 let error = KeymapError { setting, problem };
@@ -514,10 +550,7 @@ impl App {
             }
         };
         if let Some(undo) = &ran.undo {
-            self.say(
-                Level::Done,
-                &format!("Done. To undo it: rekindle undo {}", undo.id.0),
-            );
+            self.say(Level::Done, &words::undo(undo.id.0));
         }
         match after {
             After::Say(text) => self.say(Level::Done, text),
@@ -536,6 +569,10 @@ impl App {
                     self.attached.step(attach::Event::Show(session.id));
                 }
             }
+            After::Link => match serde_json::from_value::<String>(ran.data) {
+                Ok(address) => self.hand_to_browser(address),
+                Err(_) => self.say(Level::Warning, crate::words::fault::NO_ADDRESS),
+            },
             After::Nothing | After::Unlock | After::Draft(..) => {}
         }
         self.refresh_pages(|_| true);

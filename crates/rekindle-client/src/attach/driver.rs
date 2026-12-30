@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 
 use super::{Attachment, Attempt, Blocked, Effect, Event, Next, Refused, Stage, State};
+use crate::spawn::OtherBuild;
 use crate::{ClientError, DaemonClient};
 
 /// How often a locked client asks whether it is let in. It has no event to
@@ -26,8 +27,9 @@ const UNLOCK_POLL: Duration = Duration::from_secs(1);
 type Connecting = Pin<Box<dyn Future<Output = Result<DaemonClient, ClientError>> + Send>>;
 
 /// How a link is made: [`DaemonClient::connect`], or starting the daemon first
-/// ([`crate::spawn::connect_or_spawn`]).
-pub type Connector = Arc<dyn Fn() -> Connecting + Send + Sync>;
+/// ([`crate::spawn::connect_or_spawn`]). It is told what becomes of a daemon
+/// of another build.
+pub type Connector = Arc<dyn Fn(OtherBuild) -> Connecting + Send + Sync>;
 
 /// What a frontend acts on.
 #[derive(Debug)]
@@ -68,6 +70,10 @@ enum Done {
 pub struct Attached {
     attachment: Attachment,
     connect: Connector,
+    /// What the next link made does with a daemon of another build: it is
+    /// replaced when a person started this frontend or asked to try again,
+    /// and only then.
+    other_build: OtherBuild,
     link: Option<Link>,
     jobs: JoinSet<Done>,
     /// The job that opens. Frames wait while it runs, so that none is taken
@@ -87,6 +93,7 @@ impl Attached {
         let mut attached = Self {
             attachment: first.next.clone(),
             connect,
+            other_build: OtherBuild::Replace,
             link: None,
             jobs: JoinSet::new(),
             opening: None,
@@ -123,6 +130,9 @@ impl Attached {
 
     /// The user picked a session, asked to try again, or leaves.
     pub fn step(&mut self, event: Event) {
+        if event == Event::Retry {
+            self.other_build = OtherBuild::Replace;
+        }
         let next = self.attachment.clone().step(event);
         self.take(next);
     }
@@ -182,7 +192,10 @@ impl Attached {
                     .link
                     .as_ref()
                     .map(|link| (Arc::clone(&link.client), link.subscribed));
-                let opening = open(Arc::clone(&self.connect), held, attempt, session, after);
+                let other_build = std::mem::replace(&mut self.other_build, OtherBuild::Leave);
+                let connect = Arc::clone(&self.connect);
+                let connect = move || connect(other_build);
+                let opening = open(connect, held, attempt, session, after);
                 self.opening = Some(self.jobs.spawn(opening));
             }
             Effect::Read { attempt, session } => {
@@ -326,7 +339,7 @@ async fn next_frame(link: &mut Option<Link>) -> Option<StreamFrame> {
 }
 
 async fn open(
-    connect: Connector,
+    connect: impl Fn() -> Connecting,
     held: Option<(Arc<DaemonClient>, bool)>,
     attempt: Attempt,
     session: Option<SessionId>,
@@ -350,7 +363,7 @@ async fn open(
 /// Connect, subscribe, read: each only when it is still to do. The
 /// subscription comes first, so no change falls between it and the copy read.
 async fn steps(
-    connect: &Connector,
+    connect: &impl Fn() -> Connecting,
     held: Option<(Arc<DaemonClient>, bool)>,
     link: &mut Option<Link>,
     session: Option<SessionId>,
@@ -431,6 +444,7 @@ async fn ask<T: serde::de::DeserializeOwned>(
 const fn refusal(error: &ClientError) -> Option<Refused> {
     match error {
         ClientError::BuildMismatch { .. } => Some(Refused::OtherBuild),
+        ClientError::StaleDaemon { .. } => Some(Refused::StaleDaemon),
         ClientError::Daemon { code, .. } => match code {
             // Not cleared, or no identity is unlocked.
             403 | 423 => Some(Refused::Locked),

@@ -20,10 +20,9 @@ use crate::overlay::prompt::{Asking, Prompt};
 use crate::overlay::toast::Level;
 use crate::overlay::Over;
 use crate::pane::list::Move;
-use crate::pane::requests::requests;
-use crate::pane::timeline::Timeline;
-use crate::store::conversation::Conversation;
+use crate::pane::timeline::{Step, Timeline};
 use crate::store::InVoice;
+use crate::words::{asking, refusal};
 
 /// How far a key moves a border, in thousandths of the stage.
 const RESIZE_STEP: u16 = 30;
@@ -37,7 +36,7 @@ impl App {
             .and_then(|(workspace, view)| view.last_used(workspace));
         match last {
             Some(pane) => self.go_to_pane(pane),
-            None => self.say(Level::Info, "No other pane was used"),
+            None => self.say(Level::Info, refusal::NO_OTHER_PANE),
         }
     }
 
@@ -55,13 +54,18 @@ impl App {
         }
     }
 
-    fn go_to_nth_tab(&mut self, action: Action) {
-        let tab = action
-            .tab()
-            .and_then(|nth| self.workspace()?.session().tabs().nth(nth));
+    /// Go to the tab of the number the key carried or that was typed
+    /// before it, the DMs tab being the first.
+    fn go_to_numbered_tab(&mut self) {
+        let Some(number) = self.number else {
+            self.say(Level::Info, refusal::NO_TAB_NUMBER);
+            return;
+        };
+        let nth = usize::try_from(number).ok().and_then(|n| n.checked_sub(1));
+        let tab = nth.and_then(|nth| self.workspace()?.session().tabs().nth(nth));
         match tab {
             Some(tab) => self.go_to_tab(tab),
-            None => self.say(Level::Info, "There is no such tab"),
+            None => self.say(Level::Info, refusal::NO_SUCH_TAB),
         }
     }
 
@@ -73,7 +77,7 @@ impl App {
                 let request = WorkspaceRequest::Reopen { session };
                 self.ask(IpcRequest::Workspace(request), After::Session);
             }
-            None => self.say(Level::Info, "No session was deleted"),
+            None => self.say(Level::Info, refusal::NO_SESSION_DELETED),
         }
     }
 
@@ -81,7 +85,7 @@ impl App {
         let mut found = true;
         self.on_timeline(|timeline, held| found = timeline.next_match(forward, held));
         if !found {
-            self.say(Level::Info, "Nothing here matches");
+            self.say(Level::Info, refusal::NO_MATCH);
         }
     }
 
@@ -107,7 +111,7 @@ impl App {
         });
         match last {
             Some(row) => self.edit_message(&row),
-            None => self.say(Level::Info, "You wrote nothing here yet"),
+            None => self.say(Level::Info, refusal::WROTE_NOTHING),
         }
     }
 
@@ -230,23 +234,16 @@ impl App {
                 }
             }
 
+            Action::GoToTab => self.go_to_numbered_tab(),
             Action::NextTab => self.next_tab(1),
             Action::PreviousTab => self.next_tab(-1),
-            Action::Tab1
-            | Action::Tab2
-            | Action::Tab3
-            | Action::Tab4
-            | Action::Tab5
-            | Action::Tab6
-            | Action::Tab7
-            | Action::Tab8
-            | Action::Tab9 => self.go_to_nth_tab(action),
+            Action::HomeTab => self.go_to_tab(TabKey::Home),
             Action::OpenTab => {
                 let open: Vec<TabKey> = self
                     .workspace()
                     .map_or_default(|workspace| workspace.session().tabs().collect());
                 let rows = places::communities(&self.store, &open);
-                self.pick("Open a community", rows);
+                self.pick(asking::OPEN_COMMUNITY, rows);
             }
             Action::CloseTab => {
                 if let Some(TabKey::Community(key)) = self.view().map(|view| view.tab.clone()) {
@@ -262,7 +259,7 @@ impl App {
 
             Action::PickSession => {
                 let rows = places::sessions(&self.store, None);
-                self.pick("Go to a session", rows);
+                self.pick(asking::GO_TO_SESSION, rows);
             }
             Action::NextSession => self.next_session(1),
             Action::PreviousSession => self.next_session(-1),
@@ -290,9 +287,9 @@ impl App {
             },
             Action::Palette | Action::Help => {
                 let title = if action == Action::Help {
-                    "All keys"
+                    asking::ALL_KEYS
                 } else {
-                    "Commands"
+                    asking::COMMAND_LIST
                 };
                 let rows = places::actions(self.table(), &self.keymap, &state);
                 self.pick(title, rows);
@@ -319,6 +316,8 @@ impl App {
                 }
             }
             Action::Doctor => self.show(Page::Doctor),
+            Action::Themes => self.pick_theme(),
+            Action::SwitchChrome => self.switch_chrome(),
             Action::ToggleSidebar => {
                 self.show_sidebar = !self.show_sidebar;
                 if let Some((_, view)) = self.here() {
@@ -345,6 +344,25 @@ impl App {
             }
             Action::EditLast => self.edit_last(),
             Action::Copy => self.copy_selection(),
+            Action::PlainView => self.plain_view(),
+            Action::OpenLink => self.open_link(),
+            Action::SelectLeft => self.select_inside(Step::Left),
+            Action::SelectRight => self.select_inside(Step::Right),
+            Action::SelectWordLeft => self.select_inside(Step::WordLeft),
+            Action::SelectWordRight => self.select_inside(Step::WordRight),
+            Action::SelectOtherEnd => self.select_inside(Step::OtherEnd),
+            Action::ClearDraft => {
+                if let Some(of) = self.conversation() {
+                    self.prompt(Asking::ClearDraft(of), "");
+                }
+            }
+            Action::RecallOlder | Action::RecallNewer => {
+                if let Some(of) = self.conversation() {
+                    let wanted = self.composers.recall(&of, action == Action::RecallOlder);
+                    self.want(wanted);
+                    self.tell_typing();
+                }
+            }
             Action::Reveal => self.on_timeline(Timeline::reveal),
             Action::Download => self.download(),
             Action::Delete
@@ -374,7 +392,7 @@ impl App {
             }
             Action::Attach => match self.conversation() {
                 Some(of @ ConversationRef::Channel { .. }) => self.prompt(Asking::Attach(of), ""),
-                _ => self.say(Level::Info, "Files can only be sent in a channel"),
+                _ => self.say(Level::Info, asking::FILES_IN_CHANNELS),
             },
 
             Action::JoinVoice => self.join_voice(),
@@ -389,7 +407,7 @@ impl App {
             Action::Redraw => self.redraw = true,
             Action::Reconnect => self.attached.step(rekindle_client::attach::Event::Retry),
             Action::Lock => self.ask(IpcRequest::from(rekindle_ipc::protocol::identity::Lock), After::Nothing),
-            Action::ChangeKey => self.say(Level::Info, "Choose an action in the commands first"),
+            Action::ChangeKey => self.say(Level::Info, asking::CHOOSE_ACTION_FIRST),
 
             // The input machine does these itself.
             Action::Menu | Action::Window | Action::Escape
@@ -487,84 +505,10 @@ impl App {
         self.need(need.into_iter().collect());
     }
 
-    /// Run `change` on the focused conversation's timeline.
-    pub(super) fn on_timeline(&mut self, change: impl FnOnce(&mut Timeline, &Conversation)) {
-        let Some(of) = self.conversation() else {
-            return;
-        };
-        let Some(id) = self.focused().map(|pane| pane.id) else {
-            return;
-        };
-        let Some(session) = self.workspace().map(|held| held.session().id().clone()) else {
-            return;
-        };
-        if let (Some(view), Some(held)) =
-            (self.views.get_mut(&session), self.store.conversation(&of))
-        {
-            change(&mut view.pane(id).timeline, held);
-        }
-    }
-
-    pub(super) fn select(&mut self, on: bool) {
-        self.on_timeline(|timeline, held| timeline.select(on, held));
-    }
-
-    /// The messages selected, the oldest first.
-    pub(super) fn selection(&mut self) -> Vec<crate::store::message::Message> {
-        let mut selected = Vec::new();
-        self.on_timeline(|timeline, held| {
-            selected = timeline.selection(held).into_iter().cloned().collect();
-        });
-        selected
-    }
-
-    fn copy_selection(&mut self) {
-        let mut said = Vec::new();
-        self.on_timeline(|timeline, held| {
-            said = timeline
-                .selection(held)
-                .into_iter()
-                .filter_map(|row| timeline.text(row).map(str::to_owned))
-                .collect();
-        });
-        self.copy(&said.join("\n"));
-        self.end_selection();
-    }
-
-    fn end_selection(&mut self) {
-        if self.focus.mode() == Mode::Select {
-            self.select(false);
-            self.focus.enter(Mode::Normal);
-        }
-    }
-
-    fn on_messages(&mut self, action: Action) {
-        let Some(of) = self.conversation() else {
-            return;
-        };
-        let rows = self.selection();
-        let rows: Vec<_> = rows.iter().collect();
-        for request in requests(action, &of, &rows, &self.store) {
-            self.ask(request, After::Nothing);
-        }
-        if action == Action::MarkUnread {
-            self.read.remove(&of);
-            self.left_unread = Some(of);
-        }
-        self.end_selection();
-    }
-
-    fn edit_message(&mut self, row: &crate::store::message::Message) {
-        if let (Some(of), Some(id), Some(text)) = (self.conversation(), &row.id, row.text()) {
-            self.composers.change(&of, id.clone(), text.as_str());
-            self.focus.enter(Mode::Insert);
-        }
-    }
-
     /// Be in a voice room, or in the same one another way.
     fn join(&mut self, voice: InVoice) {
         let VoiceScope::Community { community, channel } = voice.scope.clone() else {
-            self.say(Level::Info, "A call is changed where it was answered");
+            self.say(Level::Info, asking::CALL_ELSEWHERE);
             return;
         };
         let request = IpcRequest::VoiceJoin {

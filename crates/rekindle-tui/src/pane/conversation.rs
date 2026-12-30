@@ -10,19 +10,21 @@ use rekindle_types::subscription_events::{ConversationRef, VoiceScope};
 use rekindle_workspace::target::Target;
 
 use super::composer::Composers;
+use super::list::{fit, width};
 use super::timeline::Timeline;
 use crate::input::action::Selected;
 use crate::store::message::Body;
 use crate::store::Store;
-use crate::text::{fit, Safe};
-use crate::theme::ThemeManager;
+use crate::text::Safe;
+use crate::tokens::{Glyph, Theme, Token};
+use crate::words::message as words;
 
 /// What a pane is drawn from.
 #[derive(Clone, Copy)]
 pub struct Shown<'a> {
     pub store: &'a Store,
     pub composers: &'a Composers,
-    pub theme: &'a ThemeManager,
+    pub theme: &'a Theme,
     /// The pane has the keys.
     pub focused: bool,
     /// They are text for its composer.
@@ -61,8 +63,9 @@ pub fn draw(
             community: community.as_str().to_owned(),
             channel: channel.as_str().to_owned(),
         };
-        let line = fit(&participants(&scope, shown.store), usize::from(who.width));
-        Line::styled(line, shown.theme.style("info_style")).render(who, buffer);
+        let people = participants(&scope, shown.store);
+        let line = fit(&people, usize::from(who.width), shown.theme);
+        Line::styled(line, shown.theme.text(Token::Muted)).render(who, buffer);
     }
     timeline.draw(
         of,
@@ -74,14 +77,14 @@ pub fn draw(
     );
     rule(&typing(of, shown.store), shown.theme, between, buffer);
     if let Some(why) = refusal {
-        let line = fit(why.as_str(), usize::from(write.width));
-        Line::styled(line, shown.theme.style("muted")).render(write, buffer);
+        let line = fit(why.as_str(), usize::from(write.width), shown.theme);
+        Line::styled(line, shown.theme.text(Token::Muted)).render(write, buffer);
         return None;
     }
     let where_to = shown
         .store
         .title(target)
-        .unwrap_or_else(|| Safe::line("here"));
+        .unwrap_or_else(|| Safe::line(words::HERE));
     shown.composers.draw(
         of,
         where_to.as_str(),
@@ -93,12 +96,12 @@ pub fn draw(
 }
 
 /// The line between the messages and the composer, which says who is typing.
-fn rule(text: &str, theme: &ThemeManager, area: Rect, buffer: &mut Buffer) {
+fn rule(text: &str, theme: &Theme, area: Rect, buffer: &mut Buffer) {
     let cells = usize::from(area.width);
-    let text = fit(text, cells);
-    let rest = cells.saturating_sub(crate::text::width(&text));
-    let line = format!("{text}{}", theme.lines().horizontal_top.repeat(rest));
-    Line::styled(line, theme.unfocused_border()).render(area, buffer);
+    let text = fit(text, cells, theme);
+    let rest = cells.saturating_sub(width(&text));
+    let line = format!("{text}{}", theme.glyph(Glyph::Rule).repeat(rest));
+    Line::styled(line, theme.text(Token::Line)).render(area, buffer);
 }
 
 fn typing(of: &ConversationRef, store: &Store) -> String {
@@ -106,12 +109,7 @@ fn typing(of: &ConversationRef, store: &Store) -> String {
         return String::new();
     };
     let names: Vec<&str> = conversation.typing().map(Safe::as_str).collect();
-    match names.as_slice() {
-        [] => String::new(),
-        [one] => format!("{one} is typing "),
-        [one, two] => format!("{one} and {two} are typing "),
-        [_, _, ..] => format!("{} people are typing ", names.len()),
-    }
+    words::typing(&names)
 }
 
 fn participants(scope: &VoiceScope, store: &Store) -> String {
@@ -119,7 +117,7 @@ fn participants(scope: &VoiceScope, store: &Store) -> String {
         .room(scope)
         .filter(|room| !room.participants.is_empty())
     else {
-        return "Nobody is in this room".to_owned();
+        return words::NOBODY_IN_ROOM.to_owned();
     };
     let names: Vec<String> = room
         .participants
@@ -128,11 +126,11 @@ fn participants(scope: &VoiceScope, store: &Store) -> String {
             let name = Safe::line(&person.display_name);
             let is = |who: &[String]| who.contains(&person.pseudonym_key);
             let mark = if is(&room.deafened) {
-                " (deafened)"
+                words::DEAFENED
             } else if is(&room.muted) {
-                " (muted)"
+                words::MUTED
             } else if is(&room.speaking) {
-                " (speaking)"
+                words::SPEAKING
             } else {
                 ""
             };
@@ -147,12 +145,12 @@ fn participants(scope: &VoiceScope, store: &Store) -> String {
 pub fn refusal(of: &ConversationRef, store: &Store) -> Option<Safe> {
     if let ConversationRef::GroupDm { group_id } = of {
         let pending = store.group(group_id).is_some_and(|group| group.pending);
-        return pending.then(|| Safe::line("Accept the invite to write here"));
+        return pending.then(|| Safe::line(words::ACCEPT_INVITE));
     }
     let community = store.community(of.community()?)?;
     let view = &community.view;
     if view.removed.is_some() {
-        return Some(Safe::line("You are no longer in this community"));
+        return Some(Safe::line(words::NOT_A_MEMBER));
     }
     let held = community.channel_of(of);
     let capability = match of {
@@ -186,8 +184,13 @@ pub fn selected(timeline: &Timeline, of: &ConversationRef, store: &Store) -> Opt
                     .denied
                     .contains_key(&ChannelCapability::ManageMessages)
             });
-    let has_text = timeline.text(row).is_some();
+    let text = timeline.text(row);
+    let has_text = text.is_some();
+    let has_link = text.is_some_and(|text| {
+        crate::content::may_link(text) && !crate::content::links(text).is_empty()
+    });
     Some(Selected {
+        has_link,
         own: row.own,
         sent: row.state.is_sent(),
         failed: row.state == rekindle_types::message::SendState::Failed,

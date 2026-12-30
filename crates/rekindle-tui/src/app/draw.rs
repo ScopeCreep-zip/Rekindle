@@ -1,42 +1,97 @@
 //! One frame. It is drawn from what is held and changes nothing but where
 //! things are on screen, and asks for what a pane shown lacks.
 
-use ratatui::layout::Position;
-use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Position, Rect};
 use rekindle_client::attach::{Ended, State};
 use tokio::time::Instant;
 
 use super::App;
+use crate::a11y::{Node, Role};
 use crate::input::action::Action;
 use crate::input::key::chord_label;
 use crate::input::mode::Mode;
 use crate::overlay::{key_menu, Over};
 use crate::pane::timeline::say;
-use crate::shell::stage::Scene;
+use crate::shell::stage::{Moving, Scene};
 use crate::shell::strip::Strip;
 use crate::shell::{self, footer, Foot, Hit};
+use crate::term::{Drawn, WINDOW_TITLE};
+use crate::words::outside as words;
+
+/// Take the keyboard from `node` and from everything under it, and every
+/// action with it: what is behind a dialog is shown and offers nothing.
+fn unfocus(node: &mut Node) {
+    node.focused = false;
+    node.actions.clear();
+    node.children.iter_mut().for_each(unfocus);
+}
 
 impl App {
-    pub(super) fn draw(&mut self, frame: &mut Frame<'_>) {
+    /// Draw one frame into `buffer`. Returns where the terminal's cursor
+    /// is left, and the links that nothing was drawn over.
+    pub(super) fn draw(&mut self, whole: Rect, buffer: &mut Buffer) -> Drawn {
         if let Some(next) = self.toasts.expire(Instant::now()) {
             self.frames.at(next);
         }
         self.drop_stale_labels();
         self.screen = shell::Screen::default();
-        if self.workspace().is_some() {
+        let cursor = if self.workspace().is_some() {
             self.fetch_shown();
-            self.draw_session(frame);
+            self.draw_session(whole, buffer)
         } else {
-            self.draw_other(frame);
-        }
-        let whole = frame.area();
-        self.toasts.draw(&self.theme, whole, frame.buffer_mut());
+            self.draw_other(whole, buffer)
+        };
+        let over = self.toasts.draw(&self.theme, whole, buffer);
+        let mut links = std::mem::take(&mut self.screen.links);
+        // The cells of a link that something was drawn over are no longer
+        // the link's. A dialog or the key menu takes them all: nothing
+        // behind either is offered.
+        let covered = self.focus.overlays().next().is_some()
+            || self
+                .focus
+                .chord()
+                .is_some_and(|chord| chord.shown_from() <= Instant::now());
+        links.retain(|(run, _)| !covered && !over.iter().any(|taken| taken.intersects(*run)));
         self.note_read();
+        self.ask_pictures();
+        self.describe(whole);
+        Drawn { cursor, links }
+    }
+
+    /// The frame just drawn as a tree. An overlay has the keyboard while it
+    /// is open, so nothing under it does.
+    fn describe(&mut self, whole: ratatui::layout::Rect) {
+        let mut children = std::mem::take(&mut self.screen.nodes);
+        // Each dialog says what it shows. Only the one on top has the
+        // keyboard; one under it is shown and offers nothing, like the panes.
+        let top = self.focus.overlays().count().saturating_sub(1);
+        let mut dialogs: Vec<Node> = self
+            .focus
+            .overlays()
+            .enumerate()
+            .filter_map(|(at, over)| {
+                let mut dialog = over.node(format!("dialog{at}"), over.area(whole), at == top)?;
+                if at != top {
+                    unfocus(&mut dialog);
+                }
+                Some(dialog)
+            })
+            .collect();
+        if !dialogs.is_empty() {
+            children.iter_mut().for_each(unfocus);
+        }
+        children.append(&mut dialogs);
+        // A notice is over everything and takes nothing.
+        children.extend(self.toasts.nodes());
+        let root = Node::new(WINDOW_TITLE, Role::Window, WINDOW_TITLE)
+            .at(whole)
+            .with(children);
+        self.root = Some(root);
     }
 
     /// Everything that is not a session: opening, locked, over.
-    fn draw_other(&mut self, frame: &mut Frame<'_>) {
-        let area = frame.area();
+    fn draw_other(&mut self, area: Rect, buffer: &mut Buffer) -> Option<Position> {
         let retry = |app: &Self| {
             let state = app.snapshot();
             app.keymap
@@ -44,31 +99,26 @@ impl App {
                 .map_or_default(|binding| chord_label(&binding.keys))
         };
         let text = match self.attached.attachment().state() {
-            State::Locked => {
-                let cursor = self.login.draw(&self.theme, area, frame.buffer_mut());
-                if let Some(cursor) = cursor {
-                    frame.set_cursor_position(cursor);
-                }
-                return;
+            State::Locked => return self.login.draw(&self.theme, area, buffer),
+            State::GaveUp { stage, .. } => words::gave_up(stage.label(), &retry(self)),
+            State::Ended(Ended::Deleted) => words::SESSION_DELETED.to_owned(),
+            State::Ended(ended @ (Ended::OtherBuild | Ended::StaleDaemon)) => {
+                words::then_again(ended, &retry(self))
             }
-            State::GaveUp { stage, .. } => format!(
-                "Rekindle did not answer while {}. {} tries again.",
-                stage.label(),
-                retry(self)
-            ),
-            State::Ended(Ended::Deleted) => {
-                "This session was deleted, and there is no other. Start again to make one."
-                    .to_owned()
-            }
-            State::Ended(ended) => format!("{ended}"),
-            State::Opening { .. } | State::Detached | State::Live { .. } => {
-                "Opening your session".to_owned()
+            State::Ended(ended @ Ended::Wiped) => ended.to_string(),
+            State::Opening {
+                failed: Some(stage),
+                ..
+            } => words::trying_again(stage.label()),
+            State::Opening { failed: None, .. } | State::Detached | State::Live { .. } => {
+                words::OPENING.to_owned()
             }
         };
-        say(&text, &self.theme, area, frame.buffer_mut());
+        say(&text, &self.theme, area, buffer);
+        None
     }
 
-    fn draw_session(&mut self, frame: &mut Frame<'_>) {
+    fn draw_session(&mut self, whole: Rect, buffer: &mut Buffer) -> Option<Position> {
         let state = self.snapshot();
         let table = self.table();
         let repeating = self.focus.repeating();
@@ -90,12 +140,10 @@ impl App {
             .map(super::super::input::mode::Back::label);
         let mode = self.focus.mode();
         let writing = mode == Mode::Insert && self.focus.overlays().next().is_none();
-        let Some((workspace, current)) = self.attached.attachment().shown() else {
-            return;
-        };
+        let (workspace, current) = self.attached.attachment().shown()?;
         let stale = (!current).then_some(match self.attached.attachment().state() {
-            State::GaveUp { .. } => "NOT CONNECTED",
-            _ => "RECONNECTING",
+            State::GaveUp { .. } => words::DISCONNECTED,
+            _ => words::RECONNECTING,
         });
         let view = self
             .views
@@ -108,29 +156,43 @@ impl App {
             theme: &self.theme,
             writing,
         };
+        // A count being typed is said beside the mode until it is used.
+        let mode_said = match self.focus.count() {
+            Some(count) => format!("{} {count}", mode.label()),
+            None => mode.label().to_owned(),
+        };
         let foot = Foot {
-            mode: mode.label(),
+            mode: &mode_said,
             hints: &hints,
+            covered: self.focus.overlays().next().is_some(),
             back,
             stale,
         };
-        self.screen = shell::draw(frame, view, self.show_sidebar, scene, &foot);
+        // The shell says where the composer's cursor is; an overlay that
+        // takes text has it instead.
+        let now = self.began.elapsed();
+        let moving = Moving {
+            motions: &mut self.motions,
+            now,
+        };
+        let (screen, mut cursor) =
+            shell::draw(whole, buffer, view, self.show_sidebar, scene, &foot, moving);
+        self.screen = screen;
+        // A pane on its way owes the next frame; one in place owes none.
+        if self.motions.moving(now) {
+            self.frames.soon();
+        }
         let strip = Strip::of(view, workspace, self.screen.stage);
         let on_screen: Vec<_> = strip.visible().collect();
 
-        let whole = frame.area();
-        let mut cursor: Option<Position> = None;
         for over in self.focus.overlays_mut() {
             let area = over.area(whole);
             if let Over::Labels(labels) = over {
-                labels.draw(&on_screen, &self.theme, frame.buffer_mut());
+                labels.draw(&on_screen, &self.theme, buffer);
                 continue;
             }
-            cursor = over.draw(&self.theme, area, frame.buffer_mut());
+            cursor = over.draw(&self.theme, area, buffer);
             self.screen.add(area, Hit::Overlay);
-        }
-        if let Some(cursor) = cursor {
-            frame.set_cursor_position(cursor);
         }
         if let Some(chord) = self.focus.chord() {
             if chord.shown_from() <= Instant::now() {
@@ -141,13 +203,17 @@ impl App {
                     &state,
                     &self.theme,
                     whole,
-                    frame.buffer_mut(),
+                    buffer,
                 );
                 self.menu_page = pages.shown;
+                // A press on the menu is the menu's: nothing under it
+                // takes it. One beside it lands where it is.
+                self.screen.add(pages.area, Hit::Menu);
             } else {
                 self.frames.at(chord.shown_from());
             }
         }
+        cursor
     }
 
     /// Ask for what the panes on screen need. Nothing is asked for twice.

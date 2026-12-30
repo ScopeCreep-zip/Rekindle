@@ -3,17 +3,19 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 use rekindle_types::attention::Unread;
 
 use super::Hit;
+use crate::a11y::{Node, Role};
 use crate::pane::list::badge;
-use crate::text::{fit, width};
-use crate::theme::ThemeManager;
+use crate::text::{cut, width, Cells, Keep};
+use crate::tokens::{Glyph, State, Theme, Token};
 
 /// The longest name before it is cut.
-const LONGEST: usize = 24;
+const LONGEST: Cells = Cells(24);
 
 pub struct Label {
     pub hit: Hit,
@@ -24,22 +26,35 @@ pub struct Label {
 }
 
 /// Draw `labels` in `area`, the current one always among them. Returns where
-/// each can be clicked.
+/// each can be clicked, and every label as a node, drawn or not: one that
+/// did not fit has no bounds.
 pub fn draw(
     lead: &str,
     labels: Vec<Label>,
-    theme: &ThemeManager,
+    theme: &Theme,
     area: Rect,
     buffer: &mut Buffer,
-) -> Vec<(Rect, Hit)> {
-    let muted = theme.style("muted");
+) -> (Vec<(Rect, Hit)>, Vec<Node>) {
+    let mut nodes: Vec<Node> = labels
+        .iter()
+        .map(|label| {
+            let count = badge(label.unread);
+            let mut node = Node::new(format!("{:?}", label.hit), Role::Tab, label.text.as_str());
+            node.selected = Some(label.current);
+            node.unread = count.trim_start_matches('@').parse().unwrap_or(0);
+            node.actions = vec!["open"];
+            node
+        })
+        .collect();
+    let muted = theme.text(Token::Muted);
+    let more = theme.glyph(Glyph::Cut);
     let texts: Vec<String> = labels
         .iter()
         .map(|label| {
-            let name = fit(&label.text, LONGEST);
+            let name = cut(&label.text, LONGEST, Keep::Start, more);
             let count = badge(label.unread);
             let text = if count.is_empty() {
-                name
+                name.into_owned()
             } else {
                 format!("{name} {count}")
             };
@@ -50,37 +65,42 @@ pub fn draw(
             }
         })
         .collect();
-    let room = usize::from(area.width).saturating_sub(width(lead) + 2);
+    let room = usize::from(area.width).saturating_sub(usize::from(cells(lead)) + 2);
     let current = labels.iter().position(|label| label.current).unwrap_or(0);
     // Labels leave on the left until the current one fits.
     let first = (0..=current)
         .find(|first| {
-            texts
-                .get(*first..=current)
-                .is_none_or(|shown| shown.iter().map(|text| width(text)).sum::<usize>() <= room)
+            texts.get(*first..=current).is_none_or(|shown| {
+                shown
+                    .iter()
+                    .map(|text| usize::from(cells(text)))
+                    .sum::<usize>()
+                    <= room
+            })
         })
         .unwrap_or(current);
     let mut spans = vec![Span::styled(lead.to_owned(), muted)];
     let mut x = area.x.saturating_add(cells(lead));
+    // An end where labels are missing is marked.
     if first > 0 {
-        spans.push(Span::styled("<", muted));
-        x = x.saturating_add(1);
+        spans.push(Span::styled(more, muted));
+        x = x.saturating_add(cells(more));
     }
     let mut hits = Vec::new();
-    for (label, text) in labels.into_iter().zip(texts).skip(first) {
+    for (at, (label, text)) in labels.into_iter().zip(texts).enumerate().skip(first) {
         let taken = cells(&text);
         if x.saturating_add(taken) > area.right() {
-            spans.push(Span::styled(">", muted));
+            spans.push(Span::styled(more, muted));
             break;
         }
+        // The one shown is told by its brackets and its weight; one with
+        // something unread by weight alone.
         let style = if label.current {
-            theme.style("keyword").bold()
+            theme.state(State::Focused)
         } else if label.unread == Unread::default() {
             muted
         } else {
-            ratatui::style::Style::new()
-                .fg(theme.color("text.primary"))
-                .bold()
+            theme.text(Token::Body).patch(theme.weight(Modifier::BOLD))
         };
         spans.push(Span::styled(text, style));
         let rect = Rect {
@@ -88,13 +108,16 @@ pub fn draw(
             width: taken,
             ..area
         };
+        if let Some(node) = nodes.get_mut(at) {
+            node.bounds = rect;
+        }
         hits.push((rect, label.hit));
         x += taken;
     }
     Line::from(spans).render(area, buffer);
-    hits
+    (hits, nodes)
 }
 
 fn cells(text: &str) -> u16 {
-    u16::try_from(width(text)).unwrap_or(u16::MAX)
+    width(text).0
 }

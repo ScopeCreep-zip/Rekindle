@@ -4,6 +4,15 @@
 
 use rekindle_workspace::layout::Side;
 
+use crate::words::refusal::{
+    CANNOT_WRITE, CONNECTED, DELETE_IN_CHANNELS, DID_NOT_FAIL, HOME_TAB_STAYS, IN_NO_VOICE_ROOM,
+    KEPT_ALREADY, MAY_NOT_PIN, NONE_MINIMISED, NOTHING_CLOSED, NOTHING_WRITTEN, NOT_A_THREAD,
+    NOT_A_VOICE_ROOM, NOT_HIDDEN, NOT_SENT_YET, NOT_YOURS_TO_DELETE, NOWHERE_BACK, NOWHERE_FORWARD,
+    NO_CONVERSATION, NO_FILE, NO_LINK, NO_MEMBER_LIST, NO_MESSAGE, NO_PANE, NO_SEARCH, NO_TEXT,
+    OFFLINE, ONE_PANE, ONE_SESSION, ONLY_CHANNEL_TEXT, ONLY_ITS_AUTHOR, REACTIONS_IN_CHANNELS,
+    ZOOMED,
+};
+
 /// Where an action is listed in help and in the key menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Group {
@@ -123,15 +132,8 @@ actions! {
     Tabs {
         NextTab "next-tab" "next tab" "Go to the next tab."
         PreviousTab "previous-tab" "previous tab" "Go to the tab before this one."
-        Tab1 "tab-1" "DMs" "Go to the DMs tab."
-        Tab2 "tab-2" "tab 2" "Go to the second tab."
-        Tab3 "tab-3" "tab 3" "Go to the third tab."
-        Tab4 "tab-4" "tab 4" "Go to the fourth tab."
-        Tab5 "tab-5" "tab 5" "Go to the fifth tab."
-        Tab6 "tab-6" "tab 6" "Go to the sixth tab."
-        Tab7 "tab-7" "tab 7" "Go to the seventh tab."
-        Tab8 "tab-8" "tab 8" "Go to the eighth tab."
-        Tab9 "tab-9" "tab 9" "Go to the ninth tab."
+        GoToTab "go-to-tab" "go to tab" "Go to the tab of a number: the digit on the key that runs this, or the number typed before it."
+        HomeTab "home-tab" "DMs" "Go to the DMs tab."
         OpenTab "open-tab" "open community" "Open a community in this session."
         CloseTab "close-tab" "close tab" "Close this community's tab. It stays joined."
         MoveTabLeft "move-tab-left" "move tab left" "Move this tab one place to the left."
@@ -163,6 +165,8 @@ actions! {
         Profile "profile" "profile" "Show the profile of who wrote this, or yours."
         Settings "settings" "settings" "Show settings."
         Doctor "doctor" "doctor" "Check the connection, the network and this terminal."
+        Themes "themes" "themes" "Choose how Rekindle looks here, from every theme it has."
+        SwitchChrome "switch-chrome" "frames" "Draw every panel in a frame that says its name and place, or go back to none."
         ToggleSidebar "toggle-sidebar" "sidebar" "Show or hide the sidebar."
     }
     Messages {
@@ -185,7 +189,14 @@ actions! {
         React "react" "react" "Add a reaction to this message, or take yours away."
         Edit "edit" "edit" "Change your message."
         Delete "delete" "delete" "Delete the selected messages."
-        Copy "copy" "copy" "Copy the text of the selected messages."
+        Copy "copy" "copy" "Copy what is selected: messages, or the part of one message."
+        SelectLeft "select-left" "select left" "Move the end of the selection inside this message one character left."
+        SelectRight "select-right" "select right" "Move the end of the selection inside this message one character right."
+        SelectWordLeft "select-word-left" "select word left" "Move the end of the selection inside this message one word left."
+        SelectWordRight "select-word-right" "select word right" "Move the end of the selection inside this message one word right."
+        SelectOtherEnd "select-other-end" "other end" "Move the other end of the selection inside this message."
+        PlainView "plain-view" "plain view" "Show this conversation as plain text on the terminal's own screen, to select from."
+        OpenLink "open-link" "open link" "Open a link of this message in your browser, after you confirm."
         PinMessage "pin-message" "pin" "Pin this message, or unpin it."
         Reveal "reveal" "reveal" "Show a message that a rule has hidden."
         Download "download" "download" "Save this message's file."
@@ -203,6 +214,9 @@ actions! {
         AlsoToChannel "also-to-channel" "also to channel" "Show the reply in the channel too."
         Attach "attach" "attach a file" "Send a file."
         EditLast "edit-last" "edit last" "Change your last message."
+        ClearDraft "clear-draft" "clear draft" "Throw away what is written here, after you confirm."
+        RecallOlder "recall-older" "sent before" "Write again what you sent from here before. What you were writing is kept."
+        RecallNewer "recall-newer" "sent after" "Go forward through what you sent, back to what you were writing."
         CharacterLeft "character-left" "left" "Move one character left."
         CharacterRight "character-right" "right" "Move one character right."
         WordLeft "word-left" "word left" "Move one word left."
@@ -303,6 +317,8 @@ pub struct Selected {
     pub hidden: bool,
     pub has_file: bool,
     pub has_text: bool,
+    /// Its text names somewhere to go.
+    pub has_link: bool,
     /// It is a channel's. Only those can be changed, deleted or reacted to.
     pub in_channel: bool,
     /// We may remove what others wrote here.
@@ -337,23 +353,6 @@ impl Action {
         }
     }
 
-    /// The position of the tab it goes to, the DMs tab first.
-    #[must_use]
-    pub const fn tab(self) -> Option<usize> {
-        match self {
-            Self::Tab1 => Some(0),
-            Self::Tab2 => Some(1),
-            Self::Tab3 => Some(2),
-            Self::Tab4 => Some(3),
-            Self::Tab5 => Some(4),
-            Self::Tab6 => Some(5),
-            Self::Tab7 => Some(6),
-            Self::Tab8 => Some(7),
-            Self::Tab9 => Some(8),
-            _ => None,
-        }
-    }
-
     /// The actions whose last key works alone after this one ran from a
     /// chord, so that arranging panes does not mean typing it each time.
     #[must_use]
@@ -379,16 +378,13 @@ impl Action {
             Self::SplitRight | Self::SplitDown | Self::Minimise | Self::KeepPane => &[
                 (!state.live, OFFLINE),
                 (state.tiled == 0, NO_PANE),
-                (
-                    self == Self::KeepPane && !state.reused,
-                    "This pane is kept already",
-                ),
+                (self == Self::KeepPane && !state.reused, KEPT_ALREADY),
             ],
             Self::Zoom | Self::PaneLabels => &[(state.tiled == 0, NO_PANE)],
             Self::ClosePane => &[(!state.live, OFFLINE), (state.tiled == 0, NO_PANE)],
             Self::Restore | Self::RestoreAll => &[
                 (!state.live, OFFLINE),
-                (state.minimised == 0, "No pane is minimised"),
+                (state.minimised == 0, NONE_MINIMISED),
             ],
             Self::SwapLeft
             | Self::SwapDown
@@ -406,46 +402,49 @@ impl Action {
             | Self::MainAndStack
             | Self::Columns => &[
                 (!state.live, OFFLINE),
-                (state.zoomed, "Leave the zoom first"),
-                (state.tiled < 2, "There is only one pane"),
+                (state.zoomed, ZOOMED),
+                (state.tiled < 2, ONE_PANE),
             ],
             Self::UndoLayout | Self::OpenTab => &[(!state.live, OFFLINE)],
-            Self::CloseTab | Self::MoveTabLeft | Self::MoveTabRight => &[
-                (!state.live, OFFLINE),
-                (!state.community, "The DMs tab stays where it is"),
+            Self::CloseTab | Self::MoveTabLeft | Self::MoveTabRight => {
+                &[(!state.live, OFFLINE), (!state.community, HOME_TAB_STAYS)]
+            }
+            Self::Members => &[(!state.community, NO_MEMBER_LIST)],
+            Self::Reopen => &[(!state.live, OFFLINE), (!state.can_reopen, NOTHING_CLOSED)],
+            Self::NextSession | Self::PreviousSession => &[(state.sessions < 2, ONE_SESSION)],
+            Self::Back => &[(!state.can_go_back, NOWHERE_BACK)],
+            Self::Forward => &[(!state.can_go_forward, NOWHERE_FORWARD)],
+            Self::NextMatch | Self::PreviousMatch => &[(!state.searching, NO_SEARCH)],
+            Self::FirstUnread
+            | Self::Search
+            | Self::SelectMode
+            | Self::MarkRead
+            | Self::PlainView
+            | Self::SelectLeft
+            | Self::SelectRight
+            | Self::SelectWordLeft
+            | Self::SelectWordRight
+            | Self::SelectOtherEnd => &[(state.place != Place::Timeline, NO_CONVERSATION)],
+            Self::ClearDraft => &[
+                (!state.writable, CANNOT_WRITE),
+                (state.composer_empty, NOTHING_WRITTEN),
             ],
-            Self::Members => &[(!state.community, "DMs have no member list")],
-            Self::Reopen => &[
-                (!state.live, OFFLINE),
-                (!state.can_reopen, "Nothing was closed"),
-            ],
-            Self::NextSession | Self::PreviousSession => {
-                &[(state.sessions < 2, "There is only one session")]
-            }
-            Self::Back => &[(!state.can_go_back, "There is nowhere to go back to")],
-            Self::Forward => &[(!state.can_go_forward, "There is nowhere to go forward to")],
-            Self::NextMatch | Self::PreviousMatch => {
-                &[(!state.searching, "Search for something first")]
-            }
-            Self::FirstUnread | Self::Search | Self::SelectMode | Self::MarkRead => {
-                &[(state.place != Place::Timeline, NO_CONVERSATION)]
-            }
-            Self::FollowThread | Self::AlsoToChannel => {
-                &[(!state.in_thread, "This is not a thread")]
-            }
-            Self::Insert | Self::Attach | Self::Send | Self::EditLast => {
-                &[(!state.writable, "You cannot write here")]
-            }
-            Self::JoinVoice => &[(!state.voice_room, "This is not a voice room")],
-            Self::LeaveVoice | Self::Mute | Self::Deafen => {
-                &[(!state.in_voice, "You are not in a voice room")]
-            }
-            Self::Reconnect => &[(state.live, "Rekindle is connected")],
+            Self::FollowThread | Self::AlsoToChannel => &[(!state.in_thread, NOT_A_THREAD)],
+            Self::Insert
+            | Self::Attach
+            | Self::Send
+            | Self::EditLast
+            | Self::RecallOlder
+            | Self::RecallNewer => &[(!state.writable, CANNOT_WRITE)],
+            Self::JoinVoice => &[(!state.voice_room, NOT_A_VOICE_ROOM)],
+            Self::LeaveVoice | Self::Mute | Self::Deafen => &[(!state.in_voice, IN_NO_VOICE_ROOM)],
+            Self::Reconnect => &[(state.live, CONNECTED)],
             Self::Reply
             | Self::React
             | Self::Edit
             | Self::Delete
             | Self::Copy
+            | Self::OpenLink
             | Self::PinMessage
             | Self::Reveal
             | Self::Download
@@ -459,43 +458,32 @@ impl Action {
 
     fn message_refusal(self, state: &Snapshot) -> Option<&'static str> {
         let Some(message) = state.selected else {
-            return Some("No message is selected");
+            return Some(NO_MESSAGE);
         };
-        let not_sent = (!message.sent, "It is not sent yet");
-        let not_failed = (!message.failed, "It did not fail to send");
+        let not_sent = (!message.sent, NOT_SENT_YET);
+        let not_failed = (!message.failed, DID_NOT_FAIL);
         first_that_holds(&match self {
-            Self::Reply => [not_sent, (!state.writable, "You cannot write here")],
-            Self::React => [
-                (!message.in_channel, "Only channel messages take reactions"),
-                not_sent,
-            ],
+            Self::Reply => [not_sent, (!state.writable, CANNOT_WRITE)],
+            Self::React => [(!message.in_channel, REACTIONS_IN_CHANNELS), not_sent],
             Self::Edit => [
-                (!message.own, "Only its author can change it"),
-                (
-                    !message.in_channel || !message.has_text,
-                    "Only a channel message with text can be changed",
-                ),
+                (!message.own, ONLY_ITS_AUTHOR),
+                (!message.in_channel || !message.has_text, ONLY_CHANNEL_TEXT),
             ],
             Self::Delete => [
-                (!message.in_channel, "Only channel messages can be deleted"),
-                (
-                    !message.own && !message.may_moderate,
-                    "You cannot delete what others wrote here",
-                ),
+                (!message.in_channel, DELETE_IN_CHANNELS),
+                (!message.own && !message.may_moderate, NOT_YOURS_TO_DELETE),
             ],
-            Self::Copy => [(!message.has_text, "It has no text"), NOTHING_ELSE],
-            Self::PinMessage => [not_sent, (!message.may_pin, "You cannot pin messages here")],
-            Self::Reveal => [(!message.hidden, "It is not hidden"), NOTHING_ELSE],
-            Self::Download => [(!message.has_file, "It has no file"), NOTHING_ELSE],
+            Self::Copy => [(!message.has_text, NO_TEXT), NOTHING_ELSE],
+            Self::OpenLink => [(!message.has_link, NO_LINK), NOTHING_ELSE],
+            Self::PinMessage => [not_sent, (!message.may_pin, MAY_NOT_PIN)],
+            Self::Reveal => [(!message.hidden, NOT_HIDDEN), NOTHING_ELSE],
+            Self::Download => [(!message.has_file, NO_FILE), NOTHING_ELSE],
             Self::Retry | Self::Discard => [not_failed, NOTHING_ELSE],
             _ => [NOTHING_ELSE, NOTHING_ELSE],
         })
     }
 }
 
-const OFFLINE: &str = "Not connected. The session cannot change until Rekindle is back";
-const NO_PANE: &str = "No pane is open";
-const NO_CONVERSATION: &str = "This is not a conversation";
 const NOTHING_ELSE: (bool, &str) = (false, "");
 
 fn first_that_holds(checks: &[(bool, &'static str)]) -> Option<&'static str> {

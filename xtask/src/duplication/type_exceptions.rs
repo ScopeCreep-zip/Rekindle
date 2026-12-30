@@ -188,9 +188,14 @@ pub(super) const DUPLICATE_TYPE_EXCEPTIONS: &[(&[&str], &str)] = &[
          how one slot of a nine-piece frame draws.",
     ),
     (
-        &["rekindle-skin::Node", "rekindle-workspace::Node"],
+        &[
+            "rekindle-skin::Node",
+            "rekindle-tui::Node",
+            "rekindle-workspace::Node",
+        ],
         "workspace's is a node of the split tree, visible only inside \
-         `layout`. skin's is one element of an imported skin's XML.",
+         `layout`. skin's is one element of an imported skin's XML. \
+         tui's (`a11y`) is one thing on screen in the accessibility tree.",
     ),
     (
         &["rekindle-media-bwe::Split", "rekindle-workspace::Split"],
@@ -215,20 +220,29 @@ pub(super) const DUPLICATE_TYPE_EXCEPTIONS: &[(&[&str], &str)] = &[
          is one change a walk over a dialog's tree made.",
     ),
     (
-        &["rekindle-outbox::Step", "rekindle-workspace::Step"],
+        &[
+            "rekindle-outbox::Step",
+            "rekindle-tui::Step",
+            "rekindle-workspace::Step",
+        ],
         "workspace's is what a pure state machine returns: the next \
          state and its effects, generic over both. outbox's names which \
-         write a host applies to a stored row.",
+         write a host applies to a stored row. tui's \
+         (`pane::timeline::inside`) is how one end of a selection inside \
+         a message moves.",
     ),
     (
         &[
             "rekindle-transport::Session",
+            "rekindle-tui::Session",
             "rekindle-workspace::Session",
             "vendor::Session",
         ],
-        "Three unrelated sessions. workspace's is a named set of tabs \
+        "Four unrelated sessions. workspace's is a named set of tabs \
          and panes. transport's is the local user's signed-in state. \
-         The vendored WebDriver plugin's is a WebDriver session.",
+         The vendored WebDriver plugin's is a WebDriver session. tui's \
+         (`term`) is the terminal while it is open: what was turned on \
+         in it and the one writer to it.",
     ),
     (
         &["rekindle-transport::Applied", "rekindle-workspace::Applied"],
@@ -237,11 +251,16 @@ pub(super) const DUPLICATE_TYPE_EXCEPTIONS: &[(&[&str], &str)] = &[
          handlers: what applying one frame came to.",
     ),
     (
-        &["rekindle-ipc::Refusal", "rekindle-workspace::Refusal"],
+        &[
+            "rekindle-ipc::Refusal",
+            "rekindle-tui::Refusal",
+            "rekindle-workspace::Refusal",
+        ],
         "ipc's is a refused request as the bus carries it: code, words \
          and remediation. workspace's is the closed set of reasons a \
          session operation is refused, which the Host turns into the \
-         former.",
+         former. tui's (`a11y::door`) is why a reader's request against \
+         the published tree was not done; it never crosses the bus.",
     ),
     (
         &[
@@ -262,9 +281,15 @@ pub(super) const DUPLICATE_TYPE_EXCEPTIONS: &[(&[&str], &str)] = &[
          waiting.",
     ),
     (
-        &["rekindle (src-tauri)::State", "rekindle-client::State"],
+        &[
+            "rekindle (src-tauri)::State",
+            "rekindle-client::State",
+            "rekindle-tui::State",
+        ],
         "client's is the connection machine's state. src-tauri's is \
-         private to one module: what a window's skin load holds.",
+         private to one module: what a window's skin load holds. tui's \
+         (`tokens`) is what a drawn thing is doing: at rest, focused, \
+         selected or disabled.",
     ),
     (
         &["rekindle-client::Attempt", "rekindle-transport::Attempt"],
@@ -383,15 +408,126 @@ pub(super) const DUPLICATE_TYPE_EXCEPTIONS: &[(&[&str], &str)] = &[
     ),
     // ── The rest ──────────────────────────────────────────────────
     (
-        &["rekindle-db::Answer", "rekindle-node::Answer"],
+        &[
+            "rekindle-db::Answer",
+            "rekindle-node::Answer",
+            "rekindle-tui::Answer",
+        ],
         "db's is the answer to a friend request as it is stored. \
          node's is a private alias for what a handler of a request \
-         returns.",
+         returns. tui's (`a11y::door`) is the one answer to a reader's \
+         request against the published tree: done, unchanged or refused.",
     ),
     (
-        &["rekindle-db::Floor", "rekindle-skin::Floor"],
+        &[
+            "rekindle-db::Floor",
+            "rekindle-skin::Floor",
+            "rekindle-tui::Floor",
+        ],
         "db's is where the time authority goes on from in one scope. \
-         skin's is which accessibility floor a colour pair is held to.",
+         skin's is which accessibility floor a colour pair is held to in \
+         a skin's roles. tui's (`tokens::floors`) is which contrast floor \
+         a pair of terminal theme tokens is held to; a terminal theme and \
+         a skin share no role table.",
+    ),
+    // ── The terminal client's module-scoped names ─────────────────
+    // rekindle-tui names a type for what it is inside its module
+    // (`term::Session`, `a11y::Node`, `tokens::Theme`), per the Rust
+    // API Guidelines' C-CASE note against repeating the module in the
+    // name. Each entry says what the other crate's type of that name is.
+    (
+        &["rekindle-skin::Extent", "rekindle-tui::Extent"],
+        "skin's is a box side of a window region in CSS px. tui's \
+         (`scroll`) is how much a list holds, how much shows and how far \
+         in the view begins, in whatever the caller counts.",
+    ),
+    (
+        &["rekindle-route::Follow", "rekindle-tui::Follow"],
+        "route's hands each follower of a value its own watch receiver. \
+         tui's is private to `term`: what is known of the terminal's \
+         colours and when it is asked again.",
+    ),
+    (
+        &["rekindle-db::Incoming", "rekindle-tui::Incoming"],
+        "db's is a friend request as it arrives, for storing. tui's \
+         (`term::read`) is one thing decoded from the terminal's bytes: \
+         an event or a report.",
+    ),
+    (
+        &["rekindle-skin::Link", "rekindle-tui::Link"],
+        "skin's is private to `skin_tree`: one tile's anchor chain on \
+         each axis. tui's (`content`) is a link in a message: where it \
+         goes and the rows that show it.",
+    ),
+    (
+        &["rekindle-skin::Parsed", "rekindle-tui::Parsed"],
+        "skin's is what a Miranda engine reader found in a skin file. \
+         tui's is private to `content`: the blocks a markdown parse gave.",
+    ),
+    (
+        &["rekindle-node::Published", "rekindle-tui::Published"],
+        "node's is what became of a published governance op's first \
+         attempt. tui's (`a11y::door`) is the tree a reader was last \
+         shown, which requests are checked against.",
+    ),
+    (
+        &["rekindle-skin::Read", "rekindle-tui::Read"],
+        "skin's (one in each importer) is what that importer read before \
+         the package is built. tui's is a private alias in `term::follow` \
+         for what one read of the terminal gave.",
+    ),
+    (
+        &["rekindle-game-detect::Reply", "rekindle-tui::Reply"],
+        "game-detect's is one parsed reply to a game server query. \
+         tui's (`term::reply`) is one thing the terminal reported about \
+         itself.",
+    ),
+    (
+        &["rekindle-record-pool::Request", "rekindle-tui::Request"],
+        "record-pool's is private to its write queue: one write waiting \
+         for budget. tui's (`a11y::door`) is one request a reader makes \
+         against the tree at a revision.",
+    ),
+    (
+        &["rekindle-skin::Role", "rekindle-tui::Role"],
+        "skin's is the action an imported control stands for. tui's are \
+         `a11y::Role`, what a node of the accessibility tree is, and \
+         `content::Role`, the kind of block a piece of a message is in.",
+    ),
+    (
+        &["rekindle-outbox::Run", "rekindle-tui::Run"],
+        "outbox's is one stream's due rows, claimed. tui's are \
+         `term::links::Run`, cells of one row that lead to one place, and \
+         the private `content::blocks::Run`, letters that look one way.",
+    ),
+    (
+        &["rekindle-skin::Shape", "rekindle-tui::Shape"],
+        "skin's (two, in the Xfire importers) describe how a frame's \
+         pieces were read. tui's (`term`) is the cursor's shape.",
+    ),
+    (
+        &["rekindle-media-bwe::Signal", "rekindle-tui::Signal"],
+        "media-bwe's is the delay controller's rate-control signal. \
+         tui's (`term::watch`) is why the terminal's colours may have \
+         changed.",
+    ),
+    (
+        &["rekindle-skin::Theme", "rekindle-tui::Theme"],
+        "skin's is a private tuple alias in the Xfire INI importer. \
+         tui's (`tokens`) is one terminal theme, solved and checked for \
+         one terminal.",
+    ),
+    (
+        &["rekindle-node::Watch", "rekindle-tui::Watch"],
+        "node's polls the join inbox on an interval. tui's \
+         (`term::watch`) decides when the terminal is next asked for its \
+         colours.",
+    ),
+    (
+        &["rekindle-tui::Wrap", "rekindle-vault::Wrap"],
+        "vault's is private to the header: a master key sealed under \
+         its replacement. tui's (`text::wrap`) is how a line too long \
+         for its row is broken.",
     ),
     (
         &["rekindle-db::Stored", "rekindle-node::Stored"],

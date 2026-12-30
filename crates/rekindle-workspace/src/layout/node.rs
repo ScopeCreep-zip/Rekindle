@@ -156,13 +156,23 @@ impl Node {
         join(side.axis(), parts)
     }
 
-    /// Give half of `at` to `new`.
+    /// Give half of `at` to `new`. Where `at` stands in a row along the
+    /// split whose shares are all equal, nobody set them, and they stay
+    /// equal with `new` among them: the third pane of a row makes thirds.
     pub(super) fn split_pane(self, at: PaneId, side: Side, new: PaneId) -> Option<Self> {
         match self {
             Self::Pane(id) if id == at => Self::Pane(id).beside(side, new),
             Self::Pane(id) => Some(Self::Pane(id)),
             Self::Split(split) => {
                 let axis = split.axis;
+                let place = split.shares().position(|(_, node)| *node == Self::Pane(at));
+                let equal = split.shares().all(|(weight, _)| weight == 1);
+                if let (true, true, Some(place)) = (axis == side.axis(), equal, place) {
+                    let mut parts = split.into_parts();
+                    let beside = place + usize::from(side.is_after());
+                    parts.insert(beside, (1, Self::Pane(new)));
+                    return join(axis, parts);
+                }
                 let parts = split
                     .into_parts()
                     .into_iter()

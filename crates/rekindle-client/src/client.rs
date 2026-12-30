@@ -53,8 +53,8 @@ impl DaemonClient {
     /// Connect to a running daemon.
     ///
     /// # Errors
-    /// [`ClientError::NotRunning`] when there is no socket; otherwise the
-    /// bus key or the handshake failed.
+    /// [`ClientError::NotRunning`] when nothing serves the socket; otherwise
+    /// the bus key or the handshake failed.
     pub async fn connect() -> Result<Self, ClientError> {
         let socket =
             rekindle_ipc::socket_path().map_err(|e| ClientError::Connect(e.to_string()))?;
@@ -78,11 +78,24 @@ impl DaemonClient {
             Duration::from_millis(500),
         )
         .await
-        .map_err(|e| match e {
-            IpcError::BuildMismatch { client, host } => ClientError::BuildMismatch { client, host },
-            other => ClientError::Connect(other.to_string()),
-        })?;
+        .map_err(|e| Self::not_connected(e, socket.clone()))?;
         Ok(Self::from_bus(client))
+    }
+
+    /// Why no connection was made to `socket`. A socket file nobody serves
+    /// is refused by the system: the daemon that made it is gone, so a
+    /// frontend may start another, which replaces the file.
+    fn not_connected(error: IpcError, socket: std::path::PathBuf) -> ClientError {
+        use std::io::ErrorKind::{ConnectionRefused, NotFound};
+        match error {
+            IpcError::BuildMismatch { client, host } => ClientError::BuildMismatch { client, host },
+            IpcError::SocketBind { source, .. }
+                if matches!(source.kind(), ConnectionRefused | NotFound) =>
+            {
+                ClientError::NotRunning { socket }
+            }
+            other => ClientError::Connect(other.to_string()),
+        }
     }
 
     /// Wrap a bus connection that already completed its handshake.
@@ -369,3 +382,7 @@ mod timeout_tests;
 #[cfg(test)]
 #[path = "disconnect_tests.rs"]
 mod disconnect_tests;
+
+#[cfg(all(test, unix))]
+#[path = "client_socket_tests.rs"]
+mod socket_tests;

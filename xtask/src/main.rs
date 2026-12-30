@@ -12,6 +12,10 @@
 //!     cargo xtask check-domain-literals
 //!                                      Domain-separation labels only in
 //!                                      rekindle-types::domains.
+//!     cargo xtask check-tui-sentences  The terminal client's sentences only
+//!                                      in its tables of words.
+//!     cargo xtask check-tui-raw-style  The terminal client names no colour
+//!                                      and no line character outside tokens/.
 //!     cargo xtask check-no-emitter     src-tauri sends webview events only
 //!                                      through event_dispatch (ADR 0007).
 //!     cargo xtask check-no-shape-ipc  No IPC command takes a window region
@@ -180,6 +184,8 @@ mod supply_chain;
 mod test_code;
 mod test_fixtures;
 mod theme_literals;
+mod tui_raw_style;
+mod tui_sentences;
 mod veilid_boundary;
 mod veilid_deviations;
 mod veilid_dht_calls;
@@ -245,6 +251,8 @@ fn dispatch(cmd: &Command) -> Result<()> {
                     "domain-literals",
                     Box::new(|| domain_literals::check_domain_literals(&root)),
                 ),
+                ("tui-sentences", Box::new(|| tui_sentences::check(&root))),
+                ("tui-raw-style", Box::new(|| tui_raw_style::check(&root))),
                 (
                     "no-emitter",
                     Box::new(|| no_emitter::check_no_emitter(&root)),
@@ -405,6 +413,8 @@ fn dispatch(cmd: &Command) -> Result<()> {
         Command::CheckAllowReasons => allow_reasons::check_allow_reasons(&root),
         Command::CheckDuplicateConstants => duplicate_constants::check_duplicate_constants(&root),
         Command::CheckDomainLiterals => domain_literals::check_domain_literals(&root),
+        Command::CheckTuiSentences => tui_sentences::check(&root),
+        Command::CheckTuiRawStyle => tui_raw_style::check(&root),
         Command::CheckNoEmitter => no_emitter::check_no_emitter(&root),
         Command::CheckNoShapeIpc => no_shape_ipc::check_no_shape_ipc(&root),
         Command::CheckGtkSignals => gtk_signals::check(&root),

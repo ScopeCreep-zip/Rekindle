@@ -12,20 +12,20 @@ pub mod toast;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Style;
-use ratatui::text::Line;
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Clear, Widget};
 use rekindle_types::draft::Draft;
 
 use self::labels::Labels;
 use self::picker::Picker;
 use self::prompt::Prompt;
 use self::review::Review;
+use crate::a11y::Node;
 use crate::input::keymap::Table;
 use crate::input::mode::Overlay;
 use crate::pane::editor::{caret, on_screen};
-use crate::text::fit;
-use crate::theme::ThemeManager;
+use crate::pane::list::{fit, width};
+use crate::tokens::{Glyph, State, Theme, Token};
 
 /// The widest an overlay is drawn.
 const WIDEST: u16 = 78;
@@ -82,16 +82,24 @@ impl Over {
         }
     }
 
-    pub fn draw(
-        &mut self,
-        theme: &ThemeManager,
-        area: Rect,
-        buffer: &mut Buffer,
-    ) -> Option<Position> {
+    pub fn draw(&mut self, theme: &Theme, area: Rect, buffer: &mut Buffer) -> Option<Position> {
         match self {
             Self::Picker(picker) => picker.draw(theme, area, buffer),
             Self::Prompt(prompt) => prompt.draw(theme, area, buffer),
             Self::Review(review) => review.draw(theme, area, buffer),
+            Self::Labels(_) => None,
+        }
+    }
+
+    /// What it shows, as a node keyed `key`. `focused` says whether it is
+    /// the one on top, which has the keyboard. The labels are marks on the
+    /// panes, which are in the tree themselves.
+    #[must_use]
+    pub fn node(&self, key: String, area: Rect, focused: bool) -> Option<Node> {
+        match self {
+            Self::Picker(picker) => Some(picker.node(key, area, focused)),
+            Self::Prompt(prompt) => Some(prompt.node(key, area, focused)),
+            Self::Review(review) => Some(review.node(key, area, focused)),
             Self::Labels(_) => None,
         }
     }
@@ -112,34 +120,56 @@ impl Over {
     }
 }
 
-/// Clear `area` and draw a frame with `title` and `note` on it. Returns what
-/// is inside.
-fn framed(title: &str, note: &str, theme: &ThemeManager, area: Rect, buffer: &mut Buffer) -> Rect {
+/// Clear `area` and set a layer on it: a ground one step off, and one rule
+/// across its top that carries `title` and `note`. No box is drawn. Where a
+/// terminal cannot show the ground, a second rule closes it below. Returns
+/// what is inside: a cell in from every side.
+fn framed(title: &str, note: &str, theme: &Theme, area: Rect, buffer: &mut Buffer) -> Rect {
     Clear.render(area, buffer);
+    buffer.set_style(area, theme.on(Token::Body, Token::Raised));
     let cells = usize::from(area.width.saturating_sub(4));
-    let title = fit(title, cells.saturating_sub(crate::text::width(note) + 1));
-    let mut block = Block::bordered()
-        .border_set(*theme.lines())
-        .title(format!(" {title} "))
-        .border_style(theme.focused_border())
-        .style(Style::new().bg(theme.color("bg.base")));
-    if !note.is_empty() {
-        block = block.title(Line::raw(format!(" {note} ")).right_aligned());
+    let title = fit(title, cells.saturating_sub(width(note) + 1), theme);
+    let note = if note.is_empty() {
+        String::new()
+    } else {
+        format!(" {note} ")
+    };
+    let rule = theme.glyph(Glyph::Rule);
+    let line = theme.text(Token::Line);
+    let rest = usize::from(area.width).saturating_sub(width(&title) + 2 + width(&note));
+    let top = Line::from(vec![
+        Span::styled(format!(" {title} "), theme.state(State::Focused)),
+        Span::styled(rule.repeat(rest), line),
+        Span::styled(note, theme.text(Token::Muted)),
+    ]);
+    top.render(
+        Rect {
+            height: area.height.min(1),
+            ..area
+        },
+        buffer,
+    );
+    if !theme.depth().shows_fills() && area.height > 1 {
+        let below = rule.repeat(usize::from(area.width));
+        buffer.set_string(area.x, area.bottom().saturating_sub(1), below, line);
     }
-    let inside = block.inner(area);
-    block.render(area, buffer);
-    inside
+    Rect {
+        x: area.x.saturating_add(1),
+        y: area.y.saturating_add(1),
+        width: area.width.saturating_sub(2),
+        height: area.height.saturating_sub(2),
+    }
 }
 
 /// One line of text being typed after `lead`. Returns where the cursor goes.
 fn input_line(
     lead: &str,
     draft: &Draft,
-    theme: &ThemeManager,
+    theme: &Theme,
     area: Rect,
     buffer: &mut Buffer,
 ) -> Option<Position> {
-    let cells = usize::from(area.width).saturating_sub(crate::text::width(lead) + 1);
+    let cells = usize::from(area.width).saturating_sub(width(lead) + 1);
     let at = caret(draft);
     let (_, column) = on_screen(&draft.text, at, usize::MAX);
     // The text moves left so that the caret is on screen.
@@ -150,17 +180,24 @@ fn input_line(
         .char_indices()
         .find(|(_, character)| {
             let passed = hidden >= skipped;
-            hidden += crate::text::width(character.encode_utf8(&mut [0; 4]));
+            hidden += width(character.encode_utf8(&mut [0; 4]));
             passed
         })
         .map_or(draft.text.len(), |(at, _)| at);
-    let text = fit(draft.text.get(start..).unwrap_or_default(), cells + 1);
-    let style = Style::new().fg(theme.color("text.primary"));
-    Line::styled(format!("{lead}{text}"), style).render(area, buffer);
-    let before = crate::text::width(draft.text.get(start..at).unwrap_or_default());
-    let x = area.x + u16::try_from(crate::text::width(lead) + before).ok()?;
+    let text = fit(
+        draft.text.get(start..).unwrap_or_default(),
+        cells + 1,
+        theme,
+    );
+    Line::from(vec![
+        Span::styled(lead.to_owned(), theme.text(Token::Accent)),
+        Span::styled(text, theme.text(Token::Body)),
+    ])
+    .render(area, buffer);
+    let before = width(draft.text.get(start..at).unwrap_or_default());
+    let x = area.x + u16::try_from(width(lead) + before).ok()?;
     (!area.is_empty()).then_some(Position {
-        x: x.min(area.right() - 1),
+        x: x.min(area.right().saturating_sub(1)),
         y: area.y,
     })
 }

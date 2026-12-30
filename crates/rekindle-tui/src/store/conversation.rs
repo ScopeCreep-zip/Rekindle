@@ -13,6 +13,7 @@ use rekindle_types::history_place::{HistoryCursor, HistoryPage, HistoryPlace};
 use rekindle_types::message::{DeliveryRetry, SendState};
 
 use super::message::{Body, Message};
+use super::waiting::{About, Waiting};
 use crate::text::Safe;
 
 /// How many rows a page asks for.
@@ -67,6 +68,8 @@ pub struct Conversation {
     unread: Unread,
     /// Who is typing: their key, and what to call them.
     typing: BTreeMap<String, Safe>,
+    /// Changes to messages that are not held yet.
+    waiting: Waiting,
 }
 
 impl Conversation {
@@ -175,12 +178,16 @@ impl Conversation {
                     Loaded::More
                 };
                 for message in messages {
-                    self.put(message.into());
+                    // A page is the Host's history with every change in it.
+                    let message = message.into();
+                    self.waiting.forget(&message);
+                    self.put(message);
                 }
                 false
             }
             HistoryPage::Reset => {
                 self.rows.clear();
+                self.waiting.clear();
                 self.epoch = None;
                 self.loaded = Loaded::Newest;
                 true
@@ -199,24 +206,50 @@ impl Conversation {
         self.typing.clear();
     }
 
-    /// Put a row in its place. Before the first page there is nothing to put
-    /// it into: the page will hold it.
+    /// Put a row in its place, and apply what waited for it. Before the
+    /// first page there is nothing to put it into: the page will hold it.
     pub fn put_live(&mut self, message: Message) {
         self.typing.remove(&message.author);
-        if self.epoch.is_some() {
-            self.put(message);
+        if self.epoch.is_none() {
+            return;
         }
+        let early = self.waiting.take(&message);
+        let (id, author) = (message.id.clone(), message.author.clone());
+        self.put(message);
+        if let Some(id) = id {
+            for change in early {
+                self.change(&id, Some(&author), change);
+            }
+        }
+    }
+
+    /// How many changes wait for a message not held, and how many gave way
+    /// at the limit.
+    #[must_use]
+    pub fn early(&self) -> (usize, u64) {
+        (self.waiting.len(), self.waiting.dropped())
     }
 
     fn put(&mut self, message: Message) {
         self.rows.insert(message.place.clone(), message);
     }
 
-    /// Change the message `id`, of `author` when the change names one.
+    /// Change the message `id`, of `author` when the change names one. A
+    /// change to a message not held waits for it, once the history is.
     pub fn change(&mut self, id: &str, author: Option<&str>, change: MessageChange) {
         let named = |row: &Message| {
             row.id.as_deref() == Some(id) && author.is_none_or(|author| row.author == author)
         };
+        if !self.rows.values().any(named) {
+            if self.epoch.is_some() {
+                let about = About::Named {
+                    id: id.to_owned(),
+                    author: author.map(str::to_owned),
+                };
+                self.waiting.hold(about, change);
+            }
+            return;
+        }
         if change == MessageChange::Deleted {
             self.rows.retain(|_, row| !named(row));
             return;
@@ -271,10 +304,12 @@ impl Conversation {
             .values()
             .rev()
             .find(|row| row.own && row.outbox_id() == Some(id));
-        if let Some((held, author)) =
-            named.and_then(|row| Some((row.id.clone()?, row.author.clone())))
-        {
-            self.change(&held, Some(&author), change);
+        match named.map(|row| (row.id.clone(), row.author.clone())) {
+            Some((Some(held), author)) => self.change(&held, Some(&author), change),
+            None if self.epoch.is_some() => self.waiting.hold(About::Own(id.to_owned()), change),
+            // A line that is no message has no state, and before the first
+            // page there is nothing to wait in.
+            Some((None, _)) | None => {}
         }
     }
 

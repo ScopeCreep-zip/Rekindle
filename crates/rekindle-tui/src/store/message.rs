@@ -135,7 +135,7 @@ impl Message {
         let body = match message.text.map(Safe::block) {
             Some(text) if message.hidden => Body::Hidden(text),
             Some(text) => Body::Text(text),
-            None => Body::Withheld(Safe::line("This message could not be decrypted.")),
+            None => Body::Withheld(Safe::line(crate::words::message::UNDECRYPTABLE)),
         };
         Self {
             id: message.id,

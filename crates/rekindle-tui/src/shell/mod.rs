@@ -4,13 +4,13 @@
 
 pub mod bar;
 pub mod footer;
+pub mod frame;
 pub mod sidebar;
 pub mod stage;
 pub mod strip;
 
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::text::Line;
-use ratatui::Frame;
 use rekindle_types::attention::Unread;
 use rekindle_types::subscription_events::ConversationRef;
 use rekindle_workspace::layout::{Border, Cell, PaneId};
@@ -19,11 +19,15 @@ use rekindle_workspace::target::TabKey;
 
 use self::bar::Label;
 use self::footer::Hint;
-use self::stage::{to_area, Scene};
+use self::frame::Frames;
+use self::stage::{to_area, Moving, Scene};
 use self::strip::Strip;
+use crate::a11y::{Node, Role};
 use crate::store::{Network, Store};
-use crate::text::{fit, Safe};
+use crate::text::{cut, width, Cells, Keep, Safe};
+use crate::tokens::{Chrome, Glyph, State, Token};
 use crate::view::Viewpoint;
+use crate::words::shell as words;
 
 /// The smallest terminal anything is drawn on.
 const SMALLEST: (u16, u16) = (40, 10);
@@ -43,6 +47,8 @@ pub enum Hit {
     Dock(PaneId),
     /// Something shown over the panes.
     Overlay,
+    /// The menu of keys: it takes a press and does nothing with it.
+    Menu,
 }
 
 /// What the last frame drew, and where.
@@ -52,6 +58,10 @@ pub struct Screen {
     pub stage: Rect,
     /// Where text was being written.
     pub cursor: Option<Position>,
+    /// What was drawn, as named things, in reading order.
+    pub nodes: Vec<Node>,
+    /// The runs of cells drawn as links, each with where it goes.
+    pub links: Vec<(Rect, String)>,
 }
 
 impl Screen {
@@ -85,26 +95,36 @@ impl Screen {
 pub struct Foot<'a> {
     pub mode: &'a str,
     pub hints: &'a [Hint],
+    /// Something is shown over the panels and has the keys.
+    pub covered: bool,
     /// What escape does.
     pub back: Option<&'a str>,
     /// What is shown is not the session as it is now, and why.
     pub stale: Option<&'a str>,
 }
 
-/// Draw the session. The cursor is placed in a composer that is written in.
+/// Draw the session into `buffer`. Returns what was drawn where, and where
+/// the cursor is: in a composer that is written in, else nowhere.
 pub fn draw(
-    frame: &mut Frame<'_>,
+    whole: Rect,
+    buffer: &mut Buffer,
     view: &mut Viewpoint,
     show_sidebar: bool,
     scene: Scene<'_>,
     foot: &Foot<'_>,
-) -> Screen {
+    mut moving: Moving<'_>,
+) -> (Screen, Option<Position>) {
     let mut screen = Screen::default();
-    let whole = frame.area();
+    let theme = scene.theme;
     if whole.width < SMALLEST.0 || whole.height < SMALLEST.1 {
-        let text = "Rekindle needs more room.";
-        frame.render_widget(Line::raw(fit(text, usize::from(whole.width))), whole);
-        return screen;
+        let shown = cut(
+            words::TOO_SMALL,
+            Cells(whole.width),
+            Keep::Start,
+            theme.glyph(Glyph::Cut),
+        );
+        buffer.set_string(whole.x, whole.y, shown, theme.text(Token::Body));
+        return (screen, None);
     }
     let sessions = session_labels(scene);
     let docked = dock_labels(view, scene);
@@ -117,28 +137,27 @@ pub fn draw(
         Constraint::Length(1),
     ])
     .areas(whole);
-    let buffer = frame.buffer_mut();
-    if top.height > 0 {
+    let mut strip = |name: &str, (hits, nodes): (Vec<(Rect, Hit)>, Vec<Node>), area: Rect| {
+        screen.hits.extend(hits);
         screen
-            .hits
-            .extend(bar::draw("", sessions, scene.theme, top, buffer));
+            .nodes
+            .push(Node::new(name, Role::Strip, name).at(area).with(nodes));
+    };
+    if top.height > 0 {
+        let drawn = bar::draw("", sessions, scene.theme, top, buffer);
+        strip(words::SESSIONS, drawn, top);
     }
     let network = network_text(&scene.store.network, foot.stale);
-    let signal = u16::try_from(crate::text::width(&network) + 1).unwrap_or(tabs.width);
+    let signal = width(&network).0.saturating_add(1);
     let [tabs, signal] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(signal)]).areas(tabs);
-    screen.hits.extend(bar::draw(
-        "",
-        tab_labels(view, scene),
-        scene.theme,
-        tabs,
-        buffer,
-    ));
-    let style = if foot.stale.is_some() {
-        scene.theme.style("warning_style")
+    let drawn = bar::draw("", tab_labels(view, scene), scene.theme, tabs, buffer);
+    strip(words::TABS, drawn, tabs);
+    let style = theme.text(if foot.stale.is_some() {
+        Token::Warning
     } else {
-        scene.theme.style("muted")
-    };
+        Token::Muted
+    });
     buffer.set_string(signal.x, signal.y, &network, style);
 
     let in_sidebar = view.sidebar_has_keys(scene.workspace);
@@ -150,48 +169,113 @@ pub fn draw(
     };
     let [side, stage] =
         Layout::horizontal([Constraint::Length(side), Constraint::Fill(1)]).areas(middle);
+    let pipes = theme.chrome() == Chrome::Pipes;
+    let mut frames = Frames::new(middle);
     if side.width > 0 {
         let rows = sidebar::rows(&view.tab, &view.folded, scene.store);
-        let line = Rect {
-            x: side.right() - 1,
-            width: 1,
-            ..side
-        };
-        for y in line.top()..line.bottom() {
-            let border = scene.theme.lines().vertical_right;
-            buffer.set_string(line.x, y, border, scene.theme.unfocused_border());
-        }
-        let list = Rect {
-            width: side.width - 1,
-            ..side
+        let list = if pipes {
+            // A panel like any other. Its right edge is the stage's left
+            // one, or its own where it stands in place of the stage.
+            let alone = u16::from(stage.width == 0);
+            frames.row(side.y, side.x, side.right());
+            frames.row(side.bottom().saturating_sub(1), side.x, side.right());
+            frames.column(side.x, side.y, side.bottom());
+            if alone == 1 {
+                frames.column(side.right().saturating_sub(1), side.y, side.bottom());
+            }
+            if in_sidebar {
+                frames.ring(Rect {
+                    width: side.width.saturating_add(1 - alone),
+                    ..side
+                });
+            }
+            let style = if in_sidebar {
+                theme.state(State::Focused)
+            } else {
+                theme.text(Token::Muted)
+            };
+            let at = Position {
+                x: side.x.saturating_add(2),
+                y: side.y,
+            };
+            frames.label(at, format!(" {} ", words::SIDEBAR), style);
+            Rect {
+                x: side.x.saturating_add(1),
+                y: side.y.saturating_add(1),
+                width: side.width.saturating_sub(1 + alone),
+                height: side.height.saturating_sub(2),
+            }
+        } else {
+            // The sidebar is told from the stage by its ground, one step
+            // off, where a terminal shows that; by a seam where it cannot.
+            if theme.depth().shows_fills() {
+                buffer.set_style(side, theme.fill(Token::Raised));
+            } else {
+                let seam = side.right().saturating_sub(1);
+                for y in side.top()..side.bottom() {
+                    buffer.set_string(seam, y, theme.glyph(Glyph::Seam), theme.text(Token::Line));
+                }
+            }
+            // The last column is the seam, or a margin of the lifted ground.
+            Rect {
+                width: side.width.saturating_sub(1),
+                ..side
+            }
         };
         view.sidebar()
             .draw(&rows, in_sidebar, scene.theme, list, buffer);
         screen.add(side, Hit::Sidebar);
+        let rows = view.sidebar().nodes(&rows, in_sidebar);
+        let sidebar = Node::new("Sidebar", Role::List, words::SIDEBAR);
+        screen.nodes.push(sidebar.at(side).with(rows));
     }
     screen.stage = stage;
     screen.cursor = if stage.width > 0 {
-        stage::draw(view, scene, stage, buffer, &mut screen.hits)
+        stage::draw(
+            view,
+            scene,
+            stage,
+            buffer,
+            &mut moving,
+            &mut screen,
+            &mut frames,
+        )
     } else {
         None
     };
-    if dock.height > 0 {
-        let hits = bar::draw(" minimised: ", docked, scene.theme, dock, buffer);
-        screen.hits.extend(hits);
+    // Framed, what can be done in a panel is said in its own edge, and the
+    // last line says what is left. Under a dialog a panel offers nothing.
+    let (of_panel, of_client): (Vec<Hint>, Vec<Hint>) = foot
+        .hints
+        .iter()
+        .cloned()
+        .partition(|hint| pipes && !foot.covered && hint.is_of_panel());
+    if pipes {
+        frames.actions(&of_panel, theme);
+        frames.draw(theme, buffer);
     }
+    if dock.height > 0 {
+        let drawn = bar::draw(words::MINIMISED_LEAD, docked, scene.theme, dock, buffer);
+        screen.hits.extend(drawn.0);
+        let minimised = Node::new("Minimised", Role::Strip, words::MINIMISED);
+        screen.nodes.push(minimised.at(dock).with(drawn.1));
+    }
+    // The mode and the link, said without interrupting.
+    let said = words::status(foot.mode, &network);
+    screen
+        .nodes
+        .push(Node::new("Status", Role::Status, said).at(last));
     footer::draw(
         foot.mode,
         &here(view, scene),
-        foot.hints,
+        &of_client,
         foot.back,
         scene.theme,
         last,
         buffer,
     );
-    if let Some(cursor) = screen.cursor {
-        frame.set_cursor_position(cursor);
-    }
-    screen
+    let cursor = screen.cursor;
+    (screen, cursor)
 }
 
 fn session_labels(scene: Scene<'_>) -> Vec<Label> {
@@ -225,7 +309,7 @@ fn tab_labels(view: &Viewpoint, scene: Scene<'_>) -> Vec<Label> {
         .collect();
     labels.push(Label {
         hit: Hit::OpenTab,
-        text: "+".to_owned(),
+        text: words::OPEN_TAB.to_owned(),
         unread: Unread::default(),
         current: false,
     });
@@ -240,7 +324,7 @@ fn dock_labels(view: &Viewpoint, scene: Scene<'_>) -> Vec<Label> {
         .enumerate()
         .map(|(at, pane)| {
             let title = scene.store.title(&pane.target);
-            let title = title.as_ref().map_or("Loading", Safe::as_str);
+            let title = title.as_ref().map_or(words::LOADING, Safe::as_str);
             let of: Option<ConversationRef> = pane.target.conversation();
             Label {
                 hit: Hit::Dock(pane.id),
@@ -255,9 +339,9 @@ fn dock_labels(view: &Viewpoint, scene: Scene<'_>) -> Vec<Label> {
 #[must_use]
 pub fn tab_name(tab: &TabKey, store: &Store) -> String {
     match tab {
-        TabKey::Home => "DMs".to_owned(),
+        TabKey::Home => words::HOME_TAB.to_owned(),
         TabKey::Community(key) => store.community(key.as_str()).map_or_else(
-            || "Loading".to_owned(),
+            || words::LOADING.to_owned(),
             |community| Safe::line(&community.view.name).as_str().to_owned(),
         ),
     }
@@ -274,7 +358,7 @@ fn here(view: &Viewpoint, scene: Scene<'_>) -> String {
         .focused(scene.workspace)
         .and_then(|pane| scene.store.title(&pane.target));
     parts.extend(title.map(|title| title.as_str().to_owned()));
-    parts.join(" > ")
+    parts.join(words::PATH_BETWEEN)
 }
 
 /// The network in words: colour is never the only sign.
@@ -283,10 +367,10 @@ fn network_text(network: &Network, stale: Option<&str>) -> String {
         return why.to_owned();
     }
     if network.paused {
-        return "network paused".to_owned();
+        return words::PAUSED.to_owned();
     }
     if !network.attached {
-        return "offline".to_owned();
+        return words::OFFLINE.to_owned();
     }
-    format!("online {}/5", network.bars.min(5))
+    words::online(network.bars.min(5))
 }

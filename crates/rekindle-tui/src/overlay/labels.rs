@@ -3,10 +3,11 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use rekindle_workspace::layout::PaneId;
 use rekindle_workspace::session::Revision;
 
-use crate::theme::ThemeManager;
+use crate::tokens::{State, Theme};
 
 /// The home row first.
 const LETTERS: &str = "asdfghjklqwertyuiopzxcvbnm";
@@ -44,8 +45,11 @@ impl Labels {
 
     /// Draw each letter in the middle of its pane. Those of panes that are
     /// not on screen are listed on the first that is.
-    pub fn draw(&self, on_screen: &[(PaneId, Rect)], theme: &ThemeManager, buffer: &mut Buffer) {
-        let style = theme.style("keyword").bold().reversed();
+    pub fn draw(&self, on_screen: &[(PaneId, Rect)], theme: &Theme, buffer: &mut Buffer) {
+        // A letter is a filled cell, so it reads over whatever is under it.
+        let style = theme
+            .state(State::Focused)
+            .patch(theme.weight(Modifier::REVERSED));
         let mut hidden = Vec::new();
         for (letter, pane) in &self.panes {
             match on_screen.iter().find(|(shown, _)| shown == pane) {

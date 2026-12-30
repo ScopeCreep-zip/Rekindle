@@ -38,13 +38,15 @@ pub fn places(store: &Store, recent: &[Target], session: &SessionId) -> Vec<Row>
     for friend in store.friends.iter().flatten() {
         if let Ok(target) = Target::try_from(&ConversationRef::dm(&friend.public_key)) {
             let name = Safe::line(friend.shown_name());
-            all.push(row(target, '@', name.as_str(), "direct message", store));
+            let kind = crate::words::asking::DIRECT_MESSAGE;
+            all.push(row(target, '@', name.as_str(), kind, store));
         }
     }
     for group in store.groups.iter().flatten().filter(|group| !group.pending) {
         if let Ok(target) = Target::try_from(&ConversationRef::group(&group.group_id)) {
             let name = Safe::line(&group.name);
-            all.push(row(target, '@', name.as_str(), "group", store));
+            let kind = crate::words::asking::A_GROUP;
+            all.push(row(target, '@', name.as_str(), kind, store));
         }
     }
     all.sort_by_key(|(target, row)| {
@@ -128,6 +130,7 @@ pub fn message(table: Table, keymap: &Keymap, state: &Snapshot) -> Vec<Row> {
         Action::Edit,
         Action::Delete,
         Action::Copy,
+        Action::OpenLink,
         Action::PinMessage,
         Action::Reveal,
         Action::Download,

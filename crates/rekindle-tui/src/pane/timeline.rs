@@ -5,31 +5,33 @@
 //! or below it does not move what the reader is looking at.
 
 mod draw;
+mod inside;
+mod rows;
 
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
-use chrono::{Local, TimeZone};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::Widget;
-use rekindle_client::fmt::{format_time_short, AUTOMOD_BLURRED, EDITED};
-use rekindle_types::disappearing::notice_text;
+use rekindle_client::fmt::format_time_short;
 use rekindle_types::history_place::HistoryPlace;
 use rekindle_types::subscription_events::ConversationRef;
 
 use self::draw::{threads_by_message, Draw};
-use super::list::Move;
+use self::inside::Inside;
+pub use self::inside::{NotInside, Step};
+use self::rows::Kept;
+#[cfg(test)]
+use self::rows::{Columns, TEXT_KEEPS};
+use super::list::{wrap, Move};
+use crate::a11y::{Node, Role};
+use crate::scroll::Extent;
 use crate::store::conversation::{Conversation, Loaded};
 use crate::store::message::{Body, Message};
 use crate::store::Store;
-use crate::text::{fit, wrap};
-use crate::theme::ThemeManager;
-
-/// Messages of one author this close together share a header.
-const TOGETHER_MS: i64 = 7 * 60 * 1000;
+use crate::tokens::{State, Theme, Token};
 
 /// What holds the view.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -57,6 +59,14 @@ pub struct Timeline {
     /// What the last frame showed whole, by screen row: for the mouse, for
     /// moving by pages and for what counts as read.
     shown: Vec<(HistoryPlace, u16, u16)>,
+    /// Where it was last drawn.
+    area: Rect,
+    /// What the messages on screen say, laid out.
+    kept: Kept,
+    /// The runs of cells the last frame drew as links, and where each goes.
+    links: Vec<(Rect, String)>,
+    /// A selection inside one message, while one is open.
+    inside: Option<Inside>,
 }
 
 impl Timeline {
@@ -94,6 +104,7 @@ impl Timeline {
 
     /// Begin or end selecting several messages.
     pub fn select(&mut self, on: bool, conversation: &Conversation) {
+        self.inside = None;
         self.anchor = on
             .then(|| self.selected(conversation).map(|row| row.place.clone()))
             .flatten();
@@ -102,6 +113,7 @@ impl Timeline {
     /// Move the cursor. Returns whether it stood at the oldest message held,
     /// so that an older page has to be asked for.
     pub fn go(&mut self, to: Move, conversation: &Conversation) -> bool {
+        self.inside = None;
         let rows: Vec<&HistoryPlace> = conversation.rows().map(|row| &row.place).collect();
         let Some(last) = rows.len().checked_sub(1) else {
             return false;
@@ -146,6 +158,54 @@ impl Timeline {
             self.anchor = None;
         }
         hit.is_some()
+    }
+
+    /// The messages the last frame showed to their end, as nodes, oldest
+    /// first: who wrote each and when as its name, its text as its value.
+    /// `focused` says whether the pane has the keys.
+    #[must_use]
+    pub fn nodes(&self, of: &ConversationRef, store: &Store, focused: bool) -> Vec<Node> {
+        let Some(conversation) = store.conversation(of) else {
+            return Vec::new();
+        };
+        let cursor = self.selected(conversation).map(|row| &row.place);
+        self.shown
+            .iter()
+            .filter_map(|(place, top, height)| {
+                let row = conversation.row(place).filter(|row| row.is_message())?;
+                let who = store.author(of, &row.author);
+                let when = format_time_short(row.at.cast_unsigned());
+                let key = format!("{place:?}");
+                let mut node = Node::new(key, Role::Message, format!("{}, {when}", who.as_str()));
+                node.value = self.text(row).map(str::to_owned);
+                node.relayed = !row.own;
+                node.selected = Some(cursor == Some(place));
+                node.focused = focused && cursor == Some(place);
+                node.bounds = Rect::new(self.area.x, *top, self.area.width, *height);
+                node.actions = vec!["reply", "copy", "item-menu"];
+                Some(node)
+            })
+            .collect()
+    }
+
+    /// Where the last frame was in `conversation`, counted in messages.
+    #[must_use]
+    pub fn extent(&self, conversation: &Conversation) -> Extent {
+        let first = self.shown.first().map(|(place, ..)| place);
+        let offset = first.map_or(0, |first| {
+            conversation.rows().filter(|row| row.place < *first).count()
+        });
+        Extent {
+            content: conversation.rows().count(),
+            viewport: self.shown.len(),
+            offset,
+        }
+    }
+
+    /// The last message the last frame showed to its end.
+    #[must_use]
+    pub fn last_shown(&self) -> Option<&HistoryPlace> {
+        self.shown.last().map(|(place, ..)| place)
     }
 
     /// The screen row the message under the cursor begins in.
@@ -229,17 +289,26 @@ impl Timeline {
             .collect()
     }
 
+    /// The runs of cells the last frame drew as links, each with where it
+    /// goes. A link that wraps is a run a row.
+    #[must_use]
+    pub fn links(&self) -> &[(Rect, String)] {
+        &self.links
+    }
+
     /// Draw `of` in `area`, the newest at the bottom.
     pub fn draw(
         &mut self,
         of: &ConversationRef,
         focused: bool,
         store: &Store,
-        theme: &ThemeManager,
+        theme: &Theme,
         area: Rect,
         buffer: &mut Buffer,
     ) {
         self.shown.clear();
+        self.links.clear();
+        self.area = area;
         let Some(conversation) = store.conversation(of) else {
             return;
         };
@@ -258,7 +327,9 @@ impl Timeline {
             threads: threads_by_message(of, store),
         };
         let rows: Vec<&Message> = conversation.rows().collect();
+        self.kept.begin();
         let blocks = self.visible(&rows, &draw, usize::from(area.height));
+        self.kept.end();
         let used: usize = blocks.iter().map(|(_, lines)| lines.len()).sum();
         // A short conversation stands on the composer, not under the title.
         let mut y = i64::from(area.bottom()) - i64::try_from(used).unwrap_or(i64::MAX);
@@ -267,20 +338,37 @@ impl Timeline {
         }
         for (at, lines) in blocks {
             let place = &rows[at].place;
-            let marked = selected.as_ref().is_some_and(|range| range.contains(place));
+            // A selection inside the message marks its own cells.
+            let marked = selected.as_ref().is_some_and(|range| range.contains(place))
+                && self.selected_inside(place).is_none();
+            let marks = self.kept.marks(place);
             let top = y;
-            for line in lines {
+            for (nth, line) in lines.into_iter().enumerate() {
                 if let Ok(row) = u16::try_from(y) {
                     if (area.top()..area.bottom()).contains(&row) {
                         let row = Rect::new(area.x, row, area.width, 1);
                         line.render(row, buffer);
+                        for mark in marks.iter().filter(|mark| mark.line == nth) {
+                            let cut = |cells: usize| u16::try_from(cells).unwrap_or(u16::MAX);
+                            let run = Rect {
+                                x: row.x.saturating_add(cut(mark.column)),
+                                width: cut(mark.cells),
+                                ..row
+                            };
+                            let run = run.intersection(row);
+                            if !run.is_empty() {
+                                self.links.push((run, mark.to.clone()));
+                            }
+                        }
+                        // What is selected is a fill where the pane has
+                        // the keys, and one step off the ground where not.
                         if marked {
-                            let style = theme.style(if focused {
-                                "active_selected"
+                            let style = if focused {
+                                theme.state(State::Selected)
                             } else {
-                                "selected"
-                            });
-                            buffer.set_style(row, Style { fg: None, ..style });
+                                theme.fill(Token::Raised)
+                            };
+                            buffer.set_style(row, style);
                         }
                     }
                 }
@@ -368,190 +456,34 @@ impl Timeline {
         self.held = held;
         blocks
     }
-
-    fn lines(
-        &self,
-        row: &Message,
-        before: Option<&Message>,
-        draw: &Draw<'_>,
-    ) -> Vec<Line<'static>> {
-        let mut lines = Vec::new();
-        let muted = draw.theme.style("muted");
-        let day = day_of(row.at);
-        if before.is_none_or(|before| day_of(before.at) != day) {
-            lines.push(draw.rule(&day, muted));
-        }
-        if draw.unread_from == Some(&row.place) {
-            lines.push(draw.rule("new", draw.theme.style("keyword")));
-        }
-        match &row.body {
-            Body::Gap => {
-                let who = draw.store.author(draw.of, &row.author);
-                let text = format!("Some messages by {} may be missing here", who.as_str());
-                lines.push(draw.rule(&text, muted));
-                return lines;
-            }
-            Body::Timer(seconds) => {
-                let who = draw.store.author(draw.of, &row.author);
-                lines.push(draw.rule(&notice_text(who.as_str(), *seconds), muted));
-                return lines;
-            }
-            _ => {}
-        }
-        let continues = lines.is_empty()
-            && before.is_some_and(|before| {
-                before.is_message()
-                    && before.author == row.author
-                    && row.at - before.at < TOGETHER_MS
-                    && row.reply_to.is_none()
-                    && row.repeats.is_none()
-            });
-        if !continues {
-            lines.push(Self::header(row, draw));
-        }
-        if let Some(parent) = &row.reply_to {
-            lines.push(draw.quote(parent));
-        }
-        if let Some(from) = &row.forwarded_from {
-            lines.push(draw.note(&format!("forwarded from {}", from.as_str()), muted));
-        }
-        if let Some(reply) = &row.repeats {
-            let name = draw
-                .of
-                .community()
-                .and_then(|community| draw.store.thread(community, &reply.thread_id))
-                .map_or("a thread", |thread| thread.name.as_str());
-            let name = crate::text::Safe::line(name);
-            lines.push(draw.note(&format!("replied in {}", name.as_str()), muted));
-        }
-        self.body(row, draw, &mut lines);
-        draw.attached(row, &mut lines);
-        draw.delivery(row, &mut lines);
-        lines
-    }
-
-    fn header(row: &Message, draw: &Draw<'_>) -> Line<'static> {
-        let muted = draw.theme.style("muted");
-        let name = draw.store.author(draw.of, &row.author);
-        let name_style = if row.own {
-            draw.theme.style("keyword")
-        } else {
-            Style::new().fg(draw.theme.color("text.primary")).bold()
-        };
-        let mut spans = vec![
-            Span::styled(format_time_short(row.at.cast_unsigned()), muted),
-            Span::raw(" "),
-            Span::styled(
-                fit(name.as_str(), draw.width.saturating_sub(16)),
-                name_style,
-            ),
-        ];
-        if row.pinned {
-            spans.push(Span::styled("  pinned", muted));
-        }
-        Line::from(spans)
-    }
-
-    fn body(&self, row: &Message, draw: &Draw<'_>, lines: &mut Vec<Line<'static>>) {
-        let muted = draw.theme.style("muted");
-        let said = match &row.body {
-            Body::RemovedBy(moderator) => {
-                let who = draw.store.author(draw.of, moderator);
-                rekindle_client::fmt::removed_by(who.as_str())
-            }
-            Body::Hidden(_) if !self.revealed.contains(&row.place) => AUTOMOD_BLURRED.to_owned(),
-            Body::AwaitsKey => "Waiting for the key".to_owned(),
-            Body::Withheld(why) => why.as_str().to_owned(),
-            _ => {
-                let text = self.text(row).unwrap_or_default();
-                if text.is_empty() {
-                    return;
-                }
-                let style = Style::new().fg(draw.theme.color("text.primary"));
-                for range in wrap(text, draw.width.saturating_sub(2)) {
-                    let line = text.get(range).unwrap_or_default();
-                    lines.push(self.highlighted(line, style, draw));
-                }
-                if row.edited {
-                    if let Some(line) = lines.last_mut() {
-                        line.push_span(Span::styled(format!(" {EDITED}"), muted));
-                    }
-                }
-                return;
-            }
-        };
-        for range in wrap(&said, draw.width.saturating_sub(2)) {
-            let line = said.get(range).unwrap_or_default();
-            lines.push(draw.note(line, muted));
-        }
-    }
-
-    /// `line` with what was searched for marked.
-    fn highlighted(&self, line: &str, style: Style, draw: &Draw<'_>) -> Line<'static> {
-        let mut spans = vec![Span::raw("  ")];
-        let Some(query) = &self.query else {
-            spans.push(Span::styled(line.to_owned(), style));
-            return Line::from(spans);
-        };
-        let mark = draw.theme.style("warning_style").reversed();
-        let mut rest = line;
-        while let Some(at) = find_ignoring_case(rest, query) {
-            let (before, found) = rest.split_at(at.start);
-            let (found, after) = found.split_at(at.end - at.start);
-            spans.push(Span::styled(before.to_owned(), style));
-            spans.push(Span::styled(found.to_owned(), mark));
-            rest = after;
-        }
-        spans.push(Span::styled(rest.to_owned(), style));
-        Line::from(spans)
-    }
-}
-
-/// Where `query` first stands in `text`, whatever the case of either.
-fn find_ignoring_case(text: &str, query: &str) -> Option<std::ops::Range<usize>> {
-    let wanted = query.to_lowercase();
-    text.char_indices().find_map(|(start, _)| {
-        let mut folded = String::new();
-        for (at, character) in text.get(start..)?.char_indices() {
-            folded.extend(character.to_lowercase());
-            if folded == wanted {
-                return Some(start..start + at + character.len_utf8());
-            }
-            if !wanted.starts_with(&folded) {
-                return None;
-            }
-        }
-        None
-    })
 }
 
 fn empty_text(loaded: &Loaded) -> String {
     match loaded {
-        Loaded::Nothing | Loaded::Newest | Loaded::Older => "Loading".to_owned(),
-        Loaded::More | Loaded::All => "Nothing has been said here yet.".to_owned(),
+        Loaded::Nothing | Loaded::Newest | Loaded::Older => crate::words::shell::LOADING.to_owned(),
+        Loaded::More | Loaded::All => crate::words::composer::NOTHING_SAID.to_owned(),
         Loaded::Failed(why) => why.as_str().to_owned(),
     }
 }
 
-/// One plain sentence in the middle of `area`.
-pub fn say(text: &str, theme: &ThemeManager, area: Rect, buffer: &mut Buffer) {
-    let lines = wrap(text, usize::from(area.width.saturating_sub(2)));
+/// One plain sentence half way down `area`, beginning where text begins:
+/// prose is never centred.
+pub fn say(text: &str, theme: &Theme, area: Rect, buffer: &mut Buffer) {
+    const MARGIN: u16 = 2;
+    let inner = area.width.saturating_sub(MARGIN.saturating_mul(2));
+    let lines = wrap(text, usize::from(inner));
     let height = u16::try_from(lines.len()).unwrap_or(area.height);
     let top = area.top() + area.height.saturating_sub(height) / 2;
     for (y, range) in (top..area.bottom()).zip(lines) {
         let line = Line::styled(
             text.get(range).unwrap_or_default().to_owned(),
-            theme.style("muted"),
+            theme.text(Token::Muted),
         );
-        line.centered()
-            .render(Rect::new(area.x, y, area.width, 1), buffer);
+        line.render(
+            Rect::new(area.x.saturating_add(MARGIN), y, inner, 1),
+            buffer,
+        );
     }
-}
-
-/// The day where the user is.
-fn day_of(ms: i64) -> String {
-    let time = Local.timestamp_millis_opt(ms).single();
-    time.map_or_else(String::new, |time| time.format("%A %-d %B %Y").to_string())
 }
 
 #[cfg(test)]

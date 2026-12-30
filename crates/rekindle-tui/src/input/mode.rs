@@ -145,6 +145,8 @@ pub struct Focus<O> {
     over: Vec<Layer<O>>,
     /// What escape closed last, for who opened it.
     left: Option<O>,
+    /// Digits typed before a chord: how many times, or which one.
+    count: Option<u32>,
 }
 
 impl<O: Overlay> Focus<O> {
@@ -154,6 +156,7 @@ impl<O: Overlay> Focus<O> {
             base,
             over: Vec::new(),
             left: None,
+            count: None,
         }
     }
 
@@ -304,6 +307,10 @@ impl<O: Overlay> Focus<O> {
     /// Press `key`.
     pub fn press(&mut self, key: Key, keymap: &Keymap, state: &Snapshot, now: Instant) -> Pressed {
         if key == Key::ESC {
+            // A count being typed is one level of its own.
+            if self.count.take().is_some() && self.chord().is_none() {
+                return Pressed::Pending;
+            }
             return self.go_back(state).map_or(Pressed::Pending, Pressed::Went);
         }
         if let Some(Layer::Repeat(keys)) = self.over.last() {
@@ -313,19 +320,7 @@ impl<O: Overlay> Focus<O> {
             self.over.pop();
         }
         let Some(Layer::Chord(chord)) = self.over.last_mut() else {
-            let table = self.table();
-            return match keymap.resolve(table, &[key], state) {
-                Resolved::Run(action) => self.run(action, table, &[key], keymap, state, now),
-                Resolved::More => {
-                    self.over.push(Layer::Chord(Chord {
-                        table,
-                        typed: vec![key],
-                        begun: now,
-                    }));
-                    Pressed::Pending
-                }
-                Resolved::Nothing => Pressed::Unbound(key),
-            };
+            return self.begin(key, keymap, state, now);
         };
         if key == Key::BACKSPACE {
             if chord.typed.pop().is_none() {
@@ -341,11 +336,61 @@ impl<O: Overlay> Focus<O> {
                 self.run(action, table, &typed, keymap, state, now)
             }
             Resolved::More => Pressed::Pending,
+            // The chord is none. Where it was typed in the table that has
+            // the keys anyway, its last key is not lost with it: it is taken
+            // again by itself, and may begin another chord. A key that ends
+            // a menu or one window action is not handed to what is beneath.
             Resolved::Nothing => {
                 self.over.pop();
-                Pressed::Unbound(key)
+                self.count = None;
+                if table == self.table() {
+                    self.begin(key, keymap, state, now)
+                } else {
+                    Pressed::Unbound(key)
+                }
             }
         }
+    }
+
+    /// Press `key` with no chord open.
+    fn begin(&mut self, key: Key, keymap: &Keymap, state: &Snapshot, now: Instant) -> Pressed {
+        let table = self.table();
+        match keymap.resolve(table, &[key], state) {
+            Resolved::Run(action) => self.run(action, table, &[key], keymap, state, now),
+            Resolved::More => {
+                self.over.push(Layer::Chord(Chord {
+                    table,
+                    typed: vec![key],
+                    begun: now,
+                }));
+                Pressed::Pending
+            }
+            // A digit that runs nothing, where digits are not text, is part
+            // of a count for what is typed next. A count never begins with 0.
+            Resolved::Nothing => match key.digit() {
+                Some(digit) if !table.takes_text() && (digit > 0 || self.count.is_some()) => {
+                    let count = self.count.unwrap_or(0);
+                    self.count = Some(count.saturating_mul(10).saturating_add(digit));
+                    Pressed::Pending
+                }
+                Some(_) | None => {
+                    self.count = None;
+                    Pressed::Unbound(key)
+                }
+            },
+        }
+    }
+
+    /// The count typed before the action that just ran, once. `None` when
+    /// none was typed.
+    pub fn take_count(&mut self) -> Option<u32> {
+        self.count.take()
+    }
+
+    /// The count being typed, for the footer.
+    #[must_use]
+    pub const fn count(&self) -> Option<u32> {
+        self.count
     }
 
     /// `action` was reached by `typed` in `table`. The ones that only change
@@ -390,6 +435,7 @@ impl<O: Overlay> Focus<O> {
     }
 
     fn end_chord(&mut self) {
+        self.count = None;
         while matches!(self.over.last(), Some(Layer::Chord(_) | Layer::Repeat(_))) {
             self.over.pop();
         }

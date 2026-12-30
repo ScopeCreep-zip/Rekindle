@@ -7,7 +7,6 @@
 #![deny(clippy::string_slice)]
 
 mod app;
-mod colour_depth;
 mod frames;
 mod input;
 mod jobs;
@@ -16,10 +15,11 @@ mod overlay;
 mod pane;
 mod shell;
 mod store;
-mod terminal;
-mod text;
-mod theme;
 mod view;
+mod words;
+
+// What the library holds, under the names the modules here use.
+use rekindle_tui::{a11y, content, motion, scroll, term, text, tokens};
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -27,7 +27,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Parser;
-use crossterm::event::EventStream;
 use rekindle_client::attach::Connector;
 use rekindle_client::spawn::{connect_or_spawn, SpawnOpts};
 use rekindle_workspace::session::SessionId;
@@ -55,7 +54,7 @@ async fn main() -> ExitCode {
     }
     // A panic is printed scrubbed, on a terminal that is itself again.
     rekindle_utils::log_scrub::install_panic_hook_with(move |info| {
-        terminal::restore();
+        term::restore();
         panic_hook.panic_report(info).to_string()
     });
     let args = Args::parse();
@@ -85,13 +84,38 @@ async fn run(args: Args) -> anyhow::Result<()> {
         ));
     }
     let config = rekindle_client::config::load(args.config.as_deref())?.tui;
-    let theme = theme::ThemeManager::load(&config.theme)?;
     let spawn = Arc::new(SpawnOpts::beside_current_exe()?);
-    let connect: Connector = Arc::new(move || {
+    let connect: Connector = Arc::new(move |other_build| {
         let spawn = Arc::clone(&spawn);
-        Box::pin(async move { connect_or_spawn(&spawn).await })
+        Box::pin(async move { connect_or_spawn(&spawn, other_build).await })
     });
-    let mut terminal = terminal::Terminal::enter(config.mouse)?;
+    // The terminal is asked what it can do before anything is drawn, and
+    // the theme is resolved for what it said.
+    let mut terminal = term::Session::open(term::Options {
+        mouse: config.mouse,
+    })?;
+    let caps = terminal.caps();
+    let depth = caps.depth.value().unwrap_or(tokens::Depth::NoColour);
+    let glyphs = match caps.unicode.value() {
+        Some(false) => tokens::Glyphs::ASCII,
+        Some(true) | None => tokens::Glyphs::UNICODE,
+    };
+    // A theme that is refused is said after the terminal is itself again.
+    let theme = match tokens::Theme::load(&config.theme, depth, glyphs) {
+        Ok(theme) => theme,
+        Err(refused) => {
+            drop(terminal);
+            anyhow::bail!("theme {}: {refused}", config.theme);
+        }
+    };
+    // A theme that leaves its ground to the terminal is solved for the
+    // colours the terminal said it has.
+    let theme = match terminal.caps().colours.value() {
+        Some((text, ground)) => theme.on_terminal(text, ground).unwrap_or(theme),
+        None => theme,
+    };
+    let theme = theme.with_chrome(config.chrome);
+    let input = terminal.events()?;
     let mut app = app::App::new(config, args.session, connect, theme);
-    app.run(&mut terminal, EventStream::new()).await
+    app.run(&mut terminal, input).await
 }

@@ -32,5 +32,11 @@ rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "config", "log-scrub", "paths" ] }
 rekindle-workspace = { path = "../rekindle-workspace" }
 
+# The signal a host of another build is stopped with: it cannot be asked
+# over the bus.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = [ "process" ] }
+
 [dev-dependencies]
 rekindle-test-fixtures = { path = "../rekindle-test-fixtures" }
+tempfile = "3"

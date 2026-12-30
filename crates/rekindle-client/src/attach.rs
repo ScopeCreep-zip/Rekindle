@@ -73,6 +73,8 @@ pub enum Refused {
     NoSession,
     /// This client and the Host are different builds.
     OtherBuild,
+    /// The Host this client starts is of another build. None is running.
+    StaleDaemon,
 }
 
 /// Why an attachment is over.
@@ -80,8 +82,12 @@ pub enum Refused {
 pub enum Ended {
     #[error("this session was deleted")]
     Deleted,
-    #[error("this client does not match the running Rekindle; run matching builds")]
+    #[error("Another version of Rekindle is open. Quit it, or update both to the same version.")]
     OtherBuild,
+    #[error(
+        "The rekindled beside this client is another build. Build or install the two together."
+    )]
+    StaleDaemon,
     /// Nothing is left to show, and the client quits.
     #[error("everything on this device was deleted")]
     Wiped,
@@ -106,6 +112,8 @@ pub enum State {
     /// `shown` is what was last current, when only the link was lost.
     Opening {
         tries: u32,
+        /// How far the last try got, once one failed.
+        failed: Option<Stage>,
         /// The newest revision an event named while opening.
         newest: Revision,
         shown: Option<Workspace>,
@@ -263,10 +271,15 @@ impl Attachment {
                     ..self
                 }
                 .open(shown),
-                State::Locked => self.open(None),
-                State::Detached | State::Opening { .. } | State::Live { .. } | State::Ended(_) => {
-                    Step::to(self)
+                // A mismatch is put right outside this client, and then it
+                // goes on where it is.
+                State::Locked | State::Ended(Ended::OtherBuild | Ended::StaleDaemon) => {
+                    self.open(None)
                 }
+                State::Detached
+                | State::Opening { .. }
+                | State::Live { .. }
+                | State::Ended(Ended::Deleted | Ended::Wiped) => Step::to(self),
             },
             Event::Unlocked(attempt) => {
                 if attempt == self.attempt && self.state == State::Locked {
@@ -309,6 +322,7 @@ impl Attachment {
             session: self.session.clone(),
             state: State::Opening {
                 tries: 0,
+                failed: None,
                 newest: Revision::default(),
                 shown,
             },
@@ -419,6 +433,7 @@ impl Attachment {
         match self.state {
             State::Opening {
                 tries,
+                failed: _,
                 newest,
                 shown,
             } => {
@@ -437,6 +452,7 @@ impl Attachment {
                 Step::to(Self {
                     state: State::Opening {
                         tries,
+                        failed: Some(stage),
                         newest,
                         shown,
                     },
@@ -467,6 +483,7 @@ impl Attachment {
                 }
                 Refused::NoSession => self.over(State::Ended(Ended::Deleted)),
                 Refused::OtherBuild => self.over(State::Ended(Ended::OtherBuild)),
+                Refused::StaleDaemon => self.over(State::Ended(Ended::StaleDaemon)),
             },
             State::Detached | State::GaveUp { .. } | State::Locked | State::Ended(_) => {
                 Step::to(self)

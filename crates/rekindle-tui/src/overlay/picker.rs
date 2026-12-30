@@ -11,11 +11,12 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_workspace::target::Target;
 
 use super::{framed, input_line};
+use crate::a11y::{Node, Role};
 use crate::input::action::Action;
 use crate::pane::editor::Field;
-use crate::pane::list::{Item, List, Move, Row};
-use crate::text::width;
-use crate::theme::ThemeManager;
+use crate::pane::list::{width, Item, List, Move, Row};
+use crate::tokens::{Glyph, Theme};
+use crate::words::asking as words;
 
 /// How long a frame waits for the matcher, in milliseconds.
 const PATIENCE: u64 = 10;
@@ -32,8 +33,12 @@ pub struct Choice {
 pub enum Does {
     Ask(Box<IpcRequest>),
     Copy(String),
+    /// Open this address in the browser, once the Host's review is passed.
+    Link(String),
     Open(Target),
     Show(super::page::Page),
+    /// Show the theme of this name from now on.
+    Theme(String),
 }
 
 impl Choice {
@@ -63,6 +68,9 @@ pub struct Picker {
     shown: Vec<Row>,
     list: List,
     notify: Arc<dyn Fn() + Send + Sync>,
+    /// The matcher has not been through every row yet: the count shown is
+    /// of what it found so far.
+    matching: bool,
 }
 
 impl Picker {
@@ -79,6 +87,7 @@ impl Picker {
             shown: Vec::new(),
             list: List::default(),
             notify,
+            matching: false,
         };
         picker.fill(rows, Vec::new());
         picker
@@ -119,6 +128,25 @@ impl Picker {
         let mut picker = Self::new(title, rows, notify);
         picker.choices = choices.into_iter().map(|choice| vec![choice]).collect();
         picker
+    }
+
+    /// The picker as a node: its title, what is typed, and every row that
+    /// matches, the chosen one having the keyboard.
+    #[must_use]
+    pub fn node(&self, key: String, area: Rect, focused: bool) -> Node {
+        let mut query = Node::new("query", Role::Composer, words::QUERY);
+        query.value = Some(self.query.text.text.clone());
+        let mut children = vec![query];
+        children.extend(self.list.nodes(&self.shown, focused));
+        let mut dialog = Node::new(key, Role::Dialog, self.title.as_str()).at(area);
+        dialog.value = Some(words::matched(
+            self.shown.len(),
+            self.rows.iter().filter(|row| row.item.is_some()).count(),
+            self.matching,
+        ));
+        dialog.focused = focused && !children.iter().any(|child| child.focused);
+        dialog.actions = vec!["accept", "escape"];
+        dialog.with(children)
     }
 
     /// Type `text` into the search.
@@ -173,6 +201,7 @@ impl Picker {
     /// Take what the matcher found so far.
     fn settle(&mut self) {
         let status = self.matcher.tick(PATIENCE);
+        self.matching = status.running;
         if !status.changed && !self.shown.is_empty() {
             return;
         }
@@ -211,29 +240,26 @@ impl Picker {
         self.list.click(y)
     }
 
-    pub fn draw(
-        &mut self,
-        theme: &ThemeManager,
-        area: Rect,
-        buffer: &mut Buffer,
-    ) -> Option<Position> {
+    pub fn draw(&mut self, theme: &Theme, area: Rect, buffer: &mut Buffer) -> Option<Position> {
         self.settle();
         let of = self.rows.iter().filter(|row| row.item.is_some()).count();
         let shown = self.shown.iter().filter(|row| row.item.is_some()).count();
-        let count = format!("{shown} of {of}");
+        // The count rides in the rule, and says when it is not final.
+        let count = words::matched(shown, of, self.matching);
         let inside = framed(&self.title, &count, theme, area, buffer);
         let line = Rect {
             height: inside.height.min(1),
             ..inside
         };
-        let cursor = input_line("> ", &self.query.text, theme, line, buffer);
+        let lead = format!("{} ", theme.glyph(Glyph::Bar));
+        let cursor = input_line(&lead, &self.query.text, theme, line, buffer);
         let list = Rect {
             y: inside.y + line.height,
             height: inside.height - line.height,
             ..inside
         };
         if self.shown.is_empty() {
-            crate::pane::timeline::say("Nothing matches.", theme, list, buffer);
+            crate::pane::timeline::say(words::NOTHING_MATCHES, theme, list, buffer);
         } else {
             self.list.draw(&self.shown, true, theme, list, buffer);
         }

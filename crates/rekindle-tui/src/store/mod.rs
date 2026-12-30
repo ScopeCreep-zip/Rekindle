@@ -6,6 +6,8 @@ pub mod conversation;
 mod events;
 pub mod fetch;
 pub mod message;
+pub mod pictures;
+pub mod waiting;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -26,6 +28,7 @@ use rekindle_workspace::target::{TabKey, Target};
 use self::conversation::Conversation;
 use self::fetch::{Arrived, Need};
 use crate::text::Safe;
+use crate::words::standing;
 
 /// A community, and who and what is in it.
 #[derive(Debug)]
@@ -101,6 +104,8 @@ pub struct Store {
     pub network: Network,
     /// The room we are in.
     pub in_voice: Option<InVoice>,
+    /// The pictures of the messages on screen.
+    pub pictures: pictures::Pictures,
     rooms: BTreeMap<String, Room>,
     conversations: HashMap<ConversationRef, Conversation>,
 }
@@ -269,17 +274,17 @@ impl Store {
                             .find(|followed| followed.thread_id == thread.as_str())
                             .and_then(|followed| followed.name.as_deref())
                     })?;
-                Safe::line(&format!("Thread: {name}"))
+                Safe::line(&standing::thread(name))
             }
             Target::Members { community } => {
                 let count = self.community(community.as_str())?.members.len();
-                Safe::line(&format!("Members {count}"))
+                Safe::line(&standing::members(count))
             }
             Target::Direct { peer } => Safe::line(self.person(peer.as_str())?),
             Target::Group { group } => Safe::line(&self.group(group.as_str())?.name),
-            Target::Threads => Safe::line("Threads"),
-            Target::Activity => Safe::line("Activity"),
-            Target::Unreadable { .. } => Safe::line("Not readable"),
+            Target::Threads => Safe::line(standing::THREADS),
+            Target::Activity => Safe::line(standing::ACTIVITY),
+            Target::Unreadable { .. } => Safe::line(standing::NOT_READABLE),
         })
     }
 
@@ -310,6 +315,18 @@ impl Store {
             .iter()
             .map(|(of, conversation)| (of, conversation.unread()))
             .filter(|(_, unread)| *unread != Unread::default())
+    }
+
+    /// How many changes wait for a message not held, and how many gave way
+    /// at the limit, over every conversation.
+    #[must_use]
+    pub fn early(&self) -> (usize, u64) {
+        self.conversations
+            .values()
+            .map(Conversation::early)
+            .fold((0, 0), |(waiting, dropped), (more, gone)| {
+                (waiting + more, dropped.saturating_add(gone))
+            })
     }
 
     #[must_use]

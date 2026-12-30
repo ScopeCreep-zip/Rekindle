@@ -68,11 +68,14 @@ pub(super) async fn friends(client: &DaemonClient) -> Result<Contents, ClientErr
     for friend in &friends {
         let (_, mark) = presence(friend.status.as_wire_str());
         page.entry(
-            &format!("{mark} {}", friend.shown_name()),
+            friend.shown_name(),
             friend.status.as_wire_str(),
             friend_detail(client, friend),
             friend_choices(friend),
         );
+        if let Some(row) = page.rows.last_mut() {
+            row.mark = Some(mark);
+        }
     }
     if !blocked.is_empty() {
         page.heading("Blocked");

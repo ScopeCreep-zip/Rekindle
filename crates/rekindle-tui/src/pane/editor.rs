@@ -4,8 +4,8 @@
 use rekindle_types::draft::Draft;
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::list::{width, wrap};
 use crate::input::action::Action;
-use crate::text::{width, wrap};
 
 /// How many changes can be undone.
 const UNDONE: usize = 100;
@@ -219,21 +219,21 @@ fn at_column(text: &str, line: usize, column: usize, cells: usize) -> usize {
     range.end
 }
 
-fn previous(text: &str, at: usize) -> usize {
+pub(super) fn previous(text: &str, at: usize) -> usize {
     up_to(text, at)
         .grapheme_indices(true)
         .next_back()
         .map_or(0, |(start, _)| start)
 }
 
-fn next(text: &str, at: usize) -> usize {
+pub(super) fn next(text: &str, at: usize) -> usize {
     from_at(text, at)
         .graphemes(true)
         .next()
         .map_or(text.len(), |grapheme| at + grapheme.len())
 }
 
-fn word_start(text: &str, at: usize) -> usize {
+pub(super) fn word_start(text: &str, at: usize) -> usize {
     up_to(text, at)
         .split_word_bound_indices()
         .rev()
@@ -241,7 +241,7 @@ fn word_start(text: &str, at: usize) -> usize {
         .map_or(0, |(start, _)| start)
 }
 
-fn word_end(text: &str, at: usize) -> usize {
+pub(super) fn word_end(text: &str, at: usize) -> usize {
     from_at(text, at)
         .split_word_bound_indices()
         .find(|(_, word)| !word.trim().is_empty())

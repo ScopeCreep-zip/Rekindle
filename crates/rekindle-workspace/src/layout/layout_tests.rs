@@ -9,13 +9,12 @@ const STAGE: Area = Area {
     height: 40,
 };
 
-fn pane(id: u64) -> PaneId {
+pub(super) fn pane(id: u64) -> PaneId {
     PaneId(id)
 }
 
-/// Panes 1, 2, 3 side by side in thirds is awkward to reach by halving, so
-/// tests that need a plain row equalise it.
-fn row(ids: &[u64]) -> Layout {
+/// Panes side by side with equal shares, whatever adding each one gave it.
+pub(super) fn row(ids: &[u64]) -> Layout {
     ids.iter()
         .fold(Layout::new(), |layout, id| {
             layout.add(pane(*id)).expect("a new pane fits")
@@ -23,22 +22,13 @@ fn row(ids: &[u64]) -> Layout {
         .equalised()
 }
 
-fn area_of(layout: &Layout, id: u64) -> Area {
+pub(super) fn area_of(layout: &Layout, id: u64) -> Area {
     layout
         .place(STAGE)
         .into_iter()
         .find(|(p, _)| *p == pane(id))
         .map(|(_, area)| area)
         .expect("the pane is tiled")
-}
-
-#[test]
-fn splitting_halves_only_the_pane_split() {
-    let layout = row(&[1, 2]).split(pane(2), Side::Right, pane(3)).unwrap();
-    assert_eq!(layout.tiled(), [pane(1), pane(2), pane(3)]);
-    assert_eq!(area_of(&layout, 1).width, 60);
-    assert_eq!(area_of(&layout, 2).width, 30);
-    assert_eq!(area_of(&layout, 3).width, 30);
 }
 
 #[test]
@@ -87,11 +77,12 @@ fn a_full_layout_refuses_one_more_and_counts_minimised_panes() {
 
 #[test]
 fn a_minimised_pane_leaves_its_space_to_its_row_in_proportion() {
-    // Shares 2, 1, 1: without the last, two thirds and one third.
-    let layout = row(&[1, 2]).split(pane(2), Side::Right, pane(3)).unwrap();
+    // Shares 3, 1, 1: without the last, three quarters and one quarter.
+    let layout = row(&[1, 2]).resize(pane(1), Side::Right, 100).unwrap();
+    let layout = layout.split(pane(2), Side::Right, pane(3)).unwrap();
     let layout = layout.minimise(pane(3)).unwrap();
-    assert_eq!(area_of(&layout, 1).width, 80);
-    assert_eq!(area_of(&layout, 2).width, 40);
+    assert_eq!(area_of(&layout, 1).width, 90);
+    assert_eq!(area_of(&layout, 2).width, 30);
 }
 
 #[test]
@@ -390,6 +381,22 @@ fn run(ops: &[Op]) -> Layout {
     })
 }
 
+/// The split that `pane` is a child of itself.
+fn parent_of(node: &Node, pane: PaneId) -> Option<&node::Split> {
+    let Node::Split(split) = node else {
+        return None;
+    };
+    if split.shares().any(|(_, child)| *child == Node::Pane(pane)) {
+        return Some(split);
+    }
+    split.shares().find_map(|(_, child)| parent_of(child, pane))
+}
+
+/// The row or column of `layout` that `pane` stands in.
+fn row_of(layout: &Layout, pane: PaneId) -> Option<&node::Split> {
+    layout.root.as_ref().and_then(|root| parent_of(root, pane))
+}
+
 fn check_tree(node: &Node) -> Result<(), TestCaseError> {
     if let Node::Split(split) = node {
         for (weight, child) in split.shares() {
@@ -453,8 +460,12 @@ proptest! {
         prop_assert_eq!(back, layout);
     }
 
+    /// A split moves only the row it adds to. In a row along the split whose
+    /// shares are all equal, the row stays equal with one more in it, and
+    /// nothing outside that row moves. Anywhere else the pane split is
+    /// halved and no other pane moves at all.
     #[test]
-    fn splitting_moves_no_other_pane(
+    fn splitting_moves_only_the_row_it_adds_to(
         ops in prop::collection::vec(op(), 1..24),
         pick in 0..16_usize,
         side in side(),
@@ -464,9 +475,25 @@ proptest! {
         prop_assume!(!tiled.is_empty());
         let at = tiled[pick % tiled.len()];
         let new = pane(1000);
-        let split = layout.split(at, side, new).unwrap().place(STAGE);
-        for (id, was) in layout.place(STAGE).into_iter().filter(|(id, _)| *id != at) {
-            let now = split.iter().find(|(other, _)| *other == id).map(|(_, area)| *area);
+        let after = layout.split(at, side, new).unwrap();
+        let equal_row = row_of(&layout, at)
+            .filter(|row| row.axis() == side.axis())
+            .filter(|row| row.shares().all(|(weight, _)| weight == 1));
+        let in_the_row: Vec<PaneId> = equal_row
+            .map_or_default(|row| row.shares().flat_map(|(_, node)| node.panes()).collect());
+        if let Some(row) = equal_row {
+            let now = row_of(&after, new).expect("the new pane stands in a row");
+            prop_assert_eq!(now.axis(), row.axis());
+            prop_assert_eq!(now.shares().count(), row.shares().count() + 1);
+            prop_assert!(now.shares().all(|(weight, _)| weight == 1));
+        }
+        let placed = after.place(STAGE);
+        let unmoved = layout
+            .place(STAGE)
+            .into_iter()
+            .filter(|(id, _)| *id != at && !in_the_row.contains(id));
+        for (id, was) in unmoved {
+            let now = placed.iter().find(|(other, _)| *other == id).map(|(_, area)| *area);
             let now = now.expect("a pane that was not split is still drawn");
             // Shares past the kept precision are rounded, by at most a cell.
             prop_assert!(was.x.abs_diff(now.x) <= 1 && was.y.abs_diff(now.y) <= 1);

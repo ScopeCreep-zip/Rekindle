@@ -118,16 +118,33 @@ async fn run(cli: Cli, mode: OutputMode) -> anyhow::Result<()> {
             Err(e) => Err(e.into()),
         },
         // Stopping needs no daemon started first.
-        Command::Node(cli::NodeCmd::Stop) => {
-            let client = DaemonClient::connect().await?;
-            let result = dispatch_node(cli::NodeCmd::Stop, &client, mode).await;
-            client.shutdown().await;
-            result
-        }
+        Command::Node(cli::NodeCmd::Stop) => match DaemonClient::connect().await {
+            Ok(client) => {
+                let result = dispatch_node(cli::NodeCmd::Stop, &client, mode).await;
+                client.shutdown().await;
+                result
+            }
+            // A host of another build, or one that hangs, cannot be asked to
+            // stop, and stopping it is the way out of both.
+            Err(
+                rekindle_client::ClientError::BuildMismatch { .. }
+                | rekindle_client::ClientError::Connect(_),
+            ) => {
+                let pid = spawn::stop_by_signal().await?;
+                if mode.is_structured() {
+                    let stopped = serde_json::json!({ "daemon": "stopped", "pid": pid });
+                    output::format::print_structured(&stopped, mode)
+                } else {
+                    output::format::print_text(&format!("rekindled stopped (pid {pid})"))
+                }
+            }
+            Err(other) => Err(other.into()),
+        },
         command => {
             // Like gpg with gpg-agent, a command that needs the daemon
             // starts it.
-            let client = spawn::connect_or_spawn(&SpawnOpts::beside_current_exe()?).await?;
+            let opts = SpawnOpts::beside_current_exe()?;
+            let client = spawn::connect_or_spawn(&opts, spawn::OtherBuild::Replace).await?;
             let result = dispatch_command(command, &client, mode).await;
             client.shutdown().await;
             result

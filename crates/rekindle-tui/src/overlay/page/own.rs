@@ -114,7 +114,7 @@ fn terminal() -> Vec<String> {
         "TERM={}",
         std::env::var("TERM").unwrap_or_else(|_| "not set".to_owned())
     )];
-    if crate::terminal::tmux_pane().is_some() {
+    if crate::term::tmux_pane(&crate::term::Env::of_process(true)).is_some() {
         lines.push(
             "In tmux.conf, for vim-tmux-navigator: set -g @vim_navigator_pattern \
              '(\\S+/)?(g?\\.?(view|l?n?vim?x?|fzf)(diff)?|rekindle-tui)(-wrapped)?'"

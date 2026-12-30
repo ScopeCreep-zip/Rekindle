@@ -172,7 +172,9 @@ impl Layout {
         }))
     }
 
-    /// Give half of `at` to `new`, on `side` of it. No other pane moves.
+    /// Put `new` on `side` of `at`. In a row along `side` whose shares are
+    /// all equal the row stays equal: three across are thirds. Anywhere
+    /// else `new` takes half of `at` and no other pane moves.
     ///
     /// # Errors
     /// `at` is not tiled, `new` is already here, or the layout is full.
@@ -398,3 +400,7 @@ impl Layout {
 #[cfg(test)]
 #[path = "layout_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "layout_split_tests.rs"]
+mod split_tests;

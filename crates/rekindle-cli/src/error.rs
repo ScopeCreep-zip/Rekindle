@@ -62,6 +62,8 @@ pub fn remediation(err: &anyhow::Error) -> Option<String> {
             ..
         } => return Some(hint.clone()),
         ClientError::NotRunning { .. } => cmd!("node start"),
+        // It is up and does not answer rightly: stopping it works all the same.
+        ClientError::BuildMismatch { .. } | ClientError::Connect(_) => cmd!("node stop"),
         ClientError::Timeout { .. } | ClientError::ConnectionLost { .. } => cmd!("status"),
         ClientError::Daemon { code, .. } => match *code {
             403 => cmd!("unlock"),

@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use terminput::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::time::Instant;
 
 /// The longest time between two characters of one paste. Slower bursts occur

@@ -11,6 +11,7 @@ use super::App;
 use crate::overlay::toast::Level;
 use crate::store::Store;
 use crate::text::Safe;
+use crate::words::news as words;
 
 impl App {
     pub(super) fn news(&mut self, event: &SubscriptionEvent) {
@@ -52,14 +53,8 @@ impl App {
                     return;
                 }
             }
-            event => {
-                if let Some(Err(error)) = self.theme.on_event(event) {
-                    self.say(
-                        Level::Warning,
-                        &format!("The skin was not applied: {error}"),
-                    );
-                }
-            }
+            SubscriptionEvent::System(SystemEvent::SkinChanged { skin }) => self.apply_skin(skin),
+            _ => {}
         }
         if let Some((level, text)) = news {
             self.say(level, &text);
@@ -76,7 +71,7 @@ fn news(event: &SubscriptionEvent, store: &Store) -> Option<(Level, String)> {
         }
         SubscriptionEvent::Social(event) => match event {
             SocialEvent::EventCreated { event, .. } => {
-                Some((Level::Info, format!("New event: {}", event.title)))
+                Some((Level::Info, words::new_event(&event.title)))
             }
             SocialEvent::EventReminder {
                 title,
@@ -84,45 +79,37 @@ fn news(event: &SubscriptionEvent, store: &Store) -> Option<(Level, String)> {
                 ..
             } => Some((
                 Level::Warning,
-                format!("{title} starts in {minutes_until_start} minutes"),
+                words::event_soon(title, minutes_until_start),
             )),
             SocialEvent::GameServerAdded { server, .. } => {
-                Some((Level::Info, format!("New game server: {}", server.label)))
+                Some((Level::Info, words::new_server(&server.label)))
             }
             _ => None,
         },
-        SubscriptionEvent::GroupDm(GroupDmEvent::Invited { .. }) => Some((
-            Level::Info,
-            "You were invited to a group. It is under Requests in DMs".to_owned(),
-        )),
-        SubscriptionEvent::Call(CallEvent::Incoming { .. }) => Some((
-            Level::Warning,
-            "A call is coming in. Answer it in the desktop app".to_owned(),
-        )),
+        SubscriptionEvent::GroupDm(GroupDmEvent::Invited { .. }) => {
+            Some((Level::Info, words::GROUP_INVITE.to_owned()))
+        }
+        SubscriptionEvent::Call(CallEvent::Incoming { .. }) => {
+            Some((Level::Warning, words::CALL.to_owned()))
+        }
         SubscriptionEvent::Notification(NotificationEvent::SystemAlert { title, body, .. }) => {
             Some((Level::Warning, format!("{title}: {body}")))
         }
         SubscriptionEvent::System(event) => match event {
             SystemEvent::QuickWipeChanged { armed, shortcut } => {
                 let text = match (armed, shortcut) {
-                    (true, Some(chord)) => {
-                        format!("Quick wipe is armed, on {chord} in the desktop app")
-                    }
-                    (true, None) => "Quick wipe is armed".to_owned(),
-                    (false, _) => "Quick wipe is not armed any more".to_owned(),
+                    (true, Some(chord)) => words::wipe_armed_on(chord),
+                    (true, None) => words::WIPE_ARMED.to_owned(),
+                    (false, _) => words::WIPE_DISARMED.to_owned(),
                 };
                 Some((Level::Warning, text))
             }
             SystemEvent::RaidDetected {
                 joins_in_window, ..
-            } => Some((
-                Level::Warning,
-                format!("{joins_in_window} members joined within moments. This may be a raid"),
-            )),
-            SystemEvent::AuditChainBroken { .. } => Some((
-                Level::Error,
-                "This device's audit log was changed or damaged".to_owned(),
-            )),
+            } => Some((Level::Warning, words::raid(joins_in_window))),
+            SystemEvent::AuditChainBroken { .. } => {
+                Some((Level::Error, words::AUDIT_BROKEN.to_owned()))
+            }
             _ => None,
         },
         _ => None,
@@ -138,50 +125,33 @@ fn friend(event: &FriendEvent, store: &Store) -> Option<(Level, String)> {
     };
     Some(match event {
         FriendEvent::RequestReceived { display_name, .. } => {
-            (Level::Info, format!("{display_name} wants to be friends"))
+            (Level::Info, words::wants_friendship(display_name))
         }
         FriendEvent::Accepted {
             peer_key,
             display_name,
         } => {
             let name = display_name.clone().unwrap_or_else(|| named(peer_key));
-            (Level::Done, format!("{name} accepted your friend request"))
+            (Level::Done, words::accepted(&name))
         }
-        FriendEvent::Rejected { peer_key } => (
-            Level::Warning,
-            format!("{} refused your friend request", named(peer_key)),
-        ),
-        FriendEvent::Removed { peer_key } => (
-            Level::Info,
-            format!("{} is no longer your friend", named(peer_key)),
-        ),
-        FriendEvent::IdentityPinMismatch { display_name, .. } => (
-            Level::Error,
-            format!(
-                "{display_name}'s keys are not signed by the identity you know. Nothing was \
-                 sent; compare your safety numbers"
-            ),
-        ),
-        FriendEvent::HandshakeFailed { peer_key, reason } => (
-            Level::Warning,
-            format!("No secure session with {}: {reason}", named(peer_key)),
-        ),
+        FriendEvent::Rejected { peer_key } => (Level::Warning, words::rejected(&named(peer_key))),
+        FriendEvent::Removed { peer_key } => (Level::Info, words::unfriended(&named(peer_key))),
+        FriendEvent::IdentityPinMismatch { display_name, .. } => {
+            (Level::Error, words::pin_mismatch(display_name))
+        }
+        FriendEvent::HandshakeFailed { peer_key, reason } => {
+            (Level::Warning, words::no_session(&named(peer_key), reason))
+        }
         FriendEvent::GameInvite {
             peer_key, server, ..
-        } => (
-            Level::Info,
-            format!("{} invites you to play on {server}", named(peer_key)),
-        ),
+        } => (Level::Info, words::game_invite(&named(peer_key), server)),
         FriendEvent::CreatorInvited {
             peer_key,
             community_name,
             ..
         } => (
             Level::Info,
-            format!(
-                "{} asks you to found {community_name} with them",
-                named(peer_key)
-            ),
+            words::found_with(&named(peer_key), community_name),
         ),
         _ => return None,
     })
@@ -204,16 +174,16 @@ fn membership(event: &MembershipEvent, store: &Store) -> Option<(Level, String)>
             let name = display_name
                 .clone()
                 .unwrap_or_else(|| named(community, pseudonym));
-            (Level::Info, format!("{name} joined"))
+            (Level::Info, words::joined(&name))
         }
         MembershipEvent::Left {
             community,
             pseudonym,
-        } => (Level::Info, format!("{} left", named(community, pseudonym))),
-        MembershipEvent::SelfJoined { name, .. } => (Level::Done, format!("You joined {name}")),
+        } => (Level::Info, words::left(&named(community, pseudonym))),
+        MembershipEvent::SelfJoined { name, .. } => (Level::Done, words::you_joined(name)),
         MembershipEvent::JoinWithdrawn { reason_text, .. } => (Level::Warning, reason_text.clone()),
         MembershipEvent::JoinRequested { display_name, .. } => {
-            (Level::Info, format!("{display_name} asks to join"))
+            (Level::Info, words::asks_to_join(display_name))
         }
         MembershipEvent::Kicked {
             community,
@@ -230,27 +200,26 @@ fn membership(event: &MembershipEvent, store: &Store) -> Option<(Level, String)>
             ..
         } => {
             let what = if matches!(event, MembershipEvent::Banned { .. }) {
-                "banned"
+                words::BANNED
             } else {
-                "removed"
+                words::REMOVED
             };
             let held = store.community(community);
             let ours = held
                 .is_some_and(|held| held.view.my_pseudonym_key.as_ref() == Some(target_pseudonym));
             if !ours {
                 let name = named(community, target_pseudonym);
-                return Some((Level::Info, format!("{name} was {what}")));
+                return Some((Level::Info, words::was(&name, what)));
             }
-            let mut text = format!(
-                "You were {what} from {}",
-                held.map_or("a community", |held| held.view.name.as_str())
+            let from = held.map_or(words::A_COMMUNITY, |held| held.view.name.as_str());
+            let why = reason.as_ref().filter(|why| !why.is_empty());
+            let why = why.map(|why| Safe::line(why));
+            let text = words::you_were(
+                what,
+                from,
+                removed_by_name.as_deref(),
+                why.as_ref().map(Safe::as_str),
             );
-            if let Some(by) = removed_by_name {
-                text = format!("{text} by {by}");
-            }
-            if let Some(why) = reason.as_ref().filter(|why| !why.is_empty()) {
-                text = format!("{text}: {}", Safe::line(why).as_str());
-            }
             (Level::Warning, text)
         }
         _ => return None,
@@ -259,10 +228,7 @@ fn membership(event: &MembershipEvent, store: &Store) -> Option<(Level, String)>
 
 fn key_status(status: &KeyStatus) -> (Level, String) {
     match status.state {
-        KeyState::Pending => (
-            Level::Warning,
-            "Waiting for the community key from a member who has it".to_owned(),
-        ),
-        KeyState::Current => (Level::Info, "The community key arrived".to_owned()),
+        KeyState::Pending => (Level::Warning, words::KEY_PENDING.to_owned()),
+        KeyState::Current => (Level::Info, words::KEY_ARRIVED.to_owned()),
     }
 }

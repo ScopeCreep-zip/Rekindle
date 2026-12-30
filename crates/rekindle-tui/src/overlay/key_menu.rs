@@ -12,14 +12,18 @@ use crate::input::action::{Action, Group, Snapshot};
 use crate::input::key::{chord_label, Key};
 use crate::input::keymap::{Keymap, Table};
 use crate::input::mode::Chord;
-use crate::text::{fit, width};
-use crate::theme::ThemeManager;
+use crate::pane::list::{fit, width};
+use crate::tokens::{Theme, Token};
+use crate::words::overlay as words;
+
+/// The most cells a label with its reason takes before it is cut.
+const LONGEST_LABEL: usize = 44;
 
 /// Actions that differ only in where they go share a row when all of them
 /// have a key.
 const FAMILIES: &[(&str, &[Action])] = &[
     (
-        "focus",
+        words::FOCUS,
         &[
             Action::FocusLeft,
             Action::FocusDown,
@@ -28,7 +32,7 @@ const FAMILIES: &[(&str, &[Action])] = &[
         ],
     ),
     (
-        "swap",
+        words::SWAP,
         &[
             Action::SwapLeft,
             Action::SwapDown,
@@ -37,7 +41,7 @@ const FAMILIES: &[(&str, &[Action])] = &[
         ],
     ),
     (
-        "move border",
+        words::MOVE_BORDER,
         &[
             Action::ResizeLeft,
             Action::ResizeDown,
@@ -46,26 +50,12 @@ const FAMILIES: &[(&str, &[Action])] = &[
         ],
     ),
     (
-        "to edge",
+        words::TO_EDGE,
         &[
             Action::EdgeLeft,
             Action::EdgeDown,
             Action::EdgeUp,
             Action::EdgeRight,
-        ],
-    ),
-    (
-        "go to tab",
-        &[
-            Action::Tab1,
-            Action::Tab2,
-            Action::Tab3,
-            Action::Tab4,
-            Action::Tab5,
-            Action::Tab6,
-            Action::Tab7,
-            Action::Tab8,
-            Action::Tab9,
         ],
     ),
 ];
@@ -76,7 +66,8 @@ struct Entry {
     group: Group,
     keys: String,
     label: String,
-    refused: bool,
+    /// Why it cannot run now. It stays listed, with this beside it.
+    refused: Option<&'static str>,
 }
 
 /// What can be typed next, by group.
@@ -84,13 +75,18 @@ fn entries(chord: &Chord, keymap: &Keymap, state: &Snapshot) -> Vec<Entry> {
     let depth = chord.typed.len();
     let mut single: Vec<(Vec<Key>, Action)> = Vec::new();
     let mut deeper: Vec<(Key, Group, usize)> = Vec::new();
+    // One action that a run of digit keys runs, each naming its number.
+    let mut numbered: Vec<String> = Vec::new();
     // A menu lists its own keys. Those that work anywhere are in help, except
     // where they go on from what was typed.
     let own = |table: Table| depth > 0 || table == chord.table;
     let live = keymap.after(chord.table, &chord.typed, state);
     for (binding, action) in live.filter(|(binding, _)| own(binding.table)) {
         let rest = &binding.keys[depth..];
-        if let [key] = rest {
+        let numeral = rest.first().and_then(|key| key.numeral());
+        if let ([key], Action::GoToTab, Some(_)) = (rest, action, numeral) {
+            numbered.push(chord_label(&[*key]));
+        } else if let [key] = rest {
             // Several keys may do one thing; the shortest to read is shown.
             let shorter = |held: &[Key]| width(&chord_label(rest)) < width(&chord_label(held));
             match single.iter_mut().find(|(_, held)| *held == action) {
@@ -117,32 +113,58 @@ fn entries(chord: &Chord, keymap: &Keymap, state: &Snapshot) -> Vec<Entry> {
                 group: family[0].group(),
                 keys: joined(&keys),
                 label: (*label).to_owned(),
-                refused: family.iter().all(|action| action.refusal(state).is_some()),
+                // Refused only when every one of them is; then the first
+                // says why.
+                refused: family
+                    .iter()
+                    .map(|action| action.refusal(state))
+                    .collect::<Option<Vec<_>>>()
+                    .and_then(|whys| whys.first().copied()),
             });
         }
+    }
+    if !numbered.is_empty() {
+        numbered.sort();
+        entries.push(Entry {
+            group: Action::GoToTab.group(),
+            keys: joined(&numbered),
+            label: Action::GoToTab.label().to_owned(),
+            refused: None,
+        });
     }
     entries.extend(single.into_iter().map(|(keys, action)| Entry {
         group: action.group(),
         keys: chord_label(&keys),
         label: action.label().to_owned(),
-        refused: action.refusal(state).is_some(),
+        refused: action.refusal(state),
     }));
     entries.extend(deeper.into_iter().map(|(key, group, count)| Entry {
         group,
         keys: key.to_string(),
-        label: format!("{} + {count} more", group.label().to_lowercase()),
-        refused: false,
+        label: words::more(&group.label().to_lowercase(), count),
+        refused: None,
     }));
     let order = |entry: &Entry| Group::ALL.iter().position(|group| *group == entry.group);
     entries.sort_by_key(order);
     entries
 }
 
-/// `h j k l`, and `1-9` for a run of digits.
+/// `h j k l`; `1-9` for a run of digits, and `alt-1-9` for one held with
+/// the same keys.
 fn joined(keys: &[String]) -> String {
-    let digits = keys.iter().all(|key| key.parse::<u8>().is_ok());
-    match (digits, keys) {
-        (true, [first, .., last]) => format!("{first}-{last}"),
+    let split = |key: &String| {
+        let digits = key.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        key.split_at_checked(digits)
+            .filter(|(_, digit)| !digit.is_empty())
+            .map(|(held, digit)| (held.to_owned(), digit.to_owned()))
+    };
+    let parts: Option<Vec<(String, String)>> = keys.iter().map(split).collect();
+    match parts.as_deref() {
+        Some([(held, first), .., (_, last)])
+            if parts.iter().flatten().all(|(other, _)| other == held) =>
+        {
+            format!("{held}{first}-{last}")
+        }
         _ => keys.join(" "),
     }
 }
@@ -152,6 +174,8 @@ fn joined(keys: &[String]) -> String {
 pub struct Pages {
     pub shown: usize,
     pub of: usize,
+    /// The cells the menu took.
+    pub area: Rect,
 }
 
 /// Draw the menu of `chord` over the bottom of `screen`.
@@ -160,7 +184,7 @@ pub fn draw(
     page: usize,
     keymap: &Keymap,
     state: &Snapshot,
-    theme: &ThemeManager,
+    theme: &Theme,
     screen: Rect,
     buffer: &mut Buffer,
 ) -> Pages {
@@ -177,15 +201,20 @@ pub fn draw(
                 false,
             ));
         }
-        lines.push((
-            false,
-            entry.keys.clone(),
-            entry.label.clone(),
-            entry.refused,
-        ));
+        // What cannot run says why, after its name.
+        let label = match entry.refused {
+            Some(why) => format!("{}  {why}", entry.label),
+            None => entry.label.clone(),
+        };
+        lines.push((false, entry.keys.clone(), label, entry.refused.is_some()));
     }
     let keys = lines.iter().map(|line| width(&line.1)).max().unwrap_or(0);
-    let widest = lines.iter().map(|line| width(&line.2)).max().unwrap_or(0);
+    // A reason is cut before it costs the menu a column.
+    let widest = lines
+        .iter()
+        .map(|line| width(&line.2).min(LONGEST_LABEL))
+        .max()
+        .unwrap_or(0);
     let column = keys + widest + 4;
     let inner = usize::from(screen.width.saturating_sub(2));
     let columns = (inner / column.max(1)).max(1);
@@ -208,7 +237,7 @@ pub fn draw(
         chord_label(&chord.typed)
     };
     let note = if of > 1 {
-        format!("{} of {of}", shown + 1)
+        words::page(shown + 1, of)
     } else {
         String::new()
     };
@@ -226,25 +255,27 @@ pub fn draw(
             width: u16::try_from(cells).unwrap_or(inside.width),
             height: 1,
         };
-        let muted = theme.style("muted");
+        // A section's name is quiet lettering. A key that works is in the
+        // accent with its label in the body's tone; one that would be
+        // refused stays listed, receded.
         let line = if *heading {
-            Line::styled(fit(label, cells), theme.style("keyword").bold())
+            Line::styled(fit(label, cells, theme), theme.text(Token::Faint))
         } else {
             let pad = " ".repeat(keys.saturating_sub(width(key)) + 2);
-            let label = fit(label, cells.saturating_sub(keys + 2));
-            let style = if *refused {
-                muted
+            let label = fit(label, cells.saturating_sub(keys + 2), theme);
+            let (key_style, label_style) = if *refused {
+                (theme.text(Token::Faint), theme.text(Token::Faint))
             } else {
-                theme.focused_border()
+                (theme.text(Token::Accent), theme.text(Token::Body))
             };
             Line::from(vec![
-                Span::styled(format!("{key}{pad}"), style),
-                Span::styled(label, muted),
+                Span::styled(format!("{key}{pad}"), key_style),
+                Span::styled(label, label_style),
             ])
         };
         line.render(place, buffer);
     }
-    Pages { shown, of }
+    Pages { shown, of, area }
 }
 
 #[cfg(test)]

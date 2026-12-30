@@ -14,6 +14,8 @@ pub mod error;
 pub mod fmt;
 pub mod infoview;
 pub mod log;
+#[cfg(unix)]
+mod process;
 pub mod review;
 pub mod spawn;
 pub mod ssh_agent;

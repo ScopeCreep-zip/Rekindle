@@ -82,6 +82,74 @@ fn escape_returns_to_each_picker_as_it_was_left() {
 }
 
 #[test]
+fn the_key_that_ends_a_dead_chord_is_taken_again_by_itself() {
+    let mut hand = Hand::new();
+    // `g j` is no chord: `j` still moves.
+    assert_eq!(hand.runs("g j"), [Action::Next]);
+    // And may begin the chord that was meant.
+    assert_eq!(hand.runs("g f12 g g"), [Action::First]);
+    assert!(hand.focus.chord().is_none());
+}
+
+#[test]
+fn a_key_that_ends_a_menu_is_not_handed_to_the_pane_beneath() {
+    let mut hand = Hand::new();
+    let pressed = hand.types("ctrl-w f12");
+    assert_eq!(
+        pressed.last(),
+        Key::parse("f12").map(Pressed::Unbound).as_ref()
+    );
+    assert!(hand.focus.chord().is_none());
+}
+
+#[test]
+fn digits_before_a_key_are_a_count_taken_once() {
+    let mut hand = Hand::new();
+    assert_eq!(hand.runs("1 2 j"), [Action::Next]);
+    assert_eq!(hand.focus.take_count(), Some(12));
+    assert_eq!(
+        hand.focus.take_count(),
+        None,
+        "a count does not reach the next key"
+    );
+    assert_eq!(hand.runs("j"), [Action::Next]);
+    assert_eq!(hand.focus.take_count(), None);
+    // A count never begins with 0, and saturates.
+    hand.types("0");
+    assert_eq!(hand.focus.count(), None);
+    hand.types(&"9 ".repeat(30));
+    assert_eq!(hand.focus.count(), Some(u32::MAX));
+}
+
+#[test]
+fn escape_drops_a_count_and_goes_no_further() {
+    let mut hand = Hand::new();
+    hand.focus.enter(Mode::Window);
+    hand.types("4");
+    assert_eq!(hand.types("esc"), [Pressed::Pending]);
+    assert_eq!(
+        (hand.focus.count(), hand.focus.mode()),
+        (None, Mode::Window)
+    );
+    hand.types("esc");
+    assert_eq!(hand.focus.mode(), Mode::Normal);
+}
+
+#[test]
+fn where_digits_are_text_they_are_not_a_count() {
+    let mut hand = Hand::new();
+    hand.focus.enter(Mode::Insert);
+    assert_eq!(
+        hand.types("7"),
+        Key::parse("7")
+            .map(Pressed::Unbound)
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(hand.focus.count(), None);
+}
+
+#[test]
 fn backspace_in_a_menu_goes_back_one_key() {
     let mut hand = Hand::new();
     hand.types("space w backspace");

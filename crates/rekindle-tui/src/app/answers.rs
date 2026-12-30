@@ -8,11 +8,14 @@ use rekindle_client::ClientError;
 
 use super::App;
 use crate::input::mode::{Focus, Mode};
-use crate::jobs::Done;
+use crate::jobs::{After, Done, Lost};
 use crate::login::Login;
+use crate::overlay::page::Contents;
 use crate::overlay::toast::Level;
+use crate::pane::list::Row;
 use crate::store::fetch::{Arrived, Need};
 use crate::store::Store;
+use crate::words::{fault, Act, Moment};
 
 impl App {
     pub(super) fn update(&mut self, update: Update) {
@@ -36,7 +39,7 @@ impl App {
                 let gone = self.others.first().cloned();
                 if let Some(next) = gone {
                     self.others.remove(0);
-                    self.say(Level::Warning, "That session was deleted");
+                    self.say(Level::Warning, fault::SESSION_DELETED);
                     self.attached.step(attach::Event::Show(next));
                 }
                 return;
@@ -51,7 +54,7 @@ impl App {
             | State::Opening { .. }
             | State::GaveUp { .. }
             | State::Live { .. }
-            | State::Ended(Ended::OtherBuild) => {}
+            | State::Ended(Ended::OtherBuild | Ended::StaleDaemon) => {}
         }
         if let Some((workspace, view)) = self.here() {
             view.settle(workspace);
@@ -93,6 +96,7 @@ impl App {
         self.jobs.clear();
         self.store = Store::default();
         self.composers.clear();
+        self.visits.clear();
         self.login = Login::default();
         self.toasts.clear();
         self.last_picker = None;
@@ -120,11 +124,15 @@ impl App {
             Done::Fetched(need @ Need::Page(..), Err(error)) => {
                 self.store.failed(&need, &reason(&error));
             }
+            // The network's strength is the status row's to say. Not knowing
+            // it is what that row shows already, and is no news.
+            Done::Fetched(Need::Bars, Err(_)) => {}
             // Something is missing from the screen, so it is said, unless the
             // link is down: then the status says so, and all is asked again.
             Done::Fetched(_, Err(error)) => {
                 if self.attached.host().is_ok() {
-                    self.say(Level::Warning, &format!("Not loaded: {}", reason(&error)));
+                    let said = format!("{}: {}", fault::DID_NOT_LOAD, reason(&error));
+                    self.say(Level::Warning, &said);
                 }
             }
             Done::Answered {
@@ -134,14 +142,7 @@ impl App {
             } => self.answered(after, result, review),
             Done::Page(page, contents) => self.fill_page(&page, contents),
             Done::Held(reviews) => self.held(reviews),
-            Done::Skin(skin) => {
-                if let Err(error) = self.theme.apply_skin(&skin) {
-                    self.say(
-                        Level::Warning,
-                        &format!("The skin was not applied: {error}"),
-                    );
-                }
-            }
+            Done::Skin(skin) => self.apply_skin(&skin),
             Done::Identities(identities) => {
                 // Only on the way in: asked again after a lock, it would undo
                 // what the user just did.
@@ -157,6 +158,112 @@ impl App {
                     self.login.refused(why.to_string());
                 }
             }
+            Done::Broke(lost) => self.broke(lost),
+            Done::Picture {
+                attachment,
+                picture,
+            } => {
+                let picture = picture.map(|picture| *picture);
+                self.store.pictures.arrived(&attachment, picture);
+            }
+            Done::Opened { taken: true, .. } => {
+                self.say(Level::Done, Act::OpenLink.at(Moment::Worked));
+            }
+            // No browser can be reached from here (over SSH, on a console):
+            // the address is given to the clipboard, which says what became
+            // of it.
+            Done::Opened {
+                address,
+                taken: false,
+            } => {
+                self.say(Level::Info, Act::OpenLink.at(Moment::BrokeOff));
+                self.copy(&address);
+            }
+        }
+    }
+
+    /// A request broke off with no answer. What waited on it stops waiting,
+    /// and what was asked to be done is said to be unknown, never done or
+    /// refused.
+    fn broke(&mut self, lost: Lost) {
+        match lost {
+            Lost::Fetch(need @ Need::Page(..)) => self.store.failed(&need, fault::BROKE),
+            Lost::Fetch(_) => {
+                let said = format!("{}: {}", fault::DID_NOT_LOAD, fault::BROKE);
+                self.say(Level::Warning, &said);
+            }
+            Lost::Asked(After::Draft(of, _)) => {
+                let wanted = self.composers.unanswered(&of);
+                self.want(wanted);
+            }
+            Lost::Asked(After::Unlock) => {
+                self.login
+                    .refused(Act::Unlock.at(Moment::NotKnown).to_owned());
+            }
+            Lost::Asked(after) => {
+                let act = match after {
+                    After::Voice(Some(_)) => Act::JoinVoice,
+                    After::Voice(None) => Act::LeaveVoice,
+                    After::Link => Act::OpenLink,
+                    After::Draft(..) => Act::Send,
+                    After::Unlock => Act::Unlock,
+                    After::Nothing
+                    | After::Say(_)
+                    | After::Thread(_)
+                    | After::Post(_)
+                    | After::Session => Act::Other,
+                };
+                self.say(Level::Error, act.at(Moment::NotKnown));
+            }
+            Lost::Page(page) => {
+                let contents = Contents {
+                    title: fault::DID_NOT_LOAD.to_owned(),
+                    rows: vec![Row::note(fault::BROKE)],
+                    choices: Vec::new(),
+                };
+                self.fill_page(&page, Ok(contents));
+            }
+            Lost::Picture(attachment) => {
+                let why = crate::words::message::PICTURE_UNREADABLE.to_owned();
+                self.store.pictures.arrived(&attachment, Err(why));
+            }
+            Lost::Quiet => {}
+        }
+    }
+
+    /// Have the pictures decoded that the frame just drawn went without.
+    pub(super) fn ask_pictures(&mut self) {
+        let Ok(client) = self.attached.host() else {
+            return;
+        };
+        let client = Arc::clone(client);
+        let ground = self.theme.rgb(crate::tokens::Token::Ground);
+        for want in self.store.pictures.take_wanted() {
+            self.jobs.picture(&client, want, ground);
+        }
+    }
+
+    /// Show the skin the Host resolved: its colours by role, on its base,
+    /// for this terminal. One that states the wrong roles or breaks a
+    /// contrast floor is refused, the theme shown is kept, and the reason
+    /// is said.
+    pub(super) fn apply_skin(&mut self, skin: &rekindle_types::dto::skin_library::SkinApplied) {
+        use rekindle_types::dto::skin::SkinBase;
+        let light = match skin.base {
+            SkinBase::Light => true,
+            SkinBase::Dark => false,
+        };
+        let roles = skin
+            .palette
+            .iter()
+            .map(|colour| (colour.role.as_str(), colour.rgb));
+        let (depth, glyphs) = (self.theme.depth(), self.theme.glyphs());
+        match crate::tokens::Theme::from_roles(&skin.id, light, roles, depth, glyphs) {
+            Ok(theme) => self.theme = theme.with_chrome(self.theme.chrome()),
+            Err(refused) => self.say(
+                Level::Warning,
+                &format!("{}: {refused}", fault::SKIN_NOT_APPLIED),
+            ),
         }
     }
 
@@ -173,10 +280,7 @@ impl App {
             .find(|community| community.view.id == wanted || community.view.name == wanted);
         match found.map(|community| community.view.id.clone()) {
             Some(id) => self.open_community(&id),
-            None => self.say(
-                Level::Warning,
-                "tui.default_community names no community of yours",
-            ),
+            None => self.say(Level::Warning, fault::NO_DEFAULT_COMMUNITY),
         }
     }
 }

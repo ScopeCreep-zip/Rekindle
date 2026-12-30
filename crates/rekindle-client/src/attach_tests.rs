@@ -69,6 +69,47 @@ fn a_reset_shows_nothing_until_the_host_answers() {
 }
 
 #[test]
+fn a_try_that_failed_is_said_while_the_next_is_waited_for() {
+    let opening = Attachment::new(None).next;
+    assert!(matches!(
+        opening.state(),
+        State::Opening { failed: None, .. }
+    ));
+    let attempt = opening.attempt();
+    let failed = opening.step(Event::Failed(attempt, Stage::Connecting)).next;
+    assert!(matches!(
+        failed.state(),
+        State::Opening {
+            tries: 1,
+            failed: Some(Stage::Connecting),
+            ..
+        }
+    ));
+}
+
+/// Neither mismatch is tried again by itself, and both go on once whoever
+/// is there has put them right and asks.
+#[test]
+fn a_mismatch_waits_for_the_person_and_goes_on_when_asked() {
+    for (refused, ended) in [
+        (Refused::OtherBuild, Ended::OtherBuild),
+        (Refused::StaleDaemon, Ended::StaleDaemon),
+    ] {
+        let opening = Attachment::new(None).next;
+        let attempt = opening.attempt();
+        let over = opening.step(Event::Refused(attempt, refused));
+        assert_eq!(over.next.state(), &State::Ended(ended));
+        assert_eq!(over.effects, [Effect::Clear, Effect::Close]);
+        let again = over.next.step(Event::Retry);
+        assert!(matches!(again.next.state(), State::Opening { .. }));
+        assert!(again
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Open { .. })));
+    }
+}
+
+#[test]
 fn opening_gives_up_after_two_minutes_and_can_be_asked_again() {
     let mut attachment = Attachment::new(None).next;
     let attempt = attachment.attempt();

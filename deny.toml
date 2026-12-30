@@ -111,6 +111,22 @@ ignore = [
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: folded into zbus upstream; zbus 5 is ours (os_notify, portal_shortcuts) and notify-rust's/tauri plugins'; all move together on the next zbus release they take (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant: folded into zbus upstream; moves with zbus 5 as above (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: build-time, folded into zbus upstream; moves with zbus 5 as above (review by 2027-02-20)" },
+    # bincode 1.3.3 (via syntect 5.3.0 <- rekindle-tui, the highlighting of
+    # code in messages). Our own use of bincode stays removed (above). In
+    # syntect 5.3.0 the `parsing` feature requires `dump-load` and
+    # `dump-create`, and both require bincode (Cargo.toml:54-61), so no
+    # feature set parses without it. Reachability: bincode decodes only the
+    # grammar dump compiled into syntect (`include_bytes!`, dumps.rs:202)
+    # and each grammar's lazy contexts, which are bytes of that same dump
+    # (parsing/syntax_set.rs:463-469). rekindle-tui calls
+    # `SyntaxSet::load_defaults_newlines` and nothing else that decodes
+    # (content/code.rs): no byte from a peer, a file or the user reaches
+    # bincode, and nothing is encoded (`dump_binary` is reached only from
+    # `SyntaxSetBuilder::build`, which is not called). The advisory is
+    # "unmaintained", not a vulnerability. syntect's main line has replaced
+    # bincode with serde-wincode (Cargo.toml: `serde-wincode = "0.1.2"`,
+    # `dump-load = ["dep:flate2", "dep:serde-wincode"]`), unreleased.
+    { id = "RUSTSEC-2025-0141", reason = "bincode 1.3.3 via syntect 5.3.0 (latest release; `parsing` requires it): decodes only the grammar dump compiled into syntect (dumps.rs:202, syntax_set.rs:463-469), never input from a peer, a file or the user; unmaintained, no vulnerability; syntect main has moved to serde-wincode (review at syntect's next release, or by 2027-02-20)" },
 ]
 
 # ─── Licenses ───────────────────────────────────────────────────────────

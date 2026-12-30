@@ -61,15 +61,21 @@ impl UserConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TuiSection {
-    /// Theme name (an opaline builtin or user theme).
+    /// A theme the terminal UI ships (`terminal`, `rekindle-dark`,
+    /// `rekindle-light`, `rekindle-hc-dark`, `rekindle-hc-light`) or the
+    /// path of a theme file. `terminal` keeps the terminal's own ground.
     #[serde(default = "default_theme")]
     pub theme: String,
+
+    /// How panels are told apart: `quiet` or `pipes`.
+    #[serde(default)]
+    pub chrome: Chrome,
 
     /// Mouse support.
     #[serde(default = "default_true")]
     pub mouse: bool,
 
-    /// Animations (skeleton loading, effects).
+    /// Whether a pane slides to its new place. Off draws it there at once.
     #[serde(default = "default_true")]
     pub animations: bool,
 
@@ -90,6 +96,40 @@ pub struct TuiSection {
     /// Community selected on startup.
     #[serde(default)]
     pub default_community: Option<String>,
+}
+
+/// How the terminal UI tells its panels apart: the look of everything
+/// around what is read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Chrome {
+    /// No frames: a panel ends in one seam, its title is a line of its
+    /// own, and space and ground do the rest.
+    #[default]
+    Quiet,
+    /// Every panel in a frame whose edges say things: its title and its
+    /// place in the top edge, its scroll mark in the right one.
+    Pipes,
+}
+
+impl Chrome {
+    /// Its name in the config file.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Quiet => "quiet",
+            Self::Pipes => "pipes",
+        }
+    }
+
+    /// The other look.
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Quiet => Self::Pipes,
+            Self::Pipes => Self::Quiet,
+        }
+    }
 }
 
 /// The keymaps that come with the terminal UI.
@@ -131,6 +171,7 @@ impl Default for TuiSection {
     fn default() -> Self {
         Self {
             theme: default_theme(),
+            chrome: Chrome::default(),
             mouse: true,
             animations: true,
             keymap: KeymapPreset::default(),
@@ -192,7 +233,7 @@ fn default_config_version() -> u32 {
     CONFIG_VERSION
 }
 fn default_theme() -> String {
-    "catppuccin-latte".into()
+    "terminal".into()
 }
 fn default_true() -> bool {
     true

@@ -6,9 +6,11 @@ use rekindle_types::history_place::HistoryPlace;
 use rekindle_types::subscription_events::ConversationRef;
 
 use super::{framed, input_line};
+use crate::a11y::{Node, Role};
 use crate::input::action::Action;
 use crate::pane::editor::Field;
-use crate::theme::ThemeManager;
+use crate::tokens::{Glyph, Theme};
+use crate::words::asking as words;
 
 /// What the answer is for.
 #[derive(Debug, Clone)]
@@ -26,19 +28,23 @@ pub enum Asking {
     Post(ConversationRef),
     /// Another key for this action.
     Key(Action),
+    /// Whether to throw away what is written in this conversation. Only
+    /// `y` is yes; everything else, and nothing, is no.
+    ClearDraft(ConversationRef),
 }
 
 impl Asking {
     const fn title(&self) -> &'static str {
         match self {
-            Self::Search => "Search this conversation",
-            Self::NewSession => "Name the new session",
-            Self::RenameSession => "Rename this session",
-            Self::React(..) => "React with",
-            Self::SaveFile(..) => "Save the file as",
-            Self::Attach(_) => "Send the file at",
-            Self::Post(_) => "New post: title | text",
-            Self::Key(_) => "New key, such as ctrl-x or space f",
+            Self::Search => words::SEARCH,
+            Self::NewSession => words::NEW_SESSION,
+            Self::RenameSession => words::RENAME_SESSION,
+            Self::React(..) => words::REACT,
+            Self::SaveFile(..) => words::SAVE_FILE,
+            Self::Attach(_) => words::ATTACH,
+            Self::Post(_) => words::POST,
+            Self::Key(_) => words::KEY,
+            Self::ClearDraft(_) => words::CLEAR_DRAFT,
         }
     }
 }
@@ -57,8 +63,20 @@ impl Prompt {
         }
     }
 
-    pub fn draw(&self, theme: &ThemeManager, area: Rect, buffer: &mut Buffer) -> Option<Position> {
+    /// The question as a node, and under it the line that answers it.
+    #[must_use]
+    pub fn node(&self, key: String, area: Rect, focused: bool) -> Node {
+        let mut answer = Node::new("answer", Role::Composer, words::ANSWER);
+        answer.value = Some(self.field.text.text.clone());
+        answer.focused = focused;
+        let mut dialog = Node::new(key, Role::Dialog, self.asking.title()).at(area);
+        dialog.actions = vec!["accept", "escape"];
+        dialog.with(vec![answer])
+    }
+
+    pub fn draw(&self, theme: &Theme, area: Rect, buffer: &mut Buffer) -> Option<Position> {
         let inside = framed(self.asking.title(), "", theme, area, buffer);
-        input_line("> ", &self.field.text, theme, inside, buffer)
+        let lead = format!("{} ", theme.glyph(Glyph::Bar));
+        input_line(&lead, &self.field.text, theme, inside, buffer)
     }
 }

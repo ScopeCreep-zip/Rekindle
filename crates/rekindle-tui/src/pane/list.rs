@@ -4,16 +4,35 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 use rekindle_types::attention::{Badge, Rank, Unread};
 use rekindle_workspace::session::SessionId;
 use rekindle_workspace::target::Target;
 
+use crate::a11y::{Node, Role};
 use crate::input::action::Action;
-use crate::text::{fit, width};
-use crate::theme::ThemeManager;
+use crate::scroll::Extent;
+use crate::text::{cut, Cells, Keep};
+use crate::tokens::{Glyph, State, Theme, Token};
+
+/// The cells `text` takes, as a number to add up.
+pub(crate) fn width(text: &str) -> usize {
+    usize::from(crate::text::width(text).0)
+}
+
+/// Where the rows of `text` begin and end in `cells`, broken between words.
+pub(crate) fn wrap(text: &str, cells: usize) -> Vec<std::ops::Range<usize>> {
+    let cells = Cells(u16::try_from(cells).unwrap_or(u16::MAX));
+    crate::text::wrap(text, cells, crate::text::Wrap::Prose)
+}
+
+/// `text` cut to `cells`, marked where it was cut.
+pub(crate) fn fit(text: &str, cells: usize, theme: &Theme) -> String {
+    let cells = Cells(u16::try_from(cells).unwrap_or(u16::MAX));
+    cut(text, cells, Keep::Start, theme.glyph(Glyph::Cut)).into_owned()
+}
 
 /// Where a cursor goes in a list or a timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +111,8 @@ pub struct Row {
     /// What choosing it chooses; none for a line that only says something.
     pub item: Option<Item>,
     pub indent: u16,
+    /// A mark before the text, drawn as this terminal shows it.
+    pub mark: Option<Glyph>,
     pub text: String,
     /// At the right end, after the unread badge.
     pub right: String,
@@ -150,6 +171,8 @@ pub struct List {
     /// The first row on screen.
     first: usize,
     shown: Vec<(u16, u16, Item)>,
+    /// Where it was last drawn.
+    area: Rect,
 }
 
 impl List {
@@ -210,11 +233,12 @@ impl List {
         &mut self,
         rows: &[Row],
         focused: bool,
-        theme: &ThemeManager,
+        theme: &Theme,
         area: Rect,
         buffer: &mut Buffer,
     ) {
         self.shown.clear();
+        self.area = area;
         let chosen = self.at(rows);
         self.first = self.first_row(rows, chosen, area.height);
         let mut y = area.top();
@@ -230,6 +254,48 @@ impl List {
             }
             y += height;
         }
+    }
+
+    /// Where the last frame was in `rows`, counted in rows.
+    #[must_use]
+    pub fn extent(&self, rows: &[Row]) -> Extent {
+        Extent {
+            content: rows.len(),
+            viewport: usize::from(self.area.height),
+            offset: self.first,
+        }
+    }
+
+    /// Every row as a node, in order. One that is not on screen has no
+    /// bounds. `focused` says whether the list has the keys.
+    #[must_use]
+    pub fn nodes(&self, rows: &[Row], focused: bool) -> Vec<Node> {
+        let chosen = self.at(rows);
+        rows.iter()
+            .enumerate()
+            .map(|(at, row)| {
+                let (key, role) = match &row.item {
+                    Some(item) => (format!("{item:?}"), Role::Item),
+                    None => (format!("{at}:{}", row.text), Role::Heading),
+                };
+                let mut node = Node::new(key, role, row.text.as_str());
+                node.value.clone_from(&row.detail);
+                node.unread = badge(row.unread)
+                    .trim_start_matches('@')
+                    .parse()
+                    .unwrap_or(0);
+                if let Some(item) = &row.item {
+                    node.selected = Some(chosen == Some(at));
+                    node.focused = focused && chosen == Some(at);
+                    node.actions = vec!["open"];
+                    let drawn = self.shown.iter().find(|(.., shown)| shown == item);
+                    if let Some((y, height, _)) = drawn {
+                        node.bounds = Rect::new(self.area.x, *y, self.area.width, *height);
+                    }
+                }
+                node
+            })
+            .collect()
     }
 
     /// The first row to draw so that the one chosen is on screen, moving as
@@ -259,35 +325,51 @@ fn draw_row(
     row: &Row,
     chosen: bool,
     focused: bool,
-    theme: &ThemeManager,
+    theme: &Theme,
     area: Rect,
     buffer: &mut Buffer,
 ) {
-    let muted = theme.style("muted");
+    let muted = theme.text(Token::Muted);
     let count = badge(row.unread);
-    let style = if row.heading || row.dim {
+    // A section's name is quiet lettering; what is not here now recedes.
+    let style = if row.heading {
+        theme.text(Token::Faint)
+    } else if row.dim {
         muted
     } else {
-        Style::new().fg(theme.color("text.primary"))
+        theme.text(Token::Body)
     };
+    // Something unread is told by weight as well as by its count.
     let style = if count.is_empty() {
         style
     } else {
-        style.bold()
+        style.patch(theme.weight(Modifier::BOLD))
     };
     let cells = usize::from(area.width);
-    let before = usize::from(row.indent) * 2 + 2;
+    let mark = row
+        .mark
+        .map_or_else(String::new, |mark| format!("{} ", theme.glyph(mark)));
+    let before = usize::from(row.indent) * 2 + 2 + width(&mark);
     let after = width(&count) + width(&row.right) + 2;
-    let text = fit(&row.text, cells.saturating_sub(before + after));
+    let text = fit(&row.text, cells.saturating_sub(before + after), theme);
     let gap = cells.saturating_sub(
         before + width(&text) + after - 2 + usize::from(!count.is_empty() && !row.right.is_empty()),
     );
+    // The cursor is one mark in one column of every list, in the accent
+    // only where the list has the keys.
+    let bar = theme.text(if focused { Token::Accent } else { Token::Muted });
+    let lead = if chosen {
+        Span::styled(format!("{} ", theme.glyph(Glyph::Bar)), bar)
+    } else {
+        Span::raw("  ")
+    };
     let mut spans = vec![
-        Span::raw(if chosen { "> " } else { "  " }),
+        lead,
         Span::raw("  ".repeat(usize::from(row.indent))),
+        Span::styled(mark, style),
         Span::styled(text, style),
         Span::raw(" ".repeat(gap)),
-        Span::styled(count.clone(), theme.style("keyword")),
+        Span::styled(count.clone(), theme.text(Token::Attention)),
     ];
     if !row.right.is_empty() {
         if !count.is_empty() {
@@ -301,7 +383,7 @@ fn draw_row(
     };
     Line::from(spans).render(top, buffer);
     if let (Some(detail), 2) = (&row.detail, area.height) {
-        let line = fit(detail, cells.saturating_sub(before));
+        let line = fit(detail, cells.saturating_sub(before), theme);
         let line = format!("{}{line}", " ".repeat(before));
         Line::styled(line, muted).render(
             Rect {
@@ -312,13 +394,10 @@ fn draw_row(
             buffer,
         );
     }
-    if chosen {
-        let style = theme.style(if focused {
-            "active_selected"
-        } else {
-            "selected"
-        });
-        buffer.set_style(area, Style { fg: None, ..style });
+    // The row the cursor is on is a fill where the list has the keys, and
+    // the mark alone where it does not.
+    if chosen && focused {
+        buffer.set_style(area, theme.state(State::Selected));
     }
 }
 

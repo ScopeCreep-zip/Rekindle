@@ -7,11 +7,14 @@ use std::time::Duration;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::Widget;
 use tokio::time::Instant;
 
-use crate::text::{wrap, Safe};
-use crate::theme::ThemeManager;
+use super::framed;
+use crate::a11y::{Node, Role};
+use crate::pane::list::wrap;
+use crate::text::Safe;
+use crate::tokens::{Theme, Token};
 
 const STAYS: Duration = Duration::from_secs(4);
 /// The same news within this time is one.
@@ -31,19 +34,21 @@ impl Level {
     /// Said in words as well as in colour.
     const fn label(self) -> &'static str {
         match self {
-            Self::Info => "info",
-            Self::Done => "done",
-            Self::Warning => "warning",
-            Self::Error => "error",
+            Self::Info => crate::words::news::INFORMATION,
+            Self::Done => crate::words::news::DONE,
+            Self::Warning => crate::words::news::WARNING,
+            Self::Error => crate::words::news::ERROR,
         }
     }
 
-    const fn style(self) -> &'static str {
+    /// The tone of its words. Only what went well, a warning and an error
+    /// have one; plain news is in the body's.
+    const fn token(self) -> Token {
         match self {
-            Self::Info => "info_style",
-            Self::Done => "success_style",
-            Self::Warning => "warning_style",
-            Self::Error => "error_style",
+            Self::Info => Token::Body,
+            Self::Done => Token::Success,
+            Self::Warning => Token::Warning,
+            Self::Error => Token::Error,
         }
     }
 
@@ -97,9 +102,31 @@ impl Toasts {
         self.0.clear();
     }
 
-    pub fn draw(&self, theme: &ThemeManager, screen: Rect, buffer: &mut Buffer) {
+    /// Every notice as a node, the newest first. News and what went well
+    /// wait their turn to be said; a warning or an error is said at once.
+    #[must_use]
+    pub fn nodes(&self) -> Vec<Node> {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(at, toast)| {
+                let role = if toast.level.goes() {
+                    Role::Status
+                } else {
+                    Role::Alert
+                };
+                let mut node = Node::new(format!("notice{at}"), role, toast.level.label());
+                node.value = Some(toast.text.as_str().to_owned());
+                node
+            })
+            .collect()
+    }
+
+    /// Draw each over the corner of `screen`. Returns the cells each took.
+    pub fn draw(&self, theme: &Theme, screen: Rect, buffer: &mut Buffer) -> Vec<Rect> {
         let width = TOAST_WIDTH.min(screen.width.saturating_sub(2));
         let mut y = screen.y + 1;
+        let mut taken = Vec::new();
         for toast in &self.0 {
             let text = toast.text.as_str();
             let lines = wrap(text, usize::from(width.saturating_sub(2)));
@@ -113,16 +140,12 @@ impl Toasts {
                 width,
                 height,
             };
-            Clear.render(area, buffer);
-            let block = Block::bordered()
-                .border_set(*theme.lines())
-                .title(format!(" {} ", toast.level.label()))
-                .border_style(theme.style(toast.level.style()));
-            let inside = block.inner(area);
-            block.render(area, buffer);
+            // Its level is the word on its rule, and the tone of its text.
+            let inside = framed(toast.level.label(), "", theme, area, buffer);
+            let style = theme.text(toast.level.token());
             for (row, range) in (inside.top()..inside.bottom()).zip(lines) {
                 let line = text.get(range).unwrap_or_default().to_owned();
-                Line::raw(line).render(
+                Line::styled(line, style).render(
                     Rect {
                         y: row,
                         height: 1,
@@ -131,8 +154,10 @@ impl Toasts {
                     buffer,
                 );
             }
+            taken.push(area);
             y += height;
         }
+        taken
     }
 }
 

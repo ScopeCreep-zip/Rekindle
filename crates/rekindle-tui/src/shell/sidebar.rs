@@ -14,6 +14,9 @@ use rekindle_workspace::target::{TabKey, Target};
 use crate::pane::list::{Item, Row};
 use crate::store::{Community, Store};
 use crate::text::Safe;
+use crate::tokens::Glyph;
+use crate::words::sidebar as words;
+use crate::words::standing;
 
 /// The rows of `tab`, without what is under a heading in `folded`.
 #[must_use]
@@ -28,9 +31,9 @@ pub fn rows(tab: &TabKey, folded: &HashSet<String>, store: &Store) -> Vec<Row> {
     let waiting = store.followed.iter().map(|thread| thread.unread).sum();
     rows.push(Row {
         unread: waiting,
-        ..Row::new(Item::Open(Target::Threads), "Threads")
+        ..Row::new(Item::Open(Target::Threads), standing::THREADS)
     });
-    rows.push(Row::new(Item::Open(Target::Activity), "Activity"));
+    rows.push(Row::new(Item::Open(Target::Activity), standing::ACTIVITY));
     rows
 }
 
@@ -43,10 +46,8 @@ fn section(name: &str, key: &str, rows: Vec<Row>, folded: &HashSet<String>, all:
     let shut = folded.contains(key);
     all.push(Row {
         heading: true,
-        ..Row::new(
-            Item::Fold(key.to_owned()),
-            format!("{} {name}", if shut { '>' } else { 'v' }),
-        )
+        mark: Some(if shut { Glyph::Folded } else { Glyph::Open }),
+        ..Row::new(Item::Fold(key.to_owned()), name)
     });
     all.extend(
         rows.into_iter()
@@ -105,7 +106,7 @@ fn channel_rows(community: &str, channel: &CommunityChannelView, store: &Store) 
     let mut rows = vec![Row {
         dim: channel.locked,
         right: if channel.locked {
-            "locked".to_owned()
+            words::LOCKED_ROW.to_owned()
         } else {
             String::new()
         },
@@ -150,19 +151,23 @@ fn people(folded: &HashSet<String>, store: &Store) -> Vec<Row> {
         .into_iter()
         .filter_map(|friend| {
             let of = ConversationRef::dm(&friend.public_key);
-            let (rank, mark) = presence(friend.status.as_wire_str());
+            let status = friend.status.as_wire_str();
+            let (rank, mark) = presence(status);
             let name = Safe::line(friend.shown_name());
             Some(Row {
-                dim: rank == OFFLINE,
+                dim: rank == RANK_OFFLINE,
+                mark: Some(mark),
+                // Here or not is the mark; away and busy are said in words.
+                right: match rank {
+                    RANK_AWAY | RANK_BUSY => status.to_owned(),
+                    _ => String::new(),
+                },
                 unread: store.unread(&of),
-                ..Row::new(
-                    Item::Open(Target::try_from(&of).ok()?),
-                    format!("{mark} {}", name.as_str()),
-                )
+                ..Row::new(Item::Open(Target::try_from(&of).ok()?), name.as_str())
             })
         })
         .collect();
-    section("DIRECT", "direct", direct, folded, &mut all);
+    section(words::DIRECT, "direct", direct, folded, &mut all);
     let (invites, groups): (Vec<_>, Vec<_>) = store
         .groups
         .iter()
@@ -179,7 +184,7 @@ fn people(folded: &HashSet<String>, store: &Store) -> Vec<Row> {
             })
         })
         .collect();
-    section("GROUPS", "groups", groups, folded, &mut all);
+    section(words::GROUPS, "groups", groups, folded, &mut all);
     let requests = store.requests.iter().map(|request| {
         let name = Safe::line(&request.display_name);
         Row::new(Item::Request(request.public_key.clone()), name.as_str())
@@ -187,25 +192,28 @@ fn people(folded: &HashSet<String>, store: &Store) -> Vec<Row> {
     let invites = invites.into_iter().map(|group| {
         let name = Safe::line(&group.name);
         Row {
-            right: "group".to_owned(),
+            right: words::GROUP_INVITE.to_owned(),
             ..Row::new(Item::Invite(group.group_id.clone()), name.as_str())
         }
     });
     let requests = requests.chain(invites).collect();
-    section("REQUESTS", "requests", requests, folded, &mut all);
+    section(words::REQUESTS, "requests", requests, folded, &mut all);
     all
 }
 
-const OFFLINE: u8 = 3;
+const RANK_AWAY: u8 = 1;
+const RANK_BUSY: u8 = 2;
+const RANK_OFFLINE: u8 = 3;
 
-/// Where a status is listed, the most here first, and its mark. The mark is
-/// never the only sign: whoever is not here is dimmed too.
+/// Where a status is listed, the most here first, and its mark: filled for
+/// whoever is here. The mark is never the only sign: away and busy are said
+/// in words, and whoever is not here is dimmed too.
 #[must_use]
-pub fn presence(status: &str) -> (u8, char) {
+pub fn presence(status: &str) -> (u8, Glyph) {
     match status {
-        "online" => (0, '*'),
-        "away" => (1, '~'),
-        "busy" => (2, '-'),
-        _ => (OFFLINE, 'o'),
+        "online" => (0, Glyph::Selected),
+        "away" => (RANK_AWAY, Glyph::Unselected),
+        "busy" => (RANK_BUSY, Glyph::Unselected),
+        _ => (RANK_OFFLINE, Glyph::Unselected),
     }
 }

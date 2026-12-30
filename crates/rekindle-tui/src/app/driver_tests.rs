@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
-use ratatui::Frame;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use rekindle_client::ssh_agent::SshAgent;
 use rekindle_client::DaemonClient;
 use rekindle_ipc::protocol::{factor, read, IpcRequest, IpcResponse};
@@ -24,10 +25,10 @@ use tokio::sync::{mpsc, Notify};
 use tokio::time::Instant;
 
 use super::App;
+use crate::a11y::door::{Answer, Request, What};
 use crate::input::key::Key;
-use crate::input::mode::Mode;
-use crate::terminal::Display;
-use crate::theme::ThemeManager;
+use crate::term::{Copied, Display, Drawn, Shape};
+use crate::tokens::{Chrome, Depth, Glyphs, Theme};
 
 /// Far longer than anything waited for takes.
 const LIMIT: Duration = Duration::from_secs(30);
@@ -36,12 +37,20 @@ const SAID: &str = "did you see the tag";
 #[derive(Default)]
 struct Shown {
     text: RefCell<String>,
+    /// The frame as a tree, a node a line.
+    tree: RefCell<String>,
+    /// The revision of that tree.
+    revision: std::cell::Cell<u64>,
+    /// The runs of cells the frame named as links.
+    links: RefCell<Vec<(Rect, String)>>,
     changed: Notify,
 }
 
 struct Screen {
-    screen: ratatui::Terminal<TestBackend>,
+    cells: ratatui::Terminal<TestBackend>,
     shown: Rc<Shown>,
+    /// What a reader of the tree asks for, as a test sends it.
+    asked: Option<mpsc::UnboundedReceiver<crate::a11y::Asked>>,
 }
 
 impl Display for Screen {
@@ -53,8 +62,25 @@ impl Display for Screen {
         true
     }
 
-    fn draw(&mut self, _: Mode, render: impl FnOnce(&mut Frame<'_>)) -> io::Result<()> {
-        let Ok(drawn) = self.screen.draw(render);
+    fn facts(&self) -> Vec<(&'static str, String, String)> {
+        Vec::new()
+    }
+
+    fn draw(
+        &mut self,
+        _: Shape,
+        render: impl FnOnce(Rect, &mut Buffer) -> Drawn,
+    ) -> io::Result<()> {
+        let mut links = Vec::new();
+        let Ok(drawn) = self.cells.draw(|frame| {
+            let area = frame.area();
+            let drawn = render(area, frame.buffer_mut());
+            links = drawn.links;
+            if let Some(cursor) = drawn.cursor {
+                frame.set_cursor_position(cursor);
+            }
+        });
+        *self.shown.links.borrow_mut() = links;
         let width = usize::from(drawn.area.width);
         let rows = drawn.buffer.content().chunks(width);
         let text: Vec<String> = rows
@@ -66,11 +92,47 @@ impl Display for Screen {
     }
 
     fn redraw(&mut self) -> io::Result<()> {
-        let Ok(()) = self.screen.clear();
+        let Ok(()) = self.cells.clear();
         Ok(())
     }
 
-    fn title(&self, _: &str) {}
+    fn describe(&mut self, revision: u64, tree: &str, _: &[crate::a11y::Numbered<'_>]) {
+        tree.clone_into(&mut self.shown.tree.borrow_mut());
+        self.shown.revision.set(revision);
+        // The tree follows its frame: whoever waits for it is told again.
+        self.shown.changed.notify_one();
+    }
+
+    fn requests(&mut self) -> Option<mpsc::UnboundedReceiver<crate::a11y::Asked>> {
+        self.asked.take()
+    }
+
+    fn window_focused(&mut self, _: bool) {}
+
+    /// A screen with no terminal behind it says nothing.
+    fn woke(&self) -> std::sync::Arc<Notify> {
+        std::sync::Arc::new(Notify::new())
+    }
+
+    fn tend(&mut self) -> crate::term::Tended {
+        crate::term::Tended::default()
+    }
+
+    /// A screen with no terminal behind it has no clipboard.
+    fn copy(&mut self, _: &str) -> Copied {
+        Copied::NoClipboard
+    }
+
+    /// The terminal's own screen, as a test reads it: the text alone.
+    fn plain(&mut self, text: &str) -> io::Result<()> {
+        *self.shown.text.borrow_mut() = format!("PLAIN\n{text}");
+        self.shown.changed.notify_one();
+        Ok(())
+    }
+
+    fn back(&mut self) -> io::Result<()> {
+        self.redraw()
+    }
 }
 
 /// The Host is the desktop's and is locked, before and after a restart. The
@@ -79,10 +141,24 @@ struct Driver {
     dir: tempfile::TempDir,
     host: Option<Arc<Host>>,
     typed: mpsc::UnboundedSender<io::Result<Event>>,
+    /// Asks for a node of the tree, as assistive technology does.
+    ask: mpsc::UnboundedSender<crate::a11y::Asked>,
     shown: Rc<Shown>,
     running: Pin<Box<dyn Future<Output = anyhow::Result<()>>>>,
     _agent: Option<Agent>,
     _alone: tokio::sync::MutexGuard<'static, ()>,
+}
+
+/// The terminal a client is run in front of.
+#[derive(Clone, Copy)]
+struct Terminal {
+    /// Columns, then rows.
+    size: (u16, u16),
+    /// A shipped theme by name; the configured one when `None`.
+    theme: Option<&'static str>,
+    depth: Depth,
+    glyphs: Glyphs,
+    chrome: Chrome,
 }
 
 /// The client finds the bus and the agent through the environment, which the
@@ -160,6 +236,20 @@ impl Driver {
     /// by 40 in front of it that is not let in yet. With an agent, a key in
     /// it opens Ann's identity.
     async fn start(with_agent: bool) -> Self {
+        // The least a terminal can be: every state is proved to show with
+        // no colour and plain marks.
+        let least = Terminal {
+            size: (120, 40),
+            theme: None,
+            depth: Depth::NoColour,
+            glyphs: Glyphs::ASCII,
+            chrome: Chrome::Quiet,
+        };
+        Self::start_on(with_agent, least).await
+    }
+
+    /// The same, in front of the terminal `on`.
+    async fn start_on(with_agent: bool, on: Terminal) -> Self {
         let alone = ALONE.lock().await;
         let dir = tempfile::tempdir().expect("a folder");
         for (name, folder) in [
@@ -195,17 +285,21 @@ impl Driver {
 
         let shown = Rc::new(Shown::default());
         let (typed, mut keys) = mpsc::unbounded_channel();
+        let (ask, asked) = mpsc::unbounded_channel();
         let mut screen = Screen {
-            screen: {
-                let Ok(screen) = ratatui::Terminal::new(TestBackend::new(120, 40));
+            cells: {
+                let (columns, rows) = on.size;
+                let Ok(screen) = ratatui::Terminal::new(TestBackend::new(columns, rows));
                 screen
             },
             shown: Rc::clone(&shown),
+            asked: Some(asked),
         };
         let running = Box::pin(async move {
             let config = TuiSection::default();
-            let theme = ThemeManager::load(&config.theme)?;
-            let connect = Arc::new(|| Box::pin(DaemonClient::connect()) as _);
+            let name = on.theme.unwrap_or(config.theme.as_str());
+            let theme = Theme::load(name, on.depth, on.glyphs)?.with_chrome(on.chrome);
+            let connect = Arc::new(|_| Box::pin(DaemonClient::connect()) as _);
             let mut app = App::new(config, None, connect, theme);
             let input = futures_util::stream::poll_fn(move |cx| keys.poll_recv(cx));
             app.run(&mut screen, input).await
@@ -214,6 +308,7 @@ impl Driver {
             dir,
             host: Some(host),
             typed,
+            ask,
             shown,
             running,
             _agent: agent,
@@ -253,7 +348,9 @@ impl Driver {
     fn keys(&self, chord: &str) {
         for key in Key::parse_chord(chord).expect("a chord") {
             let (code, modifiers) = key.parts();
-            self.press(code, modifiers);
+            let pressed = terminput::KeyEvent::new(code).modifiers(modifiers);
+            let key = Event::Key(terminput_crossterm::to_crossterm_key(pressed));
+            self.typed.send(Ok(key)).expect("the client reads keys");
         }
     }
 
@@ -261,6 +358,33 @@ impl Driver {
         for typed in text.chars() {
             self.press(KeyCode::Char(typed), KeyModifiers::NONE);
         }
+    }
+
+    /// The number of the first node of the tree whose line has every one
+    /// of `words`.
+    fn node(&self, words: &[&str]) -> crate::a11y::NodeId {
+        let tree = self.shown.tree.borrow();
+        let line = tree
+            .lines()
+            .find(|line| words.iter().all(|word| line.contains(word)));
+        let number = line
+            .and_then(|line| line.split_whitespace().next())
+            .and_then(|number| number.parse().ok())
+            .unwrap_or_else(|| panic!("a node with {words:?} in the tree:\n{tree}"));
+        crate::a11y::NodeId(number)
+    }
+
+    /// Ask through the door, against the tree at `revision`, and wait for
+    /// the one answer.
+    async fn request(&mut self, revision: u64, what: What) -> Answer {
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        let request = Request { revision, what };
+        self.ask
+            .send(crate::a11y::Asked::Request(request, answer))
+            .expect("the client takes requests");
+        let answered = tokio::time::timeout(LIMIT, answered);
+        let answer = self.during(answered).await.expect("answered in time");
+        answer.expect("every request is answered")
     }
 
     async fn unlock(&mut self) {
@@ -282,6 +406,11 @@ impl Driver {
         self.host = Some(fixture::served_host(&self.dir).await);
     }
 }
+
+#[path = "experience_tests.rs"]
+mod experiences;
+#[path = "gallery_tests.rs"]
+mod gallery;
 
 /// How many panes show the conversation with Bob.
 fn panes(screen: &str) -> usize {
@@ -310,6 +439,59 @@ async fn an_ssh_key_opens_it_and_a_lock_stays() {
     ann.unlock().await;
     ann.until("Bob is listed again", |screen| screen.contains("Bob"))
         .await;
+}
+
+/// What is drawn is also a tree with the keyboard on one node, and the plain
+/// view is the conversation's text and nothing of ours.
+#[tokio::test]
+async fn a_frame_is_a_tree_and_the_plain_view_is_text_alone() {
+    let mut ann = Driver::start(false).await;
+    ann.unlock().await;
+    ann.until("Bob is listed", |screen| screen.contains("Bob"))
+        .await;
+    // His row is asked for by its number in the tree, with no key pressed.
+    let listed = ann.shown.tree.borrow().clone();
+    let row = listed
+        .lines()
+        .find(|line| line.contains(" item ") && line.contains("Bob"));
+    let number = row
+        .and_then(|line| line.split_whitespace().next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("Bob has a row in the tree:\n{listed}"));
+    let node = crate::a11y::NodeId(number);
+    ann.ask
+        .send(crate::a11y::Asked::Activate(node))
+        .expect("the client takes requests");
+    ann.until("his message is shown", |screen| panes(screen) == 1)
+        .await;
+    let tree = ann.shown.tree.borrow().clone();
+    assert!(tree.contains(&format!("= \"{SAID}\"")), "{tree}");
+    let message = tree.lines().find(|line| line.contains(SAID));
+    assert!(
+        message.is_some_and(|line| line.contains(" message ")),
+        "{tree}"
+    );
+    assert!(
+        message.is_some_and(|line| line.contains("*relayed")),
+        "{tree}"
+    );
+    assert_eq!(tree.matches("*focused").count(), 1, "{tree}");
+    assert!(tree.starts_with("1 window \"Rekindle\"\n"), "{tree}");
+
+    ann.keys("Y");
+    ann.until("the plain view shows his message", |screen| {
+        screen.starts_with("PLAIN") && screen.contains(SAID)
+    })
+    .await;
+    assert!(
+        !ann.shown.text.borrow().contains("NORMAL"),
+        "none of our chrome"
+    );
+    ann.keys("j");
+    ann.until("any key comes back", |screen| {
+        !screen.starts_with("PLAIN") && panes(screen) == 1
+    })
+    .await;
 }
 
 /// The layout a restart gives back is used, not only looked at: the first

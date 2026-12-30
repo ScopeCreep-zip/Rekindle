@@ -1,17 +1,20 @@
 //! The unlock prompt: all that is drawn while Rekindle is locked.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
+use ratatui::style::Modifier;
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
 use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::dto::identity::IdentitySummary;
+use terminput::{KeyCode, KeyEvent, KeyModifiers};
 use zeroize::Zeroizing;
 
 use crate::pane::timeline::say;
 use crate::text::Safe;
-use crate::theme::ThemeManager;
+use crate::tokens::{Glyph, State, Theme, Token};
+use crate::words::outside as words;
+use crate::words::{Act, Moment};
 
 #[derive(Default)]
 pub struct Login {
@@ -51,7 +54,7 @@ impl Login {
             KeyCode::Backspace => {
                 self.passphrase.pop();
             }
-            KeyCode::Char('u') if key.modifiers == KeyModifiers::CONTROL => {
+            KeyCode::Char('u') if key.modifiers == KeyModifiers::CTRL => {
                 self.passphrase.clear();
             }
             KeyCode::Char(typed) if (key.modifiers - KeyModifiers::SHIFT).is_empty() => {
@@ -72,42 +75,40 @@ impl Login {
         None
     }
 
-    pub fn draw(&self, theme: &ThemeManager, area: Rect, buffer: &mut Buffer) -> Option<Position> {
+    pub fn draw(&self, theme: &Theme, area: Rect, buffer: &mut Buffer) -> Option<Position> {
         let Some(identities) = &self.identities else {
-            say("Rekindle is locked.", theme, area, buffer);
+            say(words::LOCKED_WAITING, theme, area, buffer);
             return None;
         };
         if identities.is_empty() {
-            let text = concat!(
-                "There is no identity on this device yet. Make one with: ",
-                rekindle_client::cli_cmd!("identity create")
-            );
-            say(text, theme, area, buffer);
+            say(words::NO_IDENTITY, theme, area, buffer);
             return None;
         }
         let mut lines = vec![(
-            "Rekindle is locked".to_owned(),
-            theme.style("keyword").bold(),
+            words::IS_LOCKED.to_owned(),
+            theme.text(Token::Body).patch(theme.weight(Modifier::BOLD)),
         )];
         for (at, identity) in identities.iter().enumerate() {
-            let mark = if at == self.chosen { ">" } else { " " };
+            let chosen = at == self.chosen;
+            let mark = if chosen { theme.glyph(Glyph::Bar) } else { " " };
             let name = Safe::line(&identity.display_name);
             let text = format!("{mark} {}  {}", name.as_str(), identity.fingerprint);
-            let style = if at == self.chosen {
-                theme.style("keyword")
+            let style = if chosen {
+                theme.state(State::Focused)
             } else {
-                theme.style("muted")
+                theme.text(Token::Muted)
             };
             lines.push((text, style));
         }
-        let lead = "Passphrase: ";
-        let stars = "*".repeat(self.passphrase.chars().count());
-        lines.push((format!("{lead}{stars}"), theme.focused_border()));
+        // A secret shows nothing about itself, not even its length.
+        let lead = words::PASSPHRASE_LEAD;
+        lines.push((lead.to_owned(), theme.text(Token::Body)));
         lines.push(if self.busy {
-            ("Unlocking".to_owned(), theme.style("muted"))
+            let unlocking = Act::Unlock.at(Moment::UnderWay);
+            (unlocking.to_owned(), theme.text(Token::Muted))
         } else {
             let why = self.why.clone().unwrap_or_default();
-            (why, theme.style("error_style"))
+            (why, theme.text(Token::Error))
         });
         let height = u16::try_from(lines.len()).unwrap_or(area.height);
         let top = area.y + area.height.saturating_sub(height) / 3;
@@ -117,10 +118,11 @@ impl Login {
         for (y, (text, style)) in (top..area.bottom()).zip(lines) {
             Line::styled(text, style).render(row(y), buffer);
         }
-        let typed = u16::try_from(lead.len() + stars.len()).unwrap_or(u16::MAX);
+        // The cursor stays where the passphrase begins.
+        let lead = crate::text::width(lead).0;
         (!self.busy && field < area.bottom()).then_some(Position {
             x: left
-                .saturating_add(typed)
+                .saturating_add(lead)
                 .min(area.right().saturating_sub(1)),
             y: field,
         })
