@@ -385,14 +385,18 @@ fn governance(event: &GovernanceEvent) -> String {
                     "two checkpoint endorsements in one round"
                 }
                 OpQuarantineReason::CheckpointEquivocation => "checkpoint equivocation",
-                OpQuarantineReason::RecordClaimed => "member record already claimed by another member",
+                OpQuarantineReason::RecordClaimed => {
+                    "member record already claimed by another member"
+                }
                 OpQuarantineReason::AuthorityQuarantined => {
                     "quarantined because the op its authority came from was"
                 }
                 OpQuarantineReason::DeviceKeyRetired => {
                     "its device key was retired or forked before it"
                 }
-                OpQuarantineReason::DeviceKeyInert => "its device key was endorsed past six devices",
+                OpQuarantineReason::DeviceKeyInert => {
+                    "its device key was endorsed past six devices"
+                }
                 OpQuarantineReason::DeviceKeyOverCap => {
                     "its device key is not among its author's first six"
                 }

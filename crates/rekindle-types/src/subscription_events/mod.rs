@@ -114,6 +114,12 @@ pub enum SubscriptionEvent {
     /// handed to a window on subscribe and resume, and published live
     /// when a backend hold is replaced. It replaces the set the window held.
     HeldReviews(Vec<crate::intent::HeldReview>),
+    /// The person answered the review held as `hold_id`: every other client
+    /// of theirs drops it, and an automation that asked learns how it ended.
+    IntentSettled {
+        hold_id: crate::intent::IntentId,
+        outcome: crate::intent::IntentOutcome,
+    },
 }
 
 /// What unread counts belong to.
@@ -163,11 +169,12 @@ pub enum EventCategory {
     /// A window's held-review snapshot (never journaled, so no filter
     /// ever matches it on a stream).
     HeldReviews,
+    IntentSettled,
 }
 
 impl EventCategory {
     /// Every category, for subscribers that want all of them.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::ChannelMessage,
         Self::Typing,
         Self::Presence,
@@ -187,6 +194,7 @@ impl EventCategory {
         Self::Workspace,
         Self::Intent,
         Self::HeldReviews,
+        Self::IntentSettled,
     ];
 }
 
@@ -213,6 +221,7 @@ impl SubscriptionEvent {
             Self::Workspace(_) => EventCategory::Workspace,
             Self::IntentPending { .. } => EventCategory::Intent,
             Self::HeldReviews(_) => EventCategory::HeldReviews,
+            Self::IntentSettled { .. } => EventCategory::IntentSettled,
         }
     }
 }

@@ -69,3 +69,30 @@ fn a_label_is_written_over_the_line_and_a_line_outside_the_area_is_not_drawn() {
     assert_eq!(rows[1], "  +- ab -+  ");
     assert_eq!(rows[3], "  +------+  ");
 }
+
+#[test]
+fn a_frame_crossing_the_buffer_edge_clips_lines_and_labels() {
+    let mut frames = Frames::new(Rect::new(0, 33, 58, 5));
+    frames.around(Rect::new(0, 33, 58, 5));
+    frames.label(Position { x: 0, y: 37 }, "below", Style::new());
+    frames.label(Position { x: 57, y: 36 }, "end", Style::new());
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 58, 37));
+    frames.draw(&plain(), &mut buffer);
+    assert_eq!(buffer[(0, 36)].symbol(), "|");
+    assert_eq!(buffer[(57, 36)].symbol(), "e");
+}
+
+#[test]
+fn labels_cannot_spill_outside_their_frame_into_an_adjacent_panel() {
+    let area = Rect::new(2, 1, 4, 3);
+    let mut frames = Frames::new(area);
+    frames.around(area);
+    frames.label(Position { x: 4, y: 1 }, "long title", Style::new());
+    frames.label(Position { x: 0, y: 0 }, "outside", Style::new());
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 12, 5));
+    frames.draw(&plain(), &mut buffer);
+    assert_eq!(buffer[(4, 1)].symbol(), "l");
+    assert_eq!(buffer[(5, 1)].symbol(), "o");
+    assert_eq!(buffer[(6, 1)].symbol(), " ");
+    assert_eq!(buffer[(0, 0)].symbol(), " ");
+}

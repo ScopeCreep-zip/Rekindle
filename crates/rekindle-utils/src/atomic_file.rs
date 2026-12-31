@@ -57,11 +57,24 @@ fn write(path: &Path, bytes: &[u8], readers: Readers) -> std::io::Result<()> {
     file.sync_all()?;
     drop(file);
     std::fs::rename(&partial, path)?;
-    // A rename is only in the directory, which has its own place on disk.
+    settle(path)
+}
+
+/// The directory `path` is in: the current one for a bare name.
+pub(crate) fn directory(path: &Path) -> &Path {
+    path.parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Put the name `path` was just given on disk. A rename is only in the
+/// directory, which has its own place there.
+pub(crate) fn settle(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Some(dir) = path.parent() {
-        std::fs::File::open(dir)?.sync_all()?;
-    }
+    std::fs::File::open(directory(path))?.sync_all()?;
+    // Elsewhere a directory cannot be opened to be written out.
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 

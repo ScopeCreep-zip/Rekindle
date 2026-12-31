@@ -76,6 +76,20 @@ fn a_key_let_go_or_none_by_itself_is_no_key() {
 }
 
 #[test]
+fn a_key_is_shown_as_it_is_printed() {
+    for (written, shown) in [
+        ("pageup", "PgUp"),
+        ("ctrl-pagedown", "Ctrl+PgDn"),
+        ("ctrl-w", "^W"),
+        ("ctrl-space", "Ctrl+Space"),
+        ("esc", "Esc"),
+    ] {
+        let key = Key::parse(written).map(|key| key.to_string());
+        assert_eq!(key.as_deref(), Some(shown), "{written}");
+    }
+}
+
+#[test]
 fn a_bare_digit_is_part_of_a_count() {
     assert_eq!(Key::parse("7").and_then(Key::digit), Some(7));
     assert_eq!(Key::parse("alt-7").and_then(Key::digit), None);

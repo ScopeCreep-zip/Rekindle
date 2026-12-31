@@ -26,6 +26,142 @@ async fn client(host: &Host, conn: u64, key: [u8; 32]) -> Caller {
     }
 }
 
+#[tokio::test]
+async fn scoped_grants_restore_on_unlock_and_revocation_survives_reload() {
+    use crate::daemon::clients;
+    use rekindle_ipc::message::AgentType;
+    use rekindle_ipc::protocol::AgentCapability;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (host, identity) = locked_host(&dir).await;
+    let unlock = IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
+        identity,
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(
+            rekindle_test_fixtures::PASSPHRASE.into(),
+        ),
+    });
+    let result = host.call(Caller::shell(), unlock.clone()).await;
+    assert!(!matches!(result, IpcResponse::Error { .. }), "{result:?}");
+    let key = [0xab; 32];
+    let request = IpcRequest::AgentRegister {
+        public_key: hex::encode(key).to_uppercase(),
+        name: "reader".into(),
+        agent_type: AgentType::Bot,
+        capabilities: vec!["friends:read".into()],
+    };
+    let refused = host
+        .call(client(&host, 8, key).await, request.clone())
+        .await;
+    assert!(
+        matches!(refused, IpcResponse::Error { code: 403, .. }),
+        "{refused:?}"
+    );
+    let review = match host.call(Caller::shell(), request).await {
+        IpcResponse::IntentRequired(review) => review,
+        other => panic!("registration must require Host review: {other:?}"),
+    };
+    assert!(host.ctx.registry.read().await.lookup(&key).is_none());
+    assert!(review.subject.label().contains("friends:read"));
+    assert_eq!(
+        review.proof,
+        rekindle_types::intent::ProofRequired::Passphrase
+    );
+    let refused = host
+        .call(
+            Caller::shell(),
+            IpcRequest::IntentCommit {
+                intent_id: review.intent_id,
+                proof: rekindle_types::intent::IntentProof::Acknowledged,
+            },
+        )
+        .await;
+    assert!(
+        matches!(refused, IpcResponse::Error { code: 401, .. }),
+        "{refused:?}"
+    );
+    assert!(host.ctx.registry.read().await.lookup(&key).is_none());
+    let answer = host
+        .call(
+            Caller::shell(),
+            IpcRequest::IntentCommit {
+                intent_id: review.intent_id,
+                proof: rekindle_types::intent::IntentProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.to_owned().into(),
+                ),
+            },
+        )
+        .await;
+    assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
+    let duplicate = clients::register_agent(
+        &host.ctx,
+        &hex::encode(key),
+        "replacement",
+        AgentType::Bot,
+        &["friends:write".into()],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(duplicate.code, 409);
+    let other_key = [0xac; 32];
+    let duplicate = clients::register_agent(
+        &host.ctx,
+        &hex::encode(other_key),
+        "reader",
+        AgentType::Bot,
+        &["friends:write".into()],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(duplicate.code, 409);
+    assert!(host.ctx.registry.read().await.lookup(&other_key).is_none());
+    // Knowledge of the unlock proof never silently widens an existing scoped key.
+    clients::register_unlocking_client(&host.ctx, &key)
+        .await
+        .unwrap();
+    {
+        let registry = host.ctx.registry.read().await;
+        let grant = registry.lookup(&key).unwrap();
+        assert_eq!(grant.security_level, SecurityLevel::Agent);
+        assert!(grant.permits(Some(AgentCapability::FriendsRead)));
+        assert!(!grant.permits(Some(AgentCapability::FriendsWrite)));
+        assert!(!grant.permits(None));
+    }
+    let answer = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        )
+        .await;
+    assert!(!matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
+    assert_eq!(client(&host, 8, key).await.clearance, SecurityLevel::Open);
+    let answer = host.call(Caller::shell(), unlock).await;
+    assert!(!matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
+    assert_eq!(client(&host, 8, key).await.clearance, SecurityLevel::Agent);
+    clients::revoke(&host.ctx, "reader").await.unwrap();
+    clients::unload(&host.ctx).await;
+    clients::load(&host.ctx).await.unwrap();
+    assert_eq!(client(&host, 8, key).await.clearance, SecurityLevel::Open);
+}
+
+#[tokio::test]
+async fn failed_durable_grant_write_never_installs_live_authority() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, _) = locked_host(&dir).await;
+    let key = [0xad; 32];
+    let error = crate::daemon::clients::register_agent(
+        &host.ctx,
+        &hex::encode(key),
+        "reader",
+        rekindle_ipc::message::AgentType::Bot,
+        &["friends:read".into()],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, 500);
+    assert!(host.ctx.registry.read().await.lookup(&key).is_none());
+    assert!(host.ctx.unlocked_clients.lock().is_empty());
+}
+
 fn refusal(answer: IpcResponse) -> (u32, String, String) {
     match answer {
         IpcResponse::Error {

@@ -298,8 +298,9 @@ pub enum IpcRequest {
     NetworkPeers,
 
     // ── Agent Management ──────────────────────────────────────────
-    /// Register as a named agent with declared capabilities.
+    /// Authorize a separate agent key with reviewed, declared capabilities.
     AgentRegister {
+        public_key: String,
         name: String,
         agent_type: AgentType,
         capabilities: Vec<String>,

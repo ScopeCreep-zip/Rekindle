@@ -17,6 +17,7 @@ use crate::tokens::{Glyph, State, Theme, Token};
 /// The longest name before it is cut.
 const LONGEST: Cells = Cells(24);
 
+#[derive(Clone)]
 pub struct Label {
     pub hit: Hit,
     pub text: String,
@@ -39,20 +40,27 @@ pub fn draw(
         .iter()
         .map(|label| {
             let count = badge(label.unread);
-            let mut node = Node::new(format!("{:?}", label.hit), Role::Tab, label.text.as_str());
+            let mut node = Node::new(label.hit.key(), Role::Tab, label.text.as_str());
             node.selected = Some(label.current);
             node.unread = count.trim_start_matches('@').parse().unwrap_or(0);
             node.actions = vec!["open"];
+            if matches!(label.hit, Hit::Destination(_)) {
+                node.actions.push("close-tab");
+            }
             node
         })
         .collect();
     let muted = theme.text(Token::Muted);
     let more = theme.glyph(Glyph::Cut);
+    let room = usize::from(area.width).saturating_sub(usize::from(cells(lead)) + 2);
     let texts: Vec<String> = labels
         .iter()
         .map(|label| {
-            let name = cut(&label.text, LONGEST, Keep::Start, more);
             let count = badge(label.unread);
+            let budget = room
+                .saturating_sub(2 + usize::from(cells(&count)) + usize::from(!count.is_empty()));
+            let budget = Cells(u16::try_from(budget).unwrap_or(u16::MAX).min(LONGEST.0));
+            let name = cut(&label.text, budget, Keep::Start, more);
             let text = if count.is_empty() {
                 name.into_owned()
             } else {
@@ -65,7 +73,6 @@ pub fn draw(
             }
         })
         .collect();
-    let room = usize::from(area.width).saturating_sub(usize::from(cells(lead)) + 2);
     let current = labels.iter().position(|label| label.current).unwrap_or(0);
     // Labels leave on the left until the current one fits.
     let first = (0..=current)
@@ -96,7 +103,7 @@ pub fn draw(
         // The one shown is told by its brackets and its weight; one with
         // something unread by weight alone.
         let style = if label.current {
-            theme.state(State::Focused)
+            theme.state(State::Focused).patch(theme.fill(Token::Raised))
         } else if label.unread == Unread::default() {
             muted
         } else {

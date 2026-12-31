@@ -1,6 +1,7 @@
 //! A pane: this client's place in a target, and the one way each target is
 //! drawn. What the target holds is in the store.
 
+pub mod completion;
 pub mod composer;
 pub mod conversation;
 pub mod editor;

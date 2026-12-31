@@ -247,10 +247,10 @@ pub(crate) fn leave(in_call: Option<&InCall>) -> Result<Mapped, IpcResponse> {
             call_id: call_id.clone(),
         },
         Some(InCall::Group { call_id: None, .. }) => {
-            return Err(IpcResponse::error(409, "You're not in this group's call."))
+            return Err(IpcResponse::error(409, "You're not in this group's call."));
         }
         Some(InCall::Direct { call_id: None }) | None => {
-            return Err(IpcResponse::error(409, "You're not in a call with them."))
+            return Err(IpcResponse::error(409, "You're not in a call with them."));
         }
     };
     Ok(Mapped::Run(SkinRun::Shell(ShellOp::Call(op))))

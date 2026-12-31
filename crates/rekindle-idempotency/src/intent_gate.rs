@@ -193,11 +193,27 @@ impl<A, O: GateOwner, R: Clone + Send + Sync + 'static> IntentGate<A, O, R> {
         action: A,
         now_ms: u64,
     ) -> Result<Gate<A>, GateError> {
+        self.begin_for(owner, selection, action, INTENT_TTL_MS, now_ms)
+    }
+
+    /// [`Self::begin`], held for `ttl_ms`: for an action whose reviewer is
+    /// not who asked for it, and may be away ([`BACKEND_HOLD_TTL_MS`]).
+    ///
+    /// # Errors
+    /// As [`Self::begin`].
+    pub fn begin_for(
+        &self,
+        owner: O,
+        selection: Selection,
+        action: A,
+        ttl_ms: u64,
+        now_ms: u64,
+    ) -> Result<Gate<A>, GateError> {
         let class = effective_class(selection.kind, &selection.escalations);
         if class == IntentClass::Routine || selection.kind.proves_itself() {
             return Ok(Gate::Run(action));
         }
-        self.insert(owner, selection, action, None, INTENT_TTL_MS, now_ms)
+        self.insert(owner, selection, action, None, ttl_ms, now_ms)
             .map(Gate::Review)
     }
 
@@ -422,8 +438,8 @@ impl<A, O: GateOwner, R: Clone + Send + Sync + 'static> IntentGate<A, O, R> {
             .map(|(_, result)| result)
     }
 
-    /// Every unexpired review held for exactly `owner` (a backend hold's
-    /// owner has no connection), each with its publication id: the id it
+    /// Every unexpired review `owner` may act for (a backend hold's owner has
+    /// no connection, and so may act for those alone), each with its publication id: the id it
     /// was first held under, which a refresh of its facts keeps while the
     /// commit id changes. Ordered by publication id (time-ordered). A
     /// committed, cancelled or replaced hold is no longer pending, so it
@@ -434,7 +450,7 @@ impl<A, O: GateOwner, R: Clone + Send + Sync + 'static> IntentGate<A, O, R> {
             .pending
             .lock()
             .values()
-            .filter(|p| p.owner == *owner && p.review.expires_at_ms > now_ms)
+            .filter(|p| owner.may_act_for(&p.owner) && p.review.expires_at_ms > now_ms)
             .map(|p| (p.original_id, p.review.clone()))
             .collect();
         held.sort_by_key(|(id, _)| *id);
@@ -452,7 +468,7 @@ impl<A, O: GateOwner, R: Clone + Send + Sync + 'static> IntentGate<A, O, R> {
     ) -> bool {
         self.pending.lock().get(&intent_id).is_some_and(|pending| {
             pending.original_id == hold_id
-                && pending.owner == *owner
+                && owner.may_act_for(&pending.owner)
                 && pending.review.expires_at_ms > now_ms
         })
     }
@@ -477,6 +493,16 @@ impl<A, O: GateOwner, R: Clone + Send + Sync + 'static> IntentGate<A, O, R> {
             .get(&intent_id)
             .filter(|p| owner.may_act_for(&p.owner))
             .map(|p| p.action.clone())
+    }
+
+    /// Who asked for the held action, for the facts that depend on it, and
+    /// its publication id ([`Self::held_reviews`]).
+    pub fn held_for(&self, intent_id: IntentId, owner: &O) -> Option<(O, IntentId)> {
+        self.pending
+            .lock()
+            .get(&intent_id)
+            .filter(|p| owner.may_act_for(&p.owner))
+            .map(|p| (p.owner.clone(), p.original_id))
     }
 
     /// Drop a held action; the action Cancel runs instead, if it has one

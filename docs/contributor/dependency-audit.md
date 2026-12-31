@@ -168,8 +168,13 @@ parses:
 
 ```sh
 cargo install cargo-cyclonedx --locked
-cargo cyclonedx --format json --override-filename rekindle-cargo-sbom
+SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" cargo cyclonedx --format json \
+  --spec-version 1.6 --target all --override-filename rekindle-cargo-sbom.cdx
 ```
+
+One lands beside each crate. The release's is
+`src-tauri/rekindle-cargo-sbom.cdx.json`, the app's, which lists every
+crate the app links.
 
 Upload the SBOM to the next release; the
 [`/.github/workflows/sbom.yml`](../../.github/workflows/sbom.yml)

@@ -11,38 +11,70 @@ links = "tauri-plugin-wdio-webdriver"
 [lints]
 workspace = true
 
+[features]
+# The driver itself, turned on by `rekindle-desktop`'s feature of the same
+# name. Without it the crate is empty and compiles none of its dependencies;
+# in a release build it is refused (`src/lib.rs`).
+webdriver-test = [
+    "dep:async-trait",
+    "dep:axum",
+    "dep:base64",
+    "dep:block2",
+    "dep:cairo-rs",
+    "dep:gdkx11",
+    "dep:glib",
+    "dep:gtk",
+    "dep:javascriptcore-rs",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:objc2-web-kit",
+    "dep:parking_lot",
+    "dep:rekindle-secrets",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:tauri",
+    "dep:tempfile",
+    "dep:thiserror",
+    "dep:tokio",
+    "dep:tracing",
+    "dep:uuid",
+    "dep:webkit2gtk",
+    "dep:x11rb",
+]
+
 [dependencies]
-async-trait = "0.1.92"
-axum = "0.8"
-base64 = "0.23.1"
-parking_lot = "0.12"
-rekindle-secrets = { path = "../../rekindle-secrets" }
-serde = { version = "1.0.229", features = [ "derive" ] }
-serde_json = "1.0.151"
-tauri = "2.13.0"
-thiserror = "2.0.20"
-tokio = { version = "1.53.3", features = [ "rt-multi-thread", "sync", "net", "time", "macros" ] }
-tracing = "0.1.44"
-uuid = { version = "1", features = [ "v4" ] }
+async-trait = { version = "0.1.92", optional = true }
+axum = { version = "0.8", optional = true }
+base64 = { version = "0.23.1", optional = true }
+parking_lot = { version = "0.12", optional = true }
+rekindle-secrets = { path = "../../rekindle-secrets", optional = true }
+serde = { version = "1.0.229", features = [ "derive" ], optional = true }
+serde_json = { version = "1.0.151", optional = true }
+tauri = { version = "2.13.0", optional = true }
+thiserror = { version = "2.0.20", optional = true }
+tokio = { version = "1.53.3", features = [ "rt-multi-thread", "sync", "net", "time", "macros" ], optional = true }
+tracing = { version = "0.1.44", optional = true }
+uuid = { version = "1", features = [ "v4" ], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block2 = "0.6.2"
-objc2 = "0.6.4"
-objc2-app-kit = { version = "0.3.2", features = [ "NSImage", "NSImageRep", "NSBitmapImageRep" ] }
-objc2-foundation = { version = "0.3.2", features = [ "NSString", "NSData", "NSError", "NSArray", "NSDictionary", "NSTimer", "NSRunLoop", "NSDate", "NSURL", "block2" ] }
-objc2-web-kit = { version = "0.3", features = [ "WKWebView", "WKWebViewConfiguration", "WKSnapshotConfiguration", "WKUIDelegate", "WKPDFConfiguration", "WKFrameInfo", "WKContentWorld", "WKUserContentController", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKOpenPanelParameters", "block2", "objc2-app-kit" ] }
+block2 = { version = "0.6.2", optional = true }
+objc2 = { version = "0.6.4", optional = true }
+objc2-app-kit = { version = "0.3.2", features = [ "NSImage", "NSImageRep", "NSBitmapImageRep" ], optional = true }
+objc2-foundation = { version = "0.3.2", features = [ "NSString", "NSData", "NSError", "NSArray", "NSDictionary", "NSTimer", "NSRunLoop", "NSDate", "NSURL", "block2" ], optional = true }
+objc2-web-kit = { version = "0.3", features = [ "WKWebView", "WKWebViewConfiguration", "WKSnapshotConfiguration", "WKUIDelegate", "WKPDFConfiguration", "WKFrameInfo", "WKContentWorld", "WKUserContentController", "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin", "WKOpenPanelParameters", "block2", "objc2-app-kit" ], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-cairo-rs = { version = "0.22", features = [ "png" ] }
-gdkx11 = "0.19.0"
-glib = "0.22"
-gtk = "0.19.0"
-javascriptcore-rs = "2.1.0"
-tempfile = "3"
+cairo-rs = { version = "0.22", features = [ "png" ], optional = true }
+gdkx11 = { version = "0.19.0", optional = true }
+glib = { version = "0.22", optional = true }
+gtk = { version = "0.19.0", optional = true }
+javascriptcore-rs = { version = "2.1.0", optional = true }
+tempfile = { version = "3", optional = true }
 # Core X SetInputFocus for the focus helper on X11 (linux_focus.rs); pure Rust, already in the graph (tao, arboard).
-x11rb = "0.13"
+x11rb = { version = "0.13", optional = true }
 # v2_40: `call_async_javascript_function` (exec_script); 2.40 is the WebKitGTK floor (plan E7.10).
-webkit2gtk = { version = "3.1.0", features = [ "v2_40" ] }
+webkit2gtk = { version = "3.1.0", features = [ "v2_40" ], optional = true }
 
 [dev-dependencies]
 tower = { version = "0.5", features = [ "util" ] }

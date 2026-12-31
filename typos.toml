@@ -67,6 +67,8 @@ loca = "loca"
 trak = "trak"
 # The hax-lib-macros crate (libcrux-ml-kem dependency, deny.toml).
 hax = "hax"
+# The flate2 crate (deny.toml).
+flate = "flate"
 # `image::Delay::numer_denom_ms` and its numerator/denominator pair.
 numer = "numer"
 # Xfire skin XML names the importers must match as spelled:

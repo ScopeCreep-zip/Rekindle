@@ -49,6 +49,8 @@ cargo test -p rekindle-records
 cargo test -p rekindle-gossip
 cargo test -p rekindle-governance
 # ...
+# The vendored WebDriver driver is empty without its feature:
+cargo test -p tauri-plugin-wdio-webdriver --features webdriver-test
 ```
 
 ### Property tests for CRDT merge

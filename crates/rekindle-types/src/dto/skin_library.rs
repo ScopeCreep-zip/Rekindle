@@ -148,7 +148,7 @@ pub struct SkinApplied {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SkinPaletteColour {
-    /// The TUI theme's token, e.g. `accent.primary`.
+    /// The TUI theme's token, e.g. `accent`.
     pub role: String,
     pub rgb: [u8; 3],
 }

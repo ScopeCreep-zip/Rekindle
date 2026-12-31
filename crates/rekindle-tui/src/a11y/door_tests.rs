@@ -49,22 +49,22 @@ fn act(revision: u64, node: NodeId, action: &str) -> Request {
 }
 
 #[test]
-fn an_offered_action_on_a_node_on_screen_is_admitted_where_it_is_pressed() {
+fn an_offered_action_retains_the_exact_target_identity() {
     let root = tree(false);
     let (published, id) = published(&root);
     assert_eq!(published.revision(), 1);
     assert_eq!(
         published.check(&act(1, id("m1"), "reply")),
         Ok(Admitted::Act {
-            at: (30, 5),
+            node: id("m1"),
             action: "reply"
         })
     );
-    // A pane is pressed on its title, which chooses no message in it.
+    // The pane itself remains the target, not a child at a computed cell.
     assert_eq!(
         published.check(&act(1, id("pane"), "close-pane")),
         Ok(Admitted::Act {
-            at: (10, 2),
+            node: id("pane"),
             action: "close-pane"
         })
     );
@@ -141,4 +141,38 @@ fn a_node_that_is_gone_has_no_place() {
     assert_eq!(published.place(id("m1")), Some((30, 5)));
     assert_eq!(published.place(id("m2")), None, "not on screen");
     assert_eq!(published.place(NodeId(999)), None);
+}
+
+#[test]
+fn ancestry_disambiguates_identical_child_keys_in_different_panes() {
+    let root = Node::new("root", Role::Window, "Rekindle").with(
+        ["left", "right"]
+            .map(|key| {
+                Node::new(key, Role::Pane, "Conversation").with(vec![Node::new(
+                    "composer",
+                    Role::Composer,
+                    "Message",
+                )])
+            })
+            .to_vec(),
+    );
+    let mut ids = Ids::default();
+    let numbered = ids.number(&root).expect("sibling-local keys");
+    let mut published = Published::default();
+    published.publish(&text_form(&numbered), &numbered);
+    for child in numbered
+        .iter()
+        .filter(|entry| entry.node.role == Role::Composer)
+    {
+        let path: Vec<_> = published.ancestry(child.id).collect();
+        assert_eq!(path.len(), 3);
+        assert_eq!(Some(path[1]), child.parent);
+        assert_eq!(published.parent(path[2]), None);
+    }
+    assert_eq!(published.ancestry(NodeId(999)).count(), 0);
+    let removed = numbered[2].id;
+    let empty = Node::new("root", Role::Window, "Rekindle");
+    let numbered = ids.number(&empty).expect("empty window");
+    published.publish(&text_form(&numbered), &numbered);
+    assert_eq!(published.ancestry(removed).count(), 0);
 }

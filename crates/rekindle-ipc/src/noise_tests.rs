@@ -209,8 +209,11 @@ async fn a_build_mismatch_is_a_typed_error_on_both_ends() {
         match result {
             Err(IpcError::BuildMismatch { client, host }) => {
                 assert_eq!(
-                    (client.as_str(), host.as_str()),
-                    ("client-build", "host-build")
+                    (client, host),
+                    (
+                        build_identity::current("client-build").to_string(),
+                        build_identity::current("host-build").to_string()
+                    )
                 );
             }
             Err(other) => panic!("expected BuildMismatch, got {other}"),
@@ -340,8 +343,14 @@ fn cacophony_noise_ik_transcript_matches() {
     let mut frame = [0; 256];
     let mut clear = [0; 256];
     let messages = [
-        ("4c756477696720766f6e204d69736573", "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79440b03ddc7aac5123d06a1b23b71670e32e76c28239a7ca4ac8f784de7e44c1adbfc6e83fef7352a58d9d56157400c0a737b1d171ce368229c7b752ac25b8faf4eca690f6d896f543be02c996ab2b86b76"),
-        ("4d757272617920526f746862617264", "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843d9b5a8927f0ac9655ef76833bc7e5561f42e691ac8404efd6fbd6308b6a27c"),
+        (
+            "4c756477696720766f6e204d69736573",
+            "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79440b03ddc7aac5123d06a1b23b71670e32e76c28239a7ca4ac8f784de7e44c1adbfc6e83fef7352a58d9d56157400c0a737b1d171ce368229c7b752ac25b8faf4eca690f6d896f543be02c996ab2b86b76",
+        ),
+        (
+            "4d757272617920526f746862617264",
+            "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843d9b5a8927f0ac9655ef76833bc7e5561f42e691ac8404efd6fbd6308b6a27c",
+        ),
     ];
     for (index, (payload, expected)) in messages.into_iter().enumerate() {
         let (sender, recipient) = if index == 0 {

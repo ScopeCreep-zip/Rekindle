@@ -173,7 +173,7 @@ fn listed(actions: &[Action], table: Table, keymap: &Keymap, state: &Snapshot) -
                         },
                         detail: Some(refusal.unwrap_or(action.help()).to_owned()),
                         dim: refusal.is_some(),
-                        ..Row::new(Item::Run(*action), action.label())
+                        ..Row::new(Item::Run(*action), crate::words::sentence(action.label()))
                     }
                 })
                 .collect();

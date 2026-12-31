@@ -208,11 +208,13 @@ fn identity_requests_name_a_key_and_a_new_passphrase_is_not_empty() {
 #[test]
 fn agents() {
     assert!(!rejected(&IpcRequest::AgentRegister {
+        public_key: HEX64.into(),
         name: "rekindle-tui".into(),
         agent_type: rekindle_ipc::message::AgentType::Bot,
         capabilities: vec!["chat:write".into()],
     }));
     assert!(rejected(&IpcRequest::AgentRegister {
+        public_key: HEX64.into(),
         name: "bot".into(),
         agent_type: rekindle_ipc::message::AgentType::Bot,
         capabilities: vec!["chat".into()],
@@ -221,11 +223,13 @@ fn agents() {
         name: "../escape".into()
     }));
     assert!(rejected(&IpcRequest::AgentRegister {
+        public_key: HEX64.into(),
         name: "bot".into(),
         agent_type: rekindle_ipc::message::AgentType::Bot,
         capabilities: vec!["chat:write".into(), "chat:write".into()],
     }));
     assert!(rejected(&IpcRequest::AgentRegister {
+        public_key: HEX64.into(),
         name: "bot".into(),
         agent_type: rekindle_ipc::message::AgentType::Bot,
         capabilities: vec!["has space".into()],

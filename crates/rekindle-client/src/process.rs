@@ -77,6 +77,7 @@ fn name(pid: u32) -> Option<String> {
 #[cfg(not(target_os = "linux"))]
 fn said_of(pid: u32, field: &str) -> Option<String> {
     let said = std::process::Command::new("/bin/ps")
+        .env_remove("OSC7577_TOKEN")
         .args(["-o", field, "-p", &pid.to_string()])
         .output()
         .ok()?;

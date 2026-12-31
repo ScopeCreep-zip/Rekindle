@@ -71,6 +71,9 @@ impl Frames {
 
     /// The whole frame of `panel`, which holds it.
     pub fn around(&mut self, panel: Rect) {
+        if panel.is_empty() {
+            return;
+        }
         let (right, bottom) = (panel.right(), panel.bottom());
         self.row(panel.y, panel.x, right);
         self.row(bottom.saturating_sub(1), panel.x, right);
@@ -129,8 +132,9 @@ impl Frames {
 
     /// Draw every line as the joint its neighbours make, then every label.
     pub fn draw(&self, theme: &Theme, buffer: &mut Buffer) {
-        for y in self.area.top()..self.area.bottom() {
-            for x in self.area.left()..self.area.right() {
+        let visible = self.area.intersection(*buffer.area());
+        for y in visible.top()..visible.bottom() {
+            for x in visible.left()..visible.right() {
                 if !self.is_lined(Some(x), Some(y)) {
                     continue;
                 }
@@ -151,7 +155,15 @@ impl Frames {
             }
         }
         for (at, text, style) in &self.labels {
-            buffer.set_string(at.x, at.y, text, *style);
+            if visible.contains(*at) {
+                buffer.set_stringn(
+                    at.x,
+                    at.y,
+                    text,
+                    usize::from(visible.right() - at.x),
+                    *style,
+                );
+            }
         }
     }
 }

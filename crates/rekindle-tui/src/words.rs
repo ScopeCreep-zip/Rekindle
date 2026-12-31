@@ -87,6 +87,16 @@ impl Act {
     }
 }
 
+/// `label` as it stands by itself in a list. Beside its key, in a line of
+/// others, a label is written small.
+#[must_use]
+pub fn sentence(label: &str) -> String {
+    let mut characters = label.chars();
+    characters
+        .next()
+        .map_or_default(|first| first.to_uppercase().chain(characters).collect::<String>())
+}
+
 /// Why an action cannot run now.
 #[path = "words_refusal.rs"]
 pub mod refusal;
@@ -107,6 +117,18 @@ pub mod news;
 /// What a question asks, and what choosing says.
 #[path = "words_asking.rs"]
 pub mod asking;
+
+/// What seeing and changing shortcuts says.
+#[path = "words_shortcuts.rs"]
+pub mod shortcuts;
+
+/// What is said of the local service and of restarting it.
+#[path = "words_service.rs"]
+pub mod service;
+
+/// What a search of every conversation found.
+#[path = "words_finding.rs"]
+pub mod finding;
 
 /// What the composer says of itself.
 #[path = "words_composer.rs"]

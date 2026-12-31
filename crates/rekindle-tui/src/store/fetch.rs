@@ -76,12 +76,18 @@ pub enum Arrived {
     Page(ConversationRef, HistoryPage<Message>),
 }
 
+/// A request about a community as a whole: what it is, who is in it, and
+/// coming and going.
+#[must_use]
+pub const fn lifecycle(request: LifecycleRequest) -> IpcRequest {
+    IpcRequest::Community(CommunityRequest::Lifecycle(request))
+}
+
 /// Ask for `need`.
 ///
 /// # Errors
 /// The Host refused, or did not answer.
 pub async fn fetch(client: &DaemonClient, need: Need) -> Result<Arrived, ClientError> {
-    let lifecycle = |request| IpcRequest::Community(CommunityRequest::Lifecycle(request));
     Ok(match need {
         Need::Me => Arrived::Me(client.ask(identity::Show).await?),
         Need::Communities => Arrived::Communities(

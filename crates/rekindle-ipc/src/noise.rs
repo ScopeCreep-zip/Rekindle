@@ -26,6 +26,7 @@ use std::path::Path;
 
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
+use super::build_identity::{self, BuildIdentity};
 use super::error::{IpcError, Result};
 use super::framing::{read_noise_message, write_noise_message, MAX_APP_FRAME, MAX_NOISE_MESSAGE};
 
@@ -274,21 +275,25 @@ where
             .map_err(|e| IpcError::HandshakeFailed {
                 reason: format!("msg1 read: {e}"),
             })?;
-        let client_build = String::from_utf8_lossy(&payload_buf[..client_len]).into_owned();
+        let client_build = BuildIdentity::decode(&payload_buf[..client_len]);
+        let identity = build_identity::current(build_id);
 
         // Write msg2 to initiator, carrying our build id.
         let mut msg2_buf = vec![0u8; MAX_NOISE_MESSAGE];
         let msg2_len = handshake
-            .write_message(build_id.as_bytes(), &mut msg2_buf)
+            .write_message(&identity.encode(), &mut msg2_buf)
             .map_err(|e| IpcError::HandshakeFailed {
                 reason: format!("msg2 write: {e}"),
             })?;
         write_noise_message(writer, &msg2_buf[..msg2_len]).await?;
         writer.flush().await?;
-        if client_build != build_id {
+        if client_build
+            .as_ref()
+            .is_none_or(|client| client.protocol != build_id)
+        {
             return Err(IpcError::BuildMismatch {
-                client: client_build,
-                host: build_id.to_owned(),
+                client: build_identity::describe(&payload_buf[..client_len]),
+                host: identity.to_string(),
             });
         }
 
@@ -371,8 +376,9 @@ where
     tokio::time::timeout(HANDSHAKE_TIMEOUT, async {
         // Write msg1 to responder.
         let mut msg1_buf = vec![0u8; MAX_NOISE_MESSAGE];
+        let identity = build_identity::current(build_id);
         let msg1_len = handshake
-            .write_message(build_id.as_bytes(), &mut msg1_buf)
+            .write_message(&identity.encode(), &mut msg1_buf)
             .map_err(|e| IpcError::HandshakeFailed {
                 reason: format!("msg1 write: {e}"),
             })?;
@@ -387,11 +393,14 @@ where
             .map_err(|e| IpcError::HandshakeFailed {
                 reason: format!("msg2 read: {e}"),
             })?;
-        let host_build = String::from_utf8_lossy(&payload_buf[..host_len]).into_owned();
-        if host_build != build_id {
+        let host_build = BuildIdentity::decode(&payload_buf[..host_len]);
+        if host_build
+            .as_ref()
+            .is_none_or(|host| host.protocol != build_id)
+        {
             return Err(IpcError::BuildMismatch {
-                client: build_id.to_owned(),
-                host: host_build,
+                client: identity.to_string(),
+                host: build_identity::describe(&payload_buf[..host_len]),
             });
         }
 

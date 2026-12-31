@@ -359,7 +359,7 @@ impl Attachment {
                 workspace, newest, ..
             } => (Some(workspace), newest),
             State::Detached | State::GaveUp { .. } | State::Locked | State::Ended(_) => {
-                return Step::to(self)
+                return Step::to(self);
             }
         };
         // Two answers can cross: the older one changes nothing.

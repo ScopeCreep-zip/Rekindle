@@ -6,15 +6,11 @@ use std::ops::Range;
 use super::blocks::{Block, Parsed, Run, Within};
 use super::code::Tone;
 use super::{Link, Look, Piece, Rendered, Role, Row};
-use crate::text::{wrap, Cells, Wrap};
+use crate::text::{columns as cells_of, wrap, Cells, Wrap};
 use crate::tokens::{Glyph, Glyphs};
 
 /// The narrowest a table's column is made.
 const NARROWEST: usize = 3;
-
-fn cells_of(text: &str) -> usize {
-    usize::from(crate::text::width(text).0)
-}
 
 fn chrome(text: impl Into<String>) -> Piece {
     Piece {

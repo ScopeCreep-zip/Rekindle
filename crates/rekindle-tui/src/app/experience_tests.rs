@@ -17,12 +17,6 @@ fn lines(tree: &str, words: &[&str]) -> Vec<String> {
 }
 
 impl Driver {
-    /// Wait until `holds` is true of the tree of what is on screen.
-    async fn until_tree(&mut self, what: &str, holds: impl Fn(&str) -> bool) {
-        let shown = std::rc::Rc::clone(&self.shown);
-        self.until(what, |_| holds(&shown.tree.borrow())).await;
-    }
-
     async fn let_in(&mut self) {
         self.unlock().await;
         self.until("Bob is listed", |screen| screen.contains("Bob"))
@@ -122,12 +116,140 @@ async fn frames_are_drawn_and_taken_away_by_one_key() {
 async fn the_next_thing_that_waits_is_gone_to_and_says_why() {
     let mut ann = Driver::start(false).await;
     ann.let_in().await;
+    // His count comes after his name: until then nothing is known to wait.
+    ann.until("Bob has something unread", |screen| {
+        let mut sidebar = screen.lines().filter_map(|line| line.split('|').next());
+        sidebar.any(|row| row.contains("Bob") && row.trim_end().ends_with('1'))
+    })
+    .await;
     ann.keys("space a");
     ann.until("Bob's message is shown, with the reason", |screen| {
         panes(screen) == 1 && screen.contains("Here because something is unread")
     })
     .await;
     assert!(ann.shown.text.borrow().contains(SAID));
+}
+
+/// What a word can become is offered at the cursor. Tab takes it, Escape
+/// leaves the word alone, and neither sends or stops the writing.
+#[tokio::test]
+async fn a_word_is_finished_from_what_is_offered_and_can_be_left_alone() {
+    let mut ann = Driver::start(false).await;
+    ann.let_in().await;
+    ann.keys("j enter");
+    ann.until("his message is shown", |screen| panes(screen) == 1)
+        .await;
+    ann.keys("i");
+    ann.write("yes :tad");
+    ann.until_tree("emoji are offered beside the composer", |tree| {
+        !lines(tree, &[" list ", "\"Emoji\""]).is_empty()
+    })
+    .await;
+    assert_eq!(ann.shown.tree.borrow().matches("*focused").count(), 1);
+    ann.keys("tab");
+    ann.until_tree("the name became the emoji", |tree| {
+        !lines(tree, &[" composer ", "yes 🎉 "]).is_empty()
+            && lines(tree, &[" list ", "\"Emoji\""]).is_empty()
+    })
+    .await;
+    ann.write(":tad");
+    ann.until_tree("emoji are offered again", |tree| {
+        !lines(tree, &[" list ", "\"Emoji\""]).is_empty()
+    })
+    .await;
+    ann.keys("esc");
+    ann.until_tree("the word is left as it is", |tree| {
+        !lines(tree, &[" composer ", "🎉 :tad"]).is_empty()
+            && lines(tree, &[" list ", "\"Emoji\""]).is_empty()
+    })
+    .await;
+    assert!(ann.shown.text.borrow().contains("INSERT"));
+}
+
+/// A message is found from anywhere, and choosing it goes to it.
+#[tokio::test]
+async fn wheeling_over_completion_changes_the_offer_without_sending_the_draft() {
+    use crate::pane::completion::{offers, Kind, Token};
+    use crossterm::event::{Event, KeyModifiers, MouseEvent, MouseEventKind};
+    use rekindle_types::subscription_events::ConversationRef;
+
+    let choices = offers(
+        &Token {
+            kind: Kind::Emoji,
+            start: 0,
+            word: "sm".to_owned(),
+        },
+        &ConversationRef::dm(&"a".repeat(64)),
+        &crate::store::Store::default(),
+    );
+    assert!(choices.len() > 1);
+    let mut ann = Driver::start(false).await;
+    ann.let_in().await;
+    ann.keys("j enter");
+    ann.until("conversation", |screen| panes(screen) == 1).await;
+    ann.keys("i");
+    ann.write(":sm");
+    ann.until_tree("completion", |tree| {
+        !lines(tree, &[" list ", "\"Emoji\""]).is_empty()
+    })
+    .await;
+    let name = choices[0]
+        .row
+        .text
+        .split_whitespace()
+        .last()
+        .expect("shortcode");
+    let (x, y) = ann
+        .shown
+        .text
+        .borrow()
+        .lines()
+        .enumerate()
+        .find_map(|(y, line)| {
+            let (before, _) = line.split_once(name)?;
+            Some((before.chars().count(), y))
+        })
+        .expect("visible offer");
+    ann.typed
+        .send(Ok(Event::Mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: u16::try_from(x).expect("column"),
+            row: u16::try_from(y).expect("row"),
+            modifiers: KeyModifiers::NONE,
+        })))
+        .expect("wheel input");
+    ann.keys("tab");
+    let completed = choices[1].text.clone();
+    ann.until_tree("wheel-selected completion stays in composer", |tree| {
+        !lines(tree, &[" composer ", &completed]).is_empty()
+            && lines(tree, &[" list ", "\"Emoji\""]).is_empty()
+    })
+    .await;
+    assert_eq!(panes(&ann.shown.text.borrow()), 1);
+    assert!(ann.shown.text.borrow().contains("INSERT"));
+}
+
+/// A message is found from anywhere, and choosing it goes to it.
+#[tokio::test]
+async fn a_message_is_found_in_any_conversation_and_gone_to() {
+    let mut ann = Driver::start(false).await;
+    ann.let_in().await;
+    ann.keys("space F");
+    ann.until("it asks for the words", |screen| {
+        screen.contains("Find a message in any conversation")
+    })
+    .await;
+    ann.write("tag");
+    ann.keys("enter");
+    ann.until("what was found is offered", |screen| {
+        screen.contains("Found on this device") && screen.contains(SAID)
+    })
+    .await;
+    ann.keys("enter");
+    ann.until_tree("the message has the cursor in its conversation", |tree| {
+        !lines(tree, &[" message ", SAID, "*focused"]).is_empty()
+    })
+    .await;
 }
 
 /// An address in a message is a region the terminal is told of, and no

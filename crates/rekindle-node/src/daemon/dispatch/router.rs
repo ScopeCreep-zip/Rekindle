@@ -177,10 +177,11 @@ async fn route(
         IpcRequest::NetworkStatus => admin::handle_network_status(ctx, state),
         IpcRequest::NetworkPeers => admin::handle_network_peers(ctx, state),
         IpcRequest::AgentRegister {
+            public_key,
             name,
             agent_type,
             capabilities,
-        } => admin::handle_agent_register(ctx, caller, &name, agent_type, &capabilities).await,
+        } => admin::handle_agent_register(ctx, &public_key, &name, agent_type, &capabilities).await,
         IpcRequest::AgentRevoke { name } => admin::handle_agent_revoke(ctx, &name).await,
         IpcRequest::PolicyReload => admin::handle_policy_reload(ctx),
     }

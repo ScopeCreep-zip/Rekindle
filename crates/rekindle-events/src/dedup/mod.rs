@@ -221,6 +221,10 @@ fn hash_event(event: &SubscriptionEvent, now_ms: u64) -> [u8; 32] {
                 hasher.update(held.review.intent_id.to_string().as_bytes());
             }
         }
+        // A hold is answered once.
+        SubscriptionEvent::IntentSettled { hold_id, .. } => {
+            hasher.update(hold_id.to_string().as_bytes());
+        }
     }
 
     *hasher.finalize().as_bytes()
@@ -247,6 +251,7 @@ fn event_discriminant_tag(event: &SubscriptionEvent) -> &'static str {
         SubscriptionEvent::Workspace(_) => "ws",
         SubscriptionEvent::IntentPending { .. } => "ip",
         SubscriptionEvent::HeldReviews(_) => "ih",
+        SubscriptionEvent::IntentSettled { .. } => "is",
     }
 }
 

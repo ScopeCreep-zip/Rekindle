@@ -10,6 +10,13 @@ fn a_file_is_replaced_whole_and_nothing_is_left_beside_it() {
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
+/// `Path::parent` of a bare name is there and empty, and cannot be opened.
+#[test]
+fn a_bare_name_is_in_the_current_directory() {
+    assert_eq!(directory(Path::new("value")), Path::new("."));
+    settle(Path::new("value")).unwrap();
+}
+
 #[test]
 fn a_write_that_fails_leaves_the_old_bytes() {
     let dir = tempfile::tempdir().unwrap();

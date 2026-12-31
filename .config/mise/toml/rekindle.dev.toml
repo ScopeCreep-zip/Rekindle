@@ -1,0 +1,12 @@
+# Build the daemon and both terminal clients together before replacing the running service.
+["rekindle:dev:tui"]
+description = "Build matching debug binaries, restart rekindled, and launch the TUI"
+alias = ["tui"]
+raw = true
+run = '''
+direnv exec . sh -eu -c '
+    cargo build -p rekindle-node -p rekindle-cli -p rekindle-tui --bins
+    cargo run -p rekindle-cli --bin rekindle -- node restart
+    exec cargo run -p rekindle-tui --bin rekindle-tui
+'
+'''

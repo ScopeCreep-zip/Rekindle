@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::message::SecurityLevel;
 use super::noise_keys::generate_keypair;
-use super::protocol::{IpcRequest, IpcResponse};
+use super::protocol::{AgentCapability, IpcRequest, IpcResponse};
 use super::registry::ClearanceRegistry;
 use super::server::BusServer;
 use super::{AgentType, BusClient};
@@ -30,6 +30,7 @@ fn changed(key: &str) -> SubscriptionEvent {
 struct Fixture {
     journal: Arc<SessionJournal>,
     client: BusClient,
+    registry: Arc<tokio::sync::RwLock<ClearanceRegistry>>,
     _server: Arc<BusServer>,
     _dir: tempfile::TempDir,
 }
@@ -46,15 +47,16 @@ async fn fixture(journal: Arc<SessionJournal>, clearance: SecurityLevel) -> Fixt
         client_kp.public().try_into().unwrap(),
         clearance,
         AgentType::System,
-        vec![],
+        vec![AgentCapability::EventsRead],
     );
+    let registry = Arc::new(tokio::sync::RwLock::new(registry));
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("bus.sock");
     let server = Arc::new(
         BusServer::bind(
             &sock,
             server_kp.into_inner(),
-            Arc::new(tokio::sync::RwLock::new(registry)),
+            Arc::clone(&registry),
             super::NodeClock::of_test(),
         )
         .unwrap(),
@@ -70,6 +72,7 @@ async fn fixture(journal: Arc<SessionJournal>, clearance: SecurityLevel) -> Fixt
     Fixture {
         journal,
         client,
+        registry,
         _server: server,
         _dir: dir,
     }
@@ -145,6 +148,41 @@ async fn a_stale_cursor_is_an_invalid_session() {
         tokio::time::timeout(WAIT, frames.recv()).await.unwrap(),
         Some(StreamFrame::InvalidSession)
     ));
+}
+
+/// What a revoked automation waits for never comes, so its stream ends; a
+/// person's client only hears nothing until the next unlock.
+#[tokio::test]
+async fn a_revoked_automation_is_told_and_a_locked_client_is_not() {
+    for (clearance, told) in [(SecurityLevel::Agent, true), (SecurityLevel::Admin, false)] {
+        let journal = Arc::new(SessionJournal::starting(Epoch::restored(1)));
+        let mut f = fixture(journal, clearance).await;
+        let mut frames = f.client.take_event_receiver().unwrap();
+        assert!(matches!(
+            subscribe(&f.client, None).await,
+            IpcResponse::Ok { .. }
+        ));
+        f.journal.publish(changed("before"));
+        let before = tokio::time::timeout(WAIT, frames.recv()).await.unwrap();
+        assert!(matches!(before, Some(StreamFrame::Event(_))), "{before:?}");
+
+        // Nothing else happens on this bus that could wake the stream.
+        f.registry.write().await.revoke_by_name("tui");
+        if told {
+            let after = tokio::time::timeout(WAIT, frames.recv()).await.unwrap();
+            assert!(
+                matches!(after, Some(StreamFrame::InvalidSession)),
+                "{after:?}"
+            );
+            f.journal.publish(changed("after"));
+            let quiet = tokio::time::timeout(Duration::from_millis(200), frames.recv()).await;
+            assert!(quiet.is_err(), "nothing follows it: {quiet:?}");
+        } else {
+            f.journal.publish(changed("after"));
+            let quiet = tokio::time::timeout(Duration::from_millis(200), frames.recv()).await;
+            assert!(quiet.is_err(), "{quiet:?}");
+        }
+    }
 }
 
 /// A client without `Authenticated` clearance cannot subscribe.

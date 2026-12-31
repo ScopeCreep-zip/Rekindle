@@ -21,7 +21,9 @@ pub enum KeyError {
         "a key is modifiers then a key, joined by `-`: `ctrl-shift-h`, `alt-enter`, `space`, `G`"
     )]
     Empty,
-    #[error("`{0}` is not a key; a key is one character, f1 to f12, or one of space, enter, esc, tab, backspace, delete, up, down, left, right, home, end, pageup, pagedown, after any of super-, ctrl-, alt-, shift-")]
+    #[error(
+        "`{0}` is not a key; a key is one character, f1 to f12, or one of space, enter, esc, tab, backspace, delete, up, down, left, right, home, end, pageup, pagedown, after any of super-, ctrl-, alt-, shift-"
+    )]
     Name(String),
     #[error("`{0}` names shift twice: write the small letter with `shift-`, or the capital alone")]
     ShiftTwice(String),
@@ -287,6 +289,9 @@ impl fmt::Display for Key {
                 write!(f, "{typed}")
             }
             KeyCode::Char(typed) if typed != ' ' => write!(f, "{}", typed.to_ascii_uppercase()),
+            // As they are printed on the keys.
+            KeyCode::PageUp => f.write_str("PgUp"),
+            KeyCode::PageDown => f.write_str("PgDn"),
             code => {
                 let name = KEY_NAMES.iter().find(|(_, named)| *named == code);
                 f.write_str(&capitalised(name.map_or("?", |(name, _)| name)))

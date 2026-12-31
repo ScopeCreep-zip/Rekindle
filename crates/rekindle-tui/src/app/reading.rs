@@ -18,7 +18,7 @@ const READ_EVERY: Duration = Duration::from_secs(1);
 impl App {
     /// Collect what the last frame showed to its end.
     pub(super) fn note_read(&mut self) {
-        if !self.watched || self.attached.host().is_err() {
+        if !self.watched || self.attached.host().is_err() || self.tabs.active.is_some() {
             return;
         }
         let (Some(workspace), Some(view)) = (self.workspace(), self.view()) else {

@@ -19,6 +19,25 @@ fn the_command_tree_is_well_formed() {
 }
 
 #[test]
+fn version_self_reports_provenance_without_a_service() {
+    let Err(error) = Cli::try_parse_from(["rekindle", "--version"]) else {
+        panic!("version must exit before dispatch")
+    };
+    assert_eq!(error.kind(), clap::error::ErrorKind::DisplayVersion);
+    let output = error.to_string();
+    let identity = rekindle_ipc::build_identity::current(rekindle_ipc::message::BUILD_ID);
+    for (label, value) in [
+        ("release", identity.release),
+        ("commit", identity.commit),
+        ("committed", identity.committed),
+        ("source", identity.state),
+        ("protocol", identity.protocol),
+    ] {
+        assert!(output.contains(&format!("{label}: {value}")), "{output}");
+    }
+}
+
+#[test]
 fn community_info_parses_without_and_with_full_and_verbose() {
     let cli = parse(&["community", "info", "-c", "X"]);
     assert_eq!(cli.verbose, 0);

@@ -10,7 +10,8 @@ use super::App;
 use crate::input::mode::Mode;
 use crate::jobs::After;
 use crate::overlay::toast::Level;
-use crate::pane::composer::{typing, Asked, Wanted};
+use crate::pane::composer::{Asked, Wanted};
+use crate::pane::requests::typing;
 
 impl App {
     /// Type `text` in the focused conversation. Writing in a pane keeps it.
@@ -24,12 +25,16 @@ impl App {
         self.tell_typing();
     }
 
+    /// Keep the focused pane, asked for once: more is typed before the answer
+    /// is here, and the Host refuses to keep what is kept.
     pub(super) fn keep_focused(&mut self) {
         let browsed = self.focused().filter(|pane| !pane.kept).map(|pane| pane.id);
-        if let Some(pane) = browsed {
-            if self.attached.host().is_ok() {
-                self.change(Change::Session(rekindle_workspace::session::Op::Keep(pane)));
-            }
+        if browsed == self.keeping {
+            return;
+        }
+        self.keeping = browsed.filter(|_| self.attached.host().is_ok());
+        if let Some(pane) = self.keeping {
+            self.change(Change::Session(rekindle_workspace::session::Op::Keep(pane)));
         }
     }
 

@@ -55,6 +55,17 @@ pub async fn cmd_status(
         // Expanded: compact status + full diagnostic checks
         print_status_compact(&snapshot, mode)?;
         format::print_text("")?;
+        format::print_kv(
+            &[
+                ("Service build", snapshot.build.to_string()),
+                (
+                    "CLI build",
+                    rekindle_ipc::build_identity::current(rekindle_ipc::message::BUILD_ID)
+                        .to_string(),
+                ),
+            ],
+            mode,
+        )?;
 
         // Append CLI-side local checks
         let mut checks = snapshot.checks;
@@ -162,6 +173,7 @@ pub fn cmd_status_offline(mode: OutputMode) -> anyhow::Result<()> {
             "daemon": "not running",
             "identities_exist": registry_exists,
             "storage": storage_info,
+            "build": rekindle_ipc::build_identity::current(rekindle_ipc::message::BUILD_ID),
         });
         return format::print_structured(&value, mode);
     }

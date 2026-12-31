@@ -1,0 +1,11 @@
+[Unit]
+Description=Join the harness's network
+Before=systemd-logind.service user@1000.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/join-network
+
+[Install]
+WantedBy=multi-user.target

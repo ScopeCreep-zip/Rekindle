@@ -1,0 +1,29 @@
+#!/bin/bash
+# What this container's node says of itself, as one line of JSON: its
+# attachment, and whether it is ready for the internet. A node of the network
+# adds how many others it knows, and a person's adds what its daemon is at.
+# (Rekindle's own `peer_count` is people it has a route to, not nodes.) With
+# --ready, exit 1 unless it is ready.
+set -euo pipefail
+
+if [[ -e /usr/bin/veilid-server ]]; then
+    said=$(veilid-ask '{"op":"GetState"}')
+    state=$(jq -ce '{
+        state: .attachment.state,
+        ready: .attachment.publicInternetReady,
+        peers: (.network.peers | length)
+    }' <<<"${said}")
+else
+    ask=(rekindle --format json --no-input status)
+    if ((EUID == 0)); then
+        ask=(runuser -u rekindle -- env HOME=/home/rekindle "${ask[@]}")
+    fi
+    said=$("${ask[@]}")
+    state=$(jq -ce '{
+        state: .attachment,
+        ready: .public_internet_ready,
+        daemon: .state
+    }' <<<"${said}")
+fi
+printf '%s\n' "${state}"
+[[ ${1:-} != --ready ]] || jq -e '.ready == true' <<<"${state}" >/dev/null

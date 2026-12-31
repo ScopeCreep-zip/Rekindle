@@ -204,7 +204,7 @@ impl HostChannel {
                 };
                 let blurred = match self.verdict(inputs, &gated) {
                     Verdict::Drop(reason) => {
-                        return Err(ChannelError::Adapter(format!("edit dropped: {reason:?}")))
+                        return Err(ChannelError::Adapter(format!("edit dropped: {reason:?}")));
                     }
                     Verdict::Hide(_) => true,
                     Verdict::Admit | Verdict::Report(_) => false,

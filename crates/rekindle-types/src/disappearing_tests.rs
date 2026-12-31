@@ -27,6 +27,27 @@ fn timers_are_worded_in_their_largest_whole_unit() {
     );
 }
 
+/// What is shown can be typed back.
+#[test]
+fn a_timer_is_read_as_it_is_worded() {
+    for timer in PRESETS.iter().copied().chain([5_400, 30 * 60 * 60]) {
+        assert_eq!(parse(&duration_text(timer)), Some(timer), "{timer}");
+    }
+    assert_eq!(parse(" OFF "), Some(0));
+    assert_eq!(parse("5"), None, "no unit is guessed");
+    assert_eq!(parse("99999999999h"), None, "no timer is that long");
+}
+
+/// The control offers what is in force, preset or not, once and in order.
+#[test]
+fn the_view_offers_the_timer_in_force() {
+    use crate::dto::dm::DisappearingTimerView;
+    assert_eq!(DisappearingTimerView::of(3_600).presets, PRESETS);
+    let custom = DisappearingTimerView::of(5_400).presets;
+    assert_eq!(custom.len(), PRESETS.len() + 1);
+    assert!(custom.contains(&5_400) && custom.is_sorted());
+}
+
 /// A 30-hour timer reads the same on the button and on a fresh
 /// message's countdown (the Linux finding: "30 hours" on the button,
 /// "2 days" on the bubble), and the countdown rounds up into the next

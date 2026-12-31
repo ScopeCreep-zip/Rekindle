@@ -27,23 +27,16 @@ pub(crate) fn parse_permissions(s: &str) -> anyhow::Result<u64> {
 }
 
 fn parse_duration_secs(s: &str) -> anyhow::Result<u64> {
-    if let Some(n) = s.strip_suffix('s') {
-        return n.parse().map_err(Into::into);
+    rekindle_types::duration::parse(s)
+        .ok_or_else(|| anyhow::anyhow!("invalid duration: {s} (use 30s, 5m, 1h, 24h, 7d)"))
+}
+
+/// When an invite stops working, in seconds from now; `None` for "never".
+fn parse_expiry(s: &str) -> anyhow::Result<Option<u64>> {
+    if s.eq_ignore_ascii_case("never") {
+        return Ok(None);
     }
-    if let Some(n) = s.strip_suffix('m') {
-        return Ok(n.parse::<u64>()? * 60);
-    }
-    if let Some(n) = s.strip_suffix('h') {
-        return Ok(n.parse::<u64>()? * 3600);
-    }
-    if let Some(n) = s.strip_suffix('d') {
-        return Ok(n.parse::<u64>()? * 86400);
-    }
-    if let Some(n) = s.strip_suffix('w') {
-        return Ok(n.parse::<u64>()? * 604_800);
-    }
-    s.parse()
-        .map_err(|_| anyhow::anyhow!("invalid duration: {s} (use 30s, 5m, 1h, 24h, 7d)"))
+    parse_duration_secs(s).map(Some)
 }
 
 fn parse_color(s: &str) -> anyhow::Result<u32> {
@@ -226,7 +219,7 @@ pub async fn dispatch_invite(
             max_uses,
             expires,
         } => {
-            let exp_secs = expires.as_deref().map(parse_duration_secs).transpose()?;
+            let exp_secs = expires.as_deref().map(parse_expiry).transpose()?.flatten();
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Lifecycle(

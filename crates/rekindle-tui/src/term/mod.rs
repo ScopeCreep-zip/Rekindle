@@ -8,9 +8,11 @@ mod follow;
 mod handover;
 mod ledger;
 mod links;
+mod out;
 mod read;
 mod reader;
 mod reply;
+mod report;
 mod session;
 mod watch;
 
@@ -21,5 +23,6 @@ pub use handover::{hand_over, tmux_pane};
 pub use ledger::{restore, Debt, Ledger};
 pub use read::{Decoder, Incoming};
 pub use reply::{scan, Reply, Scanned};
+pub use report::{command, Doing, TerminalStatus, Wants};
 pub use session::{Copied, Display, Drawn, NotCopied, Options, Session, Shape, WINDOW_TITLE};
 pub use watch::{Signal, Watch};

@@ -105,6 +105,26 @@ fn what_is_gone_is_forgotten_and_comes_back_in_place() {
     );
 }
 
+#[test]
+fn a_bottom_anchored_entrance_never_rounds_beyond_the_terminal() {
+    let stage = Rect::new(0, 0, 58, 37);
+    let destination = Rect::new(0, 28, 58, 9);
+    let mut motions = Motions::new(false);
+    motions.introduce(stage, 0u8, Rect::new(0, 37, 58, 0));
+    motions.settle(stage, &[(0, destination)], Duration::ZERO);
+    let half_step = motions
+        .at(&0, Duration::from_micros(24_720))
+        .expect("entrance");
+    assert_eq!(half_step, Rect::new(0, 32, 58, 5));
+    for micros in 0..=120_000 {
+        let drawn = motions
+            .at(&0, Duration::from_micros(micros))
+            .expect("entrance");
+        assert_eq!(drawn.bottom(), stage.bottom(), "{micros}us: {drawn:?}");
+        assert!(drawn.y >= stage.y);
+    }
+}
+
 proptest! {
     /// Wherever a slide is, it is between where it was and where it goes,
     /// never goes back, and ends exactly.

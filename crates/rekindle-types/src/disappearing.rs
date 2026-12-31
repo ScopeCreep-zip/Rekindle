@@ -3,6 +3,8 @@
 //! `ExpireTimerSettingsFragment`: 30 s … 4 weeks) plus a custom value up
 //! to four weeks, the plan's bound; 0 is off.
 
+use crate::duration::{self, UNITS};
+
 /// The longest timer: four weeks, in seconds.
 pub const MAX_SECONDS: u32 = 4 * 7 * 24 * 60 * 60;
 
@@ -31,16 +33,6 @@ pub fn valid(seconds: u32) -> bool {
 pub fn expire_at(start_ms: i64, seconds: u32) -> Option<i64> {
     (seconds > 0).then(|| start_ms.saturating_add(i64::from(seconds) * 1000))
 }
-
-/// Units a timer is worded in, longest first: seconds, singular, plural,
-/// short suffix.
-const UNITS: [(u32, &str, &str, &str); 5] = [
-    (7 * 24 * 60 * 60, "week", "weeks", "w"),
-    (24 * 60 * 60, "day", "days", "d"),
-    (60 * 60, "hour", "hours", "h"),
-    (60, "minute", "minutes", "m"),
-    (1, "second", "seconds", "s"),
-];
 
 /// `seconds` as the two largest units, the smaller rounded up: the index
 /// of the larger unit in [`UNITS`], its count, and the count of the next
@@ -91,6 +83,17 @@ pub fn duration_text(seconds: u32) -> String {
         return "off".into();
     }
     in_words(seconds)
+}
+
+/// A timer as a person writes it: "off", or a length of time
+/// ([`duration::parse`]). Whether a conversation may carry one that long is
+/// the Host's to say ([`valid`]).
+#[must_use]
+pub fn parse(text: &str) -> Option<u32> {
+    if text.trim().eq_ignore_ascii_case("off") {
+        return Some(0);
+    }
+    duration::parse(text).and_then(|seconds| u32::try_from(seconds).ok())
 }
 
 /// The whole seconds left until `expire_at` at `now` (both ms), rounded up.

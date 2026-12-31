@@ -16,7 +16,12 @@ workspace = true
 # tauri-plugin-wdio-webdriver. Debug builds only (`lib.rs` compile_error!);
 # never a default (`cargo xtask check-webdriver-release`).
 # It also turns on rekindle-node's real-app test hooks.
-webdriver-test = [ "dep:axum", "dep:tauri-plugin-wdio-webdriver", "rekindle-node/webdriver-test" ]
+webdriver-test = [
+    "dep:axum",
+    "dep:tauri-plugin-wdio-webdriver",
+    "tauri-plugin-wdio-webdriver?/webdriver-test",
+    "rekindle-node/webdriver-test",
+]
 
 [lib]
 name = "rekindle_lib"
@@ -127,7 +132,7 @@ zeroize = "1.9.0"
 # pairing flow. SVG output keeps the frontend dep-free (it just
 # `innerHTML`s the string into a <div>), per "all business logic in
 # Rust" CLAUDE.md guidance.
-qrcode = { version = "0.14", default-features = false, features = [ "svg" ] }
+qrcode = { version = "0.15", default-features = false, features = [ "svg" ] }
 # Architecture §17.2 quiet hours — IANA timezone database for DST-aware
 # local-time computation. The previous schema stored a static UTC
 # offset which silently broke twice a year; chrono-tz resolves the

@@ -47,6 +47,39 @@ fn validates_namespace_and_gossip_ttl() {
 }
 
 #[test]
+fn a_private_network_is_whole_or_refused() {
+    let read = |text: &str| toml::from_str::<TransportConfig>(text);
+    let table = |records: &str, key: &str| {
+        format!("[veilid.private_network]\nbootstrap_records = [{records}]\nkey = \"{key}\"")
+    };
+    let record = "\"0|0|VLD0:abc|11.77.0.10|T5150,U5150\"";
+    let config = read(&table(record, "k3y")).unwrap();
+    assert!(config.validate().is_ok());
+    assert!(!format!("{config:?}").contains("k3y"), "a log shows no key");
+    let written = toml::to_string(&config).unwrap();
+    assert_eq!(read(&written).unwrap().veilid, config.veilid);
+    assert!(read("").unwrap().veilid.private_network.is_none());
+
+    for half in [
+        "[veilid.private_network]\nkey = \"k3y\"",
+        "[veilid.private_network]\nbootstrap_records = [\"0|0|VLD0:abc|11.77.0.10|T5150\"]",
+    ] {
+        assert!(read(half).is_err(), "{half}");
+    }
+    for (records, key) in [
+        ("", "k3y"),
+        ("\"tcp://11.77.0.10:5150\"", "k3y"),
+        ("\"0|0|VLD0:abc|bootstrap.example|T5150\"", "k3y"),
+        ("\"0|0||11.77.0.10|T5150\"", "k3y"),
+        ("\"0|0|VLD0:abc|11.77.0.10|T5150\", \"\"", "k3y"),
+        (record, ""),
+    ] {
+        let text = table(records, key);
+        assert!(read(&text).unwrap().validate().is_err(), "{text}");
+    }
+}
+
+#[test]
 fn safety_profile_defaults() {
     let text = SafetyProfile::default_text();
     assert_eq!(text.stability, StabilityPreference::Reliable);

@@ -135,6 +135,7 @@ pub(super) fn request_samples() -> Vec<IpcRequest> {
         NetworkStatus,
         NetworkPeers,
         AgentRegister {
+            public_key: "31".repeat(32),
             name: "name".into(),
             agent_type: AgentType::Human,
             capabilities: vec!["one".into(), "two".into()],

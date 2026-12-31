@@ -62,7 +62,8 @@ impl Store {
             | SubscriptionEvent::System(_)
             | SubscriptionEvent::Transfer(_)
             | SubscriptionEvent::IntentPending { .. }
-            | SubscriptionEvent::HeldReviews(_) => Vec::new(),
+            | SubscriptionEvent::HeldReviews(_)
+            | SubscriptionEvent::IntentSettled { .. } => Vec::new(),
         }
     }
 
@@ -278,7 +279,11 @@ impl Store {
             VoiceEvent::Left { pseudonym, scope } => {
                 room.participants
                     .retain(|held| held.pseudonym_key != *pseudonym);
-                room.speaking.retain(|held| held != pseudonym);
+                // Whoever comes back is told of again as they are then.
+                for held in [&mut room.speaking, &mut room.muted, &mut room.deafened] {
+                    set(held, pseudonym, false);
+                }
+                room.levels.remove(pseudonym);
                 let here = self
                     .in_voice
                     .as_ref()
@@ -294,7 +299,17 @@ impl Store {
                 pseudonym,
                 speaking,
                 ..
-            } => set(&mut room.speaking, pseudonym, *speaking),
+            } => {
+                set(&mut room.speaking, pseudonym, *speaking);
+                if !speaking {
+                    room.levels.remove(pseudonym);
+                }
+            }
+            VoiceEvent::LevelChanged {
+                pseudonym, level, ..
+            } => {
+                room.levels.insert(pseudonym.clone(), *level);
+            }
             VoiceEvent::MuteChanged {
                 target_pseudonym,
                 muted,

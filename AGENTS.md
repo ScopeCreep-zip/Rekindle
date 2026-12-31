@@ -17,9 +17,10 @@ pnpm tauri dev --no-watch              # run the app
 
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p rekindle-desktop --features webdriver-test -- -D warnings
+cargo clippy -p rekindle-desktop -p tauri-plugin-wdio-webdriver --all-targets --features webdriver-test -- -D warnings
 cargo xtask check                      # project guardrails
 cargo test --workspace                 # includes the full netsim
+cargo test -p tauri-plugin-wdio-webdriver --features webdriver-test   # empty without its feature
 pnpm typecheck
 pnpm test:app                          # real-app specs (WebdriverIO): solo, peers, native, budget
 pnpm test:app:devices

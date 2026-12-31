@@ -46,15 +46,44 @@ impl App {
         }
     }
 
-    /// Take what a reader of the tree asked for. A node is pressed where
-    /// it is drawn, so that asking does what a press there does.
+    /// Resolve semantic ownership before selecting or activating a target.
     pub(super) fn asked(&mut self, asked: Asked) {
         self.frames.soon();
+        if let Asked::Activate(node) | Asked::Focus(node) = &asked {
+            if self.sheet_open() {
+                let target = self
+                    .published
+                    .key(*node)
+                    .and_then(crate::overlay::sheet::Sheet::named);
+                if let Some(target) = target {
+                    if matches!(asked, Asked::Activate(_)) {
+                        self.sheet_activate(target);
+                    } else {
+                        self.sheet.focus(target, &self.snapshot());
+                    }
+                }
+                return;
+            }
+            if let Some(found) = self.focus_overlay_node(*node) {
+                if !found {
+                    self.say(Level::Info, crate::words::asking::NOT_ON_SCREEN);
+                } else if matches!(asked, Asked::Activate(_))
+                    && self.published.role(*node) != Some(crate::a11y::Role::Composer)
+                {
+                    self.act(Action::Accept);
+                }
+                return;
+            }
+        }
         match asked {
-            Asked::Activate(node) | Asked::Focus(node) => match self.published.place(node) {
-                Some(cell) => self.press(cell),
-                None => self.say(Level::Info, crate::words::asking::NOT_ON_SCREEN),
-            },
+            Asked::Activate(node) | Asked::Focus(node) => {
+                let activate = matches!(asked, Asked::Activate(_));
+                if !self.focus_surface_node(node) {
+                    self.say(Level::Info, crate::words::asking::NOT_ON_SCREEN);
+                } else if activate {
+                    self.activate_surface_node(node);
+                }
+            }
             Asked::Request(request, answer) => {
                 let made_at = self.published.revision();
                 match self.admit(&request) {
@@ -66,9 +95,167 @@ impl App {
         }
     }
 
-    fn press(&mut self, cell: (u16, u16)) {
-        self.click(cell);
-        self.release(cell);
+    fn surface_owner(&self, node: crate::a11y::NodeId) -> Option<crate::shell::Hit> {
+        self.published
+            .ancestry(node)
+            .find_map(|owner| self.screen.named(self.published.key(owner)?).cloned())
+    }
+
+    fn focus_surface_node(&mut self, node: crate::a11y::NodeId) -> bool {
+        use crate::a11y::Role;
+        use crate::shell::Hit;
+
+        if matches!(
+            self.surface_owner(node),
+            Some(Hit::Tab(_) | Hit::Destination(_))
+        ) {
+            return true;
+        }
+        if self.is_offer(node) {
+            return self.focus_offer(node);
+        }
+        if self.focus.chord().is_some()
+            || self.focus.overlays().next().is_some()
+            || self.published.place(node).is_none()
+        {
+            return false;
+        }
+        let Some(role) = self.published.role(node) else {
+            return false;
+        };
+        let Some(key) = self.published.key(node).map(str::to_owned) else {
+            return false;
+        };
+        match self.surface_owner(node) {
+            Some(Hit::DestinationContent) => {
+                let Some(destination) = self.destination_mut() else {
+                    return false;
+                };
+                // A panel is gone to by its name, as a row is.
+                if matches!(role, Role::Item | Role::List) && !destination.view.focus_named(&key) {
+                    return false;
+                }
+                if role == Role::Composer {
+                    destination.view.search();
+                }
+                self.own_keys();
+            }
+            Some(Hit::Sidebar) => {
+                let rows = self.sidebar_rows();
+                let Some((_, view)) = self.here() else {
+                    return false;
+                };
+                if role == Role::Item && !view.sidebar().focus_named(&key, &rows) {
+                    return false;
+                }
+                view.in_sidebar = true;
+            }
+            Some(Hit::Pane(id)) => {
+                self.go_to_pane(id);
+                match role {
+                    Role::Message => {
+                        let Some((_, view)) = self.here() else {
+                            return false;
+                        };
+                        if !view.pane(id).timeline.focus_named(&key) {
+                            return false;
+                        }
+                        self.focus.enter(Mode::Normal);
+                    }
+                    Role::Composer => self.focus.enter(Mode::Insert),
+                    Role::Item => {
+                        let Some(pane) = self.focused() else {
+                            return false;
+                        };
+                        let rows = crate::pane::rows(&pane.target, &self.store);
+                        let Some((_, view)) = self.here() else {
+                            return false;
+                        };
+                        if !view.pane(id).list.focus_named(&key, &rows) {
+                            return false;
+                        }
+                    }
+                    Role::Pane => {}
+                    _ => return false,
+                }
+            }
+            Some(Hit::Session(_) | Hit::Tab(_) | Hit::Dock(_) | Hit::OpenTab) => {}
+            _ => return false,
+        }
+        true
+    }
+
+    fn activate_surface_node(&mut self, node: crate::a11y::NodeId) {
+        use crate::shell::Hit;
+        let role = self.published.role(node);
+        if self.is_offer(node) {
+            if role == Some(crate::a11y::Role::Item) {
+                self.complete(Action::Complete);
+            }
+            return;
+        }
+        match self.surface_owner(node) {
+            Some(Hit::Session(session)) => {
+                self.leave();
+                self.switch_destination(None);
+                self.attached
+                    .step(rekindle_client::attach::Event::Show(session));
+            }
+            Some(Hit::Tab(tab)) => self.go_to_tab(tab),
+            Some(Hit::Destination(page)) => self.activate_destination(&page),
+            // A panel does nothing itself: activating it gives it the keys.
+            Some(Hit::DestinationContent) if role != Some(crate::a11y::Role::List) => {
+                self.act(Action::Accept);
+            }
+            Some(Hit::Dock(pane)) => self.go_to_pane(pane),
+            Some(Hit::OpenTab) => self.act(Action::OpenTab),
+            Some(Hit::Sidebar | Hit::Pane(_)) if role == Some(crate::a11y::Role::Item) => {
+                self.act(Action::Open);
+            }
+            _ => {}
+        }
+    }
+
+    /// Dialog controls are selected by identity without executing them.
+    fn focus_overlay_node(&mut self, node: crate::a11y::NodeId) -> Option<bool> {
+        if matches!(
+            self.surface_owner(node),
+            Some(crate::shell::Hit::Tab(_) | crate::shell::Hit::Destination(_))
+        ) {
+            return None;
+        }
+        if self.focus.chord().is_some() {
+            return None;
+        }
+        let owner = self
+            .published
+            .ancestry(node)
+            .find(|ancestor| self.published.role(*ancestor) == Some(crate::a11y::Role::Dialog));
+        if self.focus.overlays().next().is_some()
+            && !owner.is_some_and(|owner| self.published.owns_focus(owner))
+        {
+            return Some(false);
+        }
+        let over = self.focus.top()?;
+        let found = match self.published.role(node) {
+            Some(crate::a11y::Role::Dialog) => true,
+            Some(crate::a11y::Role::Composer) => match over {
+                Over::Review(review) => self
+                    .published
+                    .key(node)
+                    .is_some_and(|key| review.focus_named(key)),
+                _ => true,
+            },
+            Some(crate::a11y::Role::Item) => {
+                self.published.key(node).is_some_and(|key| match over {
+                    Over::Picker(picker) => picker.listing.focus_named(key),
+                    Over::Review(review) => review.focus_named(key),
+                    Over::Prompt(_) | Over::Labels(_) => false,
+                })
+            }
+            _ => false,
+        };
+        Some(found)
     }
 
     /// Check `request` against the tree last shown, and do it. An action
@@ -77,11 +264,67 @@ impl App {
     fn admit(&mut self, request: &Request) -> Result<(), Refusal> {
         match self.published.check(request)? {
             Admitted::Text(text) => self.paste(&text),
-            Admitted::Act { at, action } => {
-                self.press(at);
+            Admitted::Act { node, action } => {
                 let action = Action::from_name(action).ok_or_else(|| Refusal::NotOffered {
                     offered: Vec::new(),
                 })?;
+                if self.sheet_open() {
+                    let target = self
+                        .published
+                        .key(node)
+                        .and_then(crate::overlay::sheet::Sheet::named);
+                    if let Some(target) = target {
+                        if let crate::overlay::sheet::Target::Run(run) = target {
+                            if let Some(why) = run.refusal(&self.snapshot()) {
+                                return Err(Refusal::Action(why.to_owned()));
+                            }
+                        }
+                        self.sheet_activate(target);
+                        return Ok(());
+                    }
+                    if self.sheet_action(action) {
+                        return Ok(());
+                    }
+                    self.focus.go_back(&self.snapshot());
+                } else if self.focus.chord().is_some() {
+                    if action == Action::Escape {
+                        self.act(action);
+                        return Ok(());
+                    }
+                    self.focus.go_back(&self.snapshot());
+                } else {
+                    match self.focus_overlay_node(node) {
+                        Some(false) => return Err(Refusal::NoSuchNode),
+                        Some(true) => {
+                            self.act(if action == Action::Open {
+                                Action::Accept
+                            } else {
+                                action
+                            });
+                            return Ok(());
+                        }
+                        None => {
+                            if !self.focus_surface_node(node) {
+                                return Err(Refusal::NoSuchNode);
+                            }
+                            if action == Action::Open
+                                && (self.published.role(node) == Some(crate::a11y::Role::Tab)
+                                    || self.is_offer(node))
+                            {
+                                self.activate_surface_node(node);
+                                return Ok(());
+                            }
+                            if action == Action::CloseTab {
+                                if let Some(crate::shell::Hit::Destination(page)) =
+                                    self.surface_owner(node)
+                                {
+                                    self.close_tab_of(&page);
+                                    return Ok(());
+                                }
+                            }
+                        }
+                    }
+                }
                 if let Some(why) = action.refusal(&self.snapshot()) {
                     return Err(Refusal::Action(why.to_owned()));
                 }
@@ -116,11 +359,17 @@ impl App {
 
     /// A paste is text, whatever the mode: none of it runs as keys.
     fn paste(&mut self, text: &str) {
+        if self.focus.chord().is_some() {
+            return;
+        }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         if self.is_locked() {
             self.login.insert(&text);
         } else if let Some(over) = self.focus.top() {
             over.insert(&text);
+        } else if let Some(destination) = self.destination_mut() {
+            destination.view.insert(&text);
+            self.own_keys();
         } else if self.snapshot().writable {
             self.focus.enter(Mode::Insert);
             self.write(&text);
@@ -141,8 +390,19 @@ impl App {
             }
             return;
         }
+        if self.sheet_key(key) {
+            return;
+        }
+        self.own_keys();
+        if key == Key::ESC && self.escape_above() {
+            return;
+        }
         if self.focus.chord().is_some() && Key::parse("pagedown") == Some(key) {
-            self.menu_page += 1;
+            self.menu_page = self.menu_page.saturating_add(1);
+            return;
+        }
+        if self.focus.chord().is_some() && Key::parse("pageup") == Some(key) {
+            self.menu_page = self.menu_page.saturating_sub(1);
             return;
         }
         self.menu_page = 0;
@@ -175,6 +435,9 @@ impl App {
             }
             Pressed::Went(back) => self.went(back),
             Pressed::Pending => {
+                if self.sheet_open() {
+                    self.sheet = crate::overlay::sheet::Sheet::new(!self.config.animations);
+                }
                 if key == Key::ESC && nothing_open {
                     self.toasts.dismiss();
                 }
@@ -225,6 +488,12 @@ impl App {
                 return;
             }
             None => {
+                if let Some(destination) = self.destination_mut() {
+                    if destination.view.searching() {
+                        destination.view.insert(typed.encode_utf8(&mut [0; 4]));
+                    }
+                    return;
+                }
                 if self.focus.mode() == Mode::Insert {
                     self.write(typed.encode_utf8(&mut [0; 4]));
                 }
@@ -238,12 +507,17 @@ impl App {
     }
 
     /// Escape went back one level; the pane does its part of it.
-    fn went(&mut self, back: Back) {
+    pub(super) fn went(&mut self, back: Back) {
         match back {
             Back::CloseLayer => match self.focus.take_left() {
                 Some(Over::Review(review)) => self.cancel_review(*review),
                 Some(picker @ Over::Picker(_)) => self.last_picker = Some(picker),
-                Some(Over::Prompt(_) | Over::Labels(_)) | None => {}
+                Some(Over::Prompt(mut prompt)) => {
+                    if let Some(picker) = prompt.return_picker.take() {
+                        self.restore_shortcuts(picker);
+                    }
+                }
+                Some(Over::Labels(_)) | None => {}
             },
             Back::EndSelection => self.select(false),
             Back::CancelReply => {

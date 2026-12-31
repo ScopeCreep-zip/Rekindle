@@ -31,6 +31,7 @@ pub mod device;
 pub mod election; // Phase 14 — deterministic MCU host election (pure logic).
 pub mod error;
 pub mod jitter;
+pub mod level;
 pub mod liveness; // Media-plane liveness ledger (call-transport proof-of-life).
 pub mod mcu_loop; // Phase 14 — MCU mixing for groups (>4 participants or stage channels).
 pub mod media_crypto; // RFC 9605 SFrame sealing/opening of voice frames.

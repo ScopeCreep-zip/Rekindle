@@ -6,9 +6,11 @@ use std::fs::File;
 #[cfg(unix)]
 use std::io::Read as _;
 use std::io::{self, IsTerminal as _, Stdout, Write as _};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::prelude::{Engine as _, BASE64_STANDARD as STANDARD};
 use parking_lot::Mutex;
 use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
@@ -31,6 +33,8 @@ use super::caps::{Caps, Env, Multiplexer};
 use super::follow::{Follow, Tended};
 use super::ledger::{self, Debt};
 use super::links;
+use super::out::{passed, send};
+use super::report::{Reporter, TerminalStatus, RESUME_TOKEN};
 
 /// The most text sent to the clipboard through the terminal. Terminals cap
 /// the sequence, each at its own length, and none says when it dropped one.
@@ -42,9 +46,11 @@ pub const WINDOW_TITLE: &str = "Rekindle";
 const PLAIN_FOOT: &str = "(Rekindle, plain view. Any key returns.)";
 
 /// What the person asked of the session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     pub mouse: bool,
+    /// What starts this client again ([`super::command`]).
+    pub command: Option<Vec<String>>,
 }
 
 /// The cursor's shape, which says what the keys do.
@@ -142,6 +148,23 @@ pub trait Display {
     /// # Errors
     /// The terminal is gone.
     fn back(&mut self) -> io::Result<()>;
+
+    /// Tell the terminal what the client is doing and which session it
+    /// shows, by id. What it was told already is not told again. `at` is the
+    /// node's time in epoch seconds, which is this machine's: the node is
+    /// reached over a local socket.
+    fn tell(&mut self, status: TerminalStatus, session: Option<&str>, at: Option<u64>);
+
+    /// The person leaves: take back what [`Self::tell`] told.
+    fn leave(&mut self, at: Option<u64>);
+}
+
+/// Write a report, for the terminal this client is in: inside tmux that is
+/// tmux. One that will not take it changes nothing else.
+fn write_report(report: &str) {
+    if !report.is_empty() && io::stdout().is_terminal() {
+        let _ = send(report);
+    }
 }
 
 /// What became of a copy.
@@ -199,46 +222,13 @@ impl Wire for Tty {
     }
 }
 
-/// `text` as the body of an OSC 52 write.
-fn base64(text: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let digit = |index: u32| {
-        usize::try_from(index & 63)
-            .ok()
-            .and_then(|index| DIGITS.get(index))
-            .map_or('=', |digit| char::from(*digit))
-    };
-    let mut out = String::with_capacity(text.len().div_ceil(3) * 4);
-    for chunk in text.chunks(3) {
-        let byte = |at: usize| chunk.get(at).map_or(0, |byte| u32::from(*byte));
-        let group = (byte(0) << 16) | (byte(1) << 8) | byte(2);
-        out.push(digit(group >> 18));
-        out.push(digit(group >> 12));
-        out.push(if chunk.len() > 1 {
-            digit(group >> 6)
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 { digit(group) } else { '=' });
-    }
-    out
-}
-
 /// The write that puts `text` on the clipboard, or why there is none.
-pub(super) fn clipboard_write(
-    text: &str,
-    through: Option<Multiplexer>,
-) -> Result<String, NotCopied> {
+fn clipboard_write(text: &str, through_tmux: bool) -> Result<String, NotCopied> {
     if text.len() > CLIPBOARD_BYTES {
         return Err(NotCopied::TooLarge);
     }
-    let sequence = format!("\x1b]52;c;{}\x07", base64(text.as_bytes()));
-    Ok(match through {
-        Some(Multiplexer::Tmux) => {
-            format!("\x1bPtmux;{}\x1b\\", sequence.replace('\x1b', "\x1b\x1b"))
-        }
-        Some(Multiplexer::Tuios | Multiplexer::Zellij | Multiplexer::Screen) | None => sequence,
-    })
+    let sequence = format!("\x1b]52;c;{}\x07", STANDARD.encode(text));
+    Ok(passed(&sequence, through_tmux).into_owned())
 }
 
 /// The terminal, open.
@@ -256,6 +246,9 @@ pub struct Session {
     pub(super) follow: Arc<Mutex<Follow>>,
     /// Told when what the terminal said leaves something to do.
     pub(super) woke: Arc<Notify>,
+    pub(super) resumed: Arc<AtomicBool>,
+    #[cfg(unix)]
+    pub(super) continued: Option<tokio::task::JoinHandle<()>>,
     /// The cells the last frame marked as links, to take the mark off
     /// those that lead nowhere in the next.
     linked: Vec<Rect>,
@@ -266,6 +259,7 @@ pub struct Session {
     asked: Option<UnboundedReceiver<Asked>>,
     /// The shape last written, so a frame writes it only when it changes.
     shape: Option<Shape>,
+    reporter: Reporter,
 }
 
 impl Session {
@@ -335,6 +329,9 @@ impl Session {
             asked,
             follow: Arc::new(Mutex::new(follow)),
             woke: Arc::new(Notify::new()),
+            resumed: Arc::new(AtomicBool::new(false)),
+            #[cfg(unix)]
+            continued: None,
             terminal,
             caps,
             typed: answer.typed,
@@ -344,11 +341,17 @@ impl Session {
             mouse: options.mouse,
             linked: Vec::new(),
             shape: None,
+            reporter: Reporter::new(std::env::var(RESUME_TOKEN).ok(), options.command),
         })
     }
 
     pub const fn caps(&self) -> &Caps {
         &self.caps
+    }
+
+    /// Whether what is meant for the terminal has to pass tmux first.
+    const fn in_tmux(&self) -> bool {
+        matches!(self.caps.multiplexer, Some((Multiplexer::Tmux, _)))
     }
 
     /// Time since the session opened, from a clock that never goes back.
@@ -410,10 +413,7 @@ impl Display for Session {
         self.linked = linked;
         // The marks go out after the cells they are put on, in the same
         // frame. A terminal that does not know them ignores them.
-        let marked = {
-            let mut out = io::stdout();
-            out.write_all(marks.as_bytes()).and_then(|()| out.flush())
-        };
+        let marked = send(&marks);
         let drawn = drawn.and_then(|done| marked.map(|()| done));
         // The frame is ended whatever became of the drawing.
         let ended = if sync {
@@ -455,25 +455,13 @@ impl Display for Session {
     }
 
     fn tend(&mut self) -> Tended {
+        if self.resumed.swap(false, Ordering::AcqRel) {
+            self.reporter.regained();
+        }
         let (ask, tended) = self.follow.lock().tend(self.opened.elapsed());
         if ask {
-            let through = self.caps.multiplexer.as_ref().map(|(kind, _)| *kind);
-            let question = match through {
-                Some(Multiplexer::Tmux) => {
-                    format!(
-                        "\x1bPtmux;{}\x1b\\",
-                        ASK_COLOURS.replace('\x1b', "\x1b\x1b")
-                    )
-                }
-                Some(Multiplexer::Tuios | Multiplexer::Zellij | Multiplexer::Screen) | None => {
-                    ASK_COLOURS.to_owned()
-                }
-            };
             // A terminal that does not take the question keeps its colours.
-            let mut out = io::stdout();
-            let _ = out
-                .write_all(question.as_bytes())
-                .and_then(|()| out.flush());
+            let _ = send(&passed(ASK_COLOURS, self.in_tmux()));
         }
         tended
     }
@@ -482,18 +470,10 @@ impl Display for Session {
         if !io::stdout().is_terminal() {
             return Copied::NoClipboard;
         }
-        let through = self.caps.multiplexer.as_ref().map(|(kind, _)| *kind);
-        let sequence = match clipboard_write(text, through) {
-            Ok(sequence) => sequence,
-            Err(refusal) => return Copied::Refused(refusal),
-        };
-        let mut out = io::stdout();
-        match out
-            .write_all(sequence.as_bytes())
-            .and_then(|()| out.flush())
-        {
-            Ok(()) => Copied::Sent,
-            Err(_) => Copied::Refused(NotCopied::Unwritable),
+        match clipboard_write(text, self.in_tmux()) {
+            Ok(sequence) if send(&sequence).is_ok() => Copied::Sent,
+            Ok(_) => Copied::Refused(NotCopied::Unwritable),
+            Err(refusal) => Copied::Refused(refusal),
         }
     }
 
@@ -525,13 +505,26 @@ impl Display for Session {
                 let _ = ledger.incur(Debt::Mouse, &mut out);
             }
         }
+        self.reporter.regained();
         self.shape = None;
         self.terminal.clear()
+    }
+
+    fn tell(&mut self, status: TerminalStatus, session: Option<&str>, at: Option<u64>) {
+        write_report(&self.reporter.tell(status, session, std::process::id(), at));
+    }
+
+    fn leave(&mut self, at: Option<u64>) {
+        write_report(&self.reporter.leave(std::process::id(), at));
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(continued) = self.continued.take() {
+            continued.abort();
+        }
         ledger::restore();
     }
 }

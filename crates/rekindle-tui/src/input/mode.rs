@@ -17,6 +17,10 @@ use super::keymap::{Keymap, Resolved, Start, Table};
 /// never sees it.
 pub const MENU_DELAY: Duration = Duration::from_millis(350);
 
+/// The same for the menu itself, before any key of it. Whoever opens it wants
+/// to see it; only a chord typed in one go passes without it.
+pub const SHEET_DELAY: Duration = Duration::from_millis(100);
+
 /// What `h j k l` move.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -87,7 +91,18 @@ impl Chord {
     /// waits twice.
     #[must_use]
     pub fn shown_from(&self) -> Instant {
-        self.begun + MENU_DELAY
+        let delay = if self.is_menu() {
+            SHEET_DELAY
+        } else {
+            MENU_DELAY
+        };
+        self.begun + delay
+    }
+
+    /// The menu was opened and no key of it typed.
+    #[must_use]
+    pub fn is_menu(&self) -> bool {
+        self.table == Table::Menu && self.typed.is_empty()
     }
 }
 
@@ -147,6 +162,7 @@ pub struct Focus<O> {
     left: Option<O>,
     /// Digits typed before a chord: how many times, or which one.
     count: Option<u32>,
+    surface_table: Option<Table>,
 }
 
 impl<O: Overlay> Focus<O> {
@@ -157,6 +173,7 @@ impl<O: Overlay> Focus<O> {
             over: Vec::new(),
             left: None,
             count: None,
+            surface_table: None,
         }
     }
 
@@ -168,6 +185,11 @@ impl<O: Overlay> Focus<O> {
     #[must_use]
     pub const fn mode(&self) -> Mode {
         self.base
+    }
+
+    /// A nonmodal destination supplies its input grammar below transient layers.
+    pub fn surface_table(&mut self, table: Option<Table>) {
+        self.surface_table = table;
     }
 
     /// The table a key is looked up in now.
@@ -189,7 +211,7 @@ impl<O: Overlay> Focus<O> {
                 Layer::Overlay(overlay) => Some(overlay.table()),
                 Layer::Chord(_) | Layer::Repeat(_) => None,
             })
-            .unwrap_or(self.base.table())
+            .unwrap_or_else(|| self.surface_table.unwrap_or(self.base.table()))
     }
 
     /// The chord being typed, on top of everything.
@@ -236,6 +258,11 @@ impl<O: Overlay> Focus<O> {
         self.over.push(Layer::Overlay(overlay));
     }
 
+    /// Open a child surface whose cancellation restores the active chord.
+    pub fn open_nested(&mut self, overlay: O) {
+        self.over.push(Layer::Overlay(overlay));
+    }
+
     /// Take the topmost overlay away.
     pub fn close(&mut self) -> Option<O> {
         self.end_chord();
@@ -249,6 +276,18 @@ impl<O: Overlay> Focus<O> {
     pub fn close_where(&mut self, gone: impl Fn(&O) -> bool) {
         self.over
             .retain(|layer| !matches!(layer, Layer::Overlay(overlay) if gone(overlay)));
+    }
+
+    /// Move application-owned surfaces without discarding their unfinished input.
+    pub fn take_where(&mut self, take: impl Fn(&O) -> bool) -> Vec<O> {
+        let mut taken = Vec::new();
+        for layer in std::mem::take(&mut self.over) {
+            match layer {
+                Layer::Overlay(overlay) if take(&overlay) => taken.push(overlay),
+                layer => self.over.push(layer),
+            }
+        }
+        taken
     }
 
     pub fn enter(&mut self, mode: Mode) {

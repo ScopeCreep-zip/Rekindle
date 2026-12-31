@@ -1321,6 +1321,11 @@
     }
   },
   "intent.escalation.visibleBeforeUnlock": "visibleBeforeUnlock",
+  "intent.fact.askedByAgent": {
+    "askedByAgent": {
+      "name": "reader"
+    }
+  },
   "intent.fact.creatorsLeave": {
     "creatorsLeave": {
       "creators": [
@@ -1571,6 +1576,24 @@
           }
         }
       }
+    }
+  },
+  "intentSettled.intentSettled.declined": {
+    "intentSettled": {
+      "holdId": "01900000-0000-7000-8000-000000000001",
+      "outcome": "declined"
+    }
+  },
+  "intentSettled.intentSettled.done": {
+    "intentSettled": {
+      "holdId": "01900000-0000-7000-8000-000000000001",
+      "outcome": "done"
+    }
+  },
+  "intentSettled.intentSettled.failed": {
+    "intentSettled": {
+      "holdId": "01900000-0000-7000-8000-000000000001",
+      "outcome": "failed"
     }
   },
   "membership.banned": {
@@ -3074,6 +3097,19 @@
           "community": {
             "channel": "vc_cccccccccccccccccccccccccccccccc",
             "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
+          }
+        }
+      }
+    }
+  },
+  "voice.levelChanged": {
+    "voice": {
+      "levelChanged": {
+        "level": 3,
+        "pseudonym": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope": {
+          "dm": {
+            "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           }
         }
       }

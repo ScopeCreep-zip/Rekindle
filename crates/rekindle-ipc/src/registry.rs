@@ -11,6 +11,8 @@
 
 use std::collections::HashMap;
 
+use tokio::sync::watch;
+
 use super::message::{AgentType, SecurityLevel};
 use super::protocol::AgentCapability;
 
@@ -38,9 +40,17 @@ pub struct ClearanceRegistry {
     identities: HashMap<String, AgentIdentity>,
     /// Derived reverse index: pubkey → agent_name.
     pubkey_index: HashMap<[u8; 32], String>,
+    /// Told of each revocation, for what holds a connection open on a grant.
+    revoked: watch::Sender<()>,
 }
 
 impl ClearanceRegistry {
+    /// Changes whenever a registration is revoked.
+    #[must_use]
+    pub fn revocations(&self) -> watch::Receiver<()> {
+        self.revoked.subscribe()
+    }
+
     /// Create an empty registry.
     #[must_use]
     pub fn new() -> Self {
@@ -169,6 +179,7 @@ impl ClearanceRegistry {
             self.pubkey_index.remove(&pending);
         }
         self.debug_assert_consistent();
+        self.revoked.send_replace(());
         Some(identity)
     }
 

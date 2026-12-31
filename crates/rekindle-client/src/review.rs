@@ -97,6 +97,9 @@ fn fact(fact: &Fact) -> String {
         Fact::TransferLinksMissing { creators } => {
             format!("Waiting for these creators: {}", names(creators))
         }
+        Fact::AskedByAgent { name } => {
+            format!("You did not ask for this. The automation \"{name}\" did")
+        }
     }
 }
 

@@ -182,6 +182,11 @@ fn map(event: VoiceSessionEvent, scope: &VoiceScope) -> VoiceEvent {
             pseudonym: peer_pubkey,
             speaking,
         },
+        VoiceSessionEvent::UserLevel { peer_pubkey, level } => VoiceEvent::LevelChanged {
+            scope: scope.clone(),
+            pseudonym: peer_pubkey,
+            level,
+        },
         VoiceSessionEvent::UserMuted { peer_pubkey, muted } => VoiceEvent::MuteChanged {
             scope: scope.clone(),
             target_pseudonym: peer_pubkey,

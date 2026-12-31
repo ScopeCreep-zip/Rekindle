@@ -283,6 +283,7 @@ export type Fact =
   | { creatorsLeave: { creators: string[] } }
   | { successorLinked: { signer: string } }
   | { transferLinksMissing: { creators: string[] } }
+  | { askedByAgent: { name: string } }
   | { fingerprint: { fingerprint: string } }
   | { safetyNumber: { safetyNumber: string } }
   | { safetyNumberChanged: { oldSafetyNumber: string; newSafetyNumber: string } }

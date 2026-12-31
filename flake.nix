@@ -2,9 +2,9 @@
   description = "Rekindle — Xfire rebuilt as a decentralized Tauri 2 app";
 
   inputs = {
-    konductor.url = "github:braincraftio/konductor";
+    konductor.url = "github:sesameos/konductor";
     nixpkgs.follows = "konductor/nixpkgs";
-    flake-utils.follows = "konductor/flake-utils";
+    flake-utils.url = "github:numtide/flake-utils";
     rust-overlay.url = "github:oxalica/rust-overlay";
     rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
   };

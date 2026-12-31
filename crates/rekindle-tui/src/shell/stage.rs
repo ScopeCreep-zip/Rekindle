@@ -5,8 +5,7 @@ use std::time::Duration;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Modifier;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 use rekindle_workspace::layout::{Area, PaneId};
 use rekindle_workspace::session::OpenPane;
@@ -126,6 +125,9 @@ pub fn draw(
         let cut = visible.width < placed.width;
         let whole = if cut { *placed } else { visible };
         let mut aside = Buffer::empty(if cut { whole } else { Rect::ZERO });
+        if cut {
+            aside.set_style(whole, scene.theme.on(Token::Body, Token::Ground));
+        }
         let canvas = if cut { &mut aside } else { &mut *buffer };
         let ends = [
             placed.right() == strip.area.right(),
@@ -323,7 +325,7 @@ impl Panel<'_> {
 
 /// A pane as a node: its messages and its composer, or its rows.
 fn pane_node(state: &Pane, open: &OpenPane, name: &str, shown: Shown<'_>, bounds: Rect) -> Node {
-    let mut node = Node::new(format!("{:?}", open.id), Role::Pane, name).at(bounds);
+    let mut node = Node::new(Hit::Pane(open.id).key(), Role::Pane, name).at(bounds);
     node.actions = vec!["close-pane", "split-right", "zoom"];
     let Some(of) = pane::conversation(&open.target, shown.store) else {
         let rows = pane::rows(&open.target, shown.store);
@@ -405,19 +407,22 @@ fn heading(name: &str, note: &str, focused: bool, theme: &Theme, area: Rect, buf
     let note = cut(note, Cells(area.width / 2), Keep::Start, mark);
     let room = area.width.saturating_sub(width(&note).0.saturating_add(3));
     let name = cut(name, Cells(room), Keep::Start, mark);
-    // The pane that has the keys is told by its title's weight and tone;
-    // the rule under every title is the underline.
+    // Quiet chrome uses the title's weight and tone for focus; metadata
+    // recedes instead of underlining the whole width of the pane.
     let style = if focused {
         theme.state(State::Focused)
     } else {
         theme.text(Token::Muted)
-    }
-    .patch(theme.weight(Modifier::UNDERLINED));
+    };
     let taken = width(&name)
         .0
         .saturating_add(width(&note).0)
         .saturating_add(2);
     let rest = usize::from(area.width.saturating_sub(taken));
-    let line = format!(" {name}{}{note} ", " ".repeat(rest));
-    Line::styled(line, style).render(area, buffer);
+    Line::from(vec![
+        Span::styled(format!(" {name}"), style),
+        Span::raw(" ".repeat(rest)),
+        Span::styled(format!("{note} "), theme.text(Token::Muted)),
+    ])
+    .render(area, buffer);
 }

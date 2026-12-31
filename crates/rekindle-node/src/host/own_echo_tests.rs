@@ -4,6 +4,7 @@
 //! history during the send's review) upserts it by its client id.
 
 use rekindle_transport::operations::dm;
+use rekindle_transport::operations::friend::FriendError;
 use rekindle_types::subscription_events::{
     ChannelMessageEvent, ConversationContext, StreamFrame, SubscriptionEvent,
 };
@@ -11,6 +12,32 @@ use rekindle_types::subscription_events::{
 use super::adapters::friends::HostFriends;
 use super::direct_tests::{ann, befriend};
 use super::test_fixtures::messages_of;
+
+/// A message to someone who is not our friend could only fail later, with
+/// nothing to say why: it is refused as it is written, and none is stored.
+#[tokio::test]
+async fn a_message_to_someone_who_is_no_friend_is_refused_as_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, _) = ann(&dir).await;
+    let friends = HostFriends::of(&host.ctx);
+    let stranger = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
+    let text = dm::NewText {
+        body: "gg",
+        ..dm::NewText::default()
+    };
+
+    let refused = dm::send_dm(&friends, &stranger, text, false).await;
+
+    assert_eq!(
+        refused,
+        Err(FriendError::Conflict(
+            "You can write to them once you are friends".into()
+        ))
+    );
+    let conversation = ConversationContext::Dm { peer_key: stranger };
+    let history = messages_of(dm::history(&friends, conversation, 50, None).await.unwrap());
+    assert_eq!(history, []);
+}
 
 #[tokio::test]
 async fn our_send_publishes_its_stored_row_once() {

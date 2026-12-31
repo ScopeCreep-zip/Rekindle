@@ -156,7 +156,19 @@ async fn serving() -> Result<u32, ClientError> {
     let socket = rekindle_ipc::socket_path().map_err(|e| ClientError::Connect(e.to_string()))?;
     let (stream, host) = rekindle_ipc::transport::connect(&socket)
         .await
-        .map_err(|e| ClientError::Connect(e.to_string()))?;
+        .map_err(|e| match &e {
+            rekindle_ipc::IpcError::SocketBind { source, .. }
+                if matches!(
+                    source.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                ClientError::NotRunning {
+                    socket: socket.clone(),
+                }
+            }
+            _ => ClientError::Connect(e.to_string()),
+        })?;
     drop(stream);
     if host.uid != rekindle_ipc::PeerCredentials::local().uid {
         return Err(refused("the bus is served by another user"));
@@ -194,8 +206,38 @@ async fn stop(pid: u32) -> Result<(), ClientError> {
 #[cfg(unix)]
 pub async fn stop_by_signal() -> Result<u32, ClientError> {
     let pid = serving().await?;
+    if !process::is_daemon(pid) {
+        return Err(ClientError::Spawn(
+            "the service belongs to a desktop app; close that app to stop it".into(),
+        ));
+    }
     stop(pid).await?;
     Ok(pid)
+}
+
+/// Restart the same user's background service, or start it when absent.
+/// The caller obtains confirmation before calling this disruptive operation.
+/// Socket credentials and the process name are checked before sending SIGTERM.
+///
+/// # Errors
+/// Discovery, ownership, stopping, startup or build compatibility failed.
+pub async fn restart(opts: &SpawnOpts) -> Result<Started, ClientError> {
+    if !opts.daemon_path.is_file() {
+        return Err(ClientError::Spawn(
+            "rekindled is missing; install the complete release before restarting".into(),
+        ));
+    }
+    // With nothing to stop, starting is all there is to do, also on a system
+    // that gives no way to stop one.
+    match DaemonClient::connect().await {
+        Err(ClientError::NotRunning { .. }) => return start_detached(opts).await,
+        Ok(client) => client.shutdown().await,
+        Err(_) => {}
+    }
+    match stop_by_signal().await {
+        Ok(_) | Err(ClientError::NotRunning { .. }) => start_detached(opts).await,
+        Err(error) => Err(error),
+    }
 }
 
 /// End the `rekindled` this process started: told to stop, so that it
@@ -272,12 +314,15 @@ pub async fn start_detached(opts: &SpawnOpts) -> Result<Started, ClientError> {
             // The `rekindled` beside this executable is another build. The
             // one just started is ended: nothing of this build can use it,
             // and left running it would refuse every later start too.
-            Err(_) => {
+            Err(ClientError::BuildMismatch { client, host }) => {
                 end(&mut child).await;
                 return Err(ClientError::StaleDaemon {
                     daemon: opts.daemon_path.clone(),
+                    client,
+                    host,
                 });
             }
+            Err(error) => return Err(error),
         };
         if up {
             // Ours exited because another frontend's start won the lock.
@@ -306,9 +351,10 @@ pub async fn start_detached(opts: &SpawnOpts) -> Result<Started, ClientError> {
 /// # Errors
 /// The process cannot be started, or exits unsuccessfully.
 pub fn run_foreground(daemon_path: &Path) -> Result<(), ClientError> {
+    let mut command = daemon_command(daemon_path);
     #[cfg(unix)]
     {
-        let error = std::os::unix::process::CommandExt::exec(&mut Command::new(daemon_path));
+        let error = std::os::unix::process::CommandExt::exec(&mut command);
         Err(ClientError::Spawn(format!(
             "cannot exec {}: {error}",
             daemon_path.display()
@@ -316,7 +362,7 @@ pub fn run_foreground(daemon_path: &Path) -> Result<(), ClientError> {
     }
     #[cfg(not(unix))]
     {
-        let status = Command::new(daemon_path).status().map_err(|e| {
+        let status = command.status().map_err(|e| {
             ClientError::Spawn(format!("cannot start {}: {e}", daemon_path.display()))
         })?;
         if status.success() {
@@ -329,10 +375,18 @@ pub fn run_foreground(daemon_path: &Path) -> Result<(), ClientError> {
     }
 }
 
+/// Construct either Host launch without the terminal client's resume authority.
+fn daemon_command(daemon: &Path) -> Command {
+    let mut command = Command::new(daemon);
+    // Resume authority belongs to the terminal client, never its background Host.
+    command.env_remove("OSC7577_TOKEN");
+    command
+}
+
 /// A command that outlives this process: no inherited stdio, and its own
 /// process group so the terminal's Ctrl-C does not reach it.
 fn detached(daemon: &Path) -> Command {
-    let mut command = Command::new(daemon);
+    let mut command = daemon_command(daemon);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -347,3 +401,7 @@ fn detached(daemon: &Path) -> Command {
     }
     command
 }
+
+#[cfg(test)]
+#[path = "spawn_tests.rs"]
+mod tests;

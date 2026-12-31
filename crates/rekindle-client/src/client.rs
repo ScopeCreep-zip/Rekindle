@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 use rekindle_ipc::client::BusClient;
-use rekindle_ipc::message::{fresh_id, SecurityLevel};
+use rekindle_ipc::message::{fresh_id, NodeTime, SecurityLevel};
 use rekindle_ipc::protocol::{
     friend, CommunityRequest, DmRequest, FriendRequest, GroupCallRequest, GroupDmRequest,
     IdentityRequest, IpcRequest, IpcResponse, NodeRequest, OutboxRequest, Request,
@@ -56,17 +56,32 @@ impl DaemonClient {
     /// [`ClientError::NotRunning`] when nothing serves the socket; otherwise
     /// the bus key or the handshake failed.
     pub async fn connect() -> Result<Self, ClientError> {
+        let keypair = rekindle_ipc::noise_keys::load_or_create_agent_keypair(CLIENT_KEY_NAME)
+            .await
+            .map_err(ClientError::Ipc)?;
+        Self::connect_with_keypair(&keypair).await
+    }
+
+    /// Connect with an explicitly selected automation credential, never the human key.
+    ///
+    /// # Errors
+    /// The credential does not exist, is invalid, or the connection fails.
+    pub async fn connect_agent(name: &str) -> Result<Self, ClientError> {
+        let stem = agent_key_name(name)?;
+        let keypair = rekindle_ipc::noise_keys::load_agent_keypair(&stem)
+            .await
+            .map_err(ClientError::Ipc)?;
+        Self::connect_with_keypair(&keypair).await
+    }
+
+    async fn connect_with_keypair(
+        keypair: &rekindle_ipc::noise_keys::ZeroizingKeypair,
+    ) -> Result<Self, ClientError> {
         let socket =
             rekindle_ipc::socket_path().map_err(|e| ClientError::Connect(e.to_string()))?;
         if !socket.exists() {
             return Err(ClientError::NotRunning { socket });
         }
-        // The client's persistent Noise key (plan D1): an unlock from it
-        // registers it with the identity, so it keeps its clearance across
-        // connections and reboots.
-        let keypair = rekindle_ipc::noise_keys::load_or_create_agent_keypair(CLIENT_KEY_NAME)
-            .await
-            .map_err(ClientError::Ipc)?;
         let client = BusClient::connect_with_retry(
             fresh_id(),
             &socket,
@@ -118,6 +133,12 @@ impl DaemonClient {
     #[must_use]
     pub fn now_ms(&self) -> Option<u64> {
         self.client.now().map(|now| now.wall_ms)
+    }
+
+    /// The node's time, for who needs it after this connection ends too.
+    #[must_use]
+    pub fn node_time(&self) -> Arc<NodeTime> {
+        self.client.node_time()
     }
 
     /// Take the host's stream frames. Returns `None` after the first call.
@@ -278,6 +299,15 @@ impl DaemonClient {
             }
         }
     }
+}
+
+/// Credential namespace reserved for automation, separate from the human client.
+///
+/// # Errors
+/// The supplied name is empty or contains characters unsuitable for a key filename.
+pub fn agent_key_name(name: &str) -> Result<String, ClientError> {
+    rekindle_ipc::noise_keys::validate_agent_name(name).map_err(ClientError::Ipc)?;
+    Ok(format!("agent-{name}"))
 }
 
 fn request_timeout(request: &IpcRequest) -> Duration {

@@ -4,11 +4,11 @@
 //! via EventRouter — they never reach daemon dispatch.
 
 use crate::daemon::DaemonState;
-use rekindle_ipc::message::{AgentType, SecurityLevel};
+use rekindle_ipc::message::AgentType;
 use rekindle_ipc::protocol::IpcResponse;
 use rekindle_ipc::server::DAEMON_AGENT_NAME;
 
-use super::{state_error, Caller, DaemonContext};
+use super::{state_error, DaemonContext};
 
 // ── Network ─────────────────────────────────────────────────────────────
 
@@ -64,50 +64,20 @@ pub(crate) fn handle_network_peers(ctx: &DaemonContext, state: DaemonState) -> I
 
 // ── Agent Management ────────────────────────────────────────────────────
 
-/// Handle AgentRegister — register the calling connection under `name`.
-///
-/// The registry key is the caller's Noise static key, which the bus server
-/// stamped from the handshake (`Caller::static_key`), so an agent
-/// can only ever register itself. It registers at `Agent` (plan D1); the
-/// bus server stamps that clearance on the key's next frame. The request
-/// itself needs `Admin`, so only a client the identity trusts registers
-/// an agent.
+/// Install the separate key approved by an administrator through the Host review.
 pub(crate) async fn handle_agent_register(
     ctx: &DaemonContext,
-    caller: &Caller,
+    public_key: &str,
     name: &str,
     agent_type: AgentType,
     capabilities: &[String],
 ) -> IpcResponse {
-    let Some(static_key) = caller.static_key else {
-        return IpcResponse::error(500, "the bus server did not stamp the caller's key");
-    };
-    // Dispatch runs on the runtime, so the registry lock must be awaited
-    // — a blocking lock here panics the tokio worker.
-    let mut registry = ctx.registry.write().await;
-    if registry.find_by_name(name).is_some() {
-        return IpcResponse::error(409, format!("agent '{name}' is already registered"));
+    if let Err(error) =
+        crate::daemon::clients::register_agent(ctx, public_key, name, agent_type, capabilities)
+            .await
+    {
+        return IpcResponse::error(error.code, error.message);
     }
-    if let Some(existing) = registry.lookup_name(&static_key) {
-        return IpcResponse::error(
-            409,
-            format!("this connection's key is already registered as '{existing}'"),
-        );
-    }
-    // `validate_request` parsed every name.
-    let scoped = capabilities
-        .iter()
-        .filter_map(|c| rekindle_ipc::protocol::AgentCapability::parse(c))
-        .collect();
-    registry.register(
-        name.to_owned(),
-        static_key,
-        SecurityLevel::Agent,
-        agent_type,
-        scoped,
-    );
-    drop(registry);
-    tracing::info!(agent = name, ?agent_type, "agent registered");
 
     IpcResponse::ok(&serde_json::json!({
         "registered": true,
@@ -124,21 +94,13 @@ pub(crate) async fn handle_agent_revoke(ctx: &DaemonContext, name: &str) -> IpcR
     if name == DAEMON_AGENT_NAME {
         return IpcResponse::error(409, "the daemon's own registration cannot be revoked");
     }
-    let mut registry = ctx.registry.write().await;
-    match registry.revoke_by_name(name) {
-        Some(identity) => {
-            tracing::info!(
-                agent = name,
-                generation = identity.generation,
-                "agent revoked from registry"
-            );
-            IpcResponse::ok(&serde_json::json!({
-                "revoked": true,
-                "name": name,
-                "generation": identity.generation,
-            }))
-        }
-        None => IpcResponse::error(404, format!("agent '{name}' not found in registry")),
+    match crate::daemon::clients::revoke(ctx, name).await {
+        Ok(generation) => IpcResponse::ok(&serde_json::json!({
+            "revoked": true,
+            "name": name,
+            "generation": generation,
+        })),
+        Err(error) => IpcResponse::error(error.code, error.message),
     }
 }
 

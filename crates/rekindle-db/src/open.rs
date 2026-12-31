@@ -301,7 +301,8 @@ pub const SCHEMA: &str = include_str!("../schema/001_init.sql");
 /// 183: `messages.chain_record` and `chain_seq`, the member record and chain seq of the outbox
 /// entry a received channel post was read from, so the posts past a departure's head are found
 /// locally when the departure merges.
-pub const SCHEMA_VERSION: i64 = 183;
+/// 184: `followed_threads.followed`, whose name is no SQL keyword.
+pub const SCHEMA_VERSION: i64 = 184;
 
 /// Opening the database failed.
 #[derive(Debug, thiserror::Error)]
@@ -437,17 +438,7 @@ pub(crate) fn reads_under(path: &Path, key: &[u8; 32]) -> Result<(), DbError> {
 
 /// A raw key, as SQLCipher's `key` and `rekey` pragmas take it.
 fn raw_key(key: &[u8; 32]) -> String {
-    format!("x'{}'", hex_lower(key))
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-            let _ = write!(out, "{b:02x}");
-            out
-        })
+    format!("x'{}'", hex::encode(key))
 }
 
 #[cfg(test)]

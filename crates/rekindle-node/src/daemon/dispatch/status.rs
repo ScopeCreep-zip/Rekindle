@@ -157,6 +157,7 @@ fn snapshot(
     checks.extend(prekeys);
 
     StatusSnapshot {
+        build: rekindle_ipc::build_identity::current(rekindle_ipc::message::BUILD_ID),
         state: state.as_str().to_string(),
         has_identity: crate::host::identity::list(&ctx.root).is_ok_and(|e| !e.is_empty()),
         identity_public_key: session.map(|s| s.identity.public_key_hex.clone()),

@@ -126,6 +126,11 @@ fn postcard_round_trips_every_variant() {
             pseudonym: "p".into(),
             speaking: true,
         },
+        VoiceEvent::LevelChanged {
+            scope: community_scope(),
+            pseudonym: "p".into(),
+            level: 4,
+        },
         VoiceEvent::DeviceChanged {
             device_type: "input".into(),
             device_name: "Yeti".into(),

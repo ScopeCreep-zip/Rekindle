@@ -28,6 +28,7 @@ use rekindle_workspace::target::{TabKey, Target};
 use self::conversation::Conversation;
 use self::fetch::{Arrived, Need};
 use crate::text::Safe;
+use crate::tokens::Glyph;
 use crate::words::standing;
 
 /// A community, and who and what is in it.
@@ -64,8 +65,23 @@ impl Community {
 pub struct Room {
     pub participants: Vec<VoiceParticipant>,
     pub speaking: Vec<String>,
+    /// How loud each who speaks is, 0 to 4, once that was measured.
+    pub levels: HashMap<String, u8>,
     pub muted: Vec<String>,
     pub deafened: Vec<String>,
+}
+
+impl Room {
+    /// What stands beside `person`: that they are silenced, or how loud
+    /// they are. Nobody is shown louder than was measured.
+    #[must_use]
+    pub fn mark(&self, person: &str) -> Glyph {
+        let is = |who: &[String]| who.iter().any(|held| held == person);
+        if is(&self.muted) || is(&self.deafened) {
+            return Glyph::Silenced;
+        }
+        Glyph::Level(self.levels.get(person).copied().unwrap_or(0))
+    }
 }
 
 /// The room we are in, and how.

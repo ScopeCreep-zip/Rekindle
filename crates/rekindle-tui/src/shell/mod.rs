@@ -40,6 +40,8 @@ const NARROW: u16 = 60;
 pub enum Hit {
     Session(SessionId),
     Tab(TabKey),
+    Destination(crate::overlay::page::Page),
+    DestinationContent,
     OpenTab,
     Sidebar,
     Pane(PaneId),
@@ -49,6 +51,13 @@ pub enum Hit {
     Overlay,
     /// The menu of keys: it takes a press and does nothing with it.
     Menu,
+}
+
+impl Hit {
+    /// Identity shared by the semantic tree and rendered pointer targets.
+    pub fn key(&self) -> String {
+        format!("{self:?}")
+    }
 }
 
 /// What the last frame drew, and where.
@@ -65,6 +74,13 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// Resolve a semantic owner without synthesising a pointer press.
+    pub fn named(&self, key: &str) -> Option<&Hit> {
+        self.hits
+            .iter()
+            .find(|(_, hit)| hit.key() == key)
+            .map(|(_, hit)| hit)
+    }
     pub fn add(&mut self, area: Rect, hit: Hit) {
         self.hits.push((area, hit));
     }
@@ -93,6 +109,8 @@ impl Screen {
 
 /// What the last line says.
 pub struct Foot<'a> {
+    pub destinations: &'a [Label],
+    pub destination: Option<&'a str>,
     pub mode: &'a str,
     pub hints: &'a [Hint],
     /// Something is shown over the panels and has the keys.
@@ -116,7 +134,10 @@ pub fn draw(
 ) -> (Screen, Option<Position>) {
     let mut screen = Screen::default();
     let theme = scene.theme;
-    if whole.width < SMALLEST.0 || whole.height < SMALLEST.1 {
+    if whole.is_empty() {
+        return (screen, None);
+    }
+    if foot.destination.is_none() && (whole.width < SMALLEST.0 || whole.height < SMALLEST.1) {
         let shown = cut(
             words::TOO_SMALL,
             Cells(whole.width),
@@ -127,7 +148,11 @@ pub fn draw(
         return (screen, None);
     }
     let sessions = session_labels(scene);
-    let docked = dock_labels(view, scene);
+    let docked = if foot.destination.is_some() {
+        Vec::new()
+    } else {
+        dock_labels(view, scene)
+    };
     let [top, tabs, middle, dock, last] = Layout::vertical([
         // One session draws no row for itself.
         Constraint::Length(u16::from(sessions.len() > 1)),
@@ -151,14 +176,40 @@ pub fn draw(
     let signal = width(&network).0.saturating_add(1);
     let [tabs, signal] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(signal)]).areas(tabs);
-    let drawn = bar::draw("", tab_labels(view, scene), scene.theme, tabs, buffer);
+    let mut labels = tab_labels(view, scene);
+    if foot.destination.is_some() {
+        for label in &mut labels {
+            label.current = false;
+        }
+    }
+    let open = labels.pop();
+    labels.extend_from_slice(foot.destinations);
+    labels.extend(open);
+    let drawn = bar::draw("", labels, scene.theme, tabs, buffer);
     strip(words::TABS, drawn, tabs);
     let style = theme.text(if foot.stale.is_some() {
         Token::Warning
     } else {
         Token::Muted
     });
-    buffer.set_string(signal.x, signal.y, &network, style);
+    if !signal.is_empty() {
+        buffer.set_stringn(
+            signal.x,
+            signal.y,
+            &network,
+            usize::from(signal.width),
+            style,
+        );
+    }
+
+    if let Some(title) = foot.destination {
+        screen.stage = middle;
+        screen
+            .nodes
+            .push(Node::new("Status", Role::Status, words::status(foot.mode, &network)).at(last));
+        footer::draw(foot.mode, title, foot.hints, foot.back, theme, last, buffer);
+        return (screen, None);
+    }
 
     let in_sidebar = view.sidebar_has_keys(scene.workspace);
     let narrow = whole.width < NARROW;
@@ -226,7 +277,7 @@ pub fn draw(
             .draw(&rows, in_sidebar, scene.theme, list, buffer);
         screen.add(side, Hit::Sidebar);
         let rows = view.sidebar().nodes(&rows, in_sidebar);
-        let sidebar = Node::new("Sidebar", Role::List, words::SIDEBAR);
+        let sidebar = Node::new(Hit::Sidebar.key(), Role::List, words::SIDEBAR);
         screen.nodes.push(sidebar.at(side).with(rows));
     }
     screen.stage = stage;

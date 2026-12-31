@@ -277,18 +277,15 @@ impl IpcRequest {
             Self::NetworkStatus => write!(f, "NetworkStatus"),
             Self::NetworkPeers => write!(f, "NetworkPeers"),
             Self::AgentRegister {
-                name,
                 agent_type,
                 capabilities,
+                ..
             } => f
                 .debug_struct("AgentRegister")
-                .field("name", name)
                 .field("agent_type", agent_type)
                 .field("capabilities", capabilities)
                 .finish(),
-            Self::AgentRevoke { name } => {
-                f.debug_struct("AgentRevoke").field("name", name).finish()
-            }
+            Self::AgentRevoke { .. } => f.write_str("AgentRevoke"),
             Self::PolicyReload => write!(f, "PolicyReload"),
 
             // Unreachable: the variants above are the only ones routed here by

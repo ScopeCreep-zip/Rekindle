@@ -3,13 +3,12 @@
 use rekindle_client::attach;
 use rekindle_types::subscription_events::ConversationRef;
 use rekindle_workspace::arrangement::LayoutOp;
-use rekindle_workspace::layout::{Cell, PaneId, Side};
+use rekindle_workspace::layout::{PaneId, Side};
 use rekindle_workspace::session::Op;
 use rekindle_workspace::target::{TabKey, Target};
 use rekindle_workspace::workspace::Change;
 
 use super::App;
-use crate::input::action::Action;
 use crate::jobs::After;
 use crate::overlay::toast::Level;
 use crate::pane::list::Row;
@@ -18,12 +17,15 @@ use crate::shell::sidebar;
 use crate::shell::stage::{to_area, Scene};
 use crate::shell::strip::Strip;
 use crate::shell::Hit;
-use crate::view::{Place, Reveal};
+use crate::view::Place;
 use crate::words::edge;
 
 impl App {
     /// Where this terminal is now.
-    fn place(&self) -> Option<Place> {
+    pub(super) fn place(&self) -> Option<Place> {
+        if let Some(destination) = self.destination() {
+            return Some(Place::Page(destination.page.clone()));
+        }
         let workspace = self.workspace()?;
         let view = self.view()?;
         let pane = view.focused(workspace);
@@ -33,7 +35,7 @@ impl App {
             let row = view.peek(pane.id)?.timeline.selected(held)?;
             Some(row.place.clone())
         });
-        Some(Place {
+        Some(Place::Session {
             session: workspace.session().id().clone(),
             tab: view.tab.clone(),
             pane: pane.map(|pane| pane.id),
@@ -42,18 +44,28 @@ impl App {
     }
 
     pub(super) fn is_there(&self, place: &Place) -> bool {
+        let (id, tab, pane) = match place {
+            // The page shown is no place to go to.
+            Place::Page(page) => {
+                let at = self.tabs.pages.iter().position(|held| held.page == *page);
+                return at.is_some() && at != self.tabs.active;
+            }
+            Place::Session {
+                session, tab, pane, ..
+            } => (session, tab, pane),
+        };
         let Some(session) = self
             .workspace()
             .map(rekindle_workspace::workspace::Workspace::session)
         else {
             return false;
         };
-        if *session.id() != place.session {
-            return self.live_sessions().any(|held| held.id == place.session);
+        if session.id() != id {
+            return self.live_sessions().any(|held| &held.id == id);
         }
-        match place.pane {
-            Some(pane) => session.pane(pane).is_some(),
-            None => session.panes(&place.tab).is_some(),
+        match pane {
+            Some(pane) => session.pane(*pane).is_some(),
+            None => session.panes(tab).is_some(),
         }
     }
 
@@ -67,20 +79,28 @@ impl App {
         let state = self.snapshot();
         self.focus.moved(&state);
         self.left_unread = None;
+        self.arrived();
+    }
+
+    /// Remember the jump that ended here, if one did, and tell where text is
+    /// being written now.
+    fn arrived(&mut self) {
         self.tell_typing();
         if let (Some(from), Some(to)) = (self.leaving.take(), self.place()) {
             self.jumps.record(from, to);
         }
     }
 
-    /// The Host opened these panes for us: go to the first.
+    /// The Host made a change of ours and opened these panes for it: go to
+    /// the first. A change that opened none moves nobody, so a menu opened
+    /// since it was asked for stays.
     pub(super) fn opened(&mut self, panes: &[PaneId]) {
+        let Some(first) = panes.first() else {
+            self.arrived();
+            return;
+        };
         if let Some((workspace, view)) = self.here() {
-            view.settle(workspace);
-            let first = panes
-                .first()
-                .and_then(|pane| workspace.session().pane(*pane));
-            if let Some(pane) = first {
+            if let Some(pane) = workspace.session().pane(*first) {
                 view.focus(pane);
             }
         }
@@ -90,6 +110,7 @@ impl App {
     /// Go to an open pane, bringing it back when it is minimised.
     pub(super) fn go_to_pane(&mut self, pane: PaneId) {
         self.leave();
+        self.switch_destination(None);
         let minimised = self.layout().is_minimised(pane);
         if let Some((workspace, view)) = self.here() {
             if let Some(pane) = workspace.session().pane(pane) {
@@ -104,6 +125,7 @@ impl App {
 
     pub(super) fn go_to_tab(&mut self, tab: TabKey) {
         self.leave();
+        self.switch_destination(None);
         if let Some((_, view)) = self.here() {
             view.tab = tab;
             view.in_sidebar = false;
@@ -112,13 +134,31 @@ impl App {
     }
 
     pub(super) fn next_tab(&mut self, step: isize) {
-        let Some((workspace, view)) = self.workspace().zip(self.view()) else {
-            return;
-        };
-        let tabs: Vec<TabKey> = workspace.session().tabs().collect();
-        let at = tabs.iter().position(|tab| *tab == view.tab).unwrap_or(0);
-        if let Some(tab) = around(&tabs, at, step) {
-            self.go_to_tab(tab.clone());
+        let tabs: Vec<TabKey> = self
+            .workspace()
+            .map_or_default(|workspace| workspace.session().tabs().collect());
+        let at = self.tabs.active.map_or_else(
+            || {
+                self.view()
+                    .and_then(|view| tabs.iter().position(|tab| *tab == view.tab))
+                    .unwrap_or(0)
+            },
+            |index| tabs.len() + index,
+        );
+        let all: Vec<Hit> = tabs
+            .into_iter()
+            .map(Hit::Tab)
+            .chain(
+                self.tabs
+                    .pages
+                    .iter()
+                    .map(|held| Hit::Destination(held.page.clone())),
+            )
+            .collect();
+        match around(&all, at, step).cloned() {
+            Some(Hit::Tab(tab)) => self.go_to_tab(tab),
+            Some(Hit::Destination(page)) => self.activate_destination(&page),
+            _ => {}
         }
     }
 
@@ -164,6 +204,8 @@ impl App {
             .iter()
             .position(|held| Some(held) == shown.as_ref());
         if let Some(next) = around(&sessions, at.unwrap_or(0), step) {
+            self.leave();
+            self.switch_destination(None);
             self.attached.step(attach::Event::Show(next.clone()));
         }
     }
@@ -175,19 +217,36 @@ impl App {
         let Some(place) = self.jumps.go(at) else {
             return;
         };
+        let (session, tab, pane, message) = match place {
+            Place::Page(page) => {
+                self.switch_destination(Some(&page));
+                return;
+            }
+            Place::Session {
+                session,
+                tab,
+                pane,
+                message,
+            } => (session, tab, pane, message),
+        };
+        self.switch_destination(None);
+        self.leaving = None;
         let shown = self.workspace().map(|held| held.session().id().clone());
-        if shown.as_ref() != Some(&place.session) {
-            let view = self.views.entry(place.session.clone()).or_default();
-            view.tab = place.tab.clone();
-            self.attached.step(attach::Event::Show(place.session));
+        if shown.as_ref() != Some(&session) {
+            let view = self.views.entry(session.clone()).or_default();
+            view.tab = tab;
+            if let (Some(pane), Some(message)) = (pane, message.as_ref()) {
+                view.pane(pane).timeline.go_to(message);
+            }
+            self.attached.step(attach::Event::Show(session));
             return;
         }
         if let Some((workspace, view)) = self.here() {
-            view.tab = place.tab;
-            let pane = place.pane.and_then(|pane| workspace.session().pane(pane));
+            view.tab = tab;
+            let pane = pane.and_then(|pane| workspace.session().pane(pane));
             if let Some(pane) = pane {
                 view.focus(pane);
-                if let Some(message) = &place.message {
+                if let Some(message) = &message {
                     view.pane(pane.id).timeline.go_to(message);
                 }
             }
@@ -310,6 +369,7 @@ impl App {
             .filter(|pane| pane.target.tab() == tab)
             .map(|pane| pane.id);
         self.leave();
+        self.switch_destination(None);
         if let Some(pane) = browsed {
             self.change(Change::Session(Op::Show { pane, target }));
             let leaving = self.leaving.take();
@@ -433,109 +493,6 @@ impl App {
     pub(super) fn sidebar_rows(&self) -> Vec<Row> {
         self.view()
             .map_or_default(|view| sidebar::rows(&view.tab, &view.folded, &self.store))
-    }
-
-    // ── The mouse ────────────────────────────────────────────────────
-
-    pub(super) fn click(&mut self, cell: Cell) {
-        self.dragging = None;
-        let Some(hit) = self.screen.hit(cell).cloned() else {
-            return;
-        };
-        let (_, y) = cell;
-        match hit {
-            Hit::Overlay => return self.click_overlay(y),
-            Hit::Menu => return,
-            Hit::Session(_)
-            | Hit::Tab(_)
-            | Hit::OpenTab
-            | Hit::Sidebar
-            | Hit::Pane(_)
-            | Hit::Dock(_) => {}
-        }
-        // What an overlay covers in part cannot be reached beside it.
-        if self.focus.overlays().next().is_some() {
-            return;
-        }
-        match hit {
-            Hit::Session(session) => self.attached.step(attach::Event::Show(session)),
-            Hit::Tab(tab) => self.go_to_tab(tab),
-            Hit::OpenTab => self.act(Action::OpenTab),
-            Hit::Sidebar => {
-                let chosen = self.here().and_then(|(_, view)| {
-                    view.in_sidebar = true;
-                    view.sidebar().click(y)
-                });
-                if let Some(item) = chosen {
-                    self.choose(item, false);
-                }
-            }
-            Hit::Dock(pane) => self.go_to_pane(pane),
-            Hit::Pane(pane) => {
-                self.dragging = self
-                    .scene()
-                    .and_then(|(view, scene)| self.screen.border(cell, view, scene));
-                if self.dragging.is_some() {
-                    return;
-                }
-                if self.focused().map(|held| held.id) != Some(pane) || self.at_sidebar() {
-                    self.go_to_pane(pane);
-                    if let Some((_, view)) = self.here() {
-                        view.reveal = Reveal::OnRelease;
-                    }
-                }
-                self.on_timeline(|timeline, _| {
-                    timeline.click(y);
-                });
-                let chosen = self
-                    .here()
-                    .and_then(|(_, view)| view.pane(pane).list.click(y));
-                if let Some(item) = chosen {
-                    self.choose(item, false);
-                }
-            }
-            Hit::Overlay | Hit::Menu => {}
-        }
-    }
-
-    /// The button was let go. A border it held is put there: one change, and
-    /// one step to undo.
-    pub(super) fn release(&mut self, cell: Cell) {
-        if let Some((_, view)) = self.here() {
-            if view.reveal == Reveal::OnRelease {
-                view.reveal = Reveal::Now;
-            }
-        }
-        let (Some(border), Some((view, scene))) = (self.dragging, self.scene()) else {
-            return;
-        };
-        let strip = Strip::of(view, scene.workspace, self.screen.stage);
-        let share =
-            view.layout(scene.workspace)
-                .share_at(border, to_area(strip.area), strip.cell(cell));
-        self.dragging = None;
-        if let Some(share) = share {
-            self.arrange(LayoutOp::Drag { border, share });
-        }
-    }
-
-    /// Slide the strip of panes sideways, for this terminal only.
-    pub(super) fn slide(&mut self, step: i16) {
-        let stage = self.screen.stage;
-        if let Some((workspace, view)) = self.here() {
-            let offset = Strip::of(view, workspace, stage).moved(step);
-            view.scroll_to(offset);
-        }
-    }
-
-    /// The wheel moves in what is under the pointer.
-    pub(super) fn scroll(&mut self, cell: Cell, action: Action) {
-        if let Some(Hit::Pane(pane)) = self.screen.hit(cell).cloned() {
-            if self.focused().map(|held| held.id) != Some(pane) {
-                return;
-            }
-        }
-        self.act(action);
     }
 
     /// What the last frame was drawn from.

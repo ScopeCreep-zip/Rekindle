@@ -212,6 +212,7 @@ fn subscription_audience(event: &SubscriptionEvent) -> Audience {
         | SubscriptionEvent::Transfer(_)
         | SubscriptionEvent::IntentPending { .. }
         | SubscriptionEvent::HeldReviews(_)
+        | SubscriptionEvent::IntentSettled { .. }
         | SubscriptionEvent::ChannelMessage(ChannelMessageEvent::ConversationFocusRequested {
             ..
         }) => buddy_list(),

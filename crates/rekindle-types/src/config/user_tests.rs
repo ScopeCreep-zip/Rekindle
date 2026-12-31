@@ -32,6 +32,13 @@ fn the_look_is_one_of_two_names_and_the_quiet_one_when_unsaid() {
 }
 
 #[test]
+fn the_theme_follows_the_desktop_until_one_is_named() {
+    let said = |text: &str| toml::from_str::<UserConfig>(text).map(|config| config.tui.theme);
+    assert_eq!(said("").unwrap(), DESKTOP_THEME);
+    assert_eq!(said("[tui]\ntheme = \"nord\"").unwrap(), "nord");
+}
+
+#[test]
 fn sections_validate() {
     let mut cfg = UserConfig::default();
     cfg.tui.frame_rate = 0.0;

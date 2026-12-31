@@ -10,13 +10,8 @@ use ratatui::widgets::Widget;
 use crate::input::action::{Action, Group, Snapshot};
 use crate::input::key::chord_label;
 use crate::input::keymap::{Keymap, Table};
-use crate::text::{cut, Cells, Keep};
+use crate::text::{columns as width, cut, Cells, Keep};
 use crate::tokens::{Glyph, Theme, Token};
-
-/// The cells `text` takes, as a number to add up.
-fn width(text: &str) -> usize {
-    usize::from(crate::text::width(text).0)
-}
 
 /// A key and what it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +72,16 @@ const fn useful(table: Table) -> &'static [Action] {
         ],
         Table::Menu => &[],
         Table::Picker => &[Action::Accept, Action::AcceptBeside, Action::ChangeKey],
+        Table::Page => &[
+            Action::NextSection,
+            Action::PreviousSection,
+            Action::Accept,
+            Action::Next,
+            Action::Search,
+            Action::Menu,
+            Action::CloseTab,
+            Action::NextTab,
+        ],
         Table::Overlay => &[Action::Accept, Action::Next, Action::Previous],
     }
 }
@@ -118,10 +123,14 @@ pub fn draw(
     let here = cut(here, Cells(room), Keep::Start, theme.glyph(Glyph::Cut));
     taken += width(&here) + 2;
     spans.push(Span::styled(format!(" {here} "), theme.text(Token::Body)));
-    let shown = hints
-        .iter()
-        .map(|hint| (hint.keys.as_str(), hint.action.label()))
-        .chain(back.map(|label| (crate::words::shell::ESCAPE, label)));
+    let shown = back
+        .map(|label| (crate::words::shell::ESCAPE, label))
+        .into_iter()
+        .chain(
+            hints
+                .iter()
+                .map(|hint| (hint.keys.as_str(), hint.action.label())),
+        );
     for (keys, label) in shown {
         let next = width(keys) + width(label) + 3;
         if taken + next + 1 > cells {

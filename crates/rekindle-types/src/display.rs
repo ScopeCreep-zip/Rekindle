@@ -10,6 +10,10 @@
 
 use serde::{Deserialize, Serialize};
 
+#[path = "build_identity.rs"]
+pub mod build_identity;
+pub use build_identity::BuildIdentity;
+
 // ── Community ───────────────────────────────────────────────────────────
 
 /// Overview of a joined community for list display.
@@ -195,6 +199,8 @@ pub struct TransportSnapshot {
 /// The daemon always returns the complete snapshot. Renderers decide depth.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatusSnapshot {
+    /// Host build provenance; descriptive metadata, not a signed attestation.
+    pub build: BuildIdentity,
     // ── Lifecycle ────────────────────────────────────────────
     pub state: String,
     pub has_identity: bool,

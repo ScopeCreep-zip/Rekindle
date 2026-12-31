@@ -6,10 +6,11 @@ pub const COMMUNITY_LOADING: &str =
 pub const CATCHING_UP: &str = "Waiting for this community to catch up.";
 pub const CHANNEL_DELETED: &str = "This channel was deleted.";
 pub const NO_POSTS: &str = "Nothing was posted here yet.";
-pub const NO_THREADS: &str = "You follow no threads. Reply in one, or press the follow key.";
-pub const NO_ACTIVITY: &str = "Nothing has happened yet.";
+pub const NO_THREADS: &str =
+    "Threads you follow appear here. Reply in a thread to follow the conversation.";
+pub const NO_ACTIVITY: &str = "No recent activity. Updates will appear here.";
 pub const EMPTY: &str = "There is nothing here.";
-pub const NO_PANES: &str = "Nothing is open here. Choose something on the left, or go to anything.";
+pub const NO_PANES: &str = "Choose a conversation from the sidebar, or use Go to to find one.";
 pub const ONLINE: &str = "Online";
 pub const OFFLINE: &str = "Offline";
 pub const THREAD: &str = "Thread";

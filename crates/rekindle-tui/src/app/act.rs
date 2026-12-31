@@ -2,11 +2,11 @@
 //! here, so an action does one thing however it was asked for.
 
 use rekindle_ipc::protocol::{IpcRequest, WorkspaceRequest};
-use rekindle_types::subscription_events::{ConversationRef, VoiceScope};
+use rekindle_types::subscription_events::ConversationRef;
 use rekindle_workspace::arrangement::LayoutOp;
 use rekindle_workspace::layout::Side;
 use rekindle_workspace::session::Op;
-use rekindle_workspace::target::{TabKey, Target};
+use rekindle_workspace::target::{Community, TabKey, Target};
 use rekindle_workspace::workspace::Change;
 
 use super::App;
@@ -21,14 +21,21 @@ use crate::overlay::toast::Level;
 use crate::overlay::Over;
 use crate::pane::list::Move;
 use crate::pane::timeline::{Step, Timeline};
-use crate::store::InVoice;
-use crate::words::{asking, refusal};
+use crate::words::{asking, composer, refusal};
 
 /// How far a key moves a border, in thousandths of the stage.
 const RESIZE_STEP: u16 = 30;
 
 /// What the longer arms of [`App::act`] do, each on its own.
 impl App {
+    /// The community whose tab is shown.
+    fn community_here(&self) -> Option<Community> {
+        match &self.view()?.tab {
+            TabKey::Community(community) => Some(community.clone()),
+            TabKey::Home => None,
+        }
+    }
+
     fn focus_last(&mut self) {
         let last = self
             .workspace()
@@ -62,10 +69,27 @@ impl App {
             return;
         };
         let nth = usize::try_from(number).ok().and_then(|n| n.checked_sub(1));
-        let tab = nth.and_then(|nth| self.workspace()?.session().tabs().nth(nth));
+        let tabs: Vec<_> = self.workspace().map_or_default(|workspace| {
+            workspace
+                .session()
+                .tabs()
+                .map(crate::shell::Hit::Tab)
+                .collect()
+        });
+        let tab = nth.and_then(|nth| {
+            tabs.into_iter()
+                .chain(
+                    self.tabs
+                        .pages
+                        .iter()
+                        .map(|held| crate::shell::Hit::Destination(held.page.clone())),
+                )
+                .nth(nth)
+        });
         match tab {
-            Some(tab) => self.go_to_tab(tab),
-            None => self.say(Level::Info, refusal::NO_SUCH_TAB),
+            Some(crate::shell::Hit::Tab(tab)) => self.go_to_tab(tab),
+            Some(crate::shell::Hit::Destination(page)) => self.activate_destination(&page),
+            _ => self.say(Level::Info, refusal::NO_SUCH_TAB),
         }
     }
 
@@ -123,39 +147,49 @@ impl App {
             self.prompt(Asking::SaveFile(of, row.place), &name);
         }
     }
-
-    fn join_voice(&mut self) {
-        if let Some(Target::Voice { community, channel }) =
-            self.focused().map(|pane| pane.target.clone())
-        {
-            let scope = VoiceScope::Community {
-                community: community.into(),
-                channel: channel.into(),
-            };
-            self.join(InVoice {
-                scope,
-                muted: false,
-                deafened: false,
-            });
-        }
-    }
-
-    /// Mute or deafen in the room we are in: the same room, other flags.
-    fn toggle_voice(&mut self, action: Action) {
-        if let Some(mut voice) = self.store.in_voice.clone() {
-            if action == Action::Mute {
-                voice.muted = !voice.muted;
-            } else {
-                voice.deafened = !voice.deafened;
-            }
-            self.join(voice);
-        }
-    }
 }
 
 impl App {
+    /// Go back one level of what the mode knows nothing of: what is offered
+    /// for a word, then the page shown. Returns whether there was either; if
+    /// not, the level is the input machine's.
+    pub(super) fn escape_above(&mut self) -> bool {
+        self.leave_word()
+            || self.focus.overlays().next().is_none()
+                && self.focus.chord().is_none()
+                && self.back_destination()
+    }
+
+    /// Run `action` when it is for what stands over the panes: a dialog, or
+    /// the page shown. Returns whether it was.
+    fn act_above(&mut self, action: Action) -> bool {
+        if self.focus.overlays().next().is_some() {
+            return self.act_in_overlay(action);
+        }
+        match action {
+            Action::CloseTab => self.close_destination(),
+            Action::Search => {
+                let Some(destination) = self.destination_mut() else {
+                    return false;
+                };
+                destination.view.search();
+                self.own_keys();
+                true
+            }
+            action => self.act_in_destination(action),
+        }
+    }
+
     pub(super) fn act(&mut self, action: Action) {
-        if self.focus.overlays().next().is_some() && self.act_in_overlay(action) {
+        if action == Action::Escape {
+            if !self.escape_above() {
+                if let Some(back) = self.focus.go_back(&self.snapshot()) {
+                    self.went(back);
+                }
+            }
+            return;
+        }
+        if self.act_above(action) {
             return;
         }
         let state = self.snapshot();
@@ -165,6 +199,9 @@ impl App {
         }
         if let Some(to) = Move::of(action) {
             self.step(to);
+            return;
+        }
+        if self.complete(action) {
             return;
         }
         if self.focus.mode() == Mode::Insert && self.edit(action) {
@@ -246,8 +283,8 @@ impl App {
                 self.pick(asking::OPEN_COMMUNITY, rows);
             }
             Action::CloseTab => {
-                if let Some(TabKey::Community(key)) = self.view().map(|view| view.tab.clone()) {
-                    self.change(Change::Session(Op::CloseTab(key)));
+                if let Some(community) = self.community_here() {
+                    self.change(Change::Session(Op::CloseTab(community)));
                 }
             }
             Action::MoveTabLeft => self.move_tab(-1),
@@ -281,6 +318,7 @@ impl App {
             Action::Detach => self.quit = true,
 
             Action::GoTo => self.pick_place(),
+            Action::FindMessage => self.prompt(Asking::Everywhere, ""),
             Action::LastPicker => match self.last_picker.take() {
                 Some(picker) => self.focus.open(picker),
                 None => self.pick_place(),
@@ -300,22 +338,32 @@ impl App {
             Action::Threads => self.open(Target::Threads, false),
             Action::Activity => self.open(Target::Activity, false),
             Action::Members => {
-                if let Some(TabKey::Community(community)) = self.view().map(|view| view.tab.clone())
-                {
+                if let Some(community) = self.community_here() {
                     self.open(Target::Members { community }, false);
                 }
             }
-            Action::Friends => self.show(Page::Friends),
-            Action::Servers => self.show(Page::Servers),
-            Action::Profile => self.profile(),
-            Action::Settings => {
-                let community = self.view().map(|view| view.tab.clone());
-                match community.filter(|_| state.place == At::Sidebar) {
-                    Some(TabKey::Community(key)) => self.show(Page::Community(key.into())),
-                    _ => self.show(Page::Settings),
+            Action::People => self.show(Page::People),
+            Action::UseLink => self.prompt(Asking::Link, ""),
+            Action::NewGroup => self.gather(),
+            Action::NewCommunity => self.prompt(Asking::Community, ""),
+            Action::InviteSomeone => {
+                if let Some(community) = self.community_here() {
+                    self.invite(community.into());
                 }
             }
-            Action::Doctor => self.show(Page::Doctor),
+            Action::Servers => self.show(Page::Servers),
+            Action::Profile => self.profile(),
+            Action::ActiveProfile => self.show(Page::Profile),
+            Action::Settings => self.show(Page::Settings),
+            Action::Shortcuts => self.pick_shortcuts(),
+            Action::PanelStyle | Action::Motion => self.pick_preference(action),
+            Action::Connection => self.show(Page::Connection),
+            Action::AboutCommunity => {
+                if let Some(community) = self.community_here() {
+                    self.show(Page::Community(community.into()));
+                }
+            }
+            Action::AboutConversation => self.about_conversation(),
             Action::Themes => self.pick_theme(),
             Action::SwitchChrome => self.switch_chrome(),
             Action::ToggleSidebar => {
@@ -385,6 +433,8 @@ impl App {
                     self.tell_typing();
                 }
             }
+            // Done above, where there is something to complete.
+            Action::Complete => self.say(Level::Info, composer::NOTHING_TO_COMPLETE),
             Action::AlsoToChannel => {
                 if let Some(of) = self.conversation() {
                     self.composers.toggle_channel(&of);
@@ -408,6 +458,9 @@ impl App {
             Action::Reconnect => self.attached.step(rekindle_client::attach::Event::Retry),
             Action::Lock => self.ask(IpcRequest::from(rekindle_ipc::protocol::identity::Lock), After::Nothing),
             Action::ChangeKey => self.say(Level::Info, asking::CHOOSE_ACTION_FIRST),
+            Action::NextSection | Action::PreviousSection => {
+                self.say(Level::Info, refusal::NO_OTHER_SECTION);
+            }
 
             // The input machine does these itself.
             Action::Menu | Action::Window | Action::Escape
@@ -503,21 +556,6 @@ impl App {
             _ => None,
         };
         self.need(need.into_iter().collect());
-    }
-
-    /// Be in a voice room, or in the same one another way.
-    fn join(&mut self, voice: InVoice) {
-        let VoiceScope::Community { community, channel } = voice.scope.clone() else {
-            self.say(Level::Info, asking::CALL_ELSEWHERE);
-            return;
-        };
-        let request = IpcRequest::VoiceJoin {
-            community,
-            channel,
-            muted: voice.muted,
-            deafened: voice.deafened,
-        };
-        self.ask(request, After::Voice(Some(voice)));
     }
 
     pub(super) fn arrange(&mut self, op: LayoutOp) {

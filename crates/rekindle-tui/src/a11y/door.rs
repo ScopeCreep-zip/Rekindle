@@ -63,9 +63,9 @@ pub enum Answer {
 /// A request that passed every check, as what to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Admitted {
-    /// Press `at`, which gives the node the cursor, then run `action`.
+    /// Select the named target, then run its offered action exactly once.
     Act {
-        at: (u16, u16),
+        node: NodeId,
         action: &'static str,
     },
     Text(String),
@@ -74,6 +74,8 @@ pub enum Admitted {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     id: NodeId,
+    parent: Option<NodeId>,
+    key: String,
     role: Role,
     bounds: Rect,
     focused: bool,
@@ -101,6 +103,8 @@ impl Published {
             .iter()
             .map(|entry| Entry {
                 id: entry.id,
+                parent: entry.parent,
+                key: entry.node.key.clone(),
                 role: entry.node.role,
                 bounds: entry.node.bounds,
                 focused: entry.node.focused,
@@ -127,6 +131,49 @@ impl Published {
         press_at(entry)
     }
 
+    /// The stable target identity in the last published frame.
+    #[must_use]
+    pub fn key(&self, node: NodeId) -> Option<&str> {
+        self.nodes
+            .iter()
+            .find(|entry| entry.id == node)
+            .map(|entry| entry.key.as_str())
+    }
+
+    #[must_use]
+    pub fn role(&self, node: NodeId) -> Option<Role> {
+        self.nodes
+            .iter()
+            .find(|entry| entry.id == node)
+            .map(|entry| entry.role)
+    }
+
+    /// The immediate semantic owner in the published frame.
+    #[must_use]
+    pub fn parent(&self, node: NodeId) -> Option<NodeId> {
+        self.nodes.iter().find(|entry| entry.id == node)?.parent
+    }
+
+    /// Walk from the target to its root, retaining sibling-local identity.
+    pub fn ancestry(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::successors(
+            self.nodes
+                .iter()
+                .find(|entry| entry.id == node)
+                .map(|entry| entry.id),
+            |node| self.parent(*node),
+        )
+    }
+
+    /// Whether the node or one of its descendants currently owns keyboard input.
+    #[must_use]
+    pub fn owns_focus(&self, node: NodeId) -> bool {
+        self.nodes
+            .iter()
+            .filter(|entry| entry.focused)
+            .any(|entry| self.ancestry(entry.id).any(|ancestor| ancestor == node))
+    }
+
     /// Check `request` against this tree. Nothing is done here.
     ///
     /// # Errors
@@ -151,12 +198,17 @@ impl Published {
             What::Act { node, action } => {
                 let entry = self.nodes.iter().find(|entry| entry.id == *node);
                 let entry = entry.ok_or(Refusal::NoSuchNode)?;
-                let at = press_at(entry).ok_or(Refusal::OffScreen)?;
+                if entry.bounds.is_empty() {
+                    return Err(Refusal::OffScreen);
+                }
                 let offered = entry.actions.iter().find(|offered| **offered == action);
                 let action = offered.copied().ok_or_else(|| Refusal::NotOffered {
                     offered: entry.actions.clone(),
                 })?;
-                Ok(Admitted::Act { at, action })
+                Ok(Admitted::Act {
+                    node: *node,
+                    action,
+                })
             }
         }
     }

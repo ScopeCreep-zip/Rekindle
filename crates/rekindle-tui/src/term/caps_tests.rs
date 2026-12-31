@@ -218,7 +218,7 @@ fn every_fact_is_shown_with_its_evidence_and_unknown_is_said() {
 }
 
 #[test]
-fn the_locale_is_read_in_the_librarys_order() {
+fn the_locale_is_read_in_the_order_the_c_library_uses() {
     let caps = |vars: &[(&str, &str)]| Caps::decide(&env(true, vars), &Answered::default()).unicode;
     assert_eq!(
         caps(&[("LC_ALL", "C"), ("LANG", "en_GB.UTF-8")]).value(),

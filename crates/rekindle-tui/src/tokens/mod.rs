@@ -121,6 +121,8 @@ impl Theme {
 
     /// A theme from colours given by role, as the Host serves a skin:
     /// `(role, [r, g, b])` for every stated token and no other.
+    /// Desktop roles are adapted to the terminal's derived surfaces before
+    /// checking every floor. Theme files retain their authored colours.
     pub fn from_roles<'a>(
         name: &str,
         light: bool,
@@ -128,8 +130,12 @@ impl Theme {
         depth: Depth,
         glyphs: Glyphs,
     ) -> Result<Self, ThemeError> {
-        let stated = load::from_roles(roles)?;
-        Self::solved(name, light, &stated, load::HeldTo::Strictly, depth, glyphs)
+        let stated = derive::legible(&load::from_roles(roles)?);
+        let solved = Self::solved(name, light, &stated, load::HeldTo::Strictly, depth, glyphs)?;
+        Ok(Self {
+            title: load::DESKTOP_TITLE.to_owned(),
+            ..solved
+        })
     }
 
     /// The least a terminal can be: no colour, plain marks. What the tests
@@ -254,6 +260,20 @@ impl Theme {
         let mut style = Style::new();
         (style.fg, style.bg) = (colour(upper), colour(lower));
         style
+    }
+
+    /// A QR image has fixed polarity, independent of the interface's light or dark theme.
+    pub fn qr(&self) -> Style {
+        if self.depth == Depth::NoColour {
+            let style = Style::default();
+            if self.is_light() {
+                style.add_modifier(Modifier::REVERSED)
+            } else {
+                style
+            }
+        } else {
+            self.pixels([255, 255, 255], [0, 0, 0])
+        }
     }
 
     /// What `state` adds to a style. Every state is carried by weight or

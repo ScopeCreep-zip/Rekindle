@@ -1471,13 +1471,13 @@ WHERE community_id IS null;
 
 -- The threads the user follows (`rekindle_db::repo::followed_threads`). It
 -- says nothing about reading: that is the thread's row in `read_positions`.
--- A thread no longer followed keeps its row with `following` 0, which tells
+-- A thread no longer followed keeps its row with `followed` 0, which tells
 -- the user's own choice from a thread they never decided about.
 CREATE TABLE IF NOT EXISTS followed_threads (
     owner_key TEXT NOT NULL,
     community_id TEXT NOT NULL,
     thread_id TEXT NOT NULL,
-    following INTEGER NOT NULL CHECK (following IN (0, 1)),
+    followed INTEGER NOT NULL CHECK (followed IN (0, 1)),
     -- When it was last decided (ms).
     decided_at INTEGER NOT NULL CHECK (decided_at >= 0),
     PRIMARY KEY (owner_key, community_id, thread_id),

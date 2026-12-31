@@ -79,7 +79,7 @@ pub(super) fn selection(
             return Err(IpcResponse::error(
                 500,
                 format!("{} is not a reaction, thread or poll write", other.name()),
-            ))
+            ));
         }
     };
     let (id, community_name) = community(ctx, &target)?;

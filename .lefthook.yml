@@ -109,6 +109,13 @@ pre-push:
     cargo-test:
       run: cargo test --workspace --no-fail-fast
 
+    # The driver is empty without its feature, so neither run above sees it.
+    cargo-clippy-webdriver:
+      run: cargo clippy -p rekindle-desktop -p tauri-plugin-wdio-webdriver --all-targets --features webdriver-test -- -D warnings
+
+    cargo-test-webdriver:
+      run: cargo test -p tauri-plugin-wdio-webdriver --features webdriver-test --no-fail-fast
+
 # ─── commit-msg ─────────────────────────────────────────────────────────
 # (No conventional-commit enforcement today; the project's commit
 # style is informal. Add a regex check here if conventions tighten.)

@@ -23,6 +23,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::audio_processing::AudioProcessor;
 use crate::codec::OpusCodec;
+use crate::level::LevelMeter;
 use crate::liveness::MediaLiveness;
 use crate::media_crypto::{FrameSealer, MediaKeys, MediaScope};
 use crate::receiver_report::VoiceReceiverReport;
@@ -79,6 +80,7 @@ struct VoiceSendLoop {
     frame_size: usize,
     sequence: u32,
     was_speaking: bool,
+    level: LevelMeter,
     packets_sent: u64,
     /// Datagrams sent and failed over every route at the last quality
     /// pass, for the local-failure rate when no peer has reported.
@@ -165,6 +167,7 @@ impl VoiceSendLoop {
             frame_size,
             sequence: 0,
             was_speaking: false,
+            level: LevelMeter::default(),
             packets_sent: 0,
             sends_at_last_pass: (0, 0),
             audio_bps: crate::transport::allocation::Allocation::default().audio_bps,
@@ -296,7 +299,14 @@ impl VoiceSendLoop {
 
         // Only encode and send if speaking (VAD gate).
         if !processed.is_speech {
+            self.level.stop();
             return;
+        }
+        if let Some(level) = self.level.note(&processed.samples) {
+            self.deps.emit_voice_event(VoiceSessionEvent::UserLevel {
+                peer_pubkey: self.public_key.clone(),
+                level,
+            });
         }
 
         let mut encoded = match self.codec.encode(&processed.samples) {
@@ -362,6 +372,7 @@ impl VoiceSendLoop {
     }
 
     fn flip_speaking_off_if_needed(&mut self) {
+        self.level.stop();
         if self.was_speaking {
             self.was_speaking = false;
             self.deps.emit_voice_event(VoiceSessionEvent::UserSpeaking {

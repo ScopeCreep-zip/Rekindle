@@ -14,15 +14,15 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use rekindle_client::ssh_agent::SshAgent;
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::{factor, read, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi as _};
 use rekindle_node::host::{test_fixtures as fixture, Host};
 use rekindle_types::config::user::TuiSection;
-use rekindle_types::intent::IntentProof;
 use tokio::sync::{mpsc, Notify};
 use tokio::time::Instant;
+
+use agent::{enrol, Agent};
 
 use super::App;
 use crate::a11y::door::{Answer, Request, What};
@@ -43,6 +43,13 @@ struct Shown {
     revision: std::cell::Cell<u64>,
     /// The runs of cells the frame named as links.
     links: RefCell<Vec<(Rect, String)>>,
+    /// Each thing the terminal was told the client does, and whether it
+    /// showed a session then.
+    told: RefCell<Vec<(crate::term::TerminalStatus, bool)>>,
+    resume_pending: std::cell::Cell<bool>,
+    resume_ready: std::cell::Cell<bool>,
+    resume_reports: std::cell::Cell<usize>,
+    woke: Arc<Notify>,
     changed: Notify,
 }
 
@@ -109,12 +116,14 @@ impl Display for Screen {
 
     fn window_focused(&mut self, _: bool) {}
 
-    /// A screen with no terminal behind it says nothing.
     fn woke(&self) -> std::sync::Arc<Notify> {
-        std::sync::Arc::new(Notify::new())
+        Arc::clone(&self.shown.woke)
     }
 
     fn tend(&mut self) -> crate::term::Tended {
+        if self.shown.resume_pending.replace(false) {
+            self.shown.resume_ready.set(true);
+        }
         crate::term::Tended::default()
     }
 
@@ -133,6 +142,31 @@ impl Display for Screen {
     fn back(&mut self) -> io::Result<()> {
         self.redraw()
     }
+
+    fn tell(
+        &mut self,
+        status: crate::term::TerminalStatus,
+        session: Option<&str>,
+        at: Option<u64>,
+    ) {
+        assert!(
+            !self.shown.resume_pending.get(),
+            "resume must be tended before reporting"
+        );
+        if self.shown.resume_ready.replace(false) {
+            self.shown
+                .resume_reports
+                .set(self.shown.resume_reports.get() + 1);
+            self.shown.changed.notify_one();
+        }
+        assert!(session.is_none() || at.is_some(), "a session has a time");
+        let mut told = self.shown.told.borrow_mut();
+        if told.last().is_none_or(|(last, _)| *last != status) {
+            told.push((status, session.is_some()));
+        }
+    }
+
+    fn leave(&mut self, _: Option<u64>) {}
 }
 
 /// The Host is the desktop's and is locked, before and after a restart. The
@@ -164,72 +198,6 @@ struct Terminal {
 /// The client finds the bus and the agent through the environment, which the
 /// tests of one process share.
 static ALONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// OpenSSH's own agent, holding one new key.
-struct Agent {
-    process: std::process::Child,
-    socket: std::path::PathBuf,
-}
-
-impl Agent {
-    fn start(dir: &std::path::Path) -> Self {
-        let (socket, key) = (dir.join("agent"), dir.join("key"));
-        let process = std::process::Command::new("ssh-agent")
-            .arg("-D")
-            .arg("-a")
-            .arg(&socket)
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .expect("ssh-agent runs");
-        let agent = Self { process, socket };
-        let run = |program: &mut std::process::Command| {
-            let ran = program.output().expect("it runs");
-            assert!(ran.status.success(), "{ran:?}");
-        };
-        let made = std::process::Command::new("ssh-keygen")
-            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
-            .arg(&key)
-            .output();
-        assert!(made.expect("ssh-keygen runs").status.success());
-        while !agent.socket.exists() {
-            std::thread::yield_now();
-        }
-        run(std::process::Command::new("ssh-add")
-            .arg(&key)
-            .env("SSH_AUTH_SOCK", &agent.socket));
-        agent
-    }
-}
-
-impl Drop for Agent {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
-}
-
-/// Enrol the agent's key for `identity`, as `identity ssh enroll` does.
-async fn enrol(host: &Host, identity: &str, agent: &std::path::Path) {
-    let query = factor::Query {
-        identity: identity.to_owned(),
-    };
-    let answer = host.call(Caller::shell(), query.into()).await;
-    let factors = read::<factor::Query>(answer).expect("the factors are told");
-    let mut agent = SshAgent::at(agent).await.expect("an agent");
-    let keys = agent.keys().await.expect("its keys");
-    let request = agent.enrol(&keys[0], &factors).await.expect("a signature");
-    let held = host.call(Caller::shell(), request.into()).await;
-    let IpcResponse::IntentRequired(review) = held else {
-        panic!("it is protected");
-    };
-    let passphrase = rekindle_test_fixtures::PASSPHRASE.to_owned().into();
-    let commit = IpcRequest::IntentCommit {
-        intent_id: review.intent_id,
-        proof: IntentProof::Passphrase(passphrase),
-    };
-    let done = host.call(Caller::shell(), commit).await;
-    assert!(matches!(done, IpcResponse::Ok { .. }), "{done:?}");
-}
 
 impl Driver {
     /// Ann's Host, with a friend Bob who wrote to her, and a terminal of 120
@@ -296,9 +264,14 @@ impl Driver {
             asked: Some(asked),
         };
         let running = Box::pin(async move {
-            let config = TuiSection::default();
-            let name = on.theme.unwrap_or(config.theme.as_str());
-            let theme = Theme::load(name, on.depth, on.glyphs)?.with_chrome(on.chrome);
+            let mut config = TuiSection {
+                chrome: on.chrome,
+                ..TuiSection::default()
+            };
+            if let Some(name) = on.theme {
+                name.clone_into(&mut config.theme);
+            }
+            let theme = Theme::load(&config.theme, on.depth, on.glyphs)?.with_chrome(on.chrome);
             let connect = Arc::new(|_| Box::pin(DaemonClient::connect()) as _);
             let mut app = App::new(config, None, connect, theme);
             let input = futures_util::stream::poll_fn(move |cx| keys.poll_recv(cx));
@@ -335,6 +308,19 @@ impl Driver {
                 self.during(changed).await.is_ok(),
                 "not on screen: {what}\n{}",
                 shown.text.borrow()
+            );
+        }
+    }
+
+    async fn until_tree(&mut self, what: &str, holds: impl Fn(&str) -> bool) {
+        let deadline = Instant::now() + LIMIT;
+        let shown = Rc::clone(&self.shown);
+        while !holds(&shown.tree.borrow()) {
+            let changed = tokio::time::timeout_at(deadline, shown.changed.notified());
+            assert!(
+                self.during(changed).await.is_ok(),
+                "missing semantic state: {what}\n{}",
+                shown.tree.borrow()
             );
         }
     }
@@ -407,10 +393,16 @@ impl Driver {
     }
 }
 
+#[path = "driver_agent_tests.rs"]
+mod agent;
 #[path = "experience_tests.rs"]
 mod experiences;
 #[path = "gallery_tests.rs"]
 mod gallery;
+#[path = "resume_tests.rs"]
+mod resume;
+#[path = "semantic_tests.rs"]
+mod semantic;
 
 /// How many panes show the conversation with Bob.
 fn panes(screen: &str) -> usize {

@@ -25,6 +25,7 @@ pub mod display_catch_up;
 pub mod domains;
 pub mod draft;
 pub mod dto;
+pub mod duration;
 pub mod epoch;
 pub mod error;
 pub mod event;

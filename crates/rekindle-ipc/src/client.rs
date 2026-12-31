@@ -391,6 +391,12 @@ impl BusClient {
         self.node_time.now()
     }
 
+    /// The node's time, for who needs it after this connection ends too.
+    #[must_use]
+    pub fn node_time(&self) -> Arc<NodeTime> {
+        Arc::clone(&self.node_time)
+    }
+
     /// Gracefully shut down the client, flushing pending frames.
     pub async fn shutdown(self) {
         drop(self.outbound_tx);

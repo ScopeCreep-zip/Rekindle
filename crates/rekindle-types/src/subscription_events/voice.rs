@@ -233,6 +233,20 @@ pub enum VoiceEvent {
         speaking: bool,
     },
 
+    /// How loud a participant who speaks is now, measured on the audio
+    /// this node sends or plays.
+    ///
+    /// Told when the step changes, at most five times a second. A
+    /// [`Self::SpeakingChanged`] that says they stopped also says that
+    /// they are silent: no level 0 is owed for it.
+    LevelChanged {
+        scope: VoiceScope,
+        pseudonym: String,
+        /// 0 (silent) to 4: below −50 dBFS at the peak, then a step from
+        /// −50, −38, −26 and −14 dBFS.
+        level: u8,
+    },
+
     /// The local audio device changed.
     ///
     /// No scope: a device belongs to the machine, not to a call, and it
@@ -341,6 +355,7 @@ impl VoiceEvent {
             | Self::SoundboardPlayed { scope, .. }
             | Self::LocalJoined { scope, .. }
             | Self::SpeakingChanged { scope, .. }
+            | Self::LevelChanged { scope, .. }
             | Self::PacketsDropped { scope, .. }
             | Self::ConnectionQuality { scope, .. } => Some(scope),
             Self::DeviceChanged { .. } => None,

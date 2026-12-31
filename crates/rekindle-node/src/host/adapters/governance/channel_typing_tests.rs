@@ -37,7 +37,7 @@ async fn stopped_within(
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         match tokio::time::timeout(left, stream.next()).await {
             Ok(Some(frame)) if format!("{frame:?}").contains("Stopped") => {
-                return Some(Instant::now())
+                return Some(Instant::now());
             }
             Ok(Some(_)) => {}
             Ok(None) | Err(_) => return None,

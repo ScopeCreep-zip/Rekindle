@@ -67,6 +67,7 @@ fn options_flow_through() {
         allow_insecure_fallback: true,
         max_concurrent_dht_operations: 32,
         remote_max_records: 1_000,
+        private_network: None,
     };
     let vc = build_veilid_config("ns", "q", "/tmp/y", &opts);
     assert!(vc.network.upnp);
@@ -78,4 +79,29 @@ fn options_flow_through() {
     );
     assert_eq!(vc.network.dht.max_concurrent_operations, 32);
     assert_eq!(vc.network.dht.remote_max_records, 1_000);
+}
+
+#[test]
+fn a_private_network_replaces_the_public_one() {
+    let public = build_veilid_config("ns", "q", "/tmp/y", &VeilidStartupOptions::default());
+    let ours = &public.network.routing_table;
+    assert_eq!(public.network.network_key_password, None);
+    assert!(!ours.bootstrap.is_empty() && !ours.bootstrap_keys.is_empty());
+
+    let records = vec!["0|0|VLD0:abc|11.77.0.10|T5150".to_owned()];
+    let opts = VeilidStartupOptions {
+        private_network: Some(rekindle_types::config::PrivateNetwork {
+            bootstrap_records: records.clone(),
+            key: "k3y".to_owned(),
+        }),
+        ..VeilidStartupOptions::default()
+    };
+    let private = build_veilid_config("ns", "q", "/tmp/y", &opts).network;
+    assert_eq!(private.network_key_password.as_deref(), Some("k3y"));
+    assert_eq!(private.routing_table.bootstrap_records, records);
+    assert_eq!(private.routing_table.bootstrap, [] as [String; 0]);
+    assert_eq!(
+        private.routing_table.bootstrap_keys,
+        [] as [veilid_core::PublicKey; 0]
+    );
 }

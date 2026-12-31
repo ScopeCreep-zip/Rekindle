@@ -4,6 +4,7 @@
 use std::io;
 use std::time::Duration;
 
+use super::out::passed;
 use super::reply::{scan, Reply};
 
 /// The terminal's text colour and ground.
@@ -84,13 +85,7 @@ pub fn batch(through_tmux: bool) -> String {
     let questions = [ASK_COLOURS, RGB_PROBE, KEYBOARD, MODES, CELL, ASK_VERSION];
     let mut batch = String::new();
     for question in questions {
-        if through_tmux {
-            batch.push_str("\x1bPtmux;");
-            batch.push_str(&question.replace('\x1b', "\x1b\x1b"));
-            batch.push_str("\x1b\\");
-        } else {
-            batch.push_str(question);
-        }
+        batch.push_str(&passed(question, through_tmux));
     }
     // The fence is tmux's own to answer: it ends the wait either way.
     batch.push_str(FENCE);

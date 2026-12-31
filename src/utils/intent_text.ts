@@ -120,6 +120,9 @@ export function factText(fact: Fact): string {
       ? "No creator leaves the creator set."
       : `These creators are not creators of the new community: ${leaving.join(", ")}.`;
   }
+  if ("askedByAgent" in fact) {
+    return `You did not ask for this. The automation "${fact.askedByAgent.name}" did.`;
+  }
   if ("transferLinksMissing" in fact) {
     return `Not linked yet: ${fact.transferLinksMissing.creators.join(", ")}. The transfer completes once every creator has linked.`;
   }

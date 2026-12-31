@@ -34,6 +34,17 @@ impl Editor {
         placed(draft, [before, text, after].concat(), at + text.len())
     }
 
+    /// Put `text` in place of what stands between byte `from` and the caret.
+    /// It is one step to undo.
+    pub fn complete(&mut self, from: usize, text: &str, draft: &Draft) -> Draft {
+        self.remember(draft);
+        self.in_word = false;
+        self.after.clear();
+        let after = from_at(&draft.text, caret(draft));
+        let whole = [up_to(&draft.text, from), text, after].concat();
+        placed(draft, whole, from + text.len())
+    }
+
     /// Run `action` on `draft`, whose lines are `cells` wide on screen.
     /// `None` when it does not edit text.
     pub fn apply(&mut self, action: Action, draft: &Draft, cells: usize) -> Option<Draft> {

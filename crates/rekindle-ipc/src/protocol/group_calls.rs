@@ -3,7 +3,6 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(rename_all_fields = "camelCase")]
 pub enum GroupCallRequest {
     #[serde(rename = "GroupCallStart")]
     Start {

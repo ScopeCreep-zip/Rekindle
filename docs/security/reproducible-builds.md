@@ -109,12 +109,22 @@ Even without full reproducibility, users can do partial verification:
 
    ```sh
    cargo install cargo-cyclonedx --locked
-   cargo cyclonedx --format json
+   SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" cargo cyclonedx \
+     --format json --spec-version 1.6 --target all \
+     --override-filename rekindle-cargo-sbom.cdx
    ```
 
-3. **Compare the dependency graph** against the released SBOM. The
-   CycloneDX file lists every crate version; mismatches are easy to
-   spot.
+3. **Compare the dependency graph** in
+   `src-tauri/rekindle-cargo-sbom.cdx.json` against the released SBOM.
+   The files name the folder they were made in, so compare what they
+   list, not their bytes. This prints nothing when they agree:
+
+   ```sh
+   list='.components[] | [.name, .version, .hashes[0].content] | @tsv'
+   diff <(jq -r "$list" released.cdx.json | sort) \
+     <(jq -r "$list" src-tauri/rekindle-cargo-sbom.cdx.json | sort)
+   ```
+
 4. **Compare the SHA-256 of the artefact** to the value published
    alongside the release (once we publish them).
 

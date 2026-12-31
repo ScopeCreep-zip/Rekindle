@@ -17,7 +17,7 @@ retry = [ "dep:tokio", "dep:tokio-util", "dep:tracing" ]
 log-scrub = [ "dep:regex", "dep:tracing", "dep:tracing-subscriber" ]
 # Layered `config.toml` loading (`config_layers`), for `rekindled` and the
 # frontends that read the same file.
-config = [ "dep:toml", "dep:serde", "paths" ]
+config = [ "dep:toml", "dep:toml_edit", "dep:tempfile", "dep:serde", "paths" ]
 # `DataRoot`: the directories every host and frontend shares.
 paths = [ "dep:dirs", "dep:thiserror", "dep:rustix" ]
 # `log_capture`: a log sink tests read back. Only dev-dependencies enable it.
@@ -41,7 +41,9 @@ tracing-subscriber = { workspace = true, optional = true }
 # Behind the `test-support` feature only.
 parking_lot = { workspace = true, optional = true }
 # Behind the `config` feature only.
+tempfile = { version = "3", optional = true }
 toml = { version = "=1.2.2", optional = true }
+toml_edit = { version = "0.25.21", optional = true }
 # The `dirs` release Tauri 2.12.1 resolves its app directories with, so
 # `DataRoot` and `app.path()` agree (`evidence/c5-data-root-research.md` §1).
 dirs = { version = "7", optional = true }

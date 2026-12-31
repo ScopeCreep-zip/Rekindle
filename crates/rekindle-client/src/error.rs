@@ -12,18 +12,21 @@ pub enum ClientError {
     /// The `rekindled` this frontend starts is of another build. None is
     /// left running, so the way out is the files, not a process.
     #[error(
-        "{} is another build than this one; build or install the two together, then start again",
+        "incompatible installed service {}: client [{client}]; service [{host}]; install matching binaries",
         daemon.display()
     )]
-    StaleDaemon { daemon: PathBuf },
+    StaleDaemon {
+        daemon: PathBuf,
+        client: String,
+        host: String,
+    },
     /// The bus was found but the connection failed.
     #[error("cannot connect to the daemon: {0}")]
     Connect(String),
     /// This frontend and the host were built from different protocol
     /// sources (plan D3.2); terminal, shown as is.
     #[error(
-        "the Rekindle that is open ({host}) is another version than this one ({client}); quit \
-         it, or update both to the same version"
+        "incompatible service: client [{client}]; service [{host}]; restart with matching binaries"
     )]
     BuildMismatch { client: String, host: String },
     /// The host's intent gate holds the request (plan D3.3): render the

@@ -3,7 +3,7 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 use rekindle_types::dto::community_capability::ChannelCapability;
 use rekindle_types::subscription_events::{ConversationRef, VoiceScope};
@@ -16,7 +16,7 @@ use crate::input::action::Selected;
 use crate::store::message::Body;
 use crate::store::Store;
 use crate::text::Safe;
-use crate::tokens::{Glyph, Theme, Token};
+use crate::tokens::{Chrome, Glyph, Theme, Token};
 use crate::words::message as words;
 
 /// What a pane is drawn from.
@@ -63,7 +63,7 @@ pub fn draw(
             community: community.as_str().to_owned(),
             channel: channel.as_str().to_owned(),
         };
-        let people = participants(&scope, shown.store);
+        let people = participants(&scope, shown.store, shown.theme);
         let line = fit(&people, usize::from(who.width), shown.theme);
         Line::styled(line, shown.theme.text(Token::Muted)).render(who, buffer);
     }
@@ -100,8 +100,15 @@ fn rule(text: &str, theme: &Theme, area: Rect, buffer: &mut Buffer) {
     let cells = usize::from(area.width);
     let text = fit(text, cells, theme);
     let rest = cells.saturating_sub(width(&text));
-    let line = format!("{text}{}", theme.glyph(Glyph::Rule).repeat(rest));
-    Line::styled(line, theme.text(Token::Line)).render(area, buffer);
+    let divider = match theme.chrome() {
+        Chrome::Quiet => " ".repeat(rest),
+        Chrome::Pipes => theme.glyph(Glyph::Rule).repeat(rest),
+    };
+    Line::from(vec![
+        Span::styled(text, theme.text(Token::Muted)),
+        Span::styled(divider, theme.text(Token::Line)),
+    ])
+    .render(area, buffer);
 }
 
 fn typing(of: &ConversationRef, store: &Store) -> String {
@@ -112,7 +119,7 @@ fn typing(of: &ConversationRef, store: &Store) -> String {
     words::typing(&names)
 }
 
-fn participants(scope: &VoiceScope, store: &Store) -> String {
+fn participants(scope: &VoiceScope, store: &Store, theme: &Theme) -> String {
     let Some(room) = store
         .room(scope)
         .filter(|room| !room.participants.is_empty())
@@ -134,7 +141,8 @@ fn participants(scope: &VoiceScope, store: &Store) -> String {
             } else {
                 ""
             };
-            format!("{}{mark}", name.as_str())
+            let level = theme.glyph(room.mark(&person.pseudonym_key));
+            format!("{level} {}{mark}", name.as_str())
         })
         .collect();
     names.join("  ")

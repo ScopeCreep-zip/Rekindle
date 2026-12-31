@@ -38,6 +38,7 @@ fn tmux_move(pane: &str, side: Side) -> [String; 7] {
 /// the child.
 pub fn hand_over(pane: &str, side: Side) {
     let _ = Command::new("tmux")
+        .env_remove("OSC7577_TOKEN")
         .args(tmux_move(pane, side))
         .stdin(Stdio::null())
         .stdout(Stdio::null())

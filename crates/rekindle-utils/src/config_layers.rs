@@ -21,6 +21,10 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 
+#[path = "config_save.rs"]
+mod save;
+pub use save::{save_bool, save_key_binding, save_string, SaveError};
+
 /// The environment variable naming one more config file.
 pub const CONFIG_ENV: &str = "REKINDLE_CONFIG";
 
@@ -114,10 +118,18 @@ pub fn user_dir() -> Result<PathBuf, LayerError> {
 /// [`system_dir`] or [`user_dir`] cannot be resolved.
 pub fn layers(explicit: Option<&Path>) -> Result<Vec<Layer>, LayerError> {
     let system = system_dir()?;
-    let user = user_dir()?;
     let mut layers = vec![
         Layer::File(system.join(FILE)),
         Layer::DropIns(system.join(DROPINS)),
+    ];
+    layers.extend(personal_layers(explicit)?);
+    Ok(layers)
+}
+
+/// Personal layers share their ordering between loading and preference storage.
+fn personal_layers(explicit: Option<&Path>) -> Result<Vec<Layer>, LayerError> {
+    let user = user_dir()?;
+    let mut layers = vec![
         Layer::File(user.join(FILE)),
         Layer::DropIns(user.join(DROPINS)),
     ];
@@ -169,7 +181,7 @@ fn read_layer(layer: &Layer) -> Result<Vec<toml::Table>, LayerError> {
                     return Err(LayerError::Read {
                         path: dir.clone(),
                         source,
-                    })
+                    });
                 }
             };
             let mut paths = Vec::new();
@@ -203,7 +215,7 @@ fn read_file(path: &Path) -> Result<Option<toml::Table>, LayerError> {
             return Err(LayerError::Read {
                 path: path.to_path_buf(),
                 source,
-            })
+            });
         }
     };
     text.parse::<toml::Table>()

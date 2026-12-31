@@ -145,6 +145,7 @@ pub use transport_config::user_transport_config;
 /// answers `--help` and `--version`.
 #[derive(Debug, Clone, clap::Parser)]
 #[command(name = "rekindled", version, about = "The Rekindle backend host")]
+#[command(long_version = rekindle_ipc::build_identity::LONG_VERSION)]
 pub struct HostArgs {}
 
 /// Log to `<log_dir>/rekindled.log` (daily rotation) through the identifier
@@ -202,10 +203,7 @@ pub(crate) fn held_reviews_of(
     ctx.require_owner().map_or_else(
         |_| Vec::new(),
         |identity| {
-            let owner = IntentOwner {
-                conn: None,
-                identity,
-            };
+            let owner = IntentOwner::host(identity);
             ctx.intents
                 .held_reviews(&owner, ctx.clock.now_ms())
                 .into_iter()

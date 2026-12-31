@@ -114,6 +114,9 @@ export type VoiceEvent =
       };
     }
   | { speakingChanged: { scope: VoiceScope; pseudonym: string; speaking: boolean } }
+  /** How loud whoever speaks is, 0 (silent) to 4, when the step changes.
+   *  A `speakingChanged` to false also means silent; no level 0 follows. */
+  | { levelChanged: { scope: VoiceScope; pseudonym: string; level: number } }
   /** Machine-wide — no scope, since a device can change with no call. */
   | { deviceChanged: { deviceType: string; deviceName: string; reason: string } }
   | { packetsDropped: { scope: VoiceScope; reason: string; count: number } }

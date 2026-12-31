@@ -234,6 +234,60 @@ pub struct VeilidStartupOptions {
     /// applies again the moment serving is re-enabled.
     #[serde(default = "default_remote_max_records")]
     pub remote_max_records: u32,
+
+    /// A private Veilid network to join in place of the public one, as the
+    /// Docker harness does. Its nodes and the public network's cannot talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_network: Option<PrivateNetwork>,
+}
+
+/// A Veilid network of its own: whoever holds the key is in it (Veilid's
+/// `dev-setup/dev-network-setup.md`). Both parts or neither, so that a node
+/// meant for one never joins the public network.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivateNetwork {
+    /// The nodes it is joined through, as Veilid writes a bootstrap record
+    /// (`0|0|VLD0:<public key>|<address>|T5150,U5150`): each by its key, so
+    /// that nobody else can answer for it. An address and no name, which
+    /// would be looked up outside of the network.
+    pub bootstrap_records: Vec<String>,
+    /// The password its network key is made of.
+    pub key: String,
+}
+
+/// Without the key.
+impl std::fmt::Debug for PrivateNetwork {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrivateNetwork")
+            .field("bootstrap_records", &self.bootstrap_records)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PrivateNetwork {
+    fn validate(&self) -> Result<(), user::ConfigError> {
+        use user::ConfigError as E;
+        let is_record = |record: &String| match record.split('|').collect::<Vec<_>>()[..] {
+            ["0", envelopes, key, address, ports] => {
+                !envelopes.is_empty()
+                    && !key.is_empty()
+                    && address.parse::<std::net::IpAddr>().is_ok()
+                    && !ports.is_empty()
+            }
+            _ => false,
+        };
+        if self.bootstrap_records.is_empty() || !self.bootstrap_records.iter().all(is_record) {
+            return Err(E::new(
+                "network.veilid.private_network.bootstrap_records",
+                "one or more of 0|ENVELOPES|PUBLIC KEY|ADDRESS|PORTS",
+            ));
+        }
+        if self.key.is_empty() {
+            return Err(E::new("network.veilid.private_network.key", "not empty"));
+        }
+        Ok(())
+    }
 }
 
 impl Default for VeilidStartupOptions {
@@ -244,6 +298,7 @@ impl Default for VeilidStartupOptions {
             allow_insecure_fallback: false,
             max_concurrent_dht_operations: default_max_concurrent_dht_operations(),
             remote_max_records: default_remote_max_records(),
+            private_network: None,
         }
     }
 }
@@ -479,7 +534,10 @@ impl TransportConfig {
                 "greater than 0",
             ));
         }
-        Ok(())
+        self.veilid
+            .private_network
+            .as_ref()
+            .map_or(Ok(()), PrivateNetwork::validate)
     }
 }
 

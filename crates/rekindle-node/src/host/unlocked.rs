@@ -74,7 +74,10 @@ pub(crate) async fn install(ctx: &DaemonContext, unlocked: Unlocked) -> Result<I
     super::transfers::pause_interrupted(ctx).await;
     let audit = restore_audit(ctx, &view.public_key, failed_attempts).await;
     // The identity's trusted clients get their clearance back (plan D1).
-    crate::daemon::clients::load(ctx).await;
+    if let Err(error) = crate::daemon::clients::load(ctx).await {
+        release(ctx).await;
+        return Err(error);
+    }
     raise_memory_notice(ctx, &held_secrets_locked(ctx));
     Ok(Installed {
         view,

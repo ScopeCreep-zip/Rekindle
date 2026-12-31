@@ -321,7 +321,7 @@ pub(crate) fn row(action: &A, community: Option<&str>) -> Result<Mapped, IpcResp
             return Err(IpcResponse::error(
                 400,
                 format!("{action:?} is no Communities row action"),
-            ))
+            ));
         }
     };
     Ok(Mapped::Run(SkinRun::Shell(op)))

@@ -12,22 +12,66 @@
 //! of a review held on a peer's verified key changing is the user's
 //! acknowledgement of the change ([`Acknowledged`], plan E2.3).
 
-use rekindle_idempotency::intent_gate::{Committed, Gate, GateError, GateOwner, IntentGate};
+use rekindle_idempotency::intent_gate::{
+    Committed, Gate, GateError, GateOwner, IntentGate, Selection, BACKEND_HOLD_TTL_MS,
+};
+use rekindle_ipc::message::SecurityLevel;
 use rekindle_ipc::protocol::{identity, IdentityRequest, IpcRequest, IpcResponse, NodeRequest};
 use rekindle_types::intent::{
-    effective_class, kind_of, Classified, Escalation, IntentId, IntentProof, ProofRequired,
-    Reversibility,
+    effective_class, kind_of, Classified, Escalation, Fact, IntentId, IntentKind, IntentOutcome,
+    IntentProof, ProofRequired, Reversibility,
 };
+use rekindle_types::subscription_events::SubscriptionEvent;
 
 use crate::daemon::dispatch::DaemonContext;
 use rekindle_ipc::{Caller, ConnId};
 
+/// Who asked for an action, or answers a review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Requester {
+    /// The Host itself.
+    Host,
+    /// A client the unlocked identity trusts as its person's.
+    Person,
+    /// An automation, by its key.
+    Agent([u8; 32]),
+    /// A client nothing is known of: before an unlock, or not registered.
+    Unknown,
+}
+
+impl Requester {
+    fn of(caller: &Caller) -> Self {
+        match (caller.clearance, caller.static_key) {
+            (SecurityLevel::Agent, Some(key)) => Self::Agent(key),
+            (SecurityLevel::Open, _) | (SecurityLevel::Agent, None) => Self::Unknown,
+            (SecurityLevel::Authenticated | SecurityLevel::Internal | SecurityLevel::Admin, _) => {
+                Self::Person
+            }
+        }
+    }
+}
+
 /// Who holds an action: the connection that selected it (`None` for one
-/// the backend began) and the identity it is for.
+/// the backend began, and for one an automation asked for, which its person
+/// answers from any client of theirs), the identity it is for, and who
+/// asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntentOwner {
     pub conn: Option<ConnId>,
     pub identity: String,
+    pub asker: Requester,
+}
+
+impl IntentOwner {
+    /// The Host, for what it holds itself and for what is held for the
+    /// person of `identity`.
+    pub(crate) fn host(identity: String) -> Self {
+        Self {
+            conn: None,
+            identity,
+            asker: Requester::Host,
+        }
+    }
 }
 
 impl GateOwner for IntentOwner {
@@ -37,12 +81,17 @@ impl GateOwner for IntentOwner {
         &self.identity
     }
 
-    /// The connection that selected it; for a backend-originated action,
-    /// any connection of its identity (first commit wins).
+    /// The connection that selected it; for one held for the person, any
+    /// client of theirs (first commit wins). An automation is told the id
+    /// of the review it waits for, so knowing one is no right to answer it,
+    /// on that connection or on another.
     fn may_act_for(&self, held: &Self) -> bool {
         match held.conn {
             Some(conn) => self.conn == Some(conn),
-            None => self.identity == held.identity,
+            None => {
+                matches!(self.asker, Requester::Host | Requester::Person)
+                    && self.identity == held.identity
+            }
         }
     }
 }
@@ -90,6 +139,14 @@ pub(crate) async fn run(ctx: &DaemonContext, request: IpcRequest, caller: &Calle
         return refused;
     }
     match request {
+        IpcRequest::IntentCommit { .. } | IpcRequest::IntentCancel { .. }
+            if caller.clearance == SecurityLevel::Agent =>
+        {
+            IpcResponse::error(
+                403,
+                "only the person can answer a review, on a client of theirs",
+            )
+        }
         IpcRequest::IntentCommit { intent_id, proof } => {
             commit(ctx, caller, intent_id, proof).await
         }
@@ -102,28 +159,43 @@ pub(crate) async fn run(ctx: &DaemonContext, request: IpcRequest, caller: &Calle
                 None => IpcResponse::error(404, "nothing to undo: the offer expired or was used"),
             }
         }
-        IpcRequest::IntentCancel { intent_id } => {
-            match ctx
-                .intents
-                .cancel(intent_id, &provisional_owner(ctx, caller))
-            {
-                // A backend hold's Cancel is the user's answer (a session
-                // reset declined, plan E2.1): it runs, unreviewed, since
-                // the click is the user's act.
-                Ok(Some(on_cancel)) => {
-                    let answered = ctx
-                        .dispatch_in_lane(on_cancel, caller, Acknowledged::NOTHING)
-                        .await;
-                    if let IpcResponse::Error { message, .. } = &answered {
-                        tracing::warn!(error = %message, "a held action's cancel answer failed");
-                    }
-                    IpcResponse::ok(&serde_json::json!({ "cancelled": intent_id }))
-                }
-                Ok(None) => IpcResponse::ok(&serde_json::json!({ "cancelled": intent_id })),
-                Err(e) => gate_error(&e),
-            }
-        }
+        IpcRequest::IntentCancel { intent_id } => cancel(ctx, caller, intent_id).await,
         other => begin(ctx, caller, other).await,
+    }
+}
+
+async fn cancel(ctx: &DaemonContext, caller: &Caller, intent_id: IntentId) -> IpcResponse {
+    let owner = provisional_owner(ctx, caller);
+    let held = ctx.intents.held_for(intent_id, &owner);
+    let on_cancel = match ctx.intents.cancel(intent_id, &owner) {
+        Ok(on_cancel) => on_cancel,
+        Err(e) => return gate_error(&e),
+    };
+    if let Some((held_for, hold_id)) = held {
+        settled(ctx, &held_for, hold_id, IntentOutcome::Declined);
+    }
+    // A backend hold's Cancel is the user's answer (a session reset
+    // declined, plan E2.1): it runs, unreviewed, since the click is the
+    // user's act.
+    if let Some(on_cancel) = on_cancel {
+        let answered = ctx
+            .dispatch_in_lane(on_cancel, caller, Acknowledged::NOTHING)
+            .await;
+        if let IpcResponse::Error { message, .. } = &answered {
+            tracing::warn!(error = %message, "a held action's cancel answer failed");
+        }
+    }
+    IpcResponse::ok(&serde_json::json!({ "cancelled": intent_id }))
+}
+
+/// Tell that the review held as `hold_id` was answered: the person's other
+/// clients still show it, and an automation may wait for it. One that a
+/// connection holds was only ever shown there, so nothing is told of it.
+fn settled(ctx: &DaemonContext, held_for: &IntentOwner, hold_id: IntentId, outcome: IntentOutcome) {
+    if held_for.conn.is_none() {
+        // After the event that said it is held (`backend_hold`).
+        let _publication = ctx.backend_hold_publication.lock();
+        ctx.publish_event(SubscriptionEvent::IntentSettled { hold_id, outcome });
     }
 }
 
@@ -132,7 +204,7 @@ async fn begin(ctx: &DaemonContext, caller: &Caller, request: IpcRequest) -> Ipc
         Some(Classified::NotAnIntent) => {
             return ctx
                 .dispatch_in_lane(request, caller, Acknowledged::NOTHING)
-                .await
+                .await;
         }
         Some(Classified::Intent(kind)) => kind,
         // `cargo xtask check-intent-table` keeps every request in the
@@ -141,20 +213,17 @@ async fn begin(ctx: &DaemonContext, caller: &Caller, request: IpcRequest) -> Ipc
             return IpcResponse::error(
                 400,
                 format!("{} is not in the command table", request.name()),
-            )
+            );
         }
     };
-    let selection = match super::intent_select::select(ctx, &request, kind).await {
+    let owner = owner_of(ctx, caller, &request);
+    let selection = match select_for(ctx, &request, kind, owner.asker).await {
         Ok(selection) => selection,
         Err(refused) => return refused,
     };
     let reversibility = selection.reversibility;
     let inverse = super::intent_select::inverse(ctx, &request, reversibility);
-    let owner = owner_of(ctx, caller, &request);
-    match ctx
-        .intents
-        .begin(owner.clone(), selection, request, ctx.clock.now_ms())
-    {
+    match gated(ctx, owner.clone(), selection, request) {
         // An action that ran at once was never reviewed, so it
         // acknowledges nothing (a `VerifiedKeyChanged` would have held it).
         Ok(Gate::Run(request)) => {
@@ -166,6 +235,62 @@ async fn begin(ctx: &DaemonContext, caller: &Caller, request: IpcRequest) -> Ipc
         Ok(Gate::Review(review)) => IpcResponse::IntentRequired(review),
         Err(e) => gate_error(&e),
     }
+}
+
+/// The selection of `request` as `asker`'s: an automation's says which one
+/// asked, since who reviews it did not.
+async fn select_for(
+    ctx: &DaemonContext,
+    request: &IpcRequest,
+    kind: IntentKind,
+    asker: Requester,
+) -> Result<Selection, IpcResponse> {
+    let mut selection = super::intent_select::select(ctx, request, kind).await?;
+    if let Requester::Agent(key) = asker {
+        let registry = ctx.registry.read().await;
+        let Some(name) = registry.lookup_name(&key) else {
+            return Err(IpcResponse::error(403, "this automation was revoked"));
+        };
+        selection.facts.push(Fact::AskedByAgent {
+            name: name.to_owned(),
+        });
+    }
+    Ok(selection)
+}
+
+/// Run `request` now or hold it. What an automation asked for is held for
+/// its person and told to their clients, as the Host's own reviews are.
+fn gated(
+    ctx: &DaemonContext,
+    owner: IntentOwner,
+    selection: Selection,
+    request: IpcRequest,
+) -> Result<Gate<IpcRequest>, GateError> {
+    let now_ms = ctx.clock.now_ms();
+    if !matches!(owner.asker, Requester::Agent(_)) {
+        return ctx.intents.begin(owner, selection, request, now_ms);
+    }
+    // The events keep the order of the gate's changes (`backend_hold`).
+    let _publication = ctx.backend_hold_publication.lock();
+    let gated = ctx
+        .intents
+        .begin_for(owner, selection, request, BACKEND_HOLD_TTL_MS, now_ms)?;
+    if let Gate::Review(review) = &gated {
+        ctx.publish_event(SubscriptionEvent::IntentPending {
+            review: review.clone(),
+            hold_id: Some(review.intent_id),
+        });
+    }
+    Ok(gated)
+}
+
+/// Drop what the revoked automation `key` waits for, and tell the person's
+/// clients that it is gone.
+pub(crate) fn clear_agent(ctx: &DaemonContext, key: [u8; 32]) {
+    let _publication = ctx.backend_hold_publication.lock();
+    ctx.intents
+        .clear_matching(|owner| owner.asker == Requester::Agent(key));
+    ctx.publish_event(SubscriptionEvent::HeldReviews(super::held_reviews_of(ctx)));
 }
 
 async fn commit(
@@ -185,7 +310,10 @@ async fn commit(
     let Some(Classified::Intent(kind)) = kind_of(held.name()) else {
         return gate_error(&GateError::UnknownIntent);
     };
-    let fresh = match super::intent_select::select(ctx, &held, kind).await {
+    let Some((held_for, hold_id)) = ctx.intents.held_for(intent_id, &provisional) else {
+        return gate_error(&GateError::UnknownIntent);
+    };
+    let fresh = match select_for(ctx, &held, kind, held_for.asker).await {
         Ok(selection) => selection,
         Err(refused) => return refused,
     };
@@ -202,7 +330,7 @@ async fn commit(
                 Proof::Duress => {
                     return crate::daemon::dispatch::quick_wipe_on_duress(ctx)
                         .await
-                        .into()
+                        .into();
                 }
                 Proof::Opens => ctx.identity_attempts.check(&owner.identity, now_ms).is_ok(),
                 Proof::Wrong => false,
@@ -230,6 +358,13 @@ async fn commit(
                 // holds it more than once: the dispatch is boxed off it
                 // (clippy large_futures).
                 let response = Box::pin(ctx.dispatch_in_lane(request, caller, acknowledged)).await;
+                let outcome = match &response {
+                    IpcResponse::Ok { .. } => IntentOutcome::Done,
+                    IpcResponse::IntentRequired(_) | IpcResponse::Error { .. } => {
+                        IntentOutcome::Failed
+                    }
+                };
+                settled(ctx, &held_for, hold_id, outcome);
                 ran(ctx, response, reversibility, undo_owner, inverse)
             },
         )
@@ -254,9 +389,12 @@ fn identity_of(ctx: &DaemonContext, request: &IpcRequest) -> String {
 }
 
 fn owner_of(ctx: &DaemonContext, caller: &Caller, request: &IpcRequest) -> IntentOwner {
+    let asker = Requester::of(caller);
     IntentOwner {
-        conn: Some(caller.conn),
+        // No connection of an automation's holds what its person answers.
+        conn: (!matches!(asker, Requester::Agent(_))).then_some(caller.conn),
         identity: identity_of(ctx, request),
+        asker,
     }
 }
 
@@ -266,6 +404,7 @@ fn provisional_owner(ctx: &DaemonContext, caller: &Caller) -> IntentOwner {
     IntentOwner {
         conn: Some(caller.conn),
         identity: ctx.require_owner().unwrap_or_default(),
+        asker: Requester::of(caller),
     }
 }
 
@@ -372,6 +511,10 @@ pub(crate) fn clear_connection(ctx: &DaemonContext, conn: u64) {
 #[cfg(test)]
 #[path = "gate_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "agent_review_tests.rs"]
+mod agent_review_tests;
 
 #[cfg(test)]
 #[path = "community_join_tests.rs"]

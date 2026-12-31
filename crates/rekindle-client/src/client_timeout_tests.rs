@@ -1,6 +1,16 @@
 use super::*;
 use rekindle_ipc::protocol::{ChannelRequest, MemberRequest};
 
+/// Also a program that calls itself `client` gets a key of its own, and no
+/// name leads out of the folder of the keys.
+#[test]
+fn an_automation_key_is_never_the_persons() {
+    assert_ne!(agent_key_name("client").unwrap(), CLIENT_KEY_NAME);
+    for name in ["", "../client", "/client", "agent/client"] {
+        assert!(agent_key_name(name).is_err(), "{name:?}");
+    }
+}
+
 /// A governance write answers once its op landed (plan E3.2 S6b), up to
 /// the Host's `NETWORK_ANSWER_DEADLINE`, so its client waits longer.
 #[test]

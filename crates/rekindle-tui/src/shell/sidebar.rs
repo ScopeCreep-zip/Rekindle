@@ -130,6 +130,7 @@ fn channel_rows(community: &str, channel: &CommunityChannelView, store: &Store) 
             let name = Safe::line(&person.display_name);
             Row {
                 indent: 1,
+                mark: Some(room.mark(&person.pseudonym_key)),
                 dim: !room.speaking.contains(&person.pseudonym_key),
                 ..Row::new(item, name.as_str())
             }

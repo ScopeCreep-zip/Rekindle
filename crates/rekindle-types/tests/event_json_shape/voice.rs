@@ -23,6 +23,7 @@ pub const NAMES: &[&str] = &[
     "speakResponded",
     "localJoined",
     "speakingChanged",
+    "levelChanged",
     "deviceChanged",
     "packetsDropped",
     "connectionQuality",
@@ -47,6 +48,7 @@ pub fn variant_name(e: &VoiceEvent) -> &'static str {
         VoiceEvent::SpeakResponded { .. } => "speakResponded",
         VoiceEvent::LocalJoined { .. } => "localJoined",
         VoiceEvent::SpeakingChanged { .. } => "speakingChanged",
+        VoiceEvent::LevelChanged { .. } => "levelChanged",
         VoiceEvent::DeviceChanged { .. } => "deviceChanged",
         VoiceEvent::PacketsDropped { .. } => "packetsDropped",
         VoiceEvent::ConnectionQuality { .. } => "connectionQuality",
@@ -277,6 +279,14 @@ fn local_session() -> Vec<Sample> {
                 scope: dm(),
                 pseudonym: pk('b'),
                 speaking: true,
+            },
+        ),
+        ev(
+            "levelChanged",
+            VoiceEvent::LevelChanged {
+                scope: dm(),
+                pseudonym: pk('b'),
+                level: 3,
             },
         ),
         ev(

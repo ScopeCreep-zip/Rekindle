@@ -8,6 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rekindle_ipc::message::NodeTime;
 use rekindle_ipc::protocol::{ChangeAnswer, IpcRequest, SessionEntry, WorkspaceRequest};
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, WorkspaceEvent};
 use rekindle_workspace::layout::PaneId;
@@ -44,7 +45,7 @@ pub enum Update {
     /// A change this client asked for was accepted and opened these panes.
     Opened(Vec<PaneId>),
     /// A change this client asked for was not made, and why.
-    NotChanged(String),
+    NotChanged(ClientError),
 }
 
 struct Link {
@@ -61,6 +62,7 @@ enum Done {
         attempt: Attempt,
         /// The link it made, when it had to and the link is good.
         link: Option<Link>,
+        failure: Option<String>,
     },
     Event(Event),
     Changed(Attempt, Result<ChangeAnswer, ClientError>),
@@ -75,6 +77,8 @@ pub struct Attached {
     /// and only then.
     other_build: OtherBuild,
     link: Option<Link>,
+    /// The node's time by the newest link, kept when that link is gone.
+    time: Option<Arc<NodeTime>>,
     jobs: JoinSet<Done>,
     /// The job that opens. Frames wait while it runs, so that none is taken
     /// before the state it belongs to.
@@ -83,6 +87,7 @@ pub struct Attached {
     changes: VecDeque<Change>,
     changing: bool,
     updates: VecDeque<Update>,
+    failure: Option<String>,
 }
 
 impl Attached {
@@ -95,11 +100,13 @@ impl Attached {
             connect,
             other_build: OtherBuild::Replace,
             link: None,
+            time: None,
             jobs: JoinSet::new(),
             opening: None,
             changes: VecDeque::new(),
             changing: false,
             updates: VecDeque::new(),
+            failure: None,
         };
         attached.take(first);
         attached
@@ -108,6 +115,12 @@ impl Attached {
     #[must_use]
     pub const fn attachment(&self) -> &Attachment {
         &self.attachment
+    }
+
+    /// Exact connection failure, including both peers' build provenance when available.
+    #[must_use]
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     /// The Host, for requests about anything but the session's own changes.
@@ -126,6 +139,13 @@ impl Attached {
     #[must_use]
     pub fn link(&self) -> Option<&Arc<DaemonClient>> {
         self.link.as_ref().map(|link| &link.client)
+    }
+
+    /// The node's time now, in epoch milliseconds, also while there is no
+    /// link; `None` until a node answered.
+    #[must_use]
+    pub fn now_ms(&self) -> Option<u64> {
+        Some(self.time.as_ref()?.now()?.wall_ms)
     }
 
     /// The user picked a session, asked to try again, or leaves.
@@ -238,14 +258,17 @@ impl Attached {
                 event,
                 attempt,
                 link,
+                failure,
             } => {
                 if attempt != self.attachment.attempt() {
                     return;
                 }
                 self.opening = None;
+                self.failure = failure;
                 if matches!(event, Event::Failed(..)) {
                     self.link = None;
                 } else if let Some(link) = link {
+                    self.time = Some(link.client.node_time());
                     self.link = Some(link);
                 } else if let (Event::Current(..), Some(link)) = (&event, &mut self.link) {
                     link.subscribed = true;
@@ -267,7 +290,7 @@ impl Attached {
                 }
             }
             Err(ClientError::ConnectionLost { .. }) => self.step(Event::Lost(attempt)),
-            Err(e) => self.updates.push_back(Update::NotChanged(e.to_string())),
+            Err(e) => self.updates.push_back(Update::NotChanged(e)),
         }
         self.send_change();
     }
@@ -347,16 +370,21 @@ async fn open(
 ) -> Done {
     tokio::time::sleep(after).await;
     let mut link = None;
+    let mut failure = None;
     let event = match steps(&connect, held, &mut link, session).await {
         Ok(workspace) => Event::Current(attempt, workspace),
-        Err((stage, e)) => refusal(&e).map_or(Event::Failed(attempt, stage), |refused| {
-            Event::Refused(attempt, refused)
-        }),
+        Err((stage, e)) => {
+            failure = Some(e.to_string());
+            refusal(&e).map_or(Event::Failed(attempt, stage), |refused| {
+                Event::Refused(attempt, refused)
+            })
+        }
     };
     Done::Opened {
         event,
         attempt,
         link,
+        failure,
     }
 }
 
@@ -454,3 +482,7 @@ const fn refusal(error: &ClientError) -> Option<Refused> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "driver_tests.rs"]
+mod tests;

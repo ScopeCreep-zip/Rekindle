@@ -39,11 +39,23 @@ fn progress(elapsed: Duration) -> u64 {
     1000 - left * left * left / 1_000_000
 }
 
-/// The cell `thousandths` of the way from `from` to `to`.
-fn between(from: u16, to: u16, thousandths: u64) -> u16 {
+#[derive(Clone, Copy)]
+enum Rounding {
+    Origin,
+    Extent,
+}
+
+/// Origins round down and extents up. Complementary rounding keeps a fixed
+/// far edge fixed, including a sheet growing from zero height at the bottom.
+/// Rounding both to nearest can add a cell beyond that edge at half steps.
+fn between(from: u16, to: u16, thousandths: u64, rounding: Rounding) -> u16 {
     let (from, to) = (i64::from(from), i64::from(to));
     let part = i64::try_from(thousandths.min(1000)).unwrap_or(1000);
-    let at = from + ((to - from) * part + 500).div_euclid(1000);
+    let bias = match rounding {
+        Rounding::Origin => 0,
+        Rounding::Extent => 999,
+    };
+    let at = from + ((to - from) * part + bias).div_euclid(1000);
     u16::try_from(at).unwrap_or(u16::MAX)
 }
 
@@ -57,6 +69,15 @@ impl<K: Ord + Clone> Motions<K> {
             placed: BTreeMap::new(),
             sliding: BTreeMap::new(),
             still,
+        }
+    }
+
+    /// Seed an entrance before settling its destination. Hit testing can use
+    /// `at` to follow the rendered bounds throughout the transition.
+    pub fn introduce(&mut self, stage: Rect, key: K, from: Rect) {
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.placed.entry(key) {
+            self.stage = stage;
+            entry.insert(from);
         }
     }
 
@@ -101,10 +122,10 @@ impl<K: Ord + Clone> Motions<K> {
         let part = progress(elapsed);
         let from = slide.from;
         Some(Rect {
-            x: between(from.x, to.x, part),
-            y: between(from.y, to.y, part),
-            width: between(from.width, to.width, part),
-            height: between(from.height, to.height, part),
+            x: between(from.x, to.x, part, Rounding::Origin),
+            y: between(from.y, to.y, part, Rounding::Origin),
+            width: between(from.width, to.width, part, Rounding::Extent),
+            height: between(from.height, to.height, part, Rounding::Extent),
         })
     }
 

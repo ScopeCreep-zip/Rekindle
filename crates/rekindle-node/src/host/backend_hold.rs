@@ -46,10 +46,7 @@ pub(crate) async fn raise(
     kind: IntentKind,
     same: fn(&IpcRequest, &IpcRequest) -> bool,
 ) -> Result<HoldOutcome, HoldRefused> {
-    let owner = IntentOwner {
-        conn: None,
-        identity: ctx.require_owner().map_err(|_| HoldRefused::Locked)?,
-    };
+    let owner = IntentOwner::host(ctx.require_owner().map_err(|_| HoldRefused::Locked)?);
     let selection = crate::host::intent_select::select(ctx, &action, kind)
         .await
         .map_err(|e| HoldRefused::Select(format!("{e:?}")))?;

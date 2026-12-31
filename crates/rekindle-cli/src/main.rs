@@ -14,11 +14,15 @@
 #[cfg(all(feature = "webdriver-test", not(debug_assertions)))]
 compile_error!("the webdriver-test feature is for debug builds only");
 
+mod agent;
+mod api;
+mod api_session;
 mod cli;
 mod config;
 mod error;
 mod helpers;
 mod output;
+mod script;
 mod watch;
 
 mod channel;
@@ -56,6 +60,9 @@ use rekindle_client::DaemonClient;
 async fn main() {
     rekindle_utils::log_scrub::install_panic_hook();
     let cli = Cli::parse();
+    if let Some(Command::Api(args)) = &cli.command {
+        std::process::exit(api::run(args, cli.agent.as_deref()).await);
+    }
     let _log = match rekindle_client::log::init("rekindle.log") {
         Ok(guard) => Some(guard),
         Err(e) => {
@@ -97,6 +104,35 @@ async fn run(cli: Cli, mode: OutputMode) -> anyhow::Result<()> {
         Cli::command().print_help()?;
         return Ok(());
     };
+    if let Command::Do(args) = &command {
+        match script::run(args, cli.agent.as_deref()).await? {
+            0 => return Ok(()),
+            code => std::process::exit(code),
+        }
+    }
+    if let Command::Agent(cli::AgentCmd::Key { name }) = &command {
+        return agent::key(name, mode).await;
+    }
+    if let Some(name) = cli.agent.as_deref() {
+        anyhow::ensure!(
+            !matches!(
+                command,
+                Command::Node(_)
+                    | Command::Unlock(_)
+                    | Command::Init(_)
+                    | Command::Config(_)
+                    | Command::Completions { .. }
+            ),
+            "this command is not available with an automation credential"
+        );
+        let client = DaemonClient::connect_agent(name).await?;
+        let result = match command {
+            Command::Status(args) => network::cmd_status(&client, &args, mode).await,
+            command => dispatch_command(command, &client, mode).await,
+        };
+        client.shutdown().await;
+        return result;
+    }
     match command {
         Command::Completions { shell } => {
             cli::print_completions(shell);
@@ -105,6 +141,22 @@ async fn run(cli: Cli, mode: OutputMode) -> anyhow::Result<()> {
         Command::Config(cmd) => config::dispatch(&cmd, cli.config.as_deref(), mode),
         // `node start` launches `rekindled`; there is nothing to connect to yet.
         Command::Node(cli::NodeCmd::Start { foreground }) => node_start(foreground, mode).await,
+        Command::Node(cli::NodeCmd::Restart) => {
+            let opts = SpawnOpts::beside_current_exe()?;
+            let started = spawn::restart(&opts).await?;
+            let pid = match started {
+                Started::Spawned { pid } => Some(pid),
+                Started::AlreadyRunning => None,
+            };
+            if mode.is_structured() {
+                output::format::print_structured(
+                    &serde_json::json!({ "daemon": "running", "pid": pid }),
+                    mode,
+                )
+            } else {
+                output::format::print_text("rekindled is answering after restart.")
+            }
+        }
         // Status reports a stopped daemon honestly rather than starting one.
         Command::Status(args) => match DaemonClient::connect().await {
             Ok(client) => {
@@ -192,7 +244,7 @@ async fn dispatch_node(
                 output::format::print_text("Daemon shutdown initiated.")
             }
         }
-        cli::NodeCmd::Restart => Err(identity::unimplemented("node restart")),
+        cli::NodeCmd::Restart => unreachable!("node restart is handled before connecting"),
         cli::NodeCmd::Attach => Err(identity::unimplemented("node attach")),
         cli::NodeCmd::Detach => Err(identity::unimplemented("node detach")),
     }
@@ -204,9 +256,14 @@ async fn dispatch_command(
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     match command {
-        Command::Completions { .. } | Command::Config(_) | Command::Status(_) => {
+        Command::Completions { .. }
+        | Command::Config(_)
+        | Command::Status(_)
+        | Command::Api(_)
+        | Command::Do(_) => {
             unreachable!("handled before connecting")
         }
+        Command::Agent(cmd) => agent::dispatch(&cmd, client, mode).await,
         Command::Init(args) => identity::cmd_init(&args, client, mode).await,
         Command::Unlock(args) => identity::cmd_unlock(&args, client, mode).await,
         Command::Lock => identity::cmd_lock(client, mode).await,

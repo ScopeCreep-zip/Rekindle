@@ -156,3 +156,18 @@ fn backspace_in_a_menu_goes_back_one_key() {
     let chord = hand.focus.chord().expect("the first menu");
     assert_eq!((chord.table, chord.typed.len()), (Table::Menu, 0));
 }
+
+#[test]
+fn cancelling_nested_search_restores_the_menu_and_original_mode() {
+    let mut hand = Hand::new();
+    hand.focus.enter(Mode::Insert);
+    hand.types("ctrl-space");
+    hand.focus.open_nested(Picker("search"));
+    hand.types("esc");
+    let chord = hand.focus.chord().expect("search returns to the sheet");
+    assert_eq!(chord.table, Table::Menu);
+    assert!(chord.typed.is_empty(), "no key of it is typed");
+    hand.types("esc");
+    assert_eq!(hand.focus.mode(), Mode::Insert);
+    assert!(hand.focus.chord().is_none());
+}

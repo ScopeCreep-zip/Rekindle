@@ -2,7 +2,6 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Modifier;
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
 use rekindle_ipc::protocol::IpcRequest;
@@ -10,6 +9,7 @@ use rekindle_types::dto::identity::IdentitySummary;
 use terminput::{KeyCode, KeyEvent, KeyModifiers};
 use zeroize::Zeroizing;
 
+use crate::overlay::framed;
 use crate::pane::timeline::say;
 use crate::text::Safe;
 use crate::tokens::{Glyph, State, Theme, Token};
@@ -84,11 +84,33 @@ impl Login {
             say(words::NO_IDENTITY, theme, area, buffer);
             return None;
         }
-        let mut lines = vec![(
-            words::IS_LOCKED.to_owned(),
-            theme.text(Token::Body).patch(theme.weight(Modifier::BOLD)),
-        )];
-        for (at, identity) in identities.iter().enumerate() {
+        if area.width < 4 || area.height < 5 {
+            say(words::IS_LOCKED, theme, area, buffer);
+            return None;
+        }
+        let width = if area.width <= 40 {
+            area.width
+        } else {
+            area.width.saturating_sub(4).min(76)
+        };
+        let gap = usize::from(area.height >= 7);
+        let visible = usize::from(area.height.saturating_sub(4))
+            .saturating_sub(gap)
+            .max(1)
+            .min(identities.len());
+        let height = u16::try_from(visible + gap + 4)
+            .unwrap_or(area.height)
+            .min(area.height);
+        let card = Rect::new(
+            area.x + (area.width - width) / 2,
+            area.y + (area.height - height) / 3,
+            width,
+            height,
+        );
+        let inside = framed(words::IS_LOCKED, "", theme, card, buffer);
+        let mut lines = Vec::new();
+        let first = self.chosen.saturating_sub(visible.saturating_sub(1));
+        for (at, identity) in identities.iter().enumerate().skip(first).take(visible) {
             let chosen = at == self.chosen;
             let mark = if chosen { theme.glyph(Glyph::Bar) } else { " " };
             let name = Safe::line(&identity.display_name);
@@ -100,6 +122,9 @@ impl Login {
             };
             lines.push((text, style));
         }
+        if gap > 0 {
+            lines.push((String::new(), theme.text(Token::Body)));
+        }
         // A secret shows nothing about itself, not even its length.
         let lead = words::PASSPHRASE_LEAD;
         lines.push((lead.to_owned(), theme.text(Token::Body)));
@@ -110,20 +135,31 @@ impl Login {
             let why = self.why.clone().unwrap_or_default();
             (why, theme.text(Token::Error))
         });
-        let height = u16::try_from(lines.len()).unwrap_or(area.height);
-        let top = area.y + area.height.saturating_sub(height) / 3;
-        let left = area.x + area.width / 4;
-        let row = |y: u16| Rect::new(left, y, area.right().saturating_sub(left), 1);
+        let height = u16::try_from(lines.len()).unwrap_or(inside.height);
+        let top = inside.y;
+        let left = inside.x;
+        let row = |y: u16| Rect::new(left, y, inside.width, 1);
         let field = top + height.saturating_sub(2);
-        for (y, (text, style)) in (top..area.bottom()).zip(lines) {
+        for (y, (text, style)) in (top..inside.bottom()).zip(lines) {
             Line::styled(text, style).render(row(y), buffer);
         }
+        let hints = if self.busy {
+            words::UNLOCKING_HINT
+        } else if identities.len() > 1 && inside.width >= 44 {
+            words::UNLOCK_CHOOSE_HINT
+        } else {
+            words::UNLOCK_HINT
+        };
+        Line::styled(hints, theme.text(Token::Muted)).render(
+            Rect::new(inside.x, card.bottom() - 1, inside.width, 1),
+            buffer,
+        );
         // The cursor stays where the passphrase begins.
         let lead = crate::text::width(lead).0;
-        (!self.busy && field < area.bottom()).then_some(Position {
+        (!self.busy && field < inside.bottom() && inside.width > 0).then_some(Position {
             x: left
                 .saturating_add(lead)
-                .min(area.right().saturating_sub(1)),
+                .min(inside.right().saturating_sub(1)),
             y: field,
         })
     }

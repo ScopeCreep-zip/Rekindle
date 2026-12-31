@@ -15,12 +15,9 @@ use crate::a11y::{Node, Role};
 use crate::input::action::Action;
 use crate::scroll::Extent;
 use crate::text::{cut, Cells, Keep};
-use crate::tokens::{Glyph, State, Theme, Token};
+use crate::tokens::{Glyph, Glyphs, State, Theme, Token};
 
-/// The cells `text` takes, as a number to add up.
-pub(crate) fn width(text: &str) -> usize {
-    usize::from(crate::text::width(text).0)
-}
+pub(crate) use crate::text::columns as width;
 
 /// Where the rows of `text` begin and end in `cells`, broken between words.
 pub(crate) fn wrap(text: &str, cells: usize) -> Vec<std::ops::Range<usize>> {
@@ -105,6 +102,16 @@ pub enum Item {
     Entry(usize),
 }
 
+impl Item {
+    /// The identity shared by list selection and its semantic node.
+    pub fn key(&self) -> String {
+        match self {
+            Self::Run(action) => format!("action:{}", action.name()),
+            _ => format!("{self:?}"),
+        }
+    }
+}
+
 /// One line of a list, or two when it has a detail.
 #[derive(Debug, Clone, Default)]
 pub struct Row {
@@ -121,6 +128,12 @@ pub struct Row {
     pub heading: bool,
     /// It is not here now: offline, closed or refused.
     pub dim: bool,
+    /// Its value is a thing to attend to. The value says so in words too.
+    pub alert: bool,
+    /// Another name it is found by, which is not drawn.
+    pub alias: Option<String>,
+    /// A fixed-cell image whose rows must remain together and unmodified.
+    pub raster: bool,
 }
 
 impl Row {
@@ -143,8 +156,21 @@ impl Row {
         }
     }
 
-    fn height(&self) -> u16 {
-        1 + u16::from(self.detail.is_some())
+    pub(crate) fn height(&self, cells: u16) -> u16 {
+        if self.raster {
+            return u16::try_from(self.text.lines().count()).unwrap_or(u16::MAX);
+        }
+        // The marks rows have take as many cells in either form.
+        let mark = self
+            .mark
+            .map_or(0, |mark| width(Glyphs::UNICODE.of(mark)) + 1);
+        let before = usize::from(self.indent) * 2 + 2 + mark;
+        let lines = self.detail.as_ref().map_or(0, |detail| {
+            wrap(detail, usize::from(cells).saturating_sub(before).max(1))
+                .len()
+                .max(1)
+        });
+        1_u16.saturating_add(u16::try_from(lines).unwrap_or(u16::MAX))
     }
 }
 
@@ -165,30 +191,69 @@ pub fn badge(unread: Unread) -> String {
 }
 
 /// One pane's place in a list.
+#[derive(Debug, Clone)]
+enum Selection {
+    Item(Item),
+    Reading(usize),
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct List {
-    selected: Option<Item>,
+    selected: Option<Selection>,
     /// The first row on screen.
     first: usize,
     shown: Vec<(u16, u16, Item)>,
+    drawn: Vec<(usize, Rect)>,
     /// Where it was last drawn.
     area: Rect,
 }
 
 impl List {
+    /// Focus an existing item without activating it or consulting screen cells.
+    pub fn focus_named(&mut self, key: &str, rows: &[Row]) -> bool {
+        let Some((index, row)) = rows.iter().enumerate().find(|(index, row)| {
+            row.item.as_ref().map_or_else(
+                || !row.heading && key == format!("note:{index}"),
+                |item| item.key() == key,
+            )
+        }) else {
+            return false;
+        };
+        self.selected = Some(
+            row.item
+                .clone()
+                .map_or(Selection::Reading(index), Selection::Item),
+        );
+        true
+    }
     /// The row chosen: the first there is until one was, and again when that
     /// one is gone.
     fn at(&self, rows: &[Row]) -> Option<usize> {
-        let held = self
-            .selected
-            .as_ref()
-            .and_then(|held| rows.iter().position(|row| row.item.as_ref() == Some(held)));
+        let held = self.selected.as_ref().and_then(|held| match held {
+            Selection::Item(item) => rows.iter().position(|row| row.item.as_ref() == Some(item)),
+            Selection::Reading(index) => rows
+                .get(*index)
+                .filter(|row| row.item.is_none() && !row.heading)
+                .map(|_| *index),
+        });
         held.or_else(|| rows.iter().position(|row| row.item.is_some()))
     }
 
     #[must_use]
     pub fn selected<'a>(&self, rows: &'a [Row]) -> Option<&'a Item> {
         rows.get(self.at(rows)?)?.item.as_ref()
+    }
+
+    /// The row the cursor is on, also one that can only be read.
+    #[must_use]
+    pub fn selected_row<'a>(&self, rows: &'a [Row]) -> Option<&'a Row> {
+        rows.get(self.at(rows)?)
+    }
+
+    /// Where it was last drawn.
+    #[must_use]
+    pub const fn area(&self) -> Rect {
+        self.area
     }
 
     /// Choose the first row again, for rows that answer another question.
@@ -208,24 +273,63 @@ impl List {
             .position(|item| Some(*item) == held)
             .unwrap_or_default();
         let to = to.from(at, last, self.shown.len());
-        self.selected = Some(choices[to].clone());
+        self.selected = Some(Selection::Item(choices[to].clone()));
+    }
+
+    /// Go through every row but the headings, also those that can only be
+    /// read. Returns whether the cursor moved.
+    pub fn browse(&mut self, to: Move, rows: &[Row]) -> bool {
+        let choices: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| (!row.heading).then_some(index))
+            .collect();
+        let Some(last) = choices.len().checked_sub(1) else {
+            return false;
+        };
+        let held = self
+            .at(rows)
+            .and_then(|held| choices.iter().position(|index| *index == held));
+        // Where nothing is chosen yet, a move begins and does not go past.
+        let to = match held {
+            Some(at) => to.from(at, last, self.drawn.len()),
+            None if to == Move::Last => last,
+            None => 0,
+        };
+        let index = choices[to];
+        self.selected = Some(
+            rows[index]
+                .item
+                .clone()
+                .map_or(Selection::Reading(index), Selection::Item),
+        );
+        held != Some(to)
     }
 
     /// Choose what is drawn in screen row `y`.
     pub fn click(&mut self, y: u16) -> Option<Item> {
+        let (index, _) = self
+            .drawn
+            .iter()
+            .find(|(_, bounds)| (bounds.top()..bounds.bottom()).contains(&y))?;
+        self.selected = Some(Selection::Reading(*index));
         let (.., item) = self
             .shown
             .iter()
             .find(|(top, height, _)| (*top..top + height).contains(&y))?;
-        self.selected = Some(item.clone());
-        self.selected.clone()
+        let item = item.clone();
+        self.selected = Some(Selection::Item(item.clone()));
+        Some(item)
     }
 
     /// The screen row of what is chosen: the first one until something was.
     #[must_use]
     pub fn cursor_row(&self) -> Option<u16> {
-        let chosen =
-            |(.., item): &&(u16, u16, Item)| self.selected.as_ref().is_none_or(|held| held == item);
+        let chosen = |(.., item): &&(u16, u16, Item)| {
+            self.selected
+                .as_ref()
+                .is_none_or(|held| matches!(held, Selection::Item(selected) if selected == item))
+        };
         self.shown.iter().find(chosen).map(|(top, ..)| *top)
     }
 
@@ -237,7 +341,9 @@ impl List {
         area: Rect,
         buffer: &mut Buffer,
     ) {
+        let area = area.intersection(*buffer.area());
         self.shown.clear();
+        self.drawn.clear();
         self.area = area;
         let chosen = self.at(rows);
         self.first = self.first_row(rows, chosen, area.height);
@@ -246,8 +352,9 @@ impl List {
             if y >= area.bottom() {
                 break;
             }
-            let height = row.height().min(area.bottom() - y);
+            let height = row.height(area.width).min(area.bottom() - y);
             let place = Rect { y, height, ..area };
+            self.drawn.push((at, place));
             draw_row(row, chosen == Some(at), focused, theme, place, buffer);
             if let Some(item) = &row.item {
                 self.shown.push((y, height, item.clone()));
@@ -275,11 +382,45 @@ impl List {
             .enumerate()
             .map(|(at, row)| {
                 let (key, role) = match &row.item {
-                    Some(item) => (format!("{item:?}"), Role::Item),
-                    None => (format!("{at}:{}", row.text), Role::Heading),
+                    Some(item) => (item.key(), Role::Item),
+                    None => (
+                        format!("note:{at}"),
+                        if row.heading {
+                            Role::Heading
+                        } else {
+                            Role::Item
+                        },
+                    ),
                 };
-                let mut node = Node::new(key, role, row.text.as_str());
-                node.value.clone_from(&row.detail);
+                let mut node = Node::new(
+                    key,
+                    role,
+                    if row.raster {
+                        crate::words::overlay::QR_CODE
+                    } else {
+                        row.text.as_str()
+                    },
+                );
+                node.value = match (row.right.is_empty(), row.detail.as_deref()) {
+                    (true, detail) => detail.map(str::to_owned),
+                    (false, None) => Some(row.right.clone()),
+                    (false, Some(detail)) => Some(format!("{} — {detail}", row.right)),
+                };
+                if let Some(alias) = &row.alias {
+                    node.value = Some(match node.value.take() {
+                        Some(value) => format!("{value} — {alias}"),
+                        None => alias.clone(),
+                    });
+                }
+                if !row.heading {
+                    node.selected = Some(chosen == Some(at));
+                    node.focused = focused && chosen == Some(at);
+                }
+                node.bounds = self
+                    .drawn
+                    .iter()
+                    .find(|(index, _)| *index == at)
+                    .map_or(Rect::default(), |(_, bounds)| *bounds);
                 node.unread = badge(row.unread)
                     .trim_start_matches('@')
                     .parse()
@@ -312,7 +453,7 @@ impl List {
         let mut left = height;
         let mut lowest = chosen;
         for at in (0..=chosen).rev() {
-            let Some(rest) = left.checked_sub(rows[at].height()) else {
+            let Some(rest) = left.checked_sub(rows[at].height(self.area.width)) else {
                 break;
             };
             (left, lowest) = (rest, at);
@@ -329,12 +470,29 @@ fn draw_row(
     area: Rect,
     buffer: &mut Buffer,
 ) {
+    if row.raster {
+        let needed_width = row.text.lines().map(width).max().unwrap_or(0);
+        let needed_height = row.text.lines().count();
+        if needed_width > usize::from(area.width) || needed_height > usize::from(area.height) {
+            let message = crate::words::asking::needs_room(needed_width, needed_height);
+            crate::overlay::prose(&message, theme.text(Token::Body), area, buffer);
+        } else {
+            for (offset, line) in row.text.lines().enumerate() {
+                let y = area.y + u16::try_from(offset).unwrap_or_default();
+                Line::styled(line, theme.qr()).render(Rect::new(area.x, y, area.width, 1), buffer);
+            }
+        }
+        return;
+    }
     let muted = theme.text(Token::Muted);
     let count = badge(row.unread);
+    // A fact is its value: the name of it stands back, and the value is what
+    // is read. Beside a control it is the other way round.
+    let fact = row.item.is_none() && !row.heading && !row.right.is_empty();
     // A section's name is quiet lettering; what is not here now recedes.
     let style = if row.heading {
         theme.text(Token::Faint)
-    } else if row.dim {
+    } else if row.dim || fact {
         muted
     } else {
         theme.text(Token::Body)
@@ -350,16 +508,19 @@ fn draw_row(
         .mark
         .map_or_else(String::new, |mark| format!("{} ", theme.glyph(mark)));
     let before = usize::from(row.indent) * 2 + 2 + width(&mark);
-    let after = width(&count) + width(&row.right) + 2;
+    // A long value leaves its name room to be read.
+    let right = fit(&row.right, cells.saturating_sub(before) * 2 / 3, theme);
+    let after = width(&count) + width(&right) + 2;
     let text = fit(&row.text, cells.saturating_sub(before + after), theme);
     let gap = cells.saturating_sub(
-        before + width(&text) + after - 2 + usize::from(!count.is_empty() && !row.right.is_empty()),
+        before + width(&text) + after - 2 + usize::from(!count.is_empty() && !right.is_empty()),
     );
-    // The cursor is one mark in one column of every list, in the accent
-    // only where the list has the keys.
-    let bar = theme.text(if focused { Token::Accent } else { Token::Muted });
-    let lead = if chosen {
-        Span::styled(format!("{} ", theme.glyph(Glyph::Bar)), bar)
+    // A retained selection is not a second input cursor in another panel.
+    let lead = if chosen && focused {
+        Span::styled(
+            format!("{} ", theme.glyph(Glyph::Bar)),
+            theme.text(Token::Accent),
+        )
     } else {
         Span::raw("  ")
     };
@@ -371,31 +532,41 @@ fn draw_row(
         Span::raw(" ".repeat(gap)),
         Span::styled(count.clone(), theme.text(Token::Attention)),
     ];
-    if !row.right.is_empty() {
+    if !right.is_empty() {
         if !count.is_empty() {
             spans.push(Span::raw(" "));
         }
-        spans.push(Span::styled(row.right.clone(), muted));
+        let value = match (row.alert, fact) {
+            (true, _) => theme.text(Token::Warning),
+            (false, true) => theme.text(Token::Body),
+            (false, false) => muted,
+        };
+        spans.push(Span::styled(right, value));
     }
     let top = Rect {
         height: area.height.min(1),
         ..area
     };
     Line::from(spans).render(top, buffer);
-    if let (Some(detail), 2) = (&row.detail, area.height) {
-        let line = fit(detail, cells.saturating_sub(before), theme);
-        let line = format!("{}{line}", " ".repeat(before));
-        Line::styled(line, muted).render(
-            Rect {
-                y: area.y + 1,
-                height: 1,
-                ..area
-            },
-            buffer,
-        );
+    if let Some(detail) = &row.detail {
+        for (index, range) in wrap(detail, cells.saturating_sub(before).max(1))
+            .into_iter()
+            .take(usize::from(area.height.saturating_sub(1)))
+            .enumerate()
+        {
+            let text = detail.get(range).unwrap_or_default().trim_end();
+            let line = format!("{}{text}", " ".repeat(before));
+            Line::styled(line, muted).render(
+                Rect {
+                    y: area.y + 1 + u16::try_from(index).unwrap_or_default(),
+                    height: 1,
+                    ..area
+                },
+                buffer,
+            );
+        }
     }
-    // The row the cursor is on is a fill where the list has the keys, and
-    // the mark alone where it does not.
+    // Only the list that owns input paints the selected-row treatment.
     if chosen && focused {
         buffer.set_style(area, theme.state(State::Selected));
     }

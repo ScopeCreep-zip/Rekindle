@@ -75,3 +75,40 @@ fn each_mistake_is_named_and_the_preset_keeps_working() {
         Resolved::More
     );
 }
+
+#[test]
+fn editing_checks_inactive_conditions_and_overlapping_scopes() {
+    let (keymap, errors) = Keymap::load(
+        KeymapPreset::Default,
+        &chosen(
+            r#"
+        [keys.normal]
+        "ctrl-f12" = [{ do = "themes", when = "thread" }]
+    "#,
+        ),
+    );
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        keymap.resolve(Table::Normal, &keys("ctrl-f12"), &Snapshot::default()),
+        Resolved::Nothing
+    );
+    assert!(keymap
+        .bindings_for(Table::Normal, Action::Themes)
+        .any(|binding| binding.keys == keys("ctrl-f12")));
+    assert_eq!(
+        keymap.conflict(Table::Normal, &keys("ctrl-f12"), Action::Settings),
+        Some((Table::Normal, Action::Themes))
+    );
+    assert_eq!(
+        keymap.conflict(Table::Any, &keys("ctrl-f12"), Action::Settings),
+        Some((Table::Normal, Action::Themes))
+    );
+    assert_eq!(
+        keymap.conflict(Table::Page, &keys("ctrl-f12"), Action::Settings),
+        None
+    );
+    assert_eq!(
+        keymap.conflict(Table::Page, &keys("ctrl-c"), Action::Settings),
+        Some((Table::Any, Action::Detach))
+    );
+}

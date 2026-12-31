@@ -4,10 +4,11 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::Widget;
 
 use super::framed;
+use crate::a11y::{Node, Role};
 use crate::input::action::{Action, Group, Snapshot};
 use crate::input::key::{chord_label, Key};
 use crate::input::keymap::{Keymap, Table};
@@ -15,6 +16,9 @@ use crate::input::mode::Chord;
 use crate::pane::list::{fit, width};
 use crate::tokens::{Theme, Token};
 use crate::words::overlay as words;
+
+#[path = "key_menu_layout.rs"]
+mod layout;
 
 /// The most cells a label with its reason takes before it is cut.
 const LONGEST_LABEL: usize = 44;
@@ -170,12 +174,14 @@ fn joined(keys: &[String]) -> String {
 }
 
 /// The page of the menu that is shown, and how many there are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pages {
     pub shown: usize,
     pub of: usize,
     /// The cells the menu took.
     pub area: Rect,
+    /// The visible page, with the menu owning keyboard focus.
+    pub node: Node,
 }
 
 /// Draw the menu of `chord` over the bottom of `screen`.
@@ -189,39 +195,28 @@ pub fn draw(
     buffer: &mut Buffer,
 ) -> Pages {
     let entries = entries(chord, keymap, state);
-    let mut lines: Vec<(bool, String, String, bool)> = Vec::new();
-    let mut group = None;
-    for entry in &entries {
-        if group != Some(entry.group) {
-            group = Some(entry.group);
-            lines.push((
-                true,
-                String::new(),
-                entry.group.label().to_uppercase(),
-                false,
-            ));
-        }
-        // What cannot run says why, after its name.
-        let label = match entry.refused {
-            Some(why) => format!("{}  {why}", entry.label),
-            None => entry.label.clone(),
-        };
-        lines.push((false, entry.keys.clone(), label, entry.refused.is_some()));
-    }
-    let keys = lines.iter().map(|line| width(&line.1)).max().unwrap_or(0);
-    // A reason is cut before it costs the menu a column.
-    let widest = lines
+    let keys = entries
         .iter()
-        .map(|line| width(&line.2).min(LONGEST_LABEL))
+        .map(|entry| width(&entry.keys))
+        .max()
+        .unwrap_or(0);
+    // A reason is cut before it costs the menu a column.
+    let widest = entries
+        .iter()
+        .map(|entry| {
+            (width(&entry.label) + entry.refused.map_or(0, |why| width(why) + 2)).min(LONGEST_LABEL)
+        })
         .max()
         .unwrap_or(0);
     let column = keys + widest + 4;
     let inner = usize::from(screen.width.saturating_sub(2));
-    let columns = (inner / column.max(1)).max(1);
-    let most = usize::from(screen.height.saturating_sub(4) / 2).max(4);
-    let rows = lines.len().div_ceil(columns).clamp(1, most);
-    let on_page = rows * columns;
-    let of = lines.len().div_ceil(on_page).max(1);
+    let columns = (inner / column.max(1)).clamp(1, 4);
+    let most = usize::from(screen.height.saturating_sub(4) / 2).max(2);
+    let rows = (2..=most)
+        .find(|rows| layout::columns(&entries, *rows).len() <= columns)
+        .unwrap_or(most);
+    let packed = layout::columns(&entries, rows);
+    let of = packed.len().div_ceil(columns).max(1);
     let shown = page % of;
     let height = u16::try_from(rows + 2)
         .unwrap_or(screen.height)
@@ -242,40 +237,42 @@ pub fn draw(
         String::new()
     };
     let inside = framed(&typed, &note, theme, area, buffer);
-    let cells = usize::from(inside.width) / columns;
-    for (at, (heading, key, label, refused)) in
-        lines.iter().skip(shown * on_page).take(on_page).enumerate()
-    {
-        let (Ok(x), Ok(y)) = (u16::try_from(at / rows * cells), u16::try_from(at % rows)) else {
-            continue;
-        };
-        let place = Rect {
-            x: inside.x + x,
-            y: inside.y + y,
-            width: u16::try_from(cells).unwrap_or(inside.width),
-            height: 1,
-        };
-        // A section's name is quiet lettering. A key that works is in the
-        // accent with its label in the body's tone; one that would be
-        // refused stays listed, receded.
-        let line = if *heading {
-            Line::styled(fit(label, cells, theme), theme.text(Token::Faint))
+    let nodes = layout::draw(
+        &packed[shown * columns..],
+        columns,
+        keys,
+        theme,
+        inside,
+        buffer,
+    );
+    if area.height > 0 && area.width > 2 {
+        let guidance = if of > 1 {
+            words::MENU_PAGED
         } else {
-            let pad = " ".repeat(keys.saturating_sub(width(key)) + 2);
-            let label = fit(label, cells.saturating_sub(keys + 2), theme);
-            let (key_style, label_style) = if *refused {
-                (theme.text(Token::Faint), theme.text(Token::Faint))
-            } else {
-                (theme.text(Token::Accent), theme.text(Token::Body))
-            };
-            Line::from(vec![
-                Span::styled(format!("{key}{pad}"), key_style),
-                Span::styled(label, label_style),
-            ])
+            words::MENU_BACK
         };
-        line.render(place, buffer);
+        Line::styled(fit(guidance, inner, theme), theme.text(Token::Muted)).render(
+            Rect::new(area.x + 1, area.bottom() - 1, area.width - 2, 1),
+            buffer,
+        );
     }
-    Pages { shown, of, area }
+    let mut node = Node::new("key-menu", Role::Dialog, typed)
+        .at(area)
+        .with(nodes);
+    node.focused = true;
+    node.actions = vec!["escape"];
+    let guidance = if of > 1 {
+        words::MENU_PAGED
+    } else {
+        words::MENU_BACK
+    };
+    node.value = Some(format!("{}; {guidance}", words::page(shown + 1, of)));
+    Pages {
+        shown,
+        of,
+        area,
+        node,
+    }
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use clap::Parser;
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::governance::ExclusionGroupEdit;
 
-use super::{moderate_request, role_created, role_request};
+use super::{moderate_request, parse_expiry, role_created, role_request};
 use crate::cli::{Cli, Command, CommunityCmd};
 
 const GOV_ANCHOR: &str = "anchor-key";
@@ -298,6 +298,14 @@ fn ban_unban_and_kick_send_their_requests() {
             community: GOV_ANCHOR.into(),
         },
     );
+}
+
+/// The help offers "never", and it is no error.
+#[test]
+fn an_invite_can_be_made_that_never_expires() {
+    assert_eq!(parse_expiry("never").unwrap(), None);
+    assert_eq!(parse_expiry("7d").unwrap(), Some(604_800));
+    assert!(parse_expiry("5").is_err(), "no unit is guessed");
 }
 
 #[test]

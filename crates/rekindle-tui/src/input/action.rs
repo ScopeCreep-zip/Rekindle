@@ -9,8 +9,8 @@ use crate::words::refusal::{
     KEPT_ALREADY, MAY_NOT_PIN, NONE_MINIMISED, NOTHING_CLOSED, NOTHING_WRITTEN, NOT_A_THREAD,
     NOT_A_VOICE_ROOM, NOT_HIDDEN, NOT_SENT_YET, NOT_YOURS_TO_DELETE, NOWHERE_BACK, NOWHERE_FORWARD,
     NO_CONVERSATION, NO_FILE, NO_LINK, NO_MEMBER_LIST, NO_MESSAGE, NO_PANE, NO_SEARCH, NO_TEXT,
-    OFFLINE, ONE_PANE, ONE_SESSION, ONLY_CHANNEL_TEXT, ONLY_ITS_AUTHOR, REACTIONS_IN_CHANNELS,
-    ZOOMED,
+    OFFLINE, ONE_PANE, ONE_SESSION, ONLY_CHANNEL_TEXT, ONLY_ITS_AUTHOR, ON_A_PAGE,
+    REACTIONS_IN_CHANNELS, ZOOMED,
 };
 
 /// Where an action is listed in help and in the key menu.
@@ -135,7 +135,7 @@ actions! {
         GoToTab "go-to-tab" "go to tab" "Go to the tab of a number: the digit on the key that runs this, or the number typed before it."
         HomeTab "home-tab" "DMs" "Go to the DMs tab."
         OpenTab "open-tab" "open community" "Open a community in this session."
-        CloseTab "close-tab" "close tab" "Close this community's tab. It stays joined."
+        CloseTab "close-tab" "close tab" "Close this destination or community tab. Communities stay joined."
         MoveTabLeft "move-tab-left" "move tab left" "Move this tab one place to the left."
         MoveTabRight "move-tab-right" "move tab right" "Move this tab one place to the right."
         Reopen "reopen" "reopen closed" "Open again what was closed last."
@@ -151,21 +151,34 @@ actions! {
         Detach "detach" "detach" "Leave this terminal. The session stays as it is."
     }
     Go {
-        GoTo "go-to" "go to" "Find any channel, thread, person, group or session."
-        LastPicker "last-picker" "last picker" "Open the last picker as it was."
-        Palette "palette" "commands" "Find and run any action."
+        GoTo "go-to" "find a conversation" "Find a person, channel, thread, group or session."
+        FindMessage "find-message" "find a message" "Search the messages of every conversation on this device."
+        LastPicker "last-picker""last picker" "Open the last picker as it was."
+        Palette "palette" "search all actions" "Search actions by name or keyboard shortcut."
         Back "back" "back" "Go back to where the last jump left."
         Forward "forward" "forward" "Undo going back."
-        NextAttention "next-attention" "next that needs you" "Go to the next mention, message or request that waits for you."
+        NextAttention "next-attention" "next unread" "Go to the next unread mention, message or request."
         Threads "threads" "threads" "Show the threads you follow, unread first."
         Activity "activity" "activity" "Show what happened while you were away."
         Members "members" "members" "Show who is in this community."
-        Friends "friends" "friends" "Show friends, requests, invites and blocked people."
-        Servers "servers" "servers" "Show game servers and the games you can start."
-        Profile "profile" "profile" "Show the profile of who wrote this, or yours."
-        Settings "settings" "settings" "Show settings."
-        Doctor "doctor" "doctor" "Check the connection, the network and this terminal."
-        Themes "themes" "themes" "Choose how Rekindle looks here, from every theme it has."
+        People "people" "people" "Friends, requests, invites and blocked people."
+        UseLink "use-link" "use a link" "Paste a friend link or a community invite."
+        NewGroup "new-group" "new group" "Start a group with friends."
+        NewCommunity "new-community" "new community" "Make a community."
+        InviteSomeone "invite-someone" "invite someone" "Make an invite to this community and copy its link."
+        Servers "servers" "game servers" "Game servers, and the games that can be started."
+        Profile "profile" "view profile" "The profile of who wrote the selected message, or the active one."
+        ActiveProfile "active-profile" "active profile" "Its name, availability and friend link."
+        Settings "settings" "settings" "How this app looks and behaves."
+        Shortcuts "shortcuts" "keyboard shortcuts" "Find a shortcut by action or key, then select it to change its binding."
+        NextSection "next-section" "next category" "Move to the next category in this page, keeping each category's selection."
+        PreviousSection "previous-section" "previous category" "Move to the previous category in this page, keeping each category's selection."
+        PanelStyle "panel-style" "panel style" "Tell panels apart by space or by frames. (tui.chrome)"
+        Motion "motion" "motion" "Whether panels slide to a new place. (tui.animations)"
+        AboutCommunity "about-community" "about this community" "Its roles, who sees what, and leaving it."
+        AboutConversation "about-conversation" "about this conversation" "Who is in it, how long its messages stay, and leaving it."
+        Connection "connection" "connection" "Whether Rekindle works, and what to do where it does not."
+        Themes "themes" "themes" "Colours for the whole app. (tui.theme)"
         SwitchChrome "switch-chrome" "frames" "Draw every panel in a frame that says its name and place, or go back to none."
         ToggleSidebar "toggle-sidebar" "sidebar" "Show or hide the sidebar."
     }
@@ -210,7 +223,8 @@ actions! {
     Writing {
         Insert "insert" "write" "Write in this conversation."
         Send "send" "send" "Send what is written."
-        Newline "newline" "new line" "Begin a new line."
+        Complete "complete" "complete" "Finish the @member, #channel or :emoji being written."
+        Newline "newline""new line" "Begin a new line."
         AlsoToChannel "also-to-channel" "also to channel" "Show the reply in the channel too."
         Attach "attach" "attach a file" "Send a file."
         EditLast "edit-last" "edit last" "Change your last message."
@@ -242,7 +256,7 @@ actions! {
         Deafen "deafen" "deafen" "Stop or start hearing the room."
     }
     More {
-        Menu "menu" "menu" "Show the keys for everything."
+        Menu "menu" "actions" "Show what can be done, by task."
         Window "window" "one window action" "Run one window action and return."
         WindowMode "window-mode" "arrange" "Stay in Window mode to arrange several panes."
         SelectMode "select-mode" "select" "Select several messages."
@@ -252,7 +266,7 @@ actions! {
         ChangeKey "change-key" "change key" "Give the selected action another key."
         Help "help" "all keys" "Show every key that works here."
         Redraw "redraw" "draw again" "Draw the whole screen again, when something else wrote on it."
-        Reconnect "reconnect" "try again" "Try to reach Rekindle again."
+        Reconnect "reconnect" "reconnect""Reconnect this client to Rekindle."
         Lock "lock" "lock" "Lock Rekindle on every terminal."
     }
 }
@@ -286,6 +300,7 @@ pub struct Snapshot {
     pub searching: bool,
     pub selected: Option<Selected>,
     pub community: bool,
+    pub destination: bool,
     pub can_reopen: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
@@ -370,10 +385,23 @@ impl Action {
         }
     }
 
+    /// Whether it moves or arranges the panes of a session, which are out of
+    /// sight while a page is shown.
+    fn is_of_panes(self) -> bool {
+        matches!(self.group(), Group::Panes | Group::Layout)
+            || matches!(
+                self,
+                Self::ToggleSidebar | Self::Out | Self::WindowMode | Self::SelectMode
+            )
+    }
+
     /// Why it cannot run now, as the user reads it. An action that cannot
     /// run says so; it is never silently ignored.
     #[must_use]
     pub fn refusal(self, state: &Snapshot) -> Option<&'static str> {
+        if state.destination && self.is_of_panes() {
+            return Some(ON_A_PAGE);
+        }
         let checks: &[(bool, &'static str)] = match self {
             Self::SplitRight | Self::SplitDown | Self::Minimise | Self::KeepPane => &[
                 (!state.live, OFFLINE),
@@ -405,17 +433,33 @@ impl Action {
                 (state.zoomed, ZOOMED),
                 (state.tiled < 2, ONE_PANE),
             ],
-            Self::UndoLayout | Self::OpenTab => &[(!state.live, OFFLINE)],
+            Self::UndoLayout
+            | Self::OpenTab
+            | Self::FindMessage
+            | Self::UseLink
+            | Self::NewGroup
+            | Self::NewCommunity => &[(!state.live, OFFLINE)],
+            Self::InviteSomeone => &[
+                (!state.live, OFFLINE),
+                (!state.community, crate::words::asking::NOT_A_COMMUNITY),
+            ],
+            Self::CloseTab | Self::Search if state.destination => &[],
+            Self::NextSection | Self::PreviousSection => &[(
+                !state.destination,
+                "Open a page such as Settings to move between categories",
+            )],
             Self::CloseTab | Self::MoveTabLeft | Self::MoveTabRight => {
                 &[(!state.live, OFFLINE), (!state.community, HOME_TAB_STAYS)]
             }
             Self::Members => &[(!state.community, NO_MEMBER_LIST)],
+            Self::AboutCommunity => &[(!state.community, crate::words::asking::NOT_A_COMMUNITY)],
             Self::Reopen => &[(!state.live, OFFLINE), (!state.can_reopen, NOTHING_CLOSED)],
             Self::NextSession | Self::PreviousSession => &[(state.sessions < 2, ONE_SESSION)],
             Self::Back => &[(!state.can_go_back, NOWHERE_BACK)],
             Self::Forward => &[(!state.can_go_forward, NOWHERE_FORWARD)],
             Self::NextMatch | Self::PreviousMatch => &[(!state.searching, NO_SEARCH)],
-            Self::FirstUnread
+            Self::AboutConversation
+            | Self::FirstUnread
             | Self::Search
             | Self::SelectMode
             | Self::MarkRead
@@ -433,6 +477,7 @@ impl Action {
             Self::Insert
             | Self::Attach
             | Self::Send
+            | Self::Complete
             | Self::EditLast
             | Self::RecallOlder
             | Self::RecallNewer => &[(!state.writable, CANNOT_WRITE)],

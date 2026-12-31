@@ -120,8 +120,7 @@ fn an_identity_database_at_another_version_is_refused() {
     let path = dir.path().join("pk.db");
     drop(open(&path, &[7; 32]).unwrap());
     let conn = Connection::open(&path).unwrap();
-    conn.pragma_update(None, "key", format!("x'{}'", hex_lower(&[7; 32])))
-        .unwrap();
+    conn.pragma_update(None, "key", raw_key(&[7; 32])).unwrap();
     conn.pragma_update(None, "user_version", SCHEMA_VERSION - 1)
         .unwrap();
     drop(conn);

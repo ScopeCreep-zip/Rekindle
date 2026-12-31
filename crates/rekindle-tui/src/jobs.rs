@@ -26,6 +26,11 @@ use crate::words::message;
 /// What the answer to a request is for.
 #[derive(Debug, Clone)]
 pub enum After {
+    /// A submitted form remains owned by its originating tab until answered.
+    Submitted {
+        prompt: u64,
+        next: Box<After>,
+    },
     /// Only a refusal is worth saying.
     Nothing,
     /// Say this when it worked.
@@ -41,11 +46,22 @@ pub enum After {
     Session,
     /// An address the Host let through, to hand to the browser.
     Link,
+    /// The messages a search found, to choose from.
+    Found,
+    /// A community invite, whose link is copied.
+    Invite,
+    /// The id of a new group, to open.
+    Group,
+    /// A newly created community, to open.
+    Community,
+    /// A joined community, including publication still in progress.
+    Joined,
     Unlock,
 }
 
 #[derive(Debug)]
 pub enum Done {
+    Restarted(Result<rekindle_client::spawn::Started, ClientError>),
     Fetched(Need, Result<Arrived, ClientError>),
     Answered {
         after: After,
@@ -90,11 +106,33 @@ pub enum Lost {
 #[derive(Default)]
 pub struct Jobs {
     running: JoinSet<Option<Done>>,
+    restarting: JoinSet<Result<rekindle_client::spawn::Started, ClientError>>,
+    pub restart_report: Option<String>,
     /// What each running request is for, until it answers.
     lost: HashMap<Id, Lost>,
 }
 
 impl Jobs {
+    /// Work whose result the client has not handled yet.
+    pub fn is_working(&self) -> bool {
+        !self.running.is_empty() || self.is_restarting()
+    }
+
+    pub fn is_restarting(&self) -> bool {
+        !self.restarting.is_empty()
+    }
+
+    pub fn restart(&mut self) {
+        if self.is_restarting() {
+            return;
+        }
+        self.restart_report = Some(crate::words::service::RESTARTING.to_owned());
+        self.restarting.spawn(async {
+            let opts = rekindle_client::spawn::SpawnOpts::beside_current_exe()?;
+            rekindle_client::spawn::restart(&opts).await
+        });
+    }
+
     fn spawn(&mut self, lost: Lost, work: impl Future<Output = Option<Done>> + Send + 'static) {
         let id = self.running.spawn(work).id();
         self.lost.insert(id, lost);
@@ -205,6 +243,7 @@ impl Jobs {
                 ("xdg-open", &[])
             };
             let status = std::process::Command::new(program)
+                .env_remove("OSC7577_TOKEN")
                 .args(before)
                 .arg(&address)
                 .stdin(std::process::Stdio::null())
@@ -293,7 +332,20 @@ impl Jobs {
     /// nothing.
     pub async fn next(&mut self) -> Done {
         loop {
-            match self.running.join_next_with_id().await {
+            let completed = tokio::select! {
+                restarted = self.restarting.join_next(), if !self.restarting.is_empty() => {
+                    let result = match restarted {
+                        Some(Ok(result)) => result,
+                        Some(Err(_)) | None => Err(ClientError::Spawn(
+                            "restart interrupted; check Connection and try again".into(),
+                        )),
+                    };
+                    return Done::Restarted(result);
+                }
+                completed = self.running.join_next_with_id(), if !self.running.is_empty() => completed,
+                else => return std::future::pending().await,
+            };
+            match completed {
                 Some(Ok((id, done))) => {
                     self.lost.remove(&id);
                     if let Some(done) = done {

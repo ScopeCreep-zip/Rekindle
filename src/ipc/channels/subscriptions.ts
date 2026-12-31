@@ -526,11 +526,13 @@ export function subscribeProfileUpdates(onUpdate: () => void): Promise<UnlistenF
 
 /// The Host's reviews (plan S7d-keys.10 part 2b): a live review of an
 /// action the backend began (`intentPending`, `holdId` the backend's hold,
-/// stable across refreshes, or null), or the complete set of held reviews
-/// (`heldReviews`, a standing snapshot, empty included).
+/// stable across refreshes, or null), the complete set of held reviews
+/// (`heldReviews`, a standing snapshot, empty included), or a held review
+/// that was answered, here or in another client (`intentSettled`).
 export type IntentEvent =
   | { intentPending: { review: IntentReview; holdId: string | null } }
-  | { heldReviews: { review: IntentReview; holdId: string }[] };
+  | { heldReviews: { review: IntentReview; holdId: string }[] }
+  | { intentSettled: { holdId: string; outcome: "done" | "failed" | "declined" } };
 
 export function subscribeIntentEvents(onEvent: (event: IntentEvent) => void): Promise<UnlistenFn> {
   return on<IntentEvent>("intent-event", onEvent);

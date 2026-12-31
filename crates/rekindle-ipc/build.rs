@@ -7,6 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
+#[path = "build_identity.rs"]
+mod identity;
+
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -23,6 +26,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
+    identity::emit(&manifest);
     let roots = [
         manifest.join("src/protocol"),
         manifest.join("src/message.rs"),

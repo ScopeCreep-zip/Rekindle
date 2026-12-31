@@ -1,15 +1,16 @@
 use super::{
-    feature_problems, graph_problems, has_feature_release_guard, has_release_guard,
+    aid_source_problems, feature_problems, graph_problems, has_feature_release_guard,
     release_binary_problems, workspace_names_driver, CRATE, DAMAGE_NEXT_POST_VAR, EVAL_ROUTE,
     IDLE_ENV,
 };
 
+/// The real sources: every crate with the feature refuses it in release, the
+/// driver among them, and every aid is behind it.
 #[test]
-fn the_release_guard_is_recognised() {
-    let guarded = "#[cfg(not(debug_assertions))]\ncompile_error!(\"no\");";
-    assert!(has_release_guard(guarded));
-    assert!(!has_release_guard("compile_error!(\"always\");"));
-    assert!(!has_release_guard("#[cfg(test)]\ncompile_error!(\"no\");"));
+fn every_crate_with_the_feature_refuses_it_in_release() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let problems = aid_source_problems(&root).unwrap();
+    assert_eq!(problems.len(), 0, "{problems:?}");
 }
 
 #[test]

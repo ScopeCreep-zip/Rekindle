@@ -13,15 +13,16 @@ use rekindle_types::subscription_events::ConversationRef;
 use rekindle_workspace::target::Target;
 
 use super::{ago, game_time, infoview, launch, read_address, Contents, Page};
+use crate::input::action::Action;
 use crate::overlay::picker::{Choice, Does};
 use crate::shell::sidebar::presence;
 
-pub(super) async fn friends(client: &DaemonClient) -> Result<Contents, ClientError> {
+pub(super) async fn people(client: &DaemonClient) -> Result<Contents, ClientError> {
     let mut friends: Vec<Friend> = client.ask(friend::List).await?;
     let requests: Vec<PendingRequest> = client.ask(friend::Requests).await?;
     let blocked: Vec<BlockedUser> = client.ask(friend::BlockedList).await?;
     let invites: Vec<OutgoingInvite> = client.ask(friend::InviteList).await?;
-    let mut page = Contents::titled("Friends");
+    let mut page = Contents::titled(Page::People.title());
     if !requests.is_empty() {
         page.heading("Requests");
     }
@@ -63,7 +64,7 @@ pub(super) async fn friends(client: &DaemonClient) -> Result<Contents, ClientErr
     });
     page.heading("Friends");
     if friends.is_empty() {
-        page.note("No friends yet. Your friend code is in Settings.");
+        page.note("Nobody yet. Share a link, or use one from someone.");
     }
     for friend in &friends {
         let (_, mark) = presence(friend.status.as_wire_str());
@@ -76,6 +77,15 @@ pub(super) async fn friends(client: &DaemonClient) -> Result<Contents, ClientErr
         if let Some(row) = page.rows.last_mut() {
             row.mark = Some(mark);
         }
+    }
+    page.heading("Add and gather");
+    for action in [Action::UseLink, Action::NewGroup, Action::ActiveProfile] {
+        let text = if action == Action::ActiveProfile {
+            "Share the friend link".to_owned()
+        } else {
+            crate::words::sentence(action.label())
+        };
+        page.action(&text, action, action.help());
     }
     if !blocked.is_empty() {
         page.heading("Blocked");
@@ -142,7 +152,7 @@ fn friend_detail(client: &DaemonClient, friend: &Friend) -> Option<String> {
 fn friend_choices(friend: &Friend) -> Vec<Choice> {
     let key = || friend.public_key.clone();
     let message = Target::try_from(&ConversationRef::dm(&friend.public_key))
-        .map(Does::Open)
+        .map(|target| Does::Open(target, None))
         .map_err(|_| "Their key cannot be read".to_owned());
     vec![
         Choice::new("Message", message),
@@ -190,6 +200,7 @@ pub(super) async fn friend(client: &DaemonClient, key: &str) -> Result<Contents,
     let friend = friends.iter().find(|friend| friend.public_key == key);
     let mut page = Contents::titled(friend.map_or("Profile", Friend::shown_name));
     if let Some(friend) = friend {
+        page.heading("Friend");
         for choice in friend_choices(friend) {
             page.entry(
                 &choice.label.clone(),
@@ -198,6 +209,7 @@ pub(super) async fn friend(client: &DaemonClient, key: &str) -> Result<Contents,
                 vec![choice],
             );
         }
+        super::group::timer(&mut page, client, key).await;
     }
     page.infoview(&view);
     game_time(&mut page, client, &totals);

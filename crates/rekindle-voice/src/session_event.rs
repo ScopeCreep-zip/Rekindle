@@ -38,6 +38,9 @@ pub enum VoiceSessionEvent {
     UserLeft { peer_pubkey: String },
     /// A participant started/stopped speaking (VAD edge).
     UserSpeaking { peer_pubkey: String, speaking: bool },
+    /// How loud a participant who speaks is now, 0 to 4
+    /// ([`crate::level::LevelMeter`]). Not told when they stop speaking.
+    UserLevel { peer_pubkey: String, level: u8 },
     /// A participant muted/unmuted themselves.
     UserMuted { peer_pubkey: String, muted: bool },
     /// Audio device changed (hot-swap).

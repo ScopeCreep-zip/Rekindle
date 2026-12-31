@@ -6,9 +6,8 @@ use rekindle_ipc::protocol::IpcRequest;
 
 use super::App;
 use crate::jobs::After;
-use crate::overlay::picker::{Choice, Does, Picker};
+use crate::overlay::picker::{Choice, Does};
 use crate::overlay::toast::Level;
-use crate::overlay::Over;
 use crate::words::{Act, Moment};
 
 impl App {
@@ -31,11 +30,7 @@ impl App {
                     .into_iter()
                     .map(|to| Choice::new(&to.clone(), Ok(Does::Link(to))))
                     .collect();
-                let more = std::sync::Arc::clone(&self.more);
-                let notify = std::sync::Arc::new(move || more.notify_one());
-                let title = crate::words::asking::WHICH_LINK;
-                let picker = Picker::about(title, choices, notify);
-                self.focus.open(Over::Picker(Box::new(picker)));
+                self.pick_about(crate::words::asking::WHICH_LINK, choices);
             }
         }
     }

@@ -5,9 +5,9 @@
 //! coverage test fails until it has a sample.
 
 use rekindle_types::intent::{
-    AttachmentFacts, Escalation, Fact, IntentClass, IntentId, IntentKind, IntentProof,
-    IntentReview, IrreversibleReason, Notifies, ProofRequired, Recipient, RecipientKind,
-    Reversibility, Subject,
+    AttachmentFacts, Escalation, Fact, IntentClass, IntentId, IntentKind, IntentOutcome,
+    IntentProof, IntentReview, IrreversibleReason, Notifies, ProofRequired, Recipient,
+    RecipientKind, Reversibility, Subject,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -79,6 +79,7 @@ fn fact_name(f: &Fact) -> &'static str {
         Fact::NoHistoryCopied => "noHistoryCopied",
         Fact::SuccessorLinked { .. } => "successorLinked",
         Fact::TransferLinksMissing { .. } => "transferLinksMissing",
+        Fact::AskedByAgent { .. } => "askedByAgent",
     }
 }
 
@@ -140,6 +141,21 @@ fn proof_name(p: &IntentProof) -> &'static str {
         IntentProof::Passphrase(_) => "passphrase",
     }
 }
+
+pub fn outcome_name(outcome: IntentOutcome) -> &'static str {
+    match outcome {
+        IntentOutcome::Done => "done",
+        IntentOutcome::Failed => "failed",
+        IntentOutcome::Declined => "declined",
+    }
+}
+
+pub const OUTCOME_NAMES: &[&str] = &["done", "failed", "declined"];
+pub const OUTCOMES: [IntentOutcome; 3] = [
+    IntentOutcome::Done,
+    IntentOutcome::Failed,
+    IntentOutcome::Declined,
+];
 
 const CLASSES: [IntentClass; 5] = [
     IntentClass::Routine,
@@ -231,6 +247,9 @@ fn facts() -> Vec<Fact> {
         },
         Fact::TransferLinksMissing {
             creators: vec!["cc".repeat(32)],
+        },
+        Fact::AskedByAgent {
+            name: "reader".into(),
         },
     ]
 }
@@ -378,7 +397,7 @@ const EXPECTED: &[(&str, usize)] = &[
     ("intentClass", 5),
     ("proofRequired", 5),
     ("escalation", 11),
-    ("fact", 20),
+    ("fact", 21),
     ("subject", 8),
     ("recipient", 2),
     ("reversibility", 5),

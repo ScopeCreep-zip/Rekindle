@@ -21,6 +21,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::codec::{EncodedFrame, OpusCodec};
 use crate::jitter::{JitterBuffer, JitterFrame};
+use crate::level::LevelMeter;
 use crate::liveness::MediaLiveness;
 use crate::media_crypto::{FrameOpener, MediaKeys, MediaScope, OpenError};
 use crate::mixer::AudioMixer;
@@ -78,6 +79,7 @@ struct ParticipantDecoder {
     /// echo that lets *them* compute the round trip.
     echo: SenderEcho,
     is_speaking: bool,
+    level: LevelMeter,
     last_packet_time: Instant,
 }
 
@@ -313,6 +315,7 @@ impl VoiceReceiveLoop {
                             echo: SenderEcho::default(),
                             jitter_buffer: JitterBuffer::new(self.jitter_base_ms),
                             is_speaking: false,
+                            level: LevelMeter::default(),
                             last_packet_time: Instant::now(),
                         },
                     );
@@ -462,6 +465,15 @@ impl VoiceReceiveLoop {
                 }
             };
 
+            // Concealment after somebody stopped is no voice of theirs.
+            if participant.is_speaking {
+                if let Some(level) = participant.level.note(&decoded) {
+                    self.deps.emit_voice_event(VoiceSessionEvent::UserLevel {
+                        peer_pubkey: hex::encode(key),
+                        level,
+                    });
+                }
+            }
             streams.push((hex::encode(key), decoded));
         }
         self.playout.decoded += decoded_frames;
@@ -534,6 +546,7 @@ impl VoiceReceiveLoop {
                 && participant.last_packet_time.elapsed() > Duration::from_millis(500)
             {
                 participant.is_speaking = false;
+                participant.level.stop();
                 self.deps.emit_voice_event(VoiceSessionEvent::UserSpeaking {
                     peer_pubkey: hex::encode(key),
                     speaking: false,

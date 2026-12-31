@@ -260,8 +260,18 @@ pub(crate) async fn select(
             };
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::LeaveVoice);
         }
-        IpcRequest::AgentRegister { name, .. } => {
-            s.subject = Subject::Named { name: name.clone() };
+        IpcRequest::AgentRegister {
+            name,
+            public_key,
+            capabilities,
+            ..
+        } => {
+            s.subject = Subject::Named {
+                name: format!(
+                    "{name} — key {public_key} — capabilities: {}",
+                    capabilities.join(", ")
+                ),
+            };
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::RevokeAgent);
         }
         IpcRequest::AgentRevoke { name } => {

@@ -10,11 +10,11 @@ use ratatui::text::Line;
 use ratatui::widgets::Widget;
 use tokio::time::Instant;
 
-use super::framed;
+use super::surface;
 use crate::a11y::{Node, Role};
 use crate::pane::list::wrap;
 use crate::text::Safe;
-use crate::tokens::{Theme, Token};
+use crate::tokens::{State, Theme, Token};
 
 const STAYS: Duration = Duration::from_secs(4);
 /// The same news within this time is one.
@@ -141,7 +141,7 @@ impl Toasts {
                 height,
             };
             // Its level is the word on its rule, and the tone of its text.
-            let inside = framed(toast.level.label(), "", theme, area, buffer);
+            let inside = surface(toast.level.label(), "", State::Rest, theme, area, buffer);
             let style = theme.text(toast.level.token());
             for (row, range) in (inside.top()..inside.bottom()).zip(lines) {
                 let line = text.get(range).unwrap_or_default().to_owned();

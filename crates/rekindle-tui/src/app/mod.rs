@@ -6,20 +6,37 @@ mod act;
 mod answers;
 mod attention;
 mod choose;
+mod clipboard;
+mod completing;
 mod draw;
+mod finding;
 mod go;
 mod keys;
 mod links;
 mod messages;
 mod news;
+mod pages;
+mod pointer;
 mod reading;
+#[cfg(test)]
+mod recovery_tests;
+mod reviews;
+mod sheet;
+#[cfg(test)]
+mod shortcut_tests;
+mod shortcuts;
+mod social;
+mod tabs;
+#[cfg(test)]
+mod tabs_tests;
+mod telling;
 mod themes;
+mod voice;
 mod writing;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::Arc;
-use std::time::Duration;
 
 use crossterm::event::Event as Input;
 use futures_util::{Stream, StreamExt};
@@ -53,13 +70,10 @@ use crate::pane::{conversation, standing, Standing};
 use crate::shell::Screen;
 use crate::store::fetch::Need;
 use crate::store::Store;
-use crate::term::{Copied, Display, NotCopied, Shape};
+use crate::term::{Display, Shape};
 use crate::tokens::Theme;
 use crate::view::{Jumps, Place, Viewpoint};
-use crate::words::{copying, Act, Moment};
-
-/// How long copied text stays in the clipboard.
-const CLIPBOARD: Duration = Duration::from_secs(30);
+use crate::words::{Act, Moment};
 
 /// What the user is told when a review of theirs is cancelled while a message
 /// was being sent.
@@ -74,6 +88,8 @@ pub struct App {
     login: Login,
     /// The SSH agent may still open the identity this client starts with.
     ask_agent: bool,
+    /// Offer automatic service recovery once per connection failure episode.
+    restart_offered: bool,
     /// Where this terminal is in each session it showed.
     views: HashMap<SessionId, Viewpoint>,
     jumps: Jumps,
@@ -81,16 +97,31 @@ pub struct App {
     visits: attention::Visits,
     /// Where a jump began that ends when the Host opened its pane.
     leaving: Option<Place>,
+    /// The pane the Host was asked to keep and has not answered about.
+    keeping: Option<PaneId>,
     /// The sessions there are, by id alone, for when ours is deleted.
     others: Vec<SessionId>,
     focus: Focus<Over>,
+    tabs: tabs::Tabs,
     keymap: Keymap,
     theme: Theme,
+    /// The desktop's skin, once the Host told it.
+    skin: Option<Theme>,
+    /// The friends chosen for a new group so far, by key.
+    gathered: Vec<String>,
+    completing: completing::Completing,
+    /// The message found by a search that is being gone to.
+    seeking: Option<finding::Seeking>,
+    /// A look tried on while its chooser is open, and the one to go back to.
+    trying: Option<themes::Trying>,
+    /// The configuration file named when this client was started.
+    config_path: Option<std::path::PathBuf>,
     toasts: Toasts,
     show_sidebar: bool,
     /// The last picker closed, to open again as it was.
     last_picker: Option<Over>,
     menu_page: usize,
+    sheet: crate::overlay::sheet::Sheet,
 
     frames: Frames,
     /// Where panes are drawn while they slide to where they are.
@@ -174,18 +205,28 @@ impl App {
             composers: Composers::default(),
             login: Login::default(),
             ask_agent: true,
+            restart_offered: false,
             views: HashMap::new(),
             jumps: Jumps::default(),
             visits: attention::Visits::default(),
             leaving: None,
+            keeping: None,
             others: Vec::new(),
             focus: Focus::new(Mode::from(keymap.start)),
+            tabs: tabs::Tabs::default(),
             keymap,
             theme,
+            skin: None,
+            gathered: Vec::new(),
+            completing: completing::Completing::default(),
+            seeking: None,
+            trying: None,
+            config_path: None,
             toasts,
             show_sidebar: true,
             last_picker: None,
             menu_page: 0,
+            sheet: crate::overlay::sheet::Sheet::new(!config.animations),
             frames: Frames::new(config.frame_rate),
             motions: Motions::new(!config.animations),
             began: Instant::now(),
@@ -259,6 +300,7 @@ impl App {
                 terminal.window_focused(focused);
             }
             let tended = terminal.tend();
+            terminal.tell(self.status(), self.session_shown(), self.told_at());
             self.tend_due = tended.wake.map(|wait| Instant::now() + wait);
             if let Some((text, ground)) = tended.colours {
                 self.follow_terminal(text, ground);
@@ -321,23 +363,13 @@ impl App {
                 () = until(self.clear_clipboard) => self.empty_clipboard(),
             }
         }
+        // Without this the input ended under us: the terminal is going, and
+        // what it was told is how it brings us back.
+        if self.quit {
+            terminal.leave(self.told_at());
+        }
         self.empty_clipboard();
         Ok(())
-    }
-
-    /// The terminal's own colours are `text` on `ground` now. A theme that
-    /// leaves its ground to the terminal is solved again for them; one
-    /// that cannot read on them is kept as it was, and why is said.
-    pub fn follow_terminal(&mut self, text: [u8; 3], ground: [u8; 3]) {
-        self.terminal_colours = Some((text, ground));
-        match self.theme.on_terminal(text, ground) {
-            Ok(theme) => self.theme = theme,
-            Err(refused) => self.say(
-                Level::Warning,
-                &format!("{}: {refused}", crate::words::asking::COLOURS_NOT_FOLLOWED),
-            ),
-        }
-        self.frames.soon();
     }
 
     fn is_locked(&self) -> bool {
@@ -362,12 +394,15 @@ impl App {
     }
 
     fn focused(&self) -> Option<&rekindle_workspace::session::OpenPane> {
+        if self.tabs.active.is_some() {
+            return None;
+        }
         self.view()?.focused(self.workspace()?)
     }
 
     /// The conversation of the focused pane.
     fn conversation(&self) -> Option<ConversationRef> {
-        if self.at_sidebar() {
+        if self.tabs.active.is_some() || self.at_sidebar() {
             return None;
         }
         crate::pane::conversation(&self.focused()?.target, &self.store)
@@ -436,6 +471,11 @@ impl App {
                 .is_some(),
             ..Snapshot::default()
         };
+        if self.tabs.active.is_some() {
+            state.destination = true;
+            state.place = At::List;
+            return state;
+        }
         let (Some(workspace), Some(view)) = (self.workspace(), self.view()) else {
             return state;
         };
@@ -493,50 +533,6 @@ impl App {
         self.workspace()
             .zip(self.view())
             .map_or_default(|(workspace, view)| view.layout(workspace))
-    }
-
-    fn copy(&mut self, text: &str) {
-        let copied = match &mut self.clipboard {
-            Some(clipboard) => clipboard.set_text(text),
-            None => arboard::Clipboard::new().and_then(|mut clipboard| {
-                let copied = clipboard.set_text(text);
-                self.clipboard = Some(clipboard);
-                copied
-            }),
-        };
-        if copied.is_ok() {
-            self.clear_clipboard = Some(Instant::now() + CLIPBOARD);
-            self.say(Level::Done, copying::KEPT_HALF_A_MINUTE);
-        } else {
-            // No clipboard of the system's here (over SSH, on a console):
-            // the terminal may carry it. The loop sends it and says so.
-            self.through_terminal = Some(text.to_owned());
-            self.frames.soon();
-        }
-    }
-
-    /// Say what became of a copy sent through the terminal. No terminal
-    /// says whether it took one, and one sent that way cannot be emptied.
-    fn copied(&mut self, copied: &Copied) {
-        let why = match copied {
-            Copied::Sent => return self.say(Level::Done, copying::THROUGH_TERMINAL),
-            Copied::Refused(NotCopied::TooLarge) => copying::TOO_LARGE,
-            Copied::Refused(NotCopied::Unwritable) => copying::NOT_TAKEN,
-            Copied::NoClipboard => {
-                return self.say(Level::Warning, Act::Copy.at(Moment::BrokeOff));
-            }
-        };
-        let refused = Act::Copy.at(Moment::Refused);
-        self.say(Level::Warning, &format!("{refused}: {why}"));
-    }
-
-    fn empty_clipboard(&mut self) {
-        if self.clear_clipboard.take().is_some() {
-            if let Some(clipboard) = &mut self.clipboard {
-                // Another program may hold it by now.
-                let _ = clipboard.clear();
-            }
-        }
     }
 
     /// The panes of the tab, in reading order.

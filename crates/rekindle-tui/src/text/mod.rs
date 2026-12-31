@@ -40,6 +40,11 @@ pub fn width(run: &str) -> Cells {
     Cells(u16::try_from(UnicodeWidthStr::width(run)).unwrap_or(u16::MAX))
 }
 
+/// The same as a number to add up.
+pub fn columns(run: &str) -> usize {
+    usize::from(width(run))
+}
+
 #[cfg(test)]
 #[path = "text_tests.rs"]
 mod tests;

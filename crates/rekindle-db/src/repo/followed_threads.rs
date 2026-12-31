@@ -33,22 +33,22 @@ pub fn decide(
     decision: Decision,
     now_ms: u64,
 ) -> rusqlite::Result<bool> {
-    let (following, own_choice) = match decision {
+    let (followed, own_choice) = match decision {
         Decision::Follow => (true, true),
         Decision::Unfollow => (false, true),
         Decision::Concerned => (true, false),
     };
     let changed = conn.execute(
-        "INSERT INTO followed_threads (owner_key, community_id, thread_id, following, decided_at) \
+        "INSERT INTO followed_threads (owner_key, community_id, thread_id, followed, decided_at) \
          VALUES (?1, ?2, ?3, ?4, ?5) \
          ON CONFLICT (owner_key, community_id, thread_id) DO UPDATE \
-         SET following = excluded.following, decided_at = excluded.decided_at \
-         WHERE ?6 AND following != excluded.following",
+         SET followed = excluded.followed, decided_at = excluded.decided_at \
+         WHERE ?6 AND followed != excluded.followed",
         params![
             owner_key,
             community,
             thread,
-            following,
+            followed,
             sql_seq(now_ms)?,
             own_choice
         ],
@@ -93,14 +93,14 @@ pub fn is_followed(
     community: &str,
     thread: &str,
 ) -> rusqlite::Result<bool> {
-    let following = conn
+    let followed = conn
         .prepare_cached(
-            "SELECT following FROM followed_threads \
+            "SELECT followed FROM followed_threads \
              WHERE owner_key = ?1 AND community_id = ?2 AND thread_id = ?3",
         )?
         .query_row(params![owner_key, community, thread], |row| row.get(0))
         .optional()?;
-    Ok(following.unwrap_or(false))
+    Ok(followed.unwrap_or(false))
 }
 
 /// A followed thread and where its last reply stands.
@@ -131,7 +131,7 @@ pub fn page(
              SELECT id FROM replies n WHERE n.owner_key = f.owner_key \
              AND n.community_id = f.community_id AND n.thread_id = f.thread_id \
              ORDER BY {HISTORY_ORDER} LIMIT 1) \
-         WHERE f.owner_key = ?1 AND f.following = 1 AND {} \
+         WHERE f.owner_key = ?1 AND f.followed = 1 AND {} \
          ORDER BY {HISTORY_ORDER} LIMIT ?2",
         stands_before(3, "sender_key", "r.id")
     ))?

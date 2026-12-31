@@ -147,6 +147,21 @@ impl Timeline {
         self.cursor = Some(place.clone());
     }
 
+    /// Select a published message without depending on its rendered row.
+    pub fn focus_named(&mut self, key: &str) -> bool {
+        let Some((place, ..)) = self
+            .shown
+            .iter()
+            .find(|(place, ..)| message_key(place) == key)
+        else {
+            return false;
+        };
+        self.cursor = Some(place.clone());
+        self.anchor = None;
+        self.inside = None;
+        true
+    }
+
     /// Put the cursor on the message drawn in screen row `y`.
     pub fn click(&mut self, y: u16) -> bool {
         let hit = self
@@ -175,7 +190,7 @@ impl Timeline {
                 let row = conversation.row(place).filter(|row| row.is_message())?;
                 let who = store.author(of, &row.author);
                 let when = format_time_short(row.at.cast_unsigned());
-                let key = format!("{place:?}");
+                let key = message_key(place);
                 let mut node = Node::new(key, Role::Message, format!("{}, {when}", who.as_str()));
                 node.value = self.text(row).map(str::to_owned);
                 node.relayed = !row.own;
@@ -458,6 +473,10 @@ impl Timeline {
     }
 }
 
+fn message_key(place: &HistoryPlace) -> String {
+    format!("{place:?}")
+}
+
 fn empty_text(loaded: &Loaded) -> String {
     match loaded {
         Loaded::Nothing | Loaded::Newest | Loaded::Older => crate::words::shell::LOADING.to_owned(),
@@ -466,11 +485,11 @@ fn empty_text(loaded: &Loaded) -> String {
     }
 }
 
-/// One plain sentence half way down `area`, beginning where text begins:
+/// A bounded block of prose half way down `area`, beginning where text begins:
 /// prose is never centred.
 pub fn say(text: &str, theme: &Theme, area: Rect, buffer: &mut Buffer) {
     const MARGIN: u16 = 2;
-    let inner = area.width.saturating_sub(MARGIN.saturating_mul(2));
+    let inner = area.width.saturating_sub(MARGIN.saturating_mul(2)).min(72);
     let lines = wrap(text, usize::from(inner));
     let height = u16::try_from(lines.len()).unwrap_or(area.height);
     let top = area.top() + area.height.saturating_sub(height) / 2;

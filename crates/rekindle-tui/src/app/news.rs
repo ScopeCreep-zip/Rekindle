@@ -34,7 +34,8 @@ impl App {
             } => self.review(review.clone(), None),
             SubscriptionEvent::IntentPending {
                 hold_id: Some(_), ..
-            } => {
+            }
+            | SubscriptionEvent::IntentSettled { .. } => {
                 if let Ok(client) = self.attached.host() {
                     let client = std::sync::Arc::clone(client);
                     self.jobs.held(&client);

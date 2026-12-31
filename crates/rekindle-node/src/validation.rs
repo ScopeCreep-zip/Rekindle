@@ -452,10 +452,16 @@ pub fn validate_request(request: &IpcRequest) -> Checked {
         }
 
         IpcRequest::AgentRegister {
+            public_key: key,
             name: agent,
             agent_type: _,
             capabilities: caps,
         } => {
+            // Bus credentials are raw Noise keys, not identity identifiers.
+            // Grant storage canonicalizes their hex spelling after decoding.
+            let mut decoded = [0_u8; 32];
+            hex::decode_to_slice(key, &mut decoded)
+                .map_err(|_| IpcResponse::error(400, "invalid agent public key"))?;
             agent_name(agent)?;
             capabilities(caps)
         }

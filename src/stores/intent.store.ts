@@ -118,6 +118,14 @@ function settle(entry: Pending): void {
   showFirst();
 }
 
+/** The held review was answered, here or in another client of the user's. */
+export function dropHeldReview(holdId: string): void {
+  const at = queue.findIndex((p) => p.holdId === holdId);
+  if (at < 0) return;
+  queue.splice(at, 1);
+  if (at === 0) showFirst();
+}
+
 /**
  * Whether an answer still belongs to `entry`: it was sent for `sent`, and the
  * entry may since have taken a refreshed review (a new id) or left the queue.

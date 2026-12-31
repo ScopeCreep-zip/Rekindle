@@ -21,6 +21,10 @@ use crate::text::Safe;
 use crate::tokens::{Glyph, State, Theme, Token};
 use crate::words::overlay as words;
 
+#[cfg(test)]
+#[path = "review_tests.rs"]
+mod tests;
+
 /// What Enter does now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum On {
@@ -28,6 +32,7 @@ enum On {
     #[default]
     Cancel,
     Acknowledge,
+    Text,
     Commit,
 }
 
@@ -49,31 +54,75 @@ pub struct Review {
     typed: Field,
     /// Not in a [`Field`]: its undo would keep copies.
     passphrase: Zeroizing<String>,
+    first_fact: usize,
+    facts_shown: usize,
+    facts_total: usize,
+    controls: Vec<(Rect, On)>,
 }
 
 impl Review {
     #[must_use]
     pub fn new(review: IntentReview, after: Option<After>) -> Self {
+        let on = if matches!(
+            review.proof,
+            ProofRequired::TypeSubject | ProofRequired::Passphrase
+        ) {
+            On::Text
+        } else {
+            On::Cancel
+        };
         Self {
             held: review,
             after,
-            on: On::default(),
+            on,
             acknowledged: false,
             typed: Field::default(),
             passphrase: Zeroizing::default(),
+            first_fact: 0,
+            facts_shown: 0,
+            facts_total: 0,
+            controls: Vec::new(),
         }
     }
 
     /// Whether letters are text for its proof.
     #[must_use]
     pub fn takes_text(&self) -> bool {
-        matches!(
-            self.held.proof,
-            ProofRequired::TypeSubject | ProofRequired::Passphrase
-        )
+        self.on == On::Text
+            && matches!(
+                self.held.proof,
+                ProofRequired::TypeSubject | ProofRequired::Passphrase
+            )
+    }
+
+    pub fn focus_named(&mut self, key: &str) -> bool {
+        self.on = match key {
+            "cancel" => On::Cancel,
+            "commit" => On::Commit,
+            "acknowledge" if self.held.proof == ProofRequired::Acknowledge => On::Acknowledge,
+            "typed" if self.held.proof == ProofRequired::TypeSubject => On::Text,
+            "passphrase" if self.held.proof == ProofRequired::Passphrase => On::Text,
+            _ => return false,
+        };
+        true
+    }
+
+    pub fn click(&mut self, cell: (u16, u16)) -> bool {
+        let Some((_, on)) = self
+            .controls
+            .iter()
+            .find(|(area, _)| area.contains(cell.into()))
+        else {
+            return false;
+        };
+        self.on = *on;
+        true
     }
 
     pub fn insert(&mut self, text: &str) {
+        if !self.takes_text() {
+            return;
+        }
         match self.held.proof {
             ProofRequired::TypeSubject => {
                 self.typed
@@ -87,10 +136,36 @@ impl Review {
     /// Run `action`. Returns how the review ends, when it does.
     pub fn apply(&mut self, action: Action) -> Option<Verdict> {
         match action {
+            Action::PageDown | Action::HalfPageDown => {
+                let step = if action == Action::HalfPageDown {
+                    self.facts_shown / 2
+                } else {
+                    self.facts_shown
+                };
+                self.first_fact = self
+                    .first_fact
+                    .saturating_add(step.max(1))
+                    .min(self.facts_total.saturating_sub(self.facts_shown));
+            }
+            Action::PageUp | Action::HalfPageUp => {
+                let step = if action == Action::HalfPageUp {
+                    self.facts_shown / 2
+                } else {
+                    self.facts_shown
+                };
+                self.first_fact = self.first_fact.saturating_sub(step.max(1));
+            }
+            Action::First => self.first_fact = 0,
+            Action::Last => self.first_fact = self.facts_total.saturating_sub(self.facts_shown),
             Action::Next | Action::Previous => {
                 let mut order = vec![On::Cancel, On::Commit];
                 if self.held.proof == ProofRequired::Acknowledge {
                     order.insert(1, On::Acknowledge);
+                } else if matches!(
+                    self.held.proof,
+                    ProofRequired::TypeSubject | ProofRequired::Passphrase
+                ) {
+                    order.insert(1, On::Text);
                 }
                 let at = order.iter().position(|on| *on == self.on).unwrap_or(0);
                 let step = if action == Action::Next {
@@ -104,14 +179,18 @@ impl Review {
                 On::Cancel => return Some(Verdict::Cancelled),
                 On::Acknowledge => self.acknowledged = !self.acknowledged,
                 On::Commit => return self.proof().map(Verdict::Proved),
+                On::Text => {}
             },
-            Action::DeleteCharacterBack if self.held.proof == ProofRequired::Passphrase => {
+            Action::DeleteCharacterBack
+                if self.takes_text() && self.held.proof == ProofRequired::Passphrase =>
+            {
                 self.passphrase.pop();
             }
-            _ => {
+            _ if self.takes_text() => {
                 self.typed
                     .write(|editor, draft| editor.apply(action, draft, usize::MAX));
             }
+            _ => {}
         }
         None
     }
@@ -175,21 +254,27 @@ impl Review {
                 let mut node = Node::new("acknowledge", Role::Item, Safe::line(said).as_str());
                 node.selected = Some(self.acknowledged);
                 node.focused = focused && self.on == On::Acknowledge;
+                node.bounds = self.control_bounds(On::Acknowledge);
+                node.actions = vec!["accept"];
                 children.push(node);
             }
             ProofRequired::TypeSubject => {
                 let asked = Safe::line(self.held.subject.typed_name());
                 let asks = format!("{}: {}", words::TYPE_TO_CONFIRM, asked.as_str());
                 let mut node = Node::new("typed", Role::Composer, asks);
+                node.actions = vec!["insert"];
                 node.value = Some(self.typed.text.text.clone());
+                node.focused = focused && self.on == On::Text;
+                node.bounds = self.control_bounds(On::Text);
                 children.push(node);
             }
             ProofRequired::Passphrase => {
-                children.push(Node::new(
-                    "passphrase",
-                    Role::Composer,
-                    words::PASSPHRASE_TO_CONFIRM,
-                ));
+                let mut node =
+                    Node::new("passphrase", Role::Composer, words::PASSPHRASE_TO_CONFIRM);
+                node.actions = vec!["insert"];
+                node.focused = focused && self.on == On::Text;
+                node.bounds = self.control_bounds(On::Text);
+                children.push(node);
             }
         }
         for (on, key, label) in [
@@ -199,20 +284,46 @@ impl Review {
             let mut node = Node::new(key, Role::Item, label);
             node.selected = Some(self.on == on);
             node.focused = focused && self.on == on;
+            node.bounds = self.control_bounds(on);
             node.actions = vec!["accept"];
             children.push(node);
         }
         let named = format!("{}: {}", words::CONFIRM, name.as_str());
         let mut dialog = Node::new(key, Role::Dialog, named).at(area);
-        dialog.actions = vec!["escape"];
+        if !self.held.cancel_sends {
+            dialog.actions = vec!["escape"];
+        }
         dialog.with(children)
     }
 
-    pub fn draw(&self, theme: &Theme, area: Rect, buffer: &mut Buffer) -> Option<Position> {
+    fn control_bounds(&self, on: On) -> Rect {
+        self.controls
+            .iter()
+            .find(|(_, control)| *control == on)
+            .map_or(Rect::default(), |(area, _)| *area)
+    }
+
+    pub fn draw(&mut self, theme: &Theme, area: Rect, buffer: &mut Buffer) -> Option<Position> {
+        let area = area.intersection(*buffer.area());
         let name = Safe::line(&title(&self.held));
+        let lines = self.lines(usize::from(area.width.saturating_sub(2)));
+        self.facts_total = lines.len();
+        self.facts_shown = usize::from(area.height.saturating_sub(5));
+        self.first_fact = self
+            .first_fact
+            .min(self.facts_total.saturating_sub(self.facts_shown));
+        let note = if self.facts_total > self.facts_shown && self.facts_shown > 0 {
+            words::range(
+                self.first_fact + 1,
+                (self.first_fact + self.facts_shown).min(self.facts_total),
+                self.facts_total,
+            )
+        } else {
+            String::new()
+        };
         let inside = framed(
             &format!("{}: {}", words::CONFIRM, name.as_str()),
-            "",
+            &note,
             theme,
             area,
             buffer,
@@ -223,7 +334,8 @@ impl Review {
             Constraint::Length(1),
         ])
         .areas(inside);
-        for (y, line) in (facts.top()..facts.bottom()).zip(self.lines(usize::from(facts.width))) {
+        for (y, line) in (facts.top()..facts.bottom()).zip(lines.into_iter().skip(self.first_fact))
+        {
             Line::styled(line, theme.text(Token::Body)).render(
                 Rect {
                     y,
@@ -234,11 +346,20 @@ impl Review {
             );
         }
         let lower = Rect {
-            y: proof.bottom().saturating_sub(1),
-            height: 1,
+            y: proof.y + proof.height.saturating_sub(1),
+            height: proof.height.min(1),
             ..proof
         };
         let cursor = self.draw_proof(theme, proof, lower, buffer);
+        self.controls.clear();
+        if self.held.proof == ProofRequired::Acknowledge {
+            self.controls.push((lower, On::Acknowledge));
+        } else if matches!(
+            self.held.proof,
+            ProofRequired::TypeSubject | ProofRequired::Passphrase
+        ) {
+            self.controls.push((lower, On::Text));
+        }
         let button = |on: On, text: &str| {
             let chosen = self.on == on;
             let mark = if chosen { theme.glyph(Glyph::Bar) } else { " " };
@@ -247,18 +368,20 @@ impl Review {
             let filled = theme.weight(Modifier::BOLD | Modifier::REVERSED);
             let style = match (chosen, on) {
                 (true, On::Commit) => theme.text(Token::Error).patch(filled),
-                (true, On::Cancel | On::Acknowledge) => theme.state(State::Focused).patch(filled),
+                (true, On::Cancel | On::Acknowledge | On::Text) => {
+                    theme.state(State::Focused).patch(filled)
+                }
                 (false, _) => theme.text(Token::Muted),
             };
             Span::styled(format!("{mark}[{text}]"), style)
         };
-        Line::from(vec![
-            button(On::Cancel, words::CANCEL),
-            Span::raw("   "),
-            button(On::Commit, words::COMMIT),
-        ])
-        .render(buttons, buffer);
-        cursor
+        let [cancel, commit] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).areas(buttons);
+        Line::from(button(On::Cancel, words::CANCEL)).render(cancel, buffer);
+        Line::from(button(On::Commit, words::COMMIT)).render(commit, buffer);
+        self.controls
+            .extend([(cancel, On::Cancel), (commit, On::Commit)]);
+        cursor.filter(|_| self.takes_text())
     }
 
     fn draw_proof(

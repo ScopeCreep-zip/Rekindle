@@ -1,125 +1,150 @@
-//! Our own settings, and the doctor.
+//! The active profile, and the settings of this client.
 
-use rekindle_client::fmt::{abbreviate_key, format_uptime};
+use rekindle_client::fmt::abbreviate_key;
 use rekindle_client::{ClientError, DaemonClient};
 use rekindle_ipc::protocol::{friend, node, IpcRequest};
-use rekindle_types::display::CheckStatus;
 use rekindle_types::dto::friends::{qr_text, FriendCodeView};
 use rekindle_types::dto::presence::{GameTotalView, OwnPresenceView};
 use rekindle_types::presence::SessionStatus;
 
-use super::{game_time, Contents};
-use crate::overlay::picker::{Choice, Does};
-use crate::pane::list::Row;
+use super::{game_time, Contents, Page};
+use crate::input::action::Action;
+use crate::overlay::picker::{Choice, Does, Look};
+use crate::overlay::prompt::Asking;
+use crate::tokens::Chrome;
+use crate::words::sentence;
 
-pub(super) async fn settings(client: &DaemonClient) -> Result<Contents, ClientError> {
-    let status = client.ask(node::Status).await?;
-    let own: OwnPresenceView = client.ask_as(IpcRequest::PresenceGet).await?;
-    let code: FriendCodeView = client.ask(friend::Code).await?;
-    let totals: Vec<GameTotalView> = client.ask_as(IpcRequest::GameTotalsGet).await?;
-    let mut page = Contents::titled("Settings");
-    page.heading("You");
-    let name = status.identity_display_name.unwrap_or_default();
-    let key = status.identity_public_key.unwrap_or_default();
-    page.entry(
-        &name,
-        &abbreviate_key(&key),
-        Some("Your name and key".to_owned()),
-        vec![Choice::new("Copy the key", Ok(Does::Copy(key)))],
+pub(super) fn settings() -> Contents {
+    let mut page = Contents::titled(Page::Settings.title());
+    page.heading("Appearance");
+    page.action(
+        "Theme",
+        Action::Themes,
+        "Colours for this client's interface. Preview each theme; Enter saves to this client's configuration and Escape cancels. (tui.theme)",
     );
-    let statuses = [
-        ("Online", SessionStatus::Online),
-        ("Away", SessionStatus::Away),
-        ("Busy", SessionStatus::Busy),
-        ("Invisible", SessionStatus::Invisible),
-    ];
-    let set = statuses
-        .into_iter()
-        .map(|(label, status)| Choice::ask(label, IpcRequest::PresenceSet { status }))
-        .collect();
-    let message = (!own.status_message.is_empty()).then_some(own.status_message);
-    page.entry("Your status", own.status.as_wire_str(), message, set);
-    page.heading("Your friend code");
     page.entry(
-        &code.url,
+        &sentence(Action::PanelStyle.label()),
         "",
-        Some("Whoever has it can ask to be your friend".to_owned()),
+        Some("For this client: Quiet separates panels with space; Pipes adds borders. Preview a choice, Enter saves, Escape cancels. (tui.chrome)".to_owned()),
         vec![
-            Choice::new("Copy it", Ok(Does::Copy(code.url.clone()))),
-            Choice::ask("Replace it", IpcRequest::from(friend::TokenRotate)),
+            Choice::new("Quiet", Ok(Does::Look(Look::Chrome(Chrome::Quiet)))),
+            Choice::new("Pipes", Ok(Does::Look(Look::Chrome(Chrome::Pipes)))),
         ],
     );
-    for line in qr_text(&code.qr_rows).lines() {
-        page.rows.push(Row {
-            text: line.to_owned(),
-            ..Row::default()
-        });
-    }
-    game_time(&mut page, client, &totals);
-    Ok(page)
+    page.heading("Accessibility");
+    page.entry(
+        &sentence(Action::Motion.label()),
+        "",
+        Some(
+            "For this client: Reduced moves panels immediately; Animated slides them. Preview a choice, Enter saves, Escape cancels. (tui.animations)".to_owned(),
+        ),
+        vec![
+            Choice::new("Reduced", Ok(Does::Look(Look::Animations(false)))),
+            Choice::new("Animated", Ok(Does::Look(Look::Animations(true)))),
+        ],
+    );
+    page.heading("Shortcuts");
+    page.action(
+        "Browse and change shortcuts",
+        Action::Shortcuts,
+        "Search by action or key. Enter opens the selected shortcut for editing; Escape returns here. Each shortcut names where it works.",
+    );
+    page
 }
 
-pub(super) async fn doctor(client: &DaemonClient) -> Result<Contents, ClientError> {
+/// Who the active profile is, how it is reached, and what it may be seen as.
+pub(super) async fn profile(client: &DaemonClient) -> Result<Contents, ClientError> {
     let status = client.ask(node::Status).await?;
-    let count = |wanted: CheckStatus| {
-        let checks = status.checks.iter();
-        checks.filter(|check| check.status == wanted).count()
-    };
-    let mut page = Contents::titled(&format!(
-        "Doctor: {} passed, {} warnings, {} failed",
-        count(CheckStatus::Pass),
-        count(CheckStatus::Warn),
-        count(CheckStatus::Fail),
-    ));
-    page.note(&format!(
-        "up {}  {} peers  {} {}",
-        format_uptime(status.uptime_secs),
-        status.peer_count,
-        status.attachment,
-        if status.route_allocated {
-            "route held"
-        } else {
-            "no route"
-        },
-    ));
-    let mut category = "";
-    for check in &status.checks {
-        if check.category != category {
-            category = &check.category;
-            page.heading(category);
-        }
-        let sign = match check.status {
-            CheckStatus::Pass => "pass",
-            CheckStatus::Warn => "WARN",
-            CheckStatus::Fail => "FAIL",
-        };
-        let hint = check.status != CheckStatus::Pass && !check.description.is_empty();
+    let own: OwnPresenceView = client.ask_as(IpcRequest::PresenceGet).await?;
+    let mut page = Contents::titled(Page::Profile.title());
+    page.heading("Profile");
+    page.fact(
+        "Name",
+        status
+            .identity_display_name
+            .as_deref()
+            .unwrap_or("Not known"),
+        None,
+    );
+    if !own.status_message.is_empty() {
+        page.fact("Status message", &own.status_message, None);
+    }
+    if let Some(key) = status.identity_public_key {
         page.entry(
-            &format!("{sign}  {}", check.id),
-            &check.value,
-            hint.then(|| check.description.clone()),
-            Vec::new(),
+            "Copy public key",
+            &abbreviate_key(&key),
+            Some(format!("What this profile is known by everywhere: {key}")),
+            vec![Choice::new("Copy public key", Ok(Does::Copy(key)))],
         );
     }
-    page.heading("This terminal");
-    for line in terminal() {
-        page.note(&line);
+    page.heading("Availability");
+    for (label, status, means) in [
+        ("Online", SessionStatus::Online, "Shown as here."),
+        ("Away", SessionStatus::Away, "Shown as away."),
+        ("Busy", SessionStatus::Busy, "Shown as busy."),
+        (
+            "Invisible",
+            SessionStatus::Invisible,
+            "Shown as offline. Messages still arrive.",
+        ),
+    ] {
+        let in_force = own.status == status;
+        page.option(
+            label,
+            Some(means),
+            in_force,
+            IpcRequest::PresenceSet { status },
+        );
+    }
+    page.heading("Sharing");
+    match client.ask(friend::Code).await {
+        Ok(code) => sharing(&mut page, code),
+        // The rest of the page is worth having without it.
+        Err(error) => page.note(&format!("The friend link is not here now: {error}")),
+    }
+    let totals: Result<Vec<GameTotalView>, _> = client.ask_as(IpcRequest::GameTotalsGet).await;
+    if let Ok(totals) = totals {
+        game_time(&mut page, client, &totals);
     }
     Ok(page)
 }
 
-/// What a tmux user adds so that moves go into and out of this client.
-fn terminal() -> Vec<String> {
-    let mut lines = vec![format!(
-        "TERM={}",
-        std::env::var("TERM").unwrap_or_else(|_| "not set".to_owned())
-    )];
-    if crate::term::tmux_pane(&crate::term::Env::of_process(true)).is_some() {
-        lines.push(
-            "In tmux.conf, for vim-tmux-navigator: set -g @vim_navigator_pattern \
-             '(\\S+/)?(g?\\.?(view|l?n?vim?x?|fzf)(diff)?|rekindle-tui)(-wrapped)?'"
-                .to_owned(),
-        );
-    }
-    lines
+fn sharing(page: &mut Contents, code: FriendCodeView) {
+    page.operation(
+        "Copy friend link",
+        "Whoever has it can ask to be a friend.",
+        None,
+        Does::Copy(code.url),
+    );
+    page.operation(
+        "Show as QR code",
+        "To be scanned from this screen.",
+        None,
+        Does::Show(Page::FriendQr),
+    );
+    page.operation(
+        "Replace friend link",
+        "Makes a new link. The old one stops working; friends stay friends.",
+        None,
+        Does::Ask(Box::new(IpcRequest::from(friend::TokenRotate))),
+    );
+    page.operation(
+        "Use a link from someone",
+        "Paste a friend link or a community invite.",
+        None,
+        Does::Prompt(Asking::Link),
+    );
+}
+
+pub(super) async fn friend_qr(client: &DaemonClient) -> Result<Contents, ClientError> {
+    let code: FriendCodeView = client.ask(friend::Code).await?;
+    let mut page = Contents::titled(Page::FriendQr.title());
+    page.heading("Scan to ask to be a friend");
+    page.rows.push(crate::pane::list::Row {
+        text: qr_text(&code.qr_rows)
+            .map_err(|_| ClientError::Protocol("invalid friend QR matrix"))?,
+        raster: true,
+        ..crate::pane::list::Row::default()
+    });
+    Ok(page)
 }

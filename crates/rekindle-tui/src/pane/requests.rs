@@ -1,10 +1,11 @@
-//! What an action on messages asks of the Host. Whether it may run is
-//! [`Action::refusal`]; what is typed is the composer's.
+//! What writing, and an action on messages, asks of the Host. Whether an
+//! action may run is [`Action::refusal`]; what is typed is the composer's.
 
 use rekindle_ipc::protocol::{
-    outbox, ChannelMessageRequest, CommunityRequest, FollowingRequest, IpcRequest, PinRequest,
-    ReadingRequest, RichRequest,
+    dm, group_dm, outbox, ChannelMessageRequest, CommunityRequest, FollowingRequest, IpcRequest,
+    PinRequest, ReadingRequest, RichRequest,
 };
+use rekindle_types::draft::Draft;
 use rekindle_types::read_position::{MessageRef, Seen};
 use rekindle_types::subscription_events::ConversationRef;
 
@@ -48,6 +49,67 @@ pub fn requests(
         Action::FollowThread => follow(of, store).into_iter().collect(),
         _ => Vec::new(),
     }
+}
+
+/// Send `draft`, which the Host holds at `revision`.
+#[must_use]
+pub fn send(of: ConversationRef, draft: Draft, revision: u64, also_to_channel: bool) -> IpcRequest {
+    let (body, reply_to, draft) = (draft.text, draft.reply_to, Some(revision));
+    match of {
+        ConversationRef::Channel { community, channel } => {
+            let request = ChannelMessageRequest::ChannelSend {
+                community,
+                channel,
+                body,
+                reply_to,
+                draft,
+            };
+            IpcRequest::Community(CommunityRequest::Messages(request))
+        }
+        ConversationRef::Thread { community, thread } => {
+            let request = RichRequest::ThreadSend {
+                community,
+                thread_id: thread,
+                body,
+                also_to_channel,
+                draft,
+            };
+            IpcRequest::Community(CommunityRequest::Rich(request))
+        }
+        ConversationRef::Dm { peer_key } => dm::Send {
+            peer_key,
+            body,
+            reply_to,
+            draft,
+        }
+        .into(),
+        ConversationRef::GroupDm { group_id } => group_dm::Send {
+            group_id,
+            body,
+            reply_to,
+            draft,
+        }
+        .into(),
+    }
+}
+
+/// Tell the Host whether the composer of `of` holds text. It decides what
+/// others are shown. A thread shows nobody typing.
+#[must_use]
+pub fn typing(of: &ConversationRef, typing: bool) -> Option<IpcRequest> {
+    Some(match of.clone() {
+        ConversationRef::Channel { community, channel } => {
+            let request = ChannelMessageRequest::ChannelTyping {
+                community,
+                channel,
+                typing,
+            };
+            IpcRequest::Community(CommunityRequest::Messages(request))
+        }
+        ConversationRef::Dm { peer_key } => dm::Typing { peer_key, typing }.into(),
+        ConversationRef::GroupDm { group_id } => group_dm::Typing { group_id, typing }.into(),
+        ConversationRef::Thread { .. } => return None,
+    })
 }
 
 /// These messages were on screen to their end.

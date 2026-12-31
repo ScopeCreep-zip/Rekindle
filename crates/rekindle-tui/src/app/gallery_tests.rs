@@ -112,7 +112,7 @@ async fn a_frame_carries_the_name_of_its_pane_and_shares_its_seams() {
         "writing is offered in a bottom edge:\n{screen}"
     );
     assert!(
-        !last.contains("i write") && last.contains("menu"),
+        !last.contains("i write") && last.contains(crate::input::action::Action::Menu.label()),
         "each is said once:\n{screen}"
     );
     assert!(
@@ -125,4 +125,196 @@ async fn a_frame_carries_the_name_of_its_pane_and_shares_its_seams() {
             "{corner} closes a frame:\n{screen}"
         );
     }
+}
+
+#[tokio::test]
+async fn dialogs_keep_their_controls_and_restore_the_conversation() {
+    for chrome in [Chrome::Quiet, Chrome::Pipes] {
+        for columns in WIDTHS {
+            let mut ann = Driver::start_on(
+                false,
+                Terminal {
+                    size: (columns, 24),
+                    theme: None,
+                    depth: Depth::NoColour,
+                    glyphs: Glyphs::ASCII,
+                    chrome,
+                },
+            )
+            .await;
+            ann.unlock().await;
+            ann.until("Bob is listed", |screen| screen.contains("Bob"))
+                .await;
+            ann.keys("j enter");
+            ann.until("the conversation is shown", |screen| screen.contains(SAID))
+                .await;
+            ann.keys("space g");
+            ann.until("the picker explains filtering", |screen| {
+                screen.contains("Type to filter")
+            })
+            .await;
+            let screen = ann.shown.text.borrow().clone();
+            let controls = screen
+                .lines()
+                .find(|line| line.contains("Esc back"))
+                .expect("local dismissal");
+            assert!(
+                controls.contains("Enter"),
+                "{columns}, {chrome:?}: {screen}"
+            );
+            assert!(!screen.lines().last().expect("footer").contains("Esc"));
+            if chrome == Chrome::Pipes {
+                assert!(
+                    controls.contains('+'),
+                    "controls are in the bottom frame: {screen}"
+                );
+            }
+            ann.write("bo");
+            ann.until("the filter is shown", |screen| screen.contains("> bo"))
+                .await;
+            ann.keys("esc");
+            ann.until("the conversation returns", |screen| {
+                screen.contains(SAID) && !screen.contains("Esc back")
+            })
+            .await;
+            assert_eq!(ann.shown.tree.borrow().matches("*focused").count(), 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn preferences_keep_their_place_while_appearance_changes() {
+    let mut ann = Driver::start_on(
+        false,
+        Terminal {
+            size: (84, 24),
+            theme: Some("rekindle-dark"),
+            depth: Depth::TrueColour,
+            glyphs: Glyphs::UNICODE,
+            chrome: Chrome::Quiet,
+        },
+    )
+    .await;
+    ann.unlock().await;
+    ann.until("Bob is listed", |screen| screen.contains("Bob"))
+        .await;
+    ann.keys("j enter");
+    ann.until("the conversation is shown", |screen| screen.contains(SAID))
+        .await;
+    ann.keys("space C");
+    ann.until("local preferences open", |screen| {
+        screen.contains("Settings") && screen.contains("Appearance")
+    })
+    .await;
+    ann.keys("/");
+    ann.write("Theme");
+    ann.keys("enter");
+    ann.until("theme choices open above preferences", |screen| {
+        screen.contains("light") && screen.contains("dark")
+    })
+    .await;
+    ann.keys("esc");
+    ann.until("preferences retain their filter", |screen| {
+        screen.contains("Settings") && screen.contains("Theme")
+    })
+    .await;
+    ann.keys("ctrl-u");
+    ann.write("Panel style");
+    ann.keys("enter");
+    ann.until("both panel styles are offered in the page", |screen| {
+        screen.contains("Accessibility") && screen.contains("  Quiet") && screen.contains("  Pipes")
+    })
+    .await;
+    ann.keys("j enter");
+    ann.until("chrome changes without leaving settings", |screen| {
+        screen.contains("Panel style saved") && screen.contains('╭')
+    })
+    .await;
+    // The tab stays, and the conversation is behind it as it was.
+    ann.keys("esc");
+    ann.until("the same conversation returns", |screen| {
+        screen.contains(SAID) && !screen.contains("Appearance")
+    })
+    .await;
+    assert_eq!(ann.shown.tree.borrow().matches("*focused").count(), 1);
+}
+
+#[tokio::test]
+async fn sheet_navigation_search_and_semantic_activation_preserve_the_draft() {
+    use crate::a11y::door::{Answer, What};
+
+    let mut ann = Driver::start(false).await;
+    ann.unlock().await;
+    ann.until("Bob is listed", |screen| screen.contains("Bob"))
+        .await;
+    ann.keys("j enter");
+    ann.until("conversation owns input", |screen| screen.contains(SAID))
+        .await;
+    ann.keys("i");
+    ann.write("draft survives navigation");
+    ann.keys("ctrl-space");
+    ann.until("compact task sheet", |screen| {
+        screen.contains("Actions") && screen.contains("People and communities")
+    })
+    .await;
+    assert!(ann.shown.tree.borrow().contains("Compact"));
+    // Writing kept the pane while the menu was opened: that is asked for
+    // once, so nothing is refused, and its answer leaves the menu open.
+    let notices = ann.shown.tree.borrow().matches(" alert ").count();
+    assert_eq!(notices, 0, "{}", ann.shown.tree.borrow());
+    ann.keys("pagedown");
+    ann.until_tree("expanded category columns", |tree| {
+        tree.contains("Expanded")
+    })
+    .await;
+    ann.until("people category actions", |screen| {
+        screen.contains("About this community")
+    })
+    .await;
+    ann.keys("/");
+    ann.until("explicit search field", |screen| {
+        screen.contains("Type to filter")
+    })
+    .await;
+    ann.write("switch-chrome");
+    ann.until("technical action alias is searchable", |screen| {
+        screen.contains("Frames")
+    })
+    .await;
+    ann.keys("esc");
+    ann.until("search returns to its task group", |screen| {
+        screen.contains("About this community")
+    })
+    .await;
+    ann.keys("esc l l l l");
+    ann.until_tree("compact task sheet returns", |tree| {
+        tree.contains("Compact")
+            && tree
+                .lines()
+                .any(|line| line.contains("\"Active profile\"") && line.contains("*focused"))
+    })
+    .await;
+    let node = ann.node(&[" item ", "\"Settings\""]);
+    let answer = ann
+        .request(
+            ann.shown.revision.get(),
+            What::Act {
+                node,
+                action: "accept".to_owned(),
+            },
+        )
+        .await;
+    assert!(matches!(answer, Answer::Done { .. }), "{answer:?}");
+    ann.until("preferences opened once", |screen| {
+        screen.contains("Appearance") && screen.contains("Accessibility")
+    })
+    .await;
+    ann.keys("esc");
+    ann.until("original draft and insertion mode return", |screen| {
+        screen.contains("draft survives navigation")
+            && screen.contains("INSERT")
+            && !screen.contains("Appearance")
+    })
+    .await;
+    assert_eq!(ann.shown.tree.borrow().matches("*focused").count(), 1);
 }

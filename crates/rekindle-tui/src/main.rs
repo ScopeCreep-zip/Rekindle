@@ -28,11 +28,12 @@ use std::sync::Arc;
 
 use clap::Parser;
 use rekindle_client::attach::Connector;
-use rekindle_client::spawn::{connect_or_spawn, SpawnOpts};
+use rekindle_client::spawn::{connect_or_spawn, OtherBuild, SpawnOpts};
 use rekindle_workspace::session::SessionId;
 
 #[derive(Debug, Parser)]
 #[command(name = "rekindle-tui", version, about = "Rekindle in a terminal")]
+#[command(long_version = rekindle_ipc::build_identity::LONG_VERSION)]
 struct Args {
     /// Read this config file after every other layer.
     #[arg(long)]
@@ -85,14 +86,18 @@ async fn run(args: Args) -> anyhow::Result<()> {
     }
     let config = rekindle_client::config::load(args.config.as_deref())?.tui;
     let spawn = Arc::new(SpawnOpts::beside_current_exe()?);
-    let connect: Connector = Arc::new(move |other_build| {
+    let connect: Connector = Arc::new(move |_| {
         let spawn = Arc::clone(&spawn);
-        Box::pin(async move { connect_or_spawn(&spawn, other_build).await })
+        // The TUI obtains confirmation before replacing a running service.
+        Box::pin(async move { connect_or_spawn(&spawn, OtherBuild::Leave).await })
     });
     // The terminal is asked what it can do before anything is drawn, and
     // the theme is resolved for what it said.
     let mut terminal = term::Session::open(term::Options {
         mouse: config.mouse,
+        command: std::env::args_os()
+            .next()
+            .and_then(|started_as| term::command(&started_as, args.config.as_deref())),
     })?;
     let caps = terminal.caps();
     let depth = caps.depth.value().unwrap_or(tokens::Depth::NoColour);
@@ -117,5 +122,6 @@ async fn run(args: Args) -> anyhow::Result<()> {
     let theme = theme.with_chrome(config.chrome);
     let input = terminal.events()?;
     let mut app = app::App::new(config, args.session, connect, theme);
+    app.config_path(args.config);
     app.run(&mut terminal, input).await
 }

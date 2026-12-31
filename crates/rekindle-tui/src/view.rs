@@ -10,6 +10,7 @@ use rekindle_workspace::session::{OpenPane, SessionId};
 use rekindle_workspace::target::{TabKey, Target};
 use rekindle_workspace::workspace::Workspace;
 
+use crate::overlay::page::Page;
 use crate::pane::list::List;
 use crate::pane::Pane;
 
@@ -180,16 +181,42 @@ impl Viewpoint {
 
 /// Somewhere this client was.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Place {
-    pub session: SessionId,
-    pub tab: TabKey,
-    pub pane: Option<PaneId>,
-    /// The message the cursor was on.
-    pub message: Option<HistoryPlace>,
+pub enum Place {
+    /// A page of this client's own, which no session holds.
+    Page(Page),
+    Session {
+        session: SessionId,
+        tab: TabKey,
+        pane: Option<PaneId>,
+        /// The message the cursor was on.
+        message: Option<HistoryPlace>,
+    },
 }
 
-/// Where the jumps led, across tabs and sessions. A new one forgets what was
-/// ahead.
+impl Place {
+    /// Whether both are the same page or pane, wherever its cursor is.
+    fn is_beside(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Page(one), Self::Page(two)) => one == two,
+            (
+                Self::Session {
+                    session, tab, pane, ..
+                },
+                Self::Session {
+                    session: other_session,
+                    tab: other_tab,
+                    pane: other_pane,
+                    ..
+                },
+            ) => (session, tab, pane) == (other_session, other_tab, other_pane),
+            (Self::Page(_), Self::Session { .. }) | (Self::Session { .. }, Self::Page(_)) => false,
+        }
+    }
+}
+
+/// Where the jumps led, across pages, tabs and sessions. It is the one
+/// history there is: escape on a page, closing one, and going back all read
+/// it. A new jump forgets what was ahead.
 #[derive(Debug, Default)]
 pub struct Jumps {
     places: VecDeque<Place>,
@@ -203,11 +230,16 @@ impl Jumps {
             return;
         }
         self.places.truncate(self.at + 1);
+        // One jump may be told twice: when it was asked for, and again when
+        // the Host opened its pane.
+        let told = self.places.len().checked_sub(2).is_some_and(|before| {
+            self.places[before].is_beside(&from) && self.places[before + 1].is_beside(&to)
+        });
+        if told {
+            return;
+        }
         // Where the last jump led is where this one leaves, moved within.
-        let same = |held: &Place| {
-            (&held.session, &held.tab, held.pane) == (&from.session, &from.tab, from.pane)
-        };
-        if self.places.back().is_some_and(same) {
+        if self.places.back().is_some_and(|held| held.is_beside(&from)) {
             self.places.pop_back();
         }
         self.places.extend([from, to]);

@@ -108,3 +108,34 @@ fn an_answer_lost_with_the_link_is_settled_by_the_draft() {
     assert_eq!(asked(&composers.attached()), [Asked::Read]);
     assert_eq!(composers.text(&of).expect("open").text, "hello");
 }
+
+#[test]
+fn resizing_a_composer_keeps_its_cursor_inside_the_visible_body_and_its_draft() {
+    use crate::tokens::{Chrome, Theme};
+    use ratatui::{buffer::Buffer, layout::Rect};
+
+    for chrome in [Chrome::Quiet, Chrome::Pipes] {
+        let theme = Theme::narrowest().expect("theme").with_chrome(chrome);
+        for written in ["x", "界", "unfinished\nsecond line 🎉"] {
+            let (mut composers, of) = opened();
+            composers.insert(&of, written);
+            let before = composers.text(&of).expect("draft").clone();
+            for (width, height) in [(120, 10), (24, 40), (1, 3), (0, 0), (40, 1), (120, 10)] {
+                let area = Rect::new(3, 4, width, height);
+                let cursor = composers.draw(
+                    &of,
+                    "Conversation",
+                    true,
+                    &theme,
+                    area,
+                    &mut Buffer::empty(area),
+                );
+                if let Some(cursor) = cursor {
+                    assert!(area.contains(cursor), "{width}x{height}: {cursor:?}");
+                    assert!(cursor.y > area.y, "cursor must not cover the title");
+                }
+                assert_eq!(composers.text(&of), Some(&before));
+            }
+        }
+    }
+}

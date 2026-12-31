@@ -73,7 +73,7 @@ impl App {
             if self.store.requests.is_empty() {
                 self.say(Level::Info, attention::NOTHING);
             } else {
-                self.show(Page::Friends);
+                self.show(Page::People);
             }
             return;
         };

@@ -13,6 +13,11 @@ use super::TransportConfig;
 /// The config format this build reads.
 pub const CONFIG_VERSION: u32 = 1;
 
+/// The theme that wears the skin chosen in the desktop app and changes with
+/// it, and is the terminal's own until that skin is known. Every other theme
+/// stays as it was chosen, whatever the desktop wears.
+pub const DESKTOP_THEME: &str = "desktop";
+
 /// `config.toml`, after its layers are merged.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,9 +66,10 @@ impl UserConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TuiSection {
-    /// A theme the terminal UI ships (`terminal`, `rekindle-dark`,
-    /// `rekindle-light`, `rekindle-hc-dark`, `rekindle-hc-light`) or the
-    /// path of a theme file. `terminal` keeps the terminal's own ground.
+    /// A theme the terminal UI ships ([`DESKTOP_THEME`], `terminal`,
+    /// `rekindle-dark`, `rekindle-light`, `rekindle-hc-dark`,
+    /// `rekindle-hc-light`, or one of opaline's) or the path of a theme file.
+    /// `terminal` keeps the terminal's own ground.
     #[serde(default = "default_theme")]
     pub theme: String,
 
@@ -233,7 +239,7 @@ fn default_config_version() -> u32 {
     CONFIG_VERSION
 }
 fn default_theme() -> String {
-    "terminal".into()
+    DESKTOP_THEME.into()
 }
 fn default_true() -> bool {
     true

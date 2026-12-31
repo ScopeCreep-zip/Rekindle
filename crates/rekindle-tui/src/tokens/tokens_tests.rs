@@ -205,6 +205,56 @@ fn a_theme_that_is_not_there_names_the_ones_that_are() {
 }
 
 #[test]
+fn host_text_is_adapted_to_derived_surfaces_without_changing_the_ground() {
+    let original =
+        Theme::load("rekindle-light", Depth::TrueColour, Glyphs::UNICODE).expect("light theme");
+    let ground = original.rgb(Token::Ground);
+    let body = original.rgb(Token::Body);
+    // A desktop link can read on the window but fail on the darker cursor row.
+    let link = (0..=255)
+        .map(grey)
+        .find(|colour| {
+            colour.contrast_ratio(OpalineColor::from(ground)) >= floors::TEXT_FLOOR
+                && colour.contrast_ratio(original.colours.cursor_row) < floors::TEXT_FLOOR
+        })
+        .expect("a link between the two contrast boundaries");
+    let roles = Token::STATED.iter().map(|token| {
+        let rgb = if *token == Token::Link {
+            [link.r, link.g, link.b]
+        } else {
+            original.rgb(*token)
+        };
+        (token.name(), rgb)
+    });
+    let adapted = Theme::from_roles("host", true, roles, Depth::TrueColour, Glyphs::UNICODE)
+        .expect("desktop palette adapted to terminal surfaces");
+    assert_eq!(adapted.rgb(Token::Ground), ground);
+    assert_eq!(adapted.rgb(Token::Body), body);
+    for fill in Token::FILLS {
+        assert!(adapted.contrast(Token::Link, *fill) >= floors::TEXT_FLOOR);
+    }
+    floors::check(&adapted.colours).expect("all floors still enforced");
+}
+
+#[test]
+fn host_adaptation_still_refuses_unreadable_body_text() {
+    let original =
+        Theme::load("rekindle-light", Depth::TrueColour, Glyphs::UNICODE).expect("light theme");
+    let roles = Token::STATED.iter().map(|token| {
+        let rgb = original.rgb(if *token == Token::Body {
+            Token::Ground
+        } else {
+            *token
+        });
+        (token.name(), rgb)
+    });
+    assert!(matches!(
+        Theme::from_roles("host", true, roles, Depth::TrueColour, Glyphs::UNICODE),
+        Err(ThemeError::Contrast { .. })
+    ));
+}
+
+#[test]
 fn state_survives_sixteen_colours_and_none() {
     for depth in [Depth::NoColour, Depth::Ansi16] {
         let theme = Theme::load("rekindle-dark", depth, Glyphs::ASCII).expect("loads");

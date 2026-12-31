@@ -117,6 +117,16 @@ impl ServerState {
             })
     }
 
+    /// Whether `conn_id`'s key is registered as an automation's now.
+    async fn is_automation(&self, conn_id: u64) -> bool {
+        let registry = self.registry.read().await;
+        let connections = self.connections.read().await;
+        connections
+            .get(&conn_id)
+            .and_then(|conn| registry.lookup(&conn.static_key))
+            .is_some_and(|identity| identity.security_level == crate::message::SecurityLevel::Agent)
+    }
+
     /// The connections whose key holds at least `Authenticated` clearance
     /// in the registry now (an agent also `events:read`).
     async fn cleared_connections(&self) -> std::collections::HashSet<u64> {

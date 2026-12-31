@@ -58,7 +58,12 @@ async fn the_login_skin_serves_fresh_css_and_immutable_images() {
     // The TUI's palette subset rides the same answer (plan E7.7.2).
     let resolved = serve::stylesheet(&canonical.bytes, &a).unwrap();
     assert_eq!(applied.palette, resolved.palette);
-    assert!(applied.palette.iter().any(|c| c.role == "accent.primary"));
+    let roles: Vec<&str> = applied.palette.iter().map(|c| c.role.as_str()).collect();
+    let stated: Vec<&str> = rekindle_skin::generate::TUI_TOKENS
+        .iter()
+        .map(|(role, _)| *role)
+        .collect();
+    assert_eq!(roles, stated, "every colour a terminal theme states");
     let css = ask(&host, file(format!("/{a}/tokens.css"))).await;
     assert!(css.content_type.starts_with("text/css"));
     assert_eq!(css.cache_control, serve::Cache::NoStore.header());

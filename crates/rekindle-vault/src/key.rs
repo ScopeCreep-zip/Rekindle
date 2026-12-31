@@ -157,6 +157,7 @@ pub enum VaultKey {
 
     /// A bus client's registered static public key (hex) and its clearance
     /// (plan D1) — `("clients", "client:<len>:<key>")`.
+    /// Local authorization never travels with an identity export.
     ClientKey {
         public_key: String,
     },
@@ -220,6 +221,7 @@ impl VaultKey {
                 | Self::PendingDeviceReEnrol
                 | Self::PendingPrekeyOwner
                 | Self::SshKeyName { .. }
+                | Self::ClientKey { .. }
         )
     }
 

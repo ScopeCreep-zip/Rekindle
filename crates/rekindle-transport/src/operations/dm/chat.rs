@@ -5,6 +5,7 @@ use rekindle_codec::capnp_codec::direct::{ClientId, DirectBody, DmText};
 use rekindle_types::draft::SentDraft;
 use rekindle_types::dto::dm::{DmInboxEntry, DmMessage};
 use rekindle_types::epoch::StreamPlace;
+use rekindle_types::friend::FriendshipState;
 use rekindle_types::history_place::{HistoryCursor, HistoryPage, HistoryPlace};
 use rekindle_types::hybrid_time::{HybridTime, ReceivedTime, TimeScope};
 use rekindle_types::message::{ConversationType, SendState};
@@ -197,6 +198,18 @@ async fn acknowledge_key_change(host: &dyn FriendHost, peer: &str) -> Result<(),
     .await
 }
 
+/// Refuse a message to `to` unless they are a friend or we asked them to be
+/// one, whose conversation goes on (`friend::gated_port`): to anyone else it
+/// could only fail once it was stored, when nothing says why.
+fn may_write(host: &dyn FriendHost, to: &str) -> Result<(), FriendError> {
+    let why = match state::friendship(host, to) {
+        Some(FriendshipState::Accepted | FriendshipState::PendingOut) => return Ok(()),
+        Some(FriendshipState::Removing) => "They are being removed from your friends",
+        None => "You can write to them once you are friends",
+    };
+    Err(FriendError::Conflict(why.into()))
+}
+
 /// [`commit`] our message to `to` and return once it is committed (plan
 /// E2.5, D22). The stored row is published as
 /// `DirectMessageSent` (plan E6.11), so every window of the conversation
@@ -205,7 +218,8 @@ async fn acknowledge_key_change(host: &dyn FriendHost, peer: &str) -> Result<(),
 /// (`acknowledges_key_change`, plan E2.3).
 ///
 /// # Errors
-/// The message could not be committed.
+/// `Conflict` when `to` is no friend of ours, or the message could not be
+/// committed.
 pub async fn send_dm(
     host: &dyn FriendHost,
     to: &str,
@@ -214,6 +228,7 @@ pub async fn send_dm(
 ) -> Result<DmMessage, FriendError> {
     state::require_public_key(to)?;
     text.reply_to.map(parse_client_id).transpose()?;
+    may_write(host, to)?;
     if acknowledges_key_change {
         acknowledge_key_change(host, to).await?;
     }
@@ -270,8 +285,8 @@ async fn own_message(
 /// peer's verified key changing acknowledges the change (plan E2.3, R-4).
 ///
 /// # Errors
-/// `Conflict` when our direct message with that id did not fail,
-/// `NotFound` when no outbox row has the id, or the storage failed.
+/// `Conflict` when our direct message with that id did not fail or its peer
+/// is no friend of ours, `NotFound` when no outbox row has the id, or the storage failed.
 pub async fn retry_send(
     host: &dyn FriendHost,
     client_id: &str,
@@ -284,6 +299,7 @@ pub async fn retry_send(
                 "message {client_id} did not fail"
             )));
         }
+        may_write(host, &dm.peer_key)?;
         if acknowledges_key_change {
             acknowledge_key_change(host, &dm.peer_key).await?;
         }

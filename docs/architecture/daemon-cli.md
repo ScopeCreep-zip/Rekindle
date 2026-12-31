@@ -473,8 +473,8 @@ consumers and humans get equivalent data.
 
 ## systemd integration
 
-`crates/rekindle-node/contrib/systemd/rekindled.service` (the Docker test
-harness ships the same unit under `.config/docker/`):
+`crates/rekindle-node/contrib/systemd/rekindled.service` (the harness below
+runs the same file, as a user's service):
 
 - `Type=notify`, `ExecStart=rekindled` in the foreground — with
   `WatchdogSec=` set, `NotifyAccess` defaults to `main`, so the notifying
@@ -486,6 +486,35 @@ harness ships the same unit under `.config/docker/`):
   sends `WATCHDOG=trigger`;
 - `RestartForceExitStatus=75`, `RestartPreventExitStatus=78`, and
   `StartLimitBurst=5` per 300 s bound a crash loop.
+
+## The harness: three people on a network of their own
+
+`scripts/harness.sh up` builds the daemon and both terminal clients and
+starts thirteen containers (`compose.yml`): ten Veilid nodes, which are the
+network, and the machines of alice, bob and carol, each with systemd and the
+shipped unit. `status` shows what every node says of itself, `test` has the
+three use it for real, and `tui alice` opens her client.
+
+Nothing leaves it. The Docker network is internal and has no address on the
+host, and its nodes share a network key, so they could not talk to the public
+network if they reached it. Veilid advises this for testing: on the public
+network a failure can be the network's.
+
+Ten nodes are needed because a value is stored once five take it, of the ten
+closest to it, and Rekindle's own nodes store nothing for others.
+
+A host joins such a network with:
+
+```toml
+[network.veilid.private_network]
+bootstrap_records = ["0|0|VLD0:<public key>|11.77.0.10|T5150,U5150,W5150/ws"]
+key = "rekindle-harness"
+```
+
+Both are required. A record names a node by its public key, as
+`veilid-server --dump-txt-record` prints it, with an address for the name: a
+name would be looked up outside. Without this table a host joins the public
+network.
 
 ## Where to look
 

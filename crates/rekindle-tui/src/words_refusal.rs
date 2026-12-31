@@ -1,4 +1,5 @@
 pub const OFFLINE: &str = "Not connected. The session cannot change until Rekindle is back";
+pub const ON_A_PAGE: &str = "Go back to a conversation first";
 pub const NO_PANE: &str = "No pane is open";
 pub const NO_CONVERSATION: &str = "This is not a conversation";
 pub const KEPT_ALREADY: &str = "This pane is kept already";
@@ -36,5 +37,6 @@ pub const NO_SUCH_TAB: &str = "There is no such tab";
 pub const NOT_ONE_MESSAGE: &str = "Select one message to select part of it";
 pub const NO_OTHER_PANE: &str = "No other pane was used";
 pub const NO_SESSION_DELETED: &str = "No session was deleted";
+pub const NO_OTHER_SECTION: &str = "No other categories are available in this view";
 pub const NO_MATCH: &str = "Nothing here matches";
 pub const WROTE_NOTHING: &str = "You wrote nothing here yet";

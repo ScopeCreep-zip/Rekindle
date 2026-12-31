@@ -8,9 +8,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 use rekindle_client::ClientError;
-use rekindle_ipc::protocol::{
-    dm, group_dm, ChannelMessageRequest, CommunityRequest, DraftRequest, IpcRequest, RichRequest,
-};
+use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, DraftRequest, IpcRequest};
 use rekindle_types::draft::{Draft, STALE};
 use rekindle_types::key_format::MAX_MESSAGE_LEN;
 use rekindle_types::subscription_events::ConversationRef;
@@ -18,6 +16,7 @@ use rekindle_workspace::draft::{Composer, ComposerEffect, ComposerEvent};
 
 use super::editor::{caret, on_screen, Editor, Field};
 use super::list::{fit, wrap};
+use super::requests::send;
 use crate::content::marks;
 use crate::input::action::Action;
 use crate::tokens::{Glyph, Theme, Token};
@@ -147,6 +146,13 @@ impl Composers {
     /// Type `text`.
     pub fn insert(&mut self, of: &ConversationRef, text: &str) -> Vec<Wanted> {
         self.write(of, |editor, draft| Some(editor.insert(text, draft)))
+            .unwrap_or_default()
+    }
+
+    /// Put `text` in place of the word that begins at byte `from` and ends at
+    /// the caret.
+    pub fn complete(&mut self, of: &ConversationRef, from: usize, text: &str) -> Vec<Wanted> {
+        self.write(of, |editor, draft| Some(editor.complete(from, text, draft)))
             .unwrap_or_default()
     }
 
@@ -338,7 +344,7 @@ impl Composers {
                     Asked::Save | Asked::Send | Asked::Read => {
                         self.step(of, ComposerEvent::Refused(message))
                     }
-                }
+                };
             }
             Err(ClientError::Timeout { .. }) if asked != Asked::Edit => {
                 return self.step(of, ComposerEvent::Unanswered);
@@ -442,6 +448,7 @@ impl Composers {
         area: Rect,
         buffer: &mut Buffer,
     ) -> Option<Position> {
+        let area = area.intersection(*buffer.area());
         let empty = Draft::default();
         let open = self.open.get(of);
         let draft = open.map_or(&empty, Open::shown);
@@ -523,7 +530,8 @@ impl Composers {
         }
         let y = body.y + u16::try_from(line - first.min(line)).ok()?;
         let x = body.x + u16::try_from(column).ok()?;
-        (writing && !body.is_empty()).then_some(Position { x, y })
+        let cursor = Position { x, y };
+        (writing && body.contains(cursor)).then_some(cursor)
     }
 }
 
@@ -531,66 +539,6 @@ impl Composers {
 #[must_use]
 pub fn cells(width: u16) -> usize {
     usize::from(width.saturating_sub(1)).max(1)
-}
-
-/// The request that sends `draft`, which the Host holds at `revision`.
-fn send(of: ConversationRef, draft: Draft, revision: u64, also_to_channel: bool) -> IpcRequest {
-    let (body, reply_to, draft) = (draft.text, draft.reply_to, Some(revision));
-    match of {
-        ConversationRef::Channel { community, channel } => {
-            let request = ChannelMessageRequest::ChannelSend {
-                community,
-                channel,
-                body,
-                reply_to,
-                draft,
-            };
-            IpcRequest::Community(CommunityRequest::Messages(request))
-        }
-        ConversationRef::Thread { community, thread } => {
-            let request = RichRequest::ThreadSend {
-                community,
-                thread_id: thread,
-                body,
-                also_to_channel,
-                draft,
-            };
-            IpcRequest::Community(CommunityRequest::Rich(request))
-        }
-        ConversationRef::Dm { peer_key } => dm::Send {
-            peer_key,
-            body,
-            reply_to,
-            draft,
-        }
-        .into(),
-        ConversationRef::GroupDm { group_id } => group_dm::Send {
-            group_id,
-            body,
-            reply_to,
-            draft,
-        }
-        .into(),
-    }
-}
-
-/// Tell the Host whether the composer of `of` holds text. It decides what
-/// others are shown. A thread shows nobody typing.
-#[must_use]
-pub fn typing(of: &ConversationRef, typing: bool) -> Option<IpcRequest> {
-    Some(match of.clone() {
-        ConversationRef::Channel { community, channel } => {
-            let request = ChannelMessageRequest::ChannelTyping {
-                community,
-                channel,
-                typing,
-            };
-            IpcRequest::Community(CommunityRequest::Messages(request))
-        }
-        ConversationRef::Dm { peer_key } => dm::Typing { peer_key, typing }.into(),
-        ConversationRef::GroupDm { group_id } => group_dm::Typing { group_id, typing }.into(),
-        ConversationRef::Thread { .. } => return None,
-    })
 }
 
 #[cfg(test)]

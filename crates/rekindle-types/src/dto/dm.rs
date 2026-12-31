@@ -49,7 +49,8 @@ pub struct DmMessage {
 pub struct DisappearingTimerView {
     /// The timer in force, in seconds (0 = off).
     pub seconds: u32,
-    /// [`crate::disappearing::PRESETS`].
+    /// [`crate::disappearing::PRESETS`], and the timer in force among them
+    /// when it is none of those, shortest first.
     pub presets: Vec<u32>,
     /// [`crate::disappearing::MAX_SECONDS`].
     pub max_seconds: u32,
@@ -59,9 +60,13 @@ impl DisappearingTimerView {
     /// The control's view of a conversation whose timer is `seconds`.
     #[must_use]
     pub fn of(seconds: u32) -> Self {
+        let mut presets = crate::disappearing::PRESETS.to_vec();
+        if let Err(at) = presets.binary_search(&seconds) {
+            presets.insert(at, seconds);
+        }
         Self {
             seconds,
-            presets: crate::disappearing::PRESETS.to_vec(),
+            presets,
             max_seconds: crate::disappearing::MAX_SECONDS,
         }
     }

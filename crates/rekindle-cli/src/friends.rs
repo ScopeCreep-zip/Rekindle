@@ -148,7 +148,7 @@ async fn friend_code(
     let view: FriendCodeView = serde_json::from_value(value)?;
     format::print_text(&view.url)?;
     format::print_text("")?;
-    format::print_text(&qr_text(&view.qr_rows))
+    format::print_text(&qr_text(&view.qr_rows)?)
 }
 
 /// `friend safety-number`: the 60 digits in twelve groups of five (four to
@@ -175,7 +175,7 @@ async fn safety_number(client: &DaemonClient, peer: &str, mode: OutputMode) -> a
         format::print_text(&line.join(" "))?;
     }
     format::print_text("")?;
-    format::print_text(&qr_text(&view.qr_rows))?;
+    format::print_text(&qr_text(&view.qr_rows)?)?;
     let state = if view.changed {
         "their key changed since you verified it: compare the new number"
     } else if view.verified {

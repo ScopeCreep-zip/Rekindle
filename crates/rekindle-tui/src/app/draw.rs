@@ -3,7 +3,9 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
+use ratatui::style::Modifier;
 use rekindle_client::attach::{Ended, State};
+use rekindle_workspace::layout::PaneId;
 use tokio::time::Instant;
 
 use super::App;
@@ -31,6 +33,15 @@ impl App {
     /// Draw one frame into `buffer`. Returns where the terminal's cursor
     /// is left, and the links that nothing was drawn over.
     pub(super) fn draw(&mut self, whole: Rect, buffer: &mut Buffer) -> Drawn {
+        self.own_keys();
+        self.try_look();
+        // Paint the base after resolving preview: text-only widgets inherit it,
+        // including the workspace behind an appearance chooser.
+        buffer.set_style(
+            whole.intersection(*buffer.area()),
+            self.theme
+                .on(crate::tokens::Token::Body, crate::tokens::Token::Ground),
+        );
         if let Some(next) = self.toasts.expire(Instant::now()) {
             self.frames.at(next);
         }
@@ -38,6 +49,7 @@ impl App {
         self.screen = shell::Screen::default();
         let cursor = if self.workspace().is_some() {
             self.fetch_shown();
+            self.seek();
             self.draw_session(whole, buffer)
         } else {
             self.draw_other(whole, buffer)
@@ -47,7 +59,8 @@ impl App {
         // The cells of a link that something was drawn over are no longer
         // the link's. A dialog or the key menu takes them all: nothing
         // behind either is offered.
-        let covered = self.focus.overlays().next().is_some()
+        let covered = self.sheet_shown()
+            || self.focus.overlays().next().is_some()
             || self
                 .focus
                 .chord()
@@ -63,6 +76,10 @@ impl App {
     /// is open, so nothing under it does.
     fn describe(&mut self, whole: ratatui::layout::Rect) {
         let mut children = std::mem::take(&mut self.screen.nodes);
+        let menu = children
+            .iter()
+            .position(|node| node.key == "key-menu")
+            .map(|index| children.remove(index));
         // Each dialog says what it shows. Only the one on top has the
         // keyboard; one under it is shown and offers nothing, like the panes.
         let top = self.focus.overlays().count().saturating_sub(1);
@@ -79,9 +96,16 @@ impl App {
             })
             .collect();
         if !dialogs.is_empty() {
-            children.iter_mut().for_each(unfocus);
+            children
+                .iter_mut()
+                .filter(|node| self.tabs.pages.is_empty() || node.key != crate::words::shell::TABS)
+                .for_each(unfocus);
         }
         children.append(&mut dialogs);
+        if let Some(menu) = menu {
+            children.iter_mut().for_each(unfocus);
+            children.push(menu);
+        }
         // A notice is over everything and takes nothing.
         children.extend(self.toasts.nodes());
         let root = Node::new(WINDOW_TITLE, Role::Window, WINDOW_TITLE)
@@ -114,13 +138,57 @@ impl App {
                 words::OPENING.to_owned()
             }
         };
-        say(&text, &self.theme, area, buffer);
-        None
+        let tabs = Rect {
+            height: area.height.min(1),
+            ..area
+        };
+        let content = Rect {
+            y: area.y + tabs.height,
+            height: area.height.saturating_sub(tabs.height),
+            ..area
+        };
+        let (hits, nodes) =
+            shell::bar::draw("", self.destination_labels(), &self.theme, tabs, buffer);
+        for (bounds, hit) in hits {
+            self.screen.add(bounds, hit);
+        }
+        self.screen.nodes.push(
+            Node::new(
+                crate::words::shell::TABS,
+                Role::Strip,
+                crate::words::shell::TABS,
+            )
+            .at(tabs)
+            .with(nodes),
+        );
+        self.screen.stage = content;
+        let cursor = if let Some(index) = self.tabs.active {
+            let destination = &mut self.tabs.pages[index];
+            let cursor = destination.view.draw(&self.theme, content, buffer);
+            self.screen.add(content, Hit::DestinationContent);
+            self.screen.nodes.push(destination.view.node(content));
+            cursor
+        } else {
+            say(&text, &self.theme, content, buffer);
+            None
+        };
+        let controls = self
+            .focus
+            .overlays()
+            .next_back()
+            .map(|over| over.controls(&self.keymap, &self.snapshot()));
+        self.draw_layers(area, &[], cursor, controls.as_deref(), buffer)
     }
 
     fn draw_session(&mut self, whole: Rect, buffer: &mut Buffer) -> Option<Position> {
         let state = self.snapshot();
         let table = self.table();
+        let dialog_controls = self
+            .focus
+            .overlays()
+            .next_back()
+            .filter(|over| !matches!(over, Over::Labels(_)))
+            .map(|over| over.controls(&self.keymap, &state));
         let repeating = self.focus.repeating();
         let hints: Vec<footer::Hint> = if repeating.is_empty() {
             footer::hints(table, &self.keymap, &state)
@@ -137,9 +205,12 @@ impl App {
         let back = self
             .focus
             .back(&state)
-            .map(super::super::input::mode::Back::label);
+            .map(super::super::input::mode::Back::label)
+            .or_else(|| self.destination().map(|_| "back"));
         let mode = self.focus.mode();
         let writing = mode == Mode::Insert && self.focus.overlays().next().is_none();
+        let destination_labels = self.destination_labels();
+        let destination_title = self.destination_path();
         let (workspace, current) = self.attached.attachment().shown()?;
         let stale = (!current).then_some(match self.attached.attachment().state() {
             State::GaveUp { .. } => words::DISCONNECTED,
@@ -157,15 +228,36 @@ impl App {
             writing,
         };
         // A count being typed is said beside the mode until it is used.
+        let active_mode = if self.focus.chord().is_some() {
+            "KEYS"
+        } else {
+            match self.focus.overlays().next_back() {
+                Some(Over::Picker(_)) => "CHOOSE",
+                Some(Over::Prompt(_)) => "ANSWER",
+                Some(Over::Review(_)) => "REVIEW",
+                Some(Over::Labels(_)) => "PANE",
+                None => mode.label(),
+            }
+        };
         let mode_said = match self.focus.count() {
-            Some(count) => format!("{} {count}", mode.label()),
-            None => mode.label().to_owned(),
+            Some(count) => format!("{active_mode} {count}"),
+            None => active_mode.to_owned(),
         };
         let foot = Foot {
+            destinations: &destination_labels,
+            destination: destination_title.as_deref(),
             mode: &mode_said,
-            hints: &hints,
+            hints: if dialog_controls.is_some() {
+                &[]
+            } else {
+                &hints
+            },
             covered: self.focus.overlays().next().is_some(),
-            back,
+            back: if dialog_controls.is_some() {
+                None
+            } else {
+                back
+            },
             stale,
         };
         // The shell says where the composer's cursor is; an overlay that
@@ -175,7 +267,7 @@ impl App {
             motions: &mut self.motions,
             now,
         };
-        let (screen, mut cursor) =
+        let (screen, cursor) =
             shell::draw(whole, buffer, view, self.show_sidebar, scene, &foot, moving);
         self.screen = screen;
         // A pane on its way owes the next frame; one in place owes none.
@@ -184,17 +276,73 @@ impl App {
         }
         let strip = Strip::of(view, workspace, self.screen.stage);
         let on_screen: Vec<_> = strip.visible().collect();
+        let cursor = if let Some(index) = self.tabs.active {
+            let destination = &mut self.tabs.pages[index];
+            let area = self.screen.stage;
+            let cursor = destination.view.draw(&self.theme, area, buffer);
+            self.screen.add(area, Hit::DestinationContent);
+            self.screen.nodes.push(destination.view.node(area));
+            cursor
+        } else {
+            self.draw_offers(cursor, buffer);
+            cursor
+        };
+        self.draw_layers(
+            whole,
+            &on_screen,
+            cursor,
+            dialog_controls.as_deref(),
+            buffer,
+        )
+    }
 
-        for over in self.focus.overlays_mut() {
+    fn draw_layers(
+        &mut self,
+        whole: Rect,
+        on_screen: &[(PaneId, Rect)],
+        mut cursor: Option<Position>,
+        dialog_controls: Option<&[(String, &'static str)]>,
+        buffer: &mut Buffer,
+    ) -> Option<Position> {
+        let state = self.snapshot();
+        let top = self.focus.overlays().count().saturating_sub(1);
+        for (index, over) in self.focus.overlays_mut().enumerate() {
             let area = over.area(whole);
             if let Over::Labels(labels) = over {
-                labels.draw(&on_screen, &self.theme, buffer);
+                labels.draw(on_screen, &self.theme, buffer);
                 continue;
             }
+            // Each active layer is clear; the context it covers recedes.
+            if !matches!(over, Over::Picker(picker) if picker.previews()) {
+                buffer.set_style(whole, self.theme.weight(Modifier::DIM));
+            }
             cursor = over.draw(&self.theme, area, buffer);
+            if index == top {
+                if let Some(controls) = dialog_controls {
+                    crate::overlay::controls::draw(controls, &self.theme, area, buffer);
+                }
+            }
             self.screen.add(area, Hit::Overlay);
         }
         if let Some(chord) = self.focus.chord() {
+            if self.sheet_open() {
+                if !self.sheet_shown() {
+                    self.frames.at(chord.shown_from());
+                    return cursor;
+                }
+                buffer.set_style(whole, self.theme.weight(Modifier::DIM));
+                let now = self.began.elapsed();
+                let area = self.sheet.layout(whole, &state, now);
+                let node = self
+                    .sheet
+                    .draw(&state, &self.keymap, &self.theme, area, buffer);
+                if self.sheet.moving(now) {
+                    self.frames.soon();
+                }
+                self.screen.add(node.bounds, Hit::Menu);
+                self.screen.nodes.push(node);
+                return None;
+            }
             if chord.shown_from() <= Instant::now() {
                 let pages = key_menu::draw(
                     chord,
@@ -209,6 +357,8 @@ impl App {
                 // A press on the menu is the menu's: nothing under it
                 // takes it. One beside it lands where it is.
                 self.screen.add(pages.area, Hit::Menu);
+                self.screen.nodes.push(pages.node);
+                cursor = None;
             } else {
                 self.frames.at(chord.shown_from());
             }

@@ -221,7 +221,7 @@ impl GovernanceOps {
             let first = match tokio::time::timeout(within, first).await {
                 Ok(Ok(first)) => first,
                 Ok(Err(_)) => {
-                    return Err("the outbox stopped before the op's first attempt".to_owned())
+                    return Err("the outbox stopped before the op's first attempt".to_owned());
                 }
                 Err(_) => Err(format!("no first attempt within {within:?}")),
             };

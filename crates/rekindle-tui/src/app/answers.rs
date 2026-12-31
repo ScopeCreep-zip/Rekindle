@@ -10,9 +10,7 @@ use super::App;
 use crate::input::mode::{Focus, Mode};
 use crate::jobs::{After, Done, Lost};
 use crate::login::Login;
-use crate::overlay::page::Contents;
 use crate::overlay::toast::Level;
-use crate::pane::list::Row;
 use crate::store::fetch::{Arrived, Need};
 use crate::store::Store;
 use crate::words::{fault, Act, Moment};
@@ -25,11 +23,15 @@ impl App {
             Update::Clear => self.clear(),
             Update::Event(event) => self.news(&event),
             Update::Opened(panes) => self.opened(&panes),
-            Update::NotChanged(why) => self.say(Level::Warning, &why),
+            Update::NotChanged(error) => {
+                self.keeping = None;
+                self.say(Level::Warning, &reason(&error));
+            }
         }
     }
 
     fn attachment_changed(&mut self) {
+        self.refresh_pages(|_| true);
         match self.attached.attachment().state() {
             State::Ended(Ended::Wiped) => {
                 self.quit = true;
@@ -50,14 +52,31 @@ impl App {
                 }
                 return;
             }
-            State::Detached
-            | State::Opening { .. }
-            | State::GaveUp { .. }
-            | State::Live { .. }
-            | State::Ended(Ended::OtherBuild | Ended::StaleDaemon) => {}
+            State::Ended(Ended::OtherBuild | Ended::StaleDaemon) => {
+                self.show(crate::overlay::page::Page::Connection);
+                if !self.restart_offered && !self.jobs.is_restarting() {
+                    self.restart_offered = true;
+                    let evidence = self
+                        .attached
+                        .failure()
+                        .unwrap_or(crate::words::service::BUILDS_UNKNOWN)
+                        .to_owned();
+                    self.ask_again(crate::overlay::prompt::Asking::RestartDaemon, "", &evidence);
+                }
+                return;
+            }
+            State::Live { .. } => {
+                self.restart_offered = false;
+            }
+            State::Detached | State::Opening { .. } | State::GaveUp { .. } => {}
         }
-        if let Some((workspace, view)) = self.here() {
+        let is_another = self.here().is_some_and(|(workspace, view)| {
             view.settle(workspace);
+            let drawn = view.followed.map(|(pane, ..)| pane);
+            drawn.is_some() && drawn != view.focused(workspace).map(|pane| pane.id)
+        });
+        if self.attached.host().is_err() {
+            self.keeping = None;
         }
         // The first live copy since the link came up: what is held may have
         // missed something.
@@ -65,8 +84,10 @@ impl App {
             self.ask_agent = false;
             self.reload();
         }
+        // The pane that had the keys is gone, or takes no text any more. Any
+        // other change leaves the keys and an open menu alone.
         let state = self.snapshot();
-        if !state.writable {
+        if is_another || (self.focus.mode() == Mode::Insert && !state.writable) {
             self.focus.moved(&state);
         }
     }
@@ -100,7 +121,11 @@ impl App {
         self.login = Login::default();
         self.toasts.clear();
         self.last_picker = None;
+        self.gathered.clear();
+        self.completing = super::completing::Completing::default();
+        self.seeking = None;
         self.focus = Focus::new(Mode::from(self.keymap.start));
+        self.tabs = super::tabs::Tabs::default();
         self.read.clear();
         self.reported.clear();
         (self.read_due, self.typing, self.leaving) = (None, None, None);
@@ -110,6 +135,31 @@ impl App {
     pub(super) fn done(&mut self, done: Done) {
         self.frames.soon();
         match done {
+            Done::Restarted(result) => {
+                let succeeded = result.is_ok();
+                self.jobs.restart_report = Some(match result {
+                    Ok(_) => crate::words::service::RESTARTED.to_owned(),
+                    Err(
+                        error @ (ClientError::StaleDaemon { .. }
+                        | ClientError::BuildMismatch { .. }),
+                    ) => {
+                        let build = crate::overlay::page::connection::BUILD;
+                        crate::words::service::other_build(error, build)
+                    }
+                    Err(error) => crate::words::service::restart_failed(&reason(&error)),
+                });
+                self.show(crate::overlay::page::Page::Connection);
+                self.refresh_pages(|page| *page == crate::overlay::page::Page::Connection);
+                self.focus.close_where(|over| matches!(over,
+                    crate::overlay::Over::Prompt(prompt)
+                        if matches!(prompt.asking, crate::overlay::prompt::Asking::RestartDaemon)
+                ));
+                if succeeded {
+                    self.attached.step(attach::Event::Retry);
+                } else if let Some(report) = self.jobs.restart_report.clone() {
+                    self.prompt(crate::overlay::prompt::Asking::ServiceError(report), "");
+                }
+            }
             Done::Fetched(need, Ok(arrived)) => {
                 let communities = matches!(arrived, Arrived::Communities(_));
                 if let Arrived::Status(status) = &arrived {
@@ -200,6 +250,10 @@ impl App {
                 self.login
                     .refused(Act::Unlock.at(Moment::NotKnown).to_owned());
             }
+            Lost::Asked(After::Submitted { prompt, .. }) => {
+                self.finish_submitted(prompt, Some(Act::Other.at(Moment::NotKnown)));
+                self.say(Level::Error, Act::Other.at(Moment::NotKnown));
+            }
             Lost::Asked(after) => {
                 let act = match after {
                     After::Voice(Some(_)) => Act::JoinVoice,
@@ -208,21 +262,20 @@ impl App {
                     After::Draft(..) => Act::Send,
                     After::Unlock => Act::Unlock,
                     After::Nothing
+                    | After::Submitted { .. }
                     | After::Say(_)
                     | After::Thread(_)
                     | After::Post(_)
+                    | After::Invite
+                    | After::Found
+                    | After::Group
+                    | After::Community
+                    | After::Joined
                     | After::Session => Act::Other,
                 };
                 self.say(Level::Error, act.at(Moment::NotKnown));
             }
-            Lost::Page(page) => {
-                let contents = Contents {
-                    title: fault::DID_NOT_LOAD.to_owned(),
-                    rows: vec![Row::note(fault::BROKE)],
-                    choices: Vec::new(),
-                };
-                self.fill_page(&page, Ok(contents));
-            }
+            Lost::Page(page) => self.page_failed(&page, fault::BROKE),
             Lost::Picture(attachment) => {
                 let why = crate::words::message::PICTURE_UNREADABLE.to_owned();
                 self.store.pictures.arrived(&attachment, Err(why));
@@ -240,30 +293,6 @@ impl App {
         let ground = self.theme.rgb(crate::tokens::Token::Ground);
         for want in self.store.pictures.take_wanted() {
             self.jobs.picture(&client, want, ground);
-        }
-    }
-
-    /// Show the skin the Host resolved: its colours by role, on its base,
-    /// for this terminal. One that states the wrong roles or breaks a
-    /// contrast floor is refused, the theme shown is kept, and the reason
-    /// is said.
-    pub(super) fn apply_skin(&mut self, skin: &rekindle_types::dto::skin_library::SkinApplied) {
-        use rekindle_types::dto::skin::SkinBase;
-        let light = match skin.base {
-            SkinBase::Light => true,
-            SkinBase::Dark => false,
-        };
-        let roles = skin
-            .palette
-            .iter()
-            .map(|colour| (colour.role.as_str(), colour.rgb));
-        let (depth, glyphs) = (self.theme.depth(), self.theme.glyphs());
-        match crate::tokens::Theme::from_roles(&skin.id, light, roles, depth, glyphs) {
-            Ok(theme) => self.theme = theme.with_chrome(self.theme.chrome()),
-            Err(refused) => self.say(
-                Level::Warning,
-                &format!("{}: {refused}", fault::SKIN_NOT_APPLIED),
-            ),
         }
     }
 

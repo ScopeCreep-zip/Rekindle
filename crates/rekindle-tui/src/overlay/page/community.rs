@@ -5,13 +5,14 @@ use rekindle_client::{ClientError, DaemonClient};
 use rekindle_ipc::protocol::{
     CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest, SettingsRequest,
 };
-use rekindle_types::display::CommunityDetail;
+use rekindle_types::display::{CommunityDetail, RoleDisplay};
 use rekindle_types::dto::infoview::InfoviewSubject;
 use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
 use rekindle_types::presence::{PresencePolicyField, PresenceSharingPolicy, ShareScope};
 
 use super::{ago, infoview, Contents};
 use crate::overlay::picker::{Choice, Does};
+use crate::store::fetch::lifecycle;
 use crate::text::Safe;
 
 pub(super) async fn member(
@@ -29,32 +30,39 @@ pub(super) async fn member(
         .find(|member| member.pseudonym_key == pseudonym)
     else {
         let mut page = Contents::titled("Member");
-        page.note("They are no longer in this community.");
+        page.note("No longer in this community.");
         return Ok(page);
     };
     let mut page = Contents::titled(Safe::line(&member.display_name).as_str());
-    let status = member.custom_status.clone();
-    page.entry(&member.display_role, &member.status, status, Vec::new());
-    for text in [&member.pronouns, &member.bio].into_iter().flatten() {
-        page.note(text);
-    }
+    page.heading("Profile");
+    page.fact("Role", &member.display_role, None);
+    page.fact("Status", &member.status, member.custom_status.as_deref());
     if member.last_active > 0 {
         let last = i64::try_from(member.last_active.saturating_mul(1000)).unwrap_or(i64::MAX);
-        page.note(&format!("active {}", ago(client, last)));
+        page.fact("Last active", &ago(client, last), None);
+    }
+    if let Some(pronouns) = &member.pronouns {
+        page.fact("Pronouns", pronouns, None);
+    }
+    if let Some(bio) = &member.bio {
+        page.note(bio);
     }
     page.entry(
+        "Copy key",
         &member.fingerprint,
-        "",
-        Some("Their key in this community".to_owned()),
-        vec![Choice::new("Copy", Ok(Does::Copy(pseudonym.to_owned())))],
+        Some("The key of this member, in this community only.".to_owned()),
+        vec![Choice::new(
+            "Copy key",
+            Ok(Does::Copy(pseudonym.to_owned())),
+        )],
     );
     page.heading("Moderation");
-    let of = || (community.to_owned(), pseudonym.to_owned());
     let ask = |request: MemberRequest| {
         Does::Ask(Box::new(IpcRequest::Community(CommunityRequest::Members(
             request,
         ))))
     };
+    let of = || (community.to_owned(), pseudonym.to_owned());
     let (community, target_pseudonym) = of();
     let kick = ask(MemberRequest::Kick {
         community,
@@ -72,19 +80,29 @@ pub(super) async fn member(
         community,
         target_pseudonym,
     });
-    for (label, denied, does) in [
-        ("Hide what they write from you", None, block),
-        ("Kick", member.moderation.kick, kick),
-        ("Ban", member.moderation.ban, ban),
+    for (label, means, denied, does) in [
+        (
+            "Hide messages from this member",
+            "Only on this profile. Nobody is told.",
+            None,
+            block,
+        ),
+        (
+            "Kick",
+            "Removes the member. An invite lets them back in.",
+            member.moderation.kick,
+            kick,
+        ),
+        (
+            "Ban",
+            "Removes the member and keeps them out.",
+            member.moderation.ban,
+            ban,
+        ),
     ] {
-        let choice = Choice::new(label, denied.clone().map_or(Ok(does), Err));
-        page.entry(label, "", denied, vec![choice]);
+        page.operation(label, means, denied.as_deref(), does);
     }
     Ok(page)
-}
-
-fn lifecycle(request: LifecycleRequest) -> IpcRequest {
-    IpcRequest::Community(CommunityRequest::Lifecycle(request))
 }
 
 pub(super) async fn community(
@@ -109,64 +127,92 @@ pub(super) async fn community(
     };
     let view = infoview(client, subject).await?;
     let mut page = Contents::titled(Safe::line(&detail.name).as_str());
-    page.entry(
-        "Leave this community",
-        "",
+
+    page.heading("About");
+    if !detail.description.is_empty() {
+        page.note(&detail.description);
+    }
+    page.fact("Members", &detail.member_count.to_string(), None);
+    page.fact("Channels", &detail.channels.len().to_string(), None);
+    page.fact("Created", &format_timestamp(detail.created_at), None);
+    page.operation(
+        "Invite someone",
+        "Makes a link for one person, good for 7 days, and copies it.",
         None,
-        vec![Choice::ask(
-            "Leave",
-            lifecycle(LifecycleRequest::CommunityLeave {
-                anchor: anchor.to_owned(),
-            }),
-        )],
+        Does::Invite(anchor.to_owned()),
     );
-    let shared = policy.share_location == ShareScope::Members;
-    let other = if shared {
-        ShareScope::None
-    } else {
-        ShareScope::Members
-    };
+
+    page.heading("Who sees which channel you are in");
+    for (label, scope, means) in [
+        (
+            "Nobody",
+            ShareScope::None,
+            "Members see only that you are here.",
+        ),
+        (
+            "Members",
+            ShareScope::Members,
+            "Members of this community see the channel.",
+        ),
+    ] {
+        let in_force = policy.share_location == scope;
+        let request = SettingsRequest::CommunitySetPresencePolicyField {
+            community: anchor.to_owned(),
+            field: PresencePolicyField::ShareLocation(scope),
+        };
+        page.option(
+            label,
+            Some(means),
+            in_force,
+            IpcRequest::Community(CommunityRequest::Settings(request)),
+        );
+    }
+
+    page.heading("Roles");
+    for role in &detail.roles {
+        let grants = grants(role, &catalogue);
+        page.fact(&role.name, &role.position_label, grants.as_deref());
+    }
+    page.infoview(&view);
+
+    page.heading("Membership");
+    if !detail.our_roles.is_empty() {
+        page.fact("Roles held", &detail.our_roles.join(", "), None);
+    }
     page.entry(
-        "Show members which channel you are in",
-        if shared { "on" } else { "off" },
-        None,
-        vec![Choice::ask(
-            if shared { "Turn off" } else { "Turn on" },
-            IpcRequest::Community(CommunityRequest::Settings(
-                SettingsRequest::CommunitySetPresencePolicyField {
-                    community: anchor.to_owned(),
-                    field: PresencePolicyField::ShareLocation(other),
-                },
-            )),
-        )],
-    );
-    page.entry(
-        &format!("Your key here: {}", abbreviate_key(&detail.our_pseudonym)),
-        "",
-        None,
+        "Copy member key",
+        &abbreviate_key(&detail.our_pseudonym),
+        Some("What this profile is known by in this community, and nowhere else.".to_owned()),
         vec![Choice::new(
-            "Copy",
+            "Copy member key",
             Ok(Does::Copy(detail.our_pseudonym.clone())),
         )],
     );
-    page.note(&format!("Created {}", format_timestamp(detail.created_at)));
-    page.infoview(&view);
-    page.heading("Roles");
-    for role in &detail.roles {
-        let grants: Vec<&str> = catalogue
-            .groups
-            .iter()
-            .flat_map(|group| &group.permissions)
-            .filter(|entry| {
-                entry
-                    .bit
-                    .parse::<u64>()
-                    .is_ok_and(|bit| role.permissions & bit != 0)
-            })
-            .map(|entry| entry.label.as_str())
-            .collect();
-        let grants = (!grants.is_empty()).then(|| grants.join(", "));
-        page.entry(&role.name, &role.position_label, grants, Vec::new());
-    }
+    let leave = lifecycle(LifecycleRequest::CommunityLeave {
+        anchor: anchor.to_owned(),
+    });
+    page.operation(
+        "Leave this community",
+        "Its channels close. An invite is needed to come back.",
+        None,
+        Does::Ask(Box::new(leave)),
+    );
     Ok(page)
+}
+
+/// What `role` lets its holders do, in the catalogue's words.
+fn grants(role: &RoleDisplay, catalogue: &PermissionCatalogue) -> Option<String> {
+    let grants: Vec<&str> = catalogue
+        .groups
+        .iter()
+        .flat_map(|group| &group.permissions)
+        .filter(|entry| {
+            entry
+                .bit
+                .parse::<u64>()
+                .is_ok_and(|bit| role.permissions & bit != 0)
+        })
+        .map(|entry| entry.label.as_str())
+        .collect();
+    (!grants.is_empty()).then(|| grants.join(", "))
 }

@@ -247,7 +247,16 @@ pub async fn load_or_create_agent_keypair(agent_name: &str) -> Result<ZeroizingK
         write_agent_keypair(agent_name, keypair.as_inner()).await?;
         return Ok(keypair);
     }
-    let (private, public) = read_checked_keypair(&dir, agent_name).await?;
+    load_agent_keypair(agent_name).await
+}
+
+/// Load existing credentials without creating or replacing an unregistered key.
+///
+/// # Errors
+/// The name is invalid or any credential file is missing, damaged or unreadable.
+pub async fn load_agent_keypair(agent_name: &str) -> Result<ZeroizingKeypair> {
+    validate_agent_name(agent_name)?;
+    let (private, public) = read_checked_keypair(&keys_dir()?, agent_name).await?;
     Ok(ZeroizingKeypair::new(snow::Keypair {
         private: private.to_vec(),
         public: public.to_vec(),

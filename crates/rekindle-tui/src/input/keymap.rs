@@ -23,12 +23,14 @@ pub enum Table {
     Menu,
     /// A list that is searched by typing.
     Picker,
+    /// A full-content destination, with explicit search rather than implicit typing.
+    Page,
     /// Something shown over the panes that takes no text.
     Overlay,
 }
 
 impl Table {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Any,
         Self::Normal,
         Self::Select,
@@ -36,6 +38,7 @@ impl Table {
         Self::Window,
         Self::Menu,
         Self::Picker,
+        Self::Page,
         Self::Overlay,
     ];
 
@@ -49,6 +52,7 @@ impl Table {
             Self::Window => "window",
             Self::Menu => "menu",
             Self::Picker => "picker",
+            Self::Page => "page",
             Self::Overlay => "overlay",
         }
     }
@@ -384,6 +388,29 @@ impl Keymap {
             let action = binding.action(state).filter(|_| reachable)?;
             let live = self.resolve(table, &binding.keys, state) == Resolved::Run(action);
             live.then_some((binding, action))
+        })
+    }
+
+    /// Configured bindings, including rules whose conditions are not currently true.
+    pub fn bindings_for(&self, table: Table, action: Action) -> impl Iterator<Item = &Binding> {
+        self.bindings.iter().filter(move |binding| {
+            binding.table == table && binding.rules.iter().any(|(_, bound)| *bound == action)
+        })
+    }
+
+    /// An assignment must not hide another action or a prefix in an overlapping scope.
+    #[must_use]
+    pub fn conflict(&self, table: Table, keys: &[Key], action: Action) -> Option<(Table, Action)> {
+        self.bindings.iter().find_map(|binding| {
+            let overlaps =
+                binding.table == table || binding.table == Table::Any || table == Table::Any;
+            let prefix = binding.keys.starts_with(keys) || keys.starts_with(&binding.keys);
+            if !overlaps || !prefix {
+                return None;
+            }
+            binding.rules.iter().find_map(|(_, bound)| {
+                (*bound != action || binding.keys != keys).then_some((binding.table, *bound))
+            })
         })
     }
 

@@ -153,6 +153,7 @@ impl SubscriptionEvent {
             | Self::Network(_)
             | Self::IntentPending { .. }
             | Self::HeldReviews(_)
+            | Self::IntentSettled { .. }
             | Self::Transfer(_)
             | Self::Workspace(_) => EventScope::Device,
             Self::System(e) => match e {

@@ -113,7 +113,7 @@ pub fn waiting(
             "SELECT 'channel' AS kind, id AS conversation_id, community_id \
              FROM channels WHERE owner_key = ?1 \
              UNION ALL SELECT 'thread', thread_id, community_id \
-             FROM followed_threads WHERE owner_key = ?1 AND following = 1 \
+             FROM followed_threads WHERE owner_key = ?1 AND followed = 1 \
              UNION ALL SELECT 'dm', public_key, NULL FROM friends WHERE owner_key = ?1 \
              UNION ALL SELECT 'group_dm', group_id, NULL FROM group_dms WHERE owner_key = ?1",
         )?
