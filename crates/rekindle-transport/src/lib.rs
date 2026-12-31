@@ -55,7 +55,7 @@ pub use rekindle_records::port::PeerTarget;
 pub use handler::{InboundHandler, TransportEvent, VerifiedSender};
 
 // Gossip (data structures for app-layer mesh management)
-pub use gossip::{DedupCache, GossipMesh, LamportClock, OnlineMember};
+pub use gossip::{DedupCache, GossipMesh, OnlineMember};
 
 // Configuration
 pub use config::{SafetyConfig, SafetyProfile, TransportConfig};
@@ -78,7 +78,7 @@ pub use session::{CommunityMembership, Session, SessionIdentity};
 // Query engine
 pub use query::{
     community_detail, list_communities, ChannelOverviewDisplay, CommunityDetail,
-    CommunityMetaSummary, CommunityOverview, DecryptedMessageDisplay, QueryEngine, RoleDisplay,
+    CommunityMetaSummary, CommunityOverview, QueryEngine, RoleDisplay,
 };
 
 // Frame

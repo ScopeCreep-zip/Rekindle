@@ -26,7 +26,7 @@ impl CommunityPresenceDeps for PresenceAdapter {
     }
 
     fn now_secs(&self) -> u64 {
-        rekindle_utils::timestamp_secs()
+        self.state.clock.now_secs()
     }
 
     /// The Host's (plan E3.4 S8-pre ruling); no session without one.

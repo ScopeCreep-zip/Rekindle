@@ -6,16 +6,16 @@
 use rekindle_channel::expressions::{
     validate_expression_name, MAX_ANIMATED_EMOJI_BYTES, MAX_STATIC_EMOJI_BYTES, MAX_STICKER_BYTES,
 };
-use rekindle_ipc::protocol::ExpressionRequest;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_ipc::protocol::{community::expressions, ExpressionRequest};
 use rekindle_types::image_kind::ImageKind;
 
 use super::{community, Checked};
 
 fn picture(name: &str, bytes: &[u8], max: usize) -> Checked {
-    validate_expression_name(name).map_err(|e| IpcResponse::error(400, e.to_string()))?;
+    validate_expression_name(name).map_err(|e| Refusal::new(400, e.to_string()))?;
     if bytes.is_empty() || bytes.len() > max {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             413,
             format!("the picture must be 1–{max} bytes, not {}", bytes.len()),
         ));
@@ -25,12 +25,12 @@ fn picture(name: &str, bytes: &[u8], max: usize) -> Checked {
 
 pub(super) fn check(request: &ExpressionRequest) -> Checked {
     match request {
-        ExpressionRequest::EmojiUpload {
+        ExpressionRequest::EmojiUpload(expressions::EmojiUpload {
             community: key,
             name,
             bytes,
             kind,
-        } => {
+        }) => {
             community(key)?;
             let max = if *kind == ImageKind::Gif {
                 MAX_ANIMATED_EMOJI_BYTES
@@ -39,28 +39,30 @@ pub(super) fn check(request: &ExpressionRequest) -> Checked {
             };
             picture(name, bytes, max)
         }
-        ExpressionRequest::StickerUpload {
+        ExpressionRequest::StickerUpload(expressions::StickerUpload {
             community: key,
             name,
             bytes,
             ..
-        } => {
+        }) => {
             community(key)?;
             picture(name, bytes, MAX_STICKER_BYTES)
         }
-        ExpressionRequest::ExpressionDelete {
+        ExpressionRequest::ExpressionDelete(expressions::ExpressionDelete {
             community: key,
             expression_id,
-        } => {
+        }) => {
             community(key)?;
             match hex::decode(expression_id) {
                 Ok(bytes) if bytes.len() == 16 => Ok(()),
-                _ => Err(IpcResponse::error(
+                _ => Err(Refusal::new(
                     400,
                     "invalid expression id: must be 32 hex characters",
                 )),
             }
         }
-        ExpressionRequest::Expressions { community: key } => community(key),
+        ExpressionRequest::Expressions(expressions::Expressions { community: key }) => {
+            community(key)
+        }
     }
 }

@@ -156,7 +156,7 @@ async fn receive_from(
         return Routed::Handled;
     }
     dm::ack::opened(host, &opened, digest);
-    if opened.stream_seq > 0 {
+    if opened.stream_place.is_some() {
         dm::stream::on_hint(host, &opened.sender_hex);
     }
     handlers::handle(host, opened).await
@@ -275,9 +275,9 @@ fn opened_debug(host: &dyn FriendHost, opened: &Opened, path: &'static str) {
         peer = %rekindle_utils::log_scrub::tag(&opened.sender_hex),
         path,
         kind = ?opened.type_id,
-        stream_seq = opened.stream_seq,
+        stream_place = ?opened.stream_place,
         chain_seq = opened.chain_seq,
-        sent_at_ms = opened.sent_at_ms,
+        sent_at_ms = opened.time.wall_ms,
         opened_at_ms = host.clock().now_ms(),
         "frame opened from a peer"
     );
@@ -334,7 +334,7 @@ pub async fn receive_entry(host: &dyn FriendHost, writer: &str, datagram: &[u8])
     // was lost on our route when recent enough (plan RV1 refined; a copy a
     // hint already brought is the ratchet's duplicate, judged above).
     if let Ok(node) = host.node() {
-        let sent_age = host.clock().now_ms().saturating_sub(opened.sent_at_ms);
+        let sent_age = host.clock().now_ms().saturating_sub(opened.time.wall_ms);
         node.liveness()
             .chain_entry(writer, std::time::Duration::from_millis(sent_age));
     }

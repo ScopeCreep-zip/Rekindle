@@ -8,17 +8,19 @@ import type { QuietHoursSettings } from "./types";
  *  rotation, notifications, quiet hours and link previews. */
 export const communityAdminCommands = {
   removeCommunityMember: (communityId: string, pseudonymKey: string) =>
-    hostInvoke<unknown>("remove_community_member", { communityId, pseudonymKey }).then(
+    hostInvoke<null>("remove_community_member", { communityId, pseudonymKey }).then(
       () => undefined
     ),
   /** Enrol this device's fresh key in a community it may not write to
    *  (`CommunityDeviceEnrol`; the Host's TrustChanging review, `EnrolDevice`). */
   communityDeviceEnrol: (communityId: string) =>
-    hostInvoke<null>("community_device_enrol", { communityId }),
+    hostInvoke<GovernanceWriteAnswer & { deviceKey: string }>("community_device_enrol", {
+      communityId,
+    }),
   leaveCommunity: (communityId: string) =>
-    hostInvoke<unknown>("leave_community", { communityId }).then(() => undefined),
+    hostInvoke<null>("leave_community", { communityId }).then(() => undefined),
   deleteChannel: (communityId: string, channelId: string) =>
-    hostInvoke<GovernanceWriteAnswer & { deleted: string }>("delete_channel", {
+    hostInvoke<GovernanceWriteAnswer>("delete_channel", {
       communityId,
       channelId,
     }).then(() => undefined),
@@ -40,7 +42,7 @@ export const communityAdminCommands = {
     iconHash: string | null = null,
     bannerHash: string | null = null
   ) =>
-    hostInvoke<unknown>("update_community_info", {
+    hostInvoke<null>("update_community_info", {
       communityId,
       name,
       description,
@@ -48,15 +50,13 @@ export const communityAdminCommands = {
       bannerHash,
     }),
   banMember: (communityId: string, pseudonymKey: string) =>
-    hostInvoke<unknown>("ban_member", { communityId, pseudonymKey }).then(() => undefined),
+    hostInvoke<null>("ban_member", { communityId, pseudonymKey }).then(() => undefined),
   unbanMember: (communityId: string, pseudonymKey: string) =>
-    hostInvoke<unknown>("unban_member", { communityId, pseudonymKey }).then(() => undefined),
+    hostInvoke<null>("unban_member", { communityId, pseudonymKey }).then(() => undefined),
   blockCommunityMember: (communityId: string, pseudonymKey: string) =>
-    hostInvoke<unknown>("block_community_member", { communityId, pseudonymKey }).then(
-      () => undefined
-    ),
+    hostInvoke<null>("block_community_member", { communityId, pseudonymKey }).then(() => undefined),
   unblockCommunityMember: (communityId: string, pseudonymKey: string) =>
-    hostInvoke<unknown>("unblock_community_member", { communityId, pseudonymKey }).then(
+    hostInvoke<null>("unblock_community_member", { communityId, pseudonymKey }).then(
       () => undefined
     ),
   listCommunityBlocks: (communityId: string) =>
@@ -84,7 +84,7 @@ export const communityAdminCommands = {
     communityId: string,
     level: "all" | "mentions" | "nothing"
   ) =>
-    hostInvoke<unknown>("set_community_default_notification_level", { communityId, level }).then(
+    hostInvoke<null>("set_community_default_notification_level", { communityId, level }).then(
       () => undefined
     ),
   /** Read the current community default notification level (or `null`). */

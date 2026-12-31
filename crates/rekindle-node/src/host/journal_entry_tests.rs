@@ -1,5 +1,4 @@
-use std::sync::Arc;
-
+use rekindle_types::epoch::Epoch;
 use rekindle_types::subscription_events::{PresenceEvent, PresenceSnapshot, StreamFrame};
 
 use super::*;
@@ -39,7 +38,7 @@ fn journaled_after(journal: &SessionJournal, from: Cursor) -> GameActivity {
 /// journaled event flips `joinable` with the game.
 #[test]
 fn a_live_game_change_flips_joinable_on_the_journaled_event() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(16, 16, Epoch::restored(1));
     let start = journal.publish(SubscriptionEvent::Presence(PresenceEvent::FriendChanged {
         peer_key: "friend".into(),
         snapshot: PresenceSnapshot::status("online"),
@@ -79,7 +78,7 @@ fn a_live_game_change_flips_joinable_on_the_journaled_event() {
 /// Join Game.
 #[test]
 fn a_member_in_minecraft_on_a_server_is_cannot_launch() {
-    let journal = SessionJournal::new(16, 16, Arc::new(rekindle_utils::random::OsRandom));
+    let journal = SessionJournal::new(16, 16, Epoch::restored(1));
     let start = journal.publish(SubscriptionEvent::Presence(PresenceEvent::FriendChanged {
         peer_key: "friend".into(),
         snapshot: PresenceSnapshot::status("online"),

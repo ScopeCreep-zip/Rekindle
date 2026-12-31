@@ -344,6 +344,14 @@ impl Network {
                         .push(from, format!("selected {label} lost to {to}"));
                     return false;
                 }
+                if (inner.faults.drop_apps.iter())
+                    .any(|rule| rule.from == from && rule.to == to && (rule.matches)(message))
+                {
+                    inner
+                        .trace
+                        .push(from, format!("selected {label} lost to {to}"));
+                    return false;
+                }
             }
         }
         if droppable && self.lost_in_transit(&inner, from, to) {

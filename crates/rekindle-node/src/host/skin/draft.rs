@@ -16,10 +16,10 @@ use rekindle_types::dto::skin_draft::{SkinDraft, SkinDraftReport};
 
 use super::{failed, helper_opts, serve, Answer};
 use crate::daemon::dispatch::DaemonContext;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 
-fn refused(e: impl std::fmt::Display) -> IpcResponse {
-    IpcResponse::error(400, format!("skin refused: {e}"))
+fn refused(e: impl std::fmt::Display) -> Refusal {
+    Refusal::new(400, format!("skin refused: {e}"))
 }
 
 /// `SkinValidateDraft`: the report (the walk is arithmetic over typed

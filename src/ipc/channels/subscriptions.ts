@@ -12,6 +12,7 @@ import type { SkinLayoutSnapshot } from "../commands/dto_skin_tree";
 import type { TransferEvent } from "../commands/dto_transfer";
 import type { SettingsTabRequest } from "../commands/types";
 import { Channel, invoke } from "../invoke";
+import { type NodeTimestamp, observeNodeTime } from "../node_time";
 import type { ChatEvent, GroupDmEvent } from "./chat_events";
 import type { AnyCommunityEvent } from "./community_subscription_events";
 import type {
@@ -34,8 +35,10 @@ interface Cursor {
 }
 
 /// What the backend sends on a window's event channel
-/// (`src-tauri/src/event_router.rs::OutboundEnvelope`).
-interface OutboundEnvelope {
+/// (`src-tauri/src/event_router.rs::WindowFrame`).
+interface WindowFrame {
+  /// The node's time when it sent this.
+  now: NodeTimestamp;
   /// The host's cursor for a journaled event, else null.
   cursor: Cursor | null;
   /// The logical channel the payload belongs to (`chat-event`, …), or
@@ -161,8 +164,9 @@ export function startEventStream(reload?: () => void): Promise<void> {
   if (stream) return stream;
   const from = readCursor();
   let last = from;
-  const channel = new Channel<OutboundEnvelope>();
+  const channel = new Channel<WindowFrame>();
   channel.onmessage = (envelope) => {
+    observeNodeTime(envelope.now);
     if (envelope.channel === STREAM_CHANNEL) {
       if (envelope.cursor === null) {
         // invalidSession: what this window holds may be stale.
@@ -522,11 +526,13 @@ export function subscribeProfileUpdates(onUpdate: () => void): Promise<UnlistenF
 
 /// The Host's reviews (plan S7d-keys.10 part 2b): a live review of an
 /// action the backend began (`intentPending`, `holdId` the backend's hold,
-/// stable across refreshes, or null), or the complete set of held reviews
-/// (`heldReviews`, a standing snapshot, empty included).
+/// stable across refreshes, or null), the complete set of held reviews
+/// (`heldReviews`, a standing snapshot, empty included), or a held review
+/// that was answered, here or in another client (`intentSettled`).
 export type IntentEvent =
   | { intentPending: { review: IntentReview; holdId: string | null } }
-  | { heldReviews: { review: IntentReview; holdId: string }[] };
+  | { heldReviews: { review: IntentReview; holdId: string }[] }
+  | { intentSettled: { holdId: string; outcome: "done" | "failed" | "declined" } };
 
 export function subscribeIntentEvents(onEvent: (event: IntentEvent) => void): Promise<UnlistenFn> {
   return on<IntentEvent>("intent-event", onEvent);

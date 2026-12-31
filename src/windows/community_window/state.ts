@@ -2,6 +2,8 @@ import { createMemo, createSignal } from "solid-js";
 import { typingUsers } from "../../actions/community.actions";
 import type { EditMode } from "../../components/chat/message_input/types";
 import type { ChannelCapability, CommunityCapability } from "../../ipc/commands/dto_capabilities";
+import type { MessageRef } from "../../ipc/commands/types";
+import { nodeNowSecs } from "../../ipc/node_time";
 import type { Message } from "../../stores/chat.store";
 import type { ScheduledEvent, Thread } from "../../stores/community.store";
 import { communityState } from "../../stores/community.store";
@@ -92,10 +94,7 @@ export function createCommunityWindowState() {
   const [hasMoreOlder, setHasMoreOlder] = createSignal(true);
   const [editingEvent, setEditingEvent] = createSignal<ScheduledEvent | null>(null);
   const [createPollTarget, setCreatePollTarget] = createSignal<string | null>(null);
-  const [createThreadTarget, setCreateThreadTarget] = createSignal<{
-    starterMessageId: string;
-    initialName: string;
-  } | null>(null);
+  const [createThreadTarget, setCreateThreadTarget] = createSignal<MessageRef | null>(null);
   const [forwardTarget, setForwardTarget] = createSignal<string | null>(null);
   const [showWelcomeForCommunity, setShowWelcomeForCommunity] = createSignal<string | null>(null);
 
@@ -228,7 +227,7 @@ export function createCommunityWindowState() {
   const upcomingEvents = createMemo((): ScheduledEvent[] => {
     const community = activeCommunity();
     if (!community?.events) return [];
-    const now = Math.floor(Date.now() / 1000);
+    const now = nodeNowSecs();
     return community.events
       .filter((e) => e.status === "scheduled" && e.startTime > now)
       .sort((a, b) => a.startTime - b.startTime)

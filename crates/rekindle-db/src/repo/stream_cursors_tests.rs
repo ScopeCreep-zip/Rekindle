@@ -25,21 +25,26 @@ fn a_friendship_that_ends_forgets_its_dm_cursor() {
     assert_eq!(get(&conn, OWNER, "other", "w").unwrap(), 2);
 }
 
-/// G4: the cursor records its entry's stream seq; a cursor that
-/// absorbed a remembered seq past the entry keeps the older one.
+/// G4: the cursor records its entry's place in the writer's stream; a cursor
+/// that absorbed a remembered seq past the entry keeps the older one.
 #[test]
-fn a_cursor_records_its_entry_stream_seq() {
+fn a_cursor_records_the_stream_place_of_its_entry() {
     let conn = fixture::conn();
     let at = (OWNER, "group_dm:g", "w");
-    assert_eq!(stream_seq(&conn, OWNER, at.1, at.2).unwrap(), 0);
-    assert!(advance_entry(&conn, at, (1, 4), 1).unwrap());
-    assert_eq!(stream_seq(&conn, OWNER, at.1, at.2).unwrap(), 4);
+    let place = |epoch, seq| StreamPlace {
+        epoch: rekindle_types::epoch::Epoch::restored(epoch),
+        seq,
+    };
+    let held = || stream_place(&conn, OWNER, at.1, at.2).unwrap();
+    assert_eq!(held(), None);
+    assert!(advance_entry(&conn, at, (1, place(1, 4)), 1).unwrap());
+    assert_eq!(held(), Some(place(1, 4)));
     step(&conn, OWNER, at.1, at.2, 3, 1).unwrap();
-    assert!(advance_entry(&conn, at, (2, 5), 1).unwrap());
+    assert!(advance_entry(&conn, at, (2, place(1, 5)), 1).unwrap());
     assert_eq!(get(&conn, OWNER, at.1, at.2).unwrap(), 3);
-    assert_eq!(stream_seq(&conn, OWNER, at.1, at.2).unwrap(), 4);
-    assert!(!advance_entry(&conn, at, (3, 6), 2).unwrap());
-    assert_eq!(stream_seq(&conn, OWNER, at.1, at.2).unwrap(), 6);
+    assert_eq!(held(), Some(place(1, 4)));
+    assert!(!advance_entry(&conn, at, (3, place(2, 1)), 2).unwrap());
+    assert_eq!(held(), Some(place(2, 1)));
 }
 
 fn friend(conn: &Connection) {

@@ -262,7 +262,7 @@ async function startPeer(displayName: string, seed?: PeerSeed): Promise<Peer> {
         // ("Not connected to the network yet") until the public internet is
         // ready (create_leave.rs NOT_CONNECTED, node.is_ready()), which the
         // daemon's status reports (StatusSnapshot.public_internet_ready).
-        const attachedEnough = ["AttachedGood", "AttachedStrong", "FullyAttached", "OverAttached"].includes(status?.attachment ?? "");
+        const attachedEnough = ["attached_good", "attached_strong", "attached_full", "over_attached"].includes(status?.attachment ?? "");
         return attachedEnough && status?.public_internet_ready === true;
       },
       NET_WAIT_MS,

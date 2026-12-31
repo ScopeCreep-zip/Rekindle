@@ -121,18 +121,30 @@ impl HostGovernance {
         })
     }
 
-    /// On the daemon, bring a community created or joined off the request
-    /// path up as `dispatch::community` does (the shell starts its own on
-    /// the records hand-over).
-    pub(crate) async fn activate_created(&self, community_id: &str) {
-        if self.ctx.shell.is_none() {
-            let membership =
-                (self.ctx.session.read().as_ref()).and_then(|s| s.community(community_id).cloned());
-            if let Some(membership) = membership {
-                crate::daemon::dispatch::community::activate_community(&self.ctx, &membership)
-                    .await;
-            }
+    /// On the daemon, bring a community this unlock created, joined or got
+    /// back up as unlock brings up each resumed one (`dispatch::lifecycle`):
+    /// its subscription mesh (the message clock lives there) and its gossip
+    /// mesh. Its record keepalive and presence poll start from the records
+    /// hand-over the create or join already ran (`community_records_ready_impl`,
+    /// finding IB1). The shell starts its own services on that hand-over
+    /// (`ShellHooks::community_records_ready`).
+    pub(crate) fn activate(&self, community_id: &str) {
+        if self.ctx.shell.is_some() {
+            return;
         }
+        let membership =
+            (self.ctx.session.read().as_ref()).and_then(|s| s.community(community_id).cloned());
+        let Some(membership) = membership else {
+            return;
+        };
+        let subscriptions = self.ctx.subscriptions.read().clone();
+        if let Some(subscriptions) = subscriptions {
+            subscriptions.setup_community(&membership);
+        }
+        if let Some(broadcast) = self.ctx.broadcast_mgr.read().as_ref() {
+            broadcast.register_mesh(community_id);
+        }
+        tracing::info!(community = %community_id, "community activated");
     }
 
     /// Leave `membership`'s community once, serialized with joins and

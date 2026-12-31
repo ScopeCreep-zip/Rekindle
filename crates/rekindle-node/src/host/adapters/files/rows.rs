@@ -1,12 +1,11 @@
-//! The attachment rows (`rekindle_db::repo::messages`): our attachment
-//! message, the record a download, playback or reveal names, and the place
-//! a download was saved to.
+//! The attachment rows (`rekindle_db::repo::messages`): the record a
+//! download, playback or reveal names, and the place a download was saved to.
 
 use std::path::Path;
 
-use rekindle_db::repo::messages::{attachments, channel};
-use rekindle_files::{AttachmentRecordJson, FilesError, InsertChannelMessage};
-use rekindle_types::message::SendState;
+use rekindle_db::repo::messages::attachments;
+use rekindle_files::FilesError;
+use rekindle_types::attachment::AttachmentRecordJson;
 
 use super::HostFiles;
 
@@ -15,50 +14,6 @@ fn stored(e: impl std::fmt::Display) -> FilesError {
 }
 
 impl HostFiles {
-    /// Store our attachment message, `queued` until its outbox row settles
-    /// (plan E2.5).
-    pub(super) async fn insert_row(&self, row: InsertChannelMessage<'_>) -> Result<(), FilesError> {
-        let mek_generation = i64::try_from(row.mek_generation).unwrap_or(i64::MAX);
-        let (owner, chan, sender) = (
-            row.owner_key.to_string(),
-            row.channel_id.to_string(),
-            row.sender_key.to_string(),
-        );
-        let (mid, attachment_json, body) = (
-            row.message_id.to_string(),
-            row.attachment_json.to_string(),
-            row.body.to_string(),
-        );
-        let (timestamp, flags) = (row.timestamp_ms, row.flags);
-        (self.db()?)
-            .call(move |conn| {
-                channel::insert(
-                    conn,
-                    &channel::ChannelMessageInsert {
-                        reply_to: None,
-                        owner_key: &owner,
-                        channel_id: &chan,
-                        sender_key: &sender,
-                        body: &body,
-                        timestamp,
-                        is_read: true,
-                        mek_generation: Some(mek_generation),
-                        message_id: &mid,
-                        // Placed at its stream seq when queued (D22).
-                        lamport_ts: 0,
-                        automod_blurred: false,
-                        forwarded_from_author: None,
-                        flags,
-                        attachment_json: Some(&attachment_json),
-                        send_state: SendState::Queued,
-                        mentions_me: false,
-                    },
-                )
-            })
-            .await
-            .map_err(|e| stored(format!("insert attachment row: {e}")))
-    }
-
     /// The stored record of `attachment_id_hex` in `channel_id`, from the
     /// message row that carries it.
     pub async fn record(

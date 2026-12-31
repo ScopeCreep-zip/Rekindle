@@ -1,8 +1,7 @@
 use rekindle_calls::CallError;
 use rekindle_db::repo::group_dms::{self, GroupDmRow};
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, group_dm, read, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
-use rekindle_types::dto::group_dm::GroupDmView;
 use rekindle_types::group_dm::GroupDmRosterMember;
 use rekindle_types::subscription_events::CallParticipant;
 
@@ -99,10 +98,10 @@ async fn nickname(host: &Host, peer: &str, name: &str) {
     let response = host
         .call(
             Caller::shell(),
-            IpcRequest::FriendSetNickname {
+            IpcRequest::from(friend::SetNickname {
                 public_key: peer.to_owned(),
                 nickname: Some(name.to_owned()),
-            },
+            }),
         )
         .await;
     assert!(matches!(response, IpcResponse::Ok { .. }));
@@ -282,14 +281,9 @@ async fn host_scoped_ingress_refuses_an_authenticated_off_roster_caller() {
 }
 
 async fn served(host: &Host, group: [u8; 16]) -> Option<String> {
-    let IpcResponse::Ok { data, .. } = host
-        .call(Caller::shell(), IpcRequest::GroupDm(GroupDmRequest::List))
-        .await
-    else {
-        panic!("the Host serves its group list")
-    };
-    let views: Vec<GroupDmView> = serde_json::from_value(data).unwrap();
-    views
+    let answer = host.call(Caller::shell(), group_dm::List.into()).await;
+    read::<group_dm::List>(answer)
+        .expect("the Host serves its group list")
         .into_iter()
         .find(|view| view.group_id == hex::encode(group))
         .unwrap()

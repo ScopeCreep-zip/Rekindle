@@ -1,7 +1,6 @@
 //! Polls (plan E3.1 E3), answered by the Host.
 
-use rekindle_ipc::protocol::RichRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::rich;
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -20,9 +19,9 @@ pub async fn create_poll(
     multi_select: bool,
     duration_seconds: Option<u64>,
 ) -> Result<Done<String>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::PollCreate {
+        rich::PollCreate {
             community: community_id,
             channel_id,
             message_id,
@@ -30,7 +29,7 @@ pub async fn create_poll(
             answers,
             multi_select,
             duration_seconds,
-        })),
+        },
     )
     .await
 }
@@ -43,15 +42,15 @@ pub async fn vote_poll(
     channel_id: String,
     poll_id: String,
     selected_answers: Vec<u8>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::PollVote {
+        rich::PollVote {
             community: community_id,
             channel_id,
             poll_id,
             selected_answers,
-        })),
+        },
     )
     .await
 }
@@ -63,14 +62,14 @@ pub async fn close_poll(
     community_id: String,
     channel_id: String,
     poll_id: String,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::PollClose {
+        rich::PollClose {
             community: community_id,
             channel_id,
             poll_id,
-        })),
+        },
     )
     .await
 }
@@ -83,13 +82,13 @@ pub async fn get_poll_results(
     channel_id: String,
     poll_id: String,
 ) -> Result<Done<Vec<u32>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::PollResults {
+        rich::PollResults {
             community: community_id,
             channel_id,
             poll_id,
-        })),
+        },
     )
     .await
 }

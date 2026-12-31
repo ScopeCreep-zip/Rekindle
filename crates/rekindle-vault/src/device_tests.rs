@@ -22,7 +22,11 @@ fn the_device_vault_opens_after_the_identity_vault_with_one_argon2() {
     // has no header (no Argon2 parameters) and opens from the key the
     // identity vault holds.
     assert!(!crate::header::header_path(&device).exists());
-    let (identity, _) = VaultStore::open(&path, rekindle_test_fixtures::PASSPHRASE).unwrap();
+    let (identity, _) = VaultStore::open(
+        &path,
+        &rekindle_types::unlock::UnlockProof::passphrase(rekindle_test_fixtures::PASSPHRASE),
+    )
+    .unwrap();
     let again = open(&identity, &device).unwrap();
     assert_eq!(
         again.get(&op_key("c1")).unwrap().unwrap().as_slice(),
@@ -54,7 +58,11 @@ fn an_identity_export_never_carries_the_device_vault() {
     // The export's vault holds no device secret.
     let imported = dir.path().join("b/a.vault");
     VaultStore::import_files(&imported, &vault_bytes, &header_bytes).unwrap();
-    let (copy, _) = VaultStore::open(&imported, rekindle_test_fixtures::PASSPHRASE).unwrap();
+    let (copy, _) = VaultStore::open(
+        &imported,
+        &rekindle_types::unlock::UnlockProof::passphrase(rekindle_test_fixtures::PASSPHRASE),
+    )
+    .unwrap();
     assert_eq!(copy.list("device").unwrap().len(), 0);
     // Nor the key to the exporting device's vault (ADR 0022 rule 4).
     assert_eq!(copy.get(&VaultKey::DeviceVaultSecret).unwrap(), None);

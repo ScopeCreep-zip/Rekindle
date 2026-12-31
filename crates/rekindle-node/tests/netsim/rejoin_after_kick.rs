@@ -17,13 +17,17 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, CommunityRequest, IpcRequest, LifecycleRequest,
+    MemberRequest,
+};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::member_record;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 use crate::moderation::listed;
 
 const LIMIT: Duration = Duration::from_secs(180);
@@ -74,7 +78,10 @@ async fn kick_and_rejoin(community: &mut Community, apart: &[usize]) -> Rejoined
     });
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     community.sim.fault(Fault::Unanswered {
@@ -104,11 +111,11 @@ async fn kick_and_rejoin(community: &mut Community, apart: &[usize]) -> Rejoined
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: None,
-            },
+            }),
         )))
         .await;
     assert!(
@@ -228,15 +235,17 @@ async fn a_member_joining_after_a_kick_and_rejoin_sees_the_rejoiner() {
 /// (`rebuild_ops`, `GovernanceRebuilt`), fetching only the deps it lacks.
 async fn restart(community: &Community, nodes: &[usize]) {
     for &i in nodes {
-        community.nodes[i].ok(IpcRequest::Lock).await;
+        community.nodes[i]
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+            .await;
     }
     for &i in nodes {
         let node = &community.nodes[i];
         let identity = node.public_key.clone().expect("an identity");
-        node.ok(IpcRequest::Unlock {
+        node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
         let events = node.events().await;
         let rebuilt = eventually(&community.sim, LIMIT, || async {

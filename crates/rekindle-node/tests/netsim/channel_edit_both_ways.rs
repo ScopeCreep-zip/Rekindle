@@ -6,9 +6,12 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{
+    community::messages, ChannelMessageRequest, CommunityRequest, IpcRequest,
+};
 
-use crate::harness::{eventually, Community, Refused};
+use crate::community::Community;
+use crate::harness::{eventually, Refused};
 
 const LIMIT: Duration = Duration::from_secs(180);
 
@@ -21,15 +24,15 @@ async fn change(
     let channel = community.general_id(i).await;
     let message_id = message_id.to_owned();
     let request = match body {
-        Some(body) => ChannelMessageRequest::ChannelMessageEdit {
+        Some(body) => ChannelMessageRequest::ChannelMessageEdit(messages::ChannelMessageEdit {
             channel,
             message_id,
             body: body.into(),
-        },
-        None => ChannelMessageRequest::ChannelMessageDelete {
+        }),
+        None => ChannelMessageRequest::ChannelMessageDelete(messages::ChannelMessageDelete {
             channel,
             message_id,
-        },
+        }),
     };
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Messages(request)))
@@ -39,7 +42,7 @@ async fn change(
 /// Node `i`'s reload of the general channel: the message `id`'s body and
 /// edit time, or `None` when it is not shown.
 async fn shown(community: &Community, i: usize, id: &str) -> Option<(String, Option<u64>)> {
-    let page = community.history(i, None, 100).await.ok()?;
+    let page = community.history(i, 100).await.ok()?;
     page.iter().find(|m| m["serverMessageId"] == id).map(|m| {
         (
             m["body"].as_str().unwrap_or("").to_owned(),

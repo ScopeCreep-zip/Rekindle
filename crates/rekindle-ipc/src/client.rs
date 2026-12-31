@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use rekindle_types::subscription_events::StreamFrame;
@@ -22,7 +22,7 @@ use rekindle_types::video::MediaFrame;
 use super::error::{IpcError, Result};
 use super::framing::{decode_frame, encode_frame};
 use super::media_channel::{media_channel, MediaReceiver, MediaSender};
-use super::message::{Message, MessageContext, SecurityLevel, Timestamp};
+use super::message::{Message, MessageContext, NodeTime, SecurityLevel, Timestamp};
 use super::noise;
 use super::protocol::{BusPayload, IpcRequest, IpcResponse};
 use super::transport::PeerCredentials;
@@ -102,8 +102,8 @@ pub struct BusClient {
     media_rx: Option<MediaReceiver<MediaFrame>>,
     /// Pending request-response waiters, keyed by msg_id.
     pending: Arc<PendingRequests>,
-    /// Monotonic epoch for timestamp generation.
-    epoch: Instant,
+    /// The node's time, from the frames received.
+    node_time: Arc<NodeTime>,
     /// Handle to the multiplexed I/O task.
     io_handle: tokio::task::JoinHandle<()>,
 }
@@ -150,6 +150,8 @@ impl BusClient {
         let pending = Arc::new(Mutex::new(Some(HashMap::new())));
 
         let pending_clone = Arc::clone(&pending);
+        let node_time = Arc::new(NodeTime::default());
+        let observed = Arc::clone(&node_time);
         let io_handle = tokio::spawn(async move {
             let mut transport = transport;
             let (mut inbound, reader_task) = crate::framing::spawn_reader(reader);
@@ -165,6 +167,7 @@ impl BusClient {
                             Ok(Some(payload)) => {
                                 if let Err(e) = route_inbound(
                                     payload,
+                                    &observed,
                                     &pending_clone,
                                     &inbound_tx,
                                     &mut events,
@@ -208,7 +211,7 @@ impl BusClient {
             event_rx: Some(event_rx),
             media_rx: Some(media_rx),
             pending,
-            epoch: Instant::now(),
+            node_time,
             io_handle,
         })
     }
@@ -275,12 +278,7 @@ impl BusClient {
         level: SecurityLevel,
         timeout: Duration,
     ) -> Result<IpcResponse> {
-        let msg = Message::new(
-            &self.msg_ctx,
-            BusPayload::Request(Box::new(request)),
-            level,
-            self.epoch,
-        );
+        let msg = Message::new(&self.msg_ctx, BusPayload::Request(Box::new(request)), level);
         let msg_id = msg.msg_id;
 
         let (tx, rx) = oneshot::channel();
@@ -337,7 +335,6 @@ impl BusClient {
             &self.msg_ctx,
             BusPayload::Response(response_json_bytes),
             level,
-            self.epoch,
         )
         .with_correlation(correlation_id);
         self.send(&msg).await
@@ -358,7 +355,7 @@ impl BusClient {
     ///
     /// [`respond`]: Self::respond
     pub async fn send_media(&self, frame: MediaFrame, level: SecurityLevel) -> Result<()> {
-        let msg = Message::new(&self.msg_ctx, BusPayload::Media(frame), level, self.epoch);
+        let msg = Message::new(&self.msg_ctx, BusPayload::Media(frame), level);
         self.send(&msg).await
     }
 
@@ -388,14 +385,16 @@ impl BusClient {
         self.media_rx.take()
     }
 
-    /// The client's monotonic epoch.
-    pub fn epoch(&self) -> Instant {
-        self.epoch
+    /// The node's time now; `None` until its first frame. A client reads no
+    /// clock of its own.
+    pub fn now(&self) -> Option<Timestamp> {
+        self.node_time.now()
     }
 
-    /// Get the current timestamp from this client's epoch.
-    pub fn now(&self) -> Timestamp {
-        Timestamp::now(self.epoch)
+    /// The node's time, for who needs it after this connection ends too.
+    #[must_use]
+    pub fn node_time(&self) -> Arc<NodeTime> {
+        Arc::clone(&self.node_time)
     }
 
     /// Gracefully shut down the client, flushing pending frames.
@@ -414,12 +413,16 @@ impl BusClient {
 /// - `BusPayload::Request` → inbound channel (daemon subscriber consumes)
 fn route_inbound(
     payload: Vec<u8>,
+    node_time: &NodeTime,
     pending: &PendingRequests,
     inbound_tx: &mpsc::Sender<Vec<u8>>,
     events: &mut EventQueue,
     media_tx: &MediaSender<MediaFrame>,
 ) -> Result<()> {
     let msg: Message<BusPayload> = decode_frame(&payload)?;
+    if let Some(sent) = msg.timestamp {
+        node_time.observe(sent);
+    }
 
     match msg.payload {
         BusPayload::Response(json_bytes) => {

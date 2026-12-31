@@ -78,7 +78,7 @@ impl GovernanceIngestHolds {
 pub(crate) async fn hold_governance_ops(ctx: &DaemonContext, community: &str) -> IpcResponse {
     let membership = match ctx.resolve_community(community) {
         Ok(membership) => membership,
-        Err(refusal) => return refusal,
+        Err(refusal) => return refusal.into(),
     };
     let hold = ctx
         .communities
@@ -91,7 +91,7 @@ pub(crate) async fn hold_governance_ops(ctx: &DaemonContext, community: &str) ->
 pub(crate) async fn release_governance_ops(ctx: &DaemonContext, community: &str) -> IpcResponse {
     let membership = match ctx.resolve_community(community) {
         Ok(membership) => membership,
-        Err(refusal) => return refusal,
+        Err(refusal) => return refusal.into(),
     };
     let community = &membership.anchor;
     let hold = ctx

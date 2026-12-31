@@ -13,7 +13,66 @@ use rekindle_types::presence::SessionStatus;
 use crate::state::SharedState;
 use crate::windows;
 
+/// The names libappindicator-sys 0.10 tries, in its order (its `LIB`, with
+/// its default `backcompat` feature). It panics when none loads, inside a
+/// lazy static, so `TrayIconBuilder::build` never returns its error: the
+/// question is asked here first.
+#[cfg(target_os = "linux")]
+const TRAY_LIBRARIES: [&str; 4] = [
+    "libayatana-appindicator3.so.1",
+    "libappindicator3.so.1",
+    "libayatana-appindicator3.so",
+    "libappindicator3.so",
+];
+
+/// Whether this host can show a tray icon at all.
+#[cfg(target_os = "linux")]
+fn host_has_tray() -> bool {
+    TRAY_LIBRARIES.iter().any(|name| {
+        // SAFETY: loading a shared library runs its initialisers. These are
+        // the system's app-indicator libraries, the same ones the tray
+        // itself loads a moment later; nothing is called in them here.
+        unsafe { libloading::Library::new(*name) }.is_ok()
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn host_has_tray() -> bool {
+    true
+}
+
+/// Whether Rekindle shows a tray icon in this run.
+pub fn is_shown(app: &tauri::AppHandle) -> bool {
+    app.tray_by_id(TRAY_ID).is_some()
+}
+
+/// What closing the buddy list does. It is the app's one way back to
+/// everything, so it is never left where nothing can show it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuddyListClose {
+    /// Hidden; the tray icon shows it again.
+    HideToTray,
+    /// Minimised: with no tray, a hidden window could not be brought back.
+    Minimise,
+}
+
+impl BuddyListClose {
+    pub fn with_tray(shown: bool) -> Self {
+        if shown {
+            Self::HideToTray
+        } else {
+            Self::Minimise
+        }
+    }
+}
+
 pub fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    if !host_has_tray() {
+        tracing::warn!(
+            "no app-indicator library on this system: Rekindle runs without a tray icon"
+        );
+        return Ok(());
+    }
     let online = MenuItem::with_id(app, "status-online", "Online", true, None::<&str>)?;
     let away = MenuItem::with_id(app, "status-away", "Away", true, None::<&str>)?;
     let busy = MenuItem::with_id(app, "status-busy", "Busy", true, None::<&str>)?;
@@ -215,14 +274,14 @@ pub fn quit_rekindle(app: &tauri::AppHandle) {
 }
 
 /// Set our status from the tray: the same Host call as the status picker
-/// (`IpcRequest::PresenceSet`).
+/// (`presence::Set`).
 fn set_status_from_tray(app: &tauri::AppHandle, status: SessionStatus) {
     let state = app.state::<SharedState>().inner().clone();
     // A status is the session's: logged out, there is none to set.
     let task_state = std::sync::Arc::clone(&state);
     crate::state_helpers::spawn_in_login(&task_state, "status from tray", async move {
-        let request = rekindle_ipc::protocol::IpcRequest::PresenceSet { status };
-        match crate::host_call::call::<serde_json::Value>(&state, request).await {
+        let request = rekindle_ipc::protocol::presence::Set { status };
+        match crate::host_call::ask(&state, request).await {
             Ok(_) => tracing::info!(?status, "status changed from tray"),
             Err(e) => tracing::warn!(error = %e, "status from tray refused"),
         }

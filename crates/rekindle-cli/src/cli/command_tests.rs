@@ -140,17 +140,19 @@ fn parse_identity_show() {
     let cli = Cli::try_parse_from(["rekindle", "identity", "show"]).unwrap();
     assert!(matches!(
         cli.command,
-        Some(Command::Identity(IdentityCmd::Show { json: false }))
+        Some(Command::Identity(IdentityCmd::Show))
     ));
 }
 
+/// A creation that waits on co-creators has no community to put the icon
+/// on, so the two are refused together and the picture is never dropped.
 #[test]
-fn parse_identity_show_json() {
-    let cli = Cli::try_parse_from(["rekindle", "identity", "show", "--json"]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Some(Command::Identity(IdentityCmd::Show { json: true }))
-    ));
+fn an_icon_is_not_taken_with_co_creators() {
+    let create = ["rekindle", "community", "create", "Den", "--icon", "a.png"];
+    assert!(Cli::try_parse_from(create).is_ok());
+    let both = create.into_iter().chain(["--co-creator", "key"]);
+    let refused = Cli::try_parse_from(both).map(|_| ()).unwrap_err();
+    assert_eq!(refused.kind(), clap::error::ErrorKind::ArgumentConflict);
 }
 
 #[test]
@@ -529,7 +531,9 @@ fn parse_friend_flags_by_name() {
 
 #[test]
 fn community_focus_maps_arguments_to_the_host_request() {
-    use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest};
+    use rekindle_ipc::protocol::{
+        community::messages, ChannelMessageRequest, CommunityRequest, IpcRequest,
+    };
     use rekindle_types::display::CommunityDetail;
 
     let detail: CommunityDetail = serde_json::from_value(serde_json::json!({
@@ -571,11 +575,11 @@ fn community_focus_maps_arguments_to_the_host_request() {
         assert_eq!(community, detail.name);
         let request = crate::community::focus_request(&detail, channel.as_deref(), voice).unwrap();
         let IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelSetActive {
+            ChannelMessageRequest::ChannelSetActive(messages::ChannelSetActive {
                 community,
                 channel,
                 kind,
-            },
+            }),
         )) = request
         else {
             panic!("expected ChannelSetActive");

@@ -1,4 +1,6 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { createMemo, createSignal } from "solid-js";
+import { useNodeNow } from "../../../hooks/useNodeNow";
+import { nodeNowMs } from "../../../ipc/node_time";
 import type { MessageInputProps } from "./types";
 
 // Persists the most recent successful-send timestamp per channel/peer across
@@ -10,23 +12,17 @@ const lastSendAtMs = new Map<string, number>();
 // whether sending is disabled (`effectiveDisabled`) and why
 // (`effectiveDisabledMessage`); `recordSent` stamps the last successful send.
 export function useSlowmode(props: MessageInputProps) {
-  const [now, setNow] = createSignal(Date.now());
-
-  // Tick once per second so the countdown updates. Only when slowmode applies.
-  createEffect(() => {
-    const seconds = props.slowmodeSeconds ?? 0;
-    if (seconds <= 0 || props.bypassSlowmode) return;
-    const interval = window.setInterval(() => setNow(Date.now()), 1000);
-    onCleanup(() => window.clearInterval(interval));
-  });
+  const applies = () => (props.slowmodeSeconds ?? 0) > 0 && !props.bypassSlowmode;
+  const now = useNodeNow(applies);
+  // Raised by a send, so the cooldown shows before the next tick.
+  const [sends, setSends] = createSignal(0);
 
   const cooldownRemainingMs = createMemo(() => {
-    const seconds = props.slowmodeSeconds ?? 0;
-    if (seconds <= 0 || props.bypassSlowmode) return 0;
+    sends();
+    if (!applies()) return 0;
     const last = lastSendAtMs.get(props.peerId) ?? 0;
-    const cooldown = seconds * 1000;
-    const elapsed = now() - last;
-    return Math.max(0, cooldown - elapsed);
+    const cooldown = (props.slowmodeSeconds ?? 0) * 1000;
+    return Math.min(cooldown, Math.max(0, cooldown - (now() - last)));
   });
 
   const cooldownActive = createMemo(() => cooldownRemainingMs() > 0);
@@ -46,9 +42,9 @@ export function useSlowmode(props: MessageInputProps) {
   });
 
   function recordSent(): void {
-    if ((props.slowmodeSeconds ?? 0) > 0 && !props.bypassSlowmode) {
-      lastSendAtMs.set(props.peerId, Date.now());
-      setNow(Date.now());
+    if (applies()) {
+      lastSendAtMs.set(props.peerId, nodeNowMs());
+      setSends((n) => n + 1);
     }
   }
 

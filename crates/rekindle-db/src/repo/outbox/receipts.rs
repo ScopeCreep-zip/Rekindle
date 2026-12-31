@@ -3,11 +3,15 @@
 
 use rusqlite::{params, Connection};
 
+use rekindle_types::epoch::{Epoch, StreamPlace};
 use rekindle_types::message::SendState;
 
+use crate::repo::chain_entries::sql_seq;
+
 /// The peer read our stream to `peer_key` (`stream`) through `up_to`: every
-/// echo at or below it not yet `read` becomes `read`, and the rows still
-/// waiting there settle (the peer holds them), in one transaction. The
+/// echo of that epoch at or below it not yet `read` becomes `read`, and the
+/// rows still waiting there settle (the peer holds them), in one
+/// transaction. A number of another epoch says nothing about this one's. The
 /// echoes raised, as `(stream_seq, client_id)`.
 ///
 /// # Errors
@@ -17,18 +21,17 @@ pub fn read_through(
     owner_key: &str,
     stream: &str,
     peer_key: &str,
-    up_to: i64,
+    up_to: StreamPlace,
 ) -> rusqlite::Result<Vec<(i64, String)>> {
-    ack_range(
-        conn,
-        owner_key,
-        (stream, peer_key),
-        (0, up_to),
-        SendState::Read,
-    )
+    let range = Covered {
+        epoch: up_to.epoch,
+        first: 0,
+        last: sql_seq(up_to.seq)?,
+    };
+    ack_range(conn, owner_key, (stream, peer_key), range, SendState::Read)
 }
 
-/// The peer holds entry `stream_seq` of our stream to `peer_key` (a seq a
+/// The peer holds the entry at `place` of our stream to `peer_key` (one a
 /// `DmAck` names): its echo below `delivered` becomes `delivered`, whether
 /// or not its row is still here (an ack that finds no row still raises the
 /// stored state), and its row settles if it landed, in one transaction.
@@ -36,29 +39,33 @@ pub fn read_through(
 ///
 /// # Errors
 /// The write failed; nothing changed.
-pub fn deliver_seq(
+pub fn deliver_at(
     conn: &Connection,
     owner_key: &str,
     stream: &str,
     peer_key: &str,
-    stream_seq: i64,
+    place: StreamPlace,
 ) -> rusqlite::Result<Vec<(i64, String)>> {
-    let tx = conn.unchecked_transaction()?;
-    let raised = ack_range_in(
-        &tx,
+    let seq = sql_seq(place.seq)?;
+    let range = Covered {
+        epoch: place.epoch,
+        first: seq,
+        last: seq,
+    };
+    ack_range(
+        conn,
         owner_key,
         (stream, peer_key),
-        (stream_seq, stream_seq),
+        range,
         SendState::Delivered,
-    )?;
-    tx.commit()?;
-    Ok(raised)
+    )
 }
 
 /// The peer applied our chain to `peer_key` through chain seq `through` (a
 /// cumulative `DmAck`): every entry it carried (`chain_entries`, chain seq
-/// to stream seq; a `StreamRecord` row is not on the chain and is not
-/// covered) is delivered as [`deliver_seq`] does, in one transaction.
+/// to stream seq, in the epoch the stream is numbered in; a `StreamRecord`
+/// row is not on the chain and is not covered) is delivered as
+/// [`deliver_at`] does, in one transaction.
 ///
 /// # Errors
 /// The write failed; nothing changed.
@@ -70,6 +77,10 @@ pub fn deliver_chain_through(
     through: i64,
 ) -> rusqlite::Result<Vec<(i64, String)>> {
     let tx = conn.unchecked_transaction()?;
+    let Some(epoch) = super::stream_epoch(&tx, owner_key, stream)? else {
+        // The stream has given out no number, so nothing of it is held.
+        return Ok(Vec::new());
+    };
     // Only the entries with something left to raise or settle.
     let seqs: Vec<i64> = {
         let mut stmt = tx.prepare(
@@ -78,10 +89,14 @@ pub fn deliver_chain_through(
              AND o.stream = ?4 AND o.stream_seq = c.stream_seq) OR EXISTS (SELECT 1 FROM \
              messages m WHERE m.owner_key = ?1 AND m.conversation_id = ?2 \
              AND m.conversation_type = 'dm' AND m.sender_key = ?1 \
-             AND m.stream_seq = c.stream_seq AND m.send_state NOT IN ('delivered', 'read'))) \
+             AND m.stream_epoch = ?5 AND m.stream_seq = c.stream_seq \
+             AND m.send_state NOT IN ('delivered', 'read'))) \
              ORDER BY c.stream_seq",
         )?;
-        let rows = stmt.query_map(params![owner_key, peer_key, through, stream], |r| r.get(0))?;
+        let rows = stmt.query_map(
+            params![owner_key, peer_key, through, stream, sql_seq(epoch.get())?],
+            |r| r.get(0),
+        )?;
         rows.collect::<rusqlite::Result<Vec<i64>>>()?
     };
     let mut raised = Vec::new();
@@ -90,7 +105,11 @@ pub fn deliver_chain_through(
             &tx,
             owner_key,
             (stream, peer_key),
-            (seq, seq),
+            Covered {
+                epoch,
+                first: seq,
+                last: seq,
+            },
             SendState::Delivered,
         )?);
     }
@@ -98,11 +117,19 @@ pub fn deliver_chain_through(
     Ok(raised)
 }
 
+/// The entries `first..=last` of one epoch of a stream.
+#[derive(Clone, Copy)]
+struct Covered {
+    epoch: Epoch,
+    first: i64,
+    last: i64,
+}
+
 fn ack_range(
     conn: &Connection,
     owner_key: &str,
     stream: (&str, &str),
-    range: (i64, i64),
+    range: Covered,
     ack: SendState,
 ) -> rusqlite::Result<Vec<(i64, String)>> {
     let tx = conn.unchecked_transaction()?;
@@ -111,15 +138,18 @@ fn ack_range(
     Ok(raised)
 }
 
-/// The peer's `ack` (`delivered` or `read`) of entries `lo..=hi`, inside
-/// the caller's transaction.
+/// The peer's `ack` (`delivered` or `read`) of the entries `covered`, inside
+/// the caller's transaction. Our rows are of the epoch the stream is numbered
+/// in, so an ack of another one touches only the echoes that carry it.
 fn ack_range_in(
     tx: &Connection,
     owner_key: &str,
     (stream, peer_key): (&str, &str),
-    (lo, hi): (i64, i64),
+    covered: Covered,
     ack: SendState,
 ) -> rusqlite::Result<Vec<(i64, String)>> {
+    let (lo, hi) = (covered.first, covered.last);
+    let current = super::stream_epoch(tx, owner_key, stream)? == Some(covered.epoch);
     // A covered row whose append has not landed (`queued`: the peer read
     // the hint first) keeps the ack, not settled: it settles on its
     // landing, as an early `DmAck` does (live A/B finding 42 follow-up).
@@ -128,13 +158,14 @@ fn ack_range_in(
     let marked = {
         let mut stmt = tx.prepare(
             "UPDATE outbox SET peer_ack = ?5 WHERE owner_key = ?1 AND stream = ?2 \
-             AND stream_seq BETWEEN ?3 AND ?4 AND state = 'queued' \
+             AND ?6 AND stream_seq BETWEEN ?3 AND ?4 AND state = 'queued' \
              AND (peer_ack IS NULL OR (peer_ack != 'read' AND peer_ack != ?5)) \
              RETURNING stream_seq, client_id",
         )?;
-        let rows = stmt.query_map(params![owner_key, stream, lo, hi, ack.as_str()], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?;
+        let rows = stmt.query_map(
+            params![owner_key, stream, lo, hi, ack.as_str(), current],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         rows.collect::<rusqlite::Result<Vec<(i64, String)>>>()?
     };
     for (_, client_id) in &marked {
@@ -144,14 +175,23 @@ fn ack_range_in(
         let mut stmt = tx.prepare(
             "UPDATE messages SET send_state = ?5 WHERE owner_key = ?1 \
              AND conversation_id = ?2 AND conversation_type = 'dm' AND sender_key = ?1 \
-             AND stream_seq IS NOT NULL AND stream_seq BETWEEN ?3 AND ?4 \
+             AND stream_epoch = ?7 AND stream_seq BETWEEN ?3 AND ?4 \
              AND message_id IS NOT NULL AND send_state != 'read' AND send_state != ?5 \
-             AND NOT EXISTS (SELECT 1 FROM outbox o \
+             AND NOT (?8 AND EXISTS (SELECT 1 FROM outbox o \
              WHERE o.owner_key = ?1 AND o.stream = ?6 AND o.stream_seq = messages.stream_seq \
-             AND o.state = 'queued') RETURNING stream_seq, message_id",
+             AND o.state = 'queued')) RETURNING stream_seq, message_id",
         )?;
         let rows = stmt.query_map(
-            params![owner_key, peer_key, lo, hi, ack.as_str(), stream],
+            params![
+                owner_key,
+                peer_key,
+                lo,
+                hi,
+                ack.as_str(),
+                stream,
+                sql_seq(covered.epoch.get())?,
+                current
+            ],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         rows.collect::<rusqlite::Result<Vec<(i64, String)>>>()?
@@ -160,8 +200,8 @@ fn ack_range_in(
     raised.sort();
     tx.execute(
         "DELETE FROM outbox WHERE owner_key = ?1 AND stream = ?2 \
-         AND stream_seq BETWEEN ?3 AND ?4 AND state != 'queued'",
-        params![owner_key, stream, lo, hi],
+         AND ?5 AND stream_seq BETWEEN ?3 AND ?4 AND state != 'queued'",
+        params![owner_key, stream, lo, hi, current],
     )?;
     Ok(raised)
 }
@@ -290,3 +330,7 @@ pub fn reschedule_queued(
     )?;
     Ok(n > 0)
 }
+
+#[cfg(test)]
+#[path = "receipts_tests.rs"]
+mod tests;

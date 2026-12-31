@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::IpcRequest;
 
+use crate::community::Community;
 use crate::devices::{device_status, lists, sees_role, self_assign, self_assignable_role, unlock};
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::harness::{eventually, PASSPHRASE};
 
 const P: usize = 1;
 const FRESH: usize = 2;
@@ -27,19 +28,21 @@ async fn an_imported_identity_catches_up_its_community_and_enrols() {
     tokio::time::sleep(Duration::from_secs(60)).await;
 
     let exported = community.nodes[P]
-        .call_held(IpcRequest::IdentityExport {
+        .call_held(IpcRequest::from(rekindle_ipc::protocol::identity::Export {
             passphrase: PASSPHRASE.into(),
-        })
+        }))
         .await
         .expect("p's identity exports");
     let archive = exported["archive"].as_str().expect("an archive").to_owned();
     let p_key = community.nodes[P].public_key.clone().expect("p's identity");
-    community.nodes[FRESH].ok(IpcRequest::Lock).await;
     community.nodes[FRESH]
-        .ok(IpcRequest::IdentityImport {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    community.nodes[FRESH]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Import {
             archive,
             passphrase: PASSPHRASE.into(),
-        })
+        }))
         .await;
     community.nodes[FRESH].public_key = Some(p_key);
     unlock(&community, FRESH).await;
@@ -48,9 +51,11 @@ async fn an_imported_identity_catches_up_its_community_and_enrols() {
         community.nodes[FRESH]
             .call(IpcRequest::Community(
                 rekindle_ipc::protocol::CommunityRequest::Lifecycle(
-                    rekindle_ipc::protocol::LifecycleRequest::CommunityInfo {
-                        anchor: community.anchor.clone(),
-                    },
+                    rekindle_ipc::protocol::LifecycleRequest::CommunityInfo(
+                        rekindle_ipc::protocol::community::lifecycle::CommunityInfo {
+                            anchor: community.anchor.clone(),
+                        },
+                    ),
                 ),
             ))
             .await

@@ -10,10 +10,11 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 use crate::moderation::listed;
 
 /// Why the creator kicks the member (A/B R5-2).
@@ -26,7 +27,7 @@ const KEPT: [&str; 2] = ["bea before the kick", "ann before the kick"];
 /// (`decryptionFailed=false`) within `limit`.
 async fn opened(community: &Community, i: usize, bodies: &[&str], limit: Duration) -> bool {
     eventually(&community.sim, limit, || async {
-        community.history(i, None, 100).await.is_ok_and(|page| {
+        community.history(i, 100).await.is_ok_and(|page| {
             bodies.iter().all(|body| {
                 page.iter()
                     .any(|m| m["body"] == *body && m["decryptionFailed"] == false)
@@ -59,7 +60,7 @@ async fn a_kicked_member_leaves_locally_and_keeps_its_history() {
     assert!(
         opened(&community, 1, &KEPT, Duration::from_secs(120)).await,
         "the member opens both posts before the kick: {:?}",
-        community.history(1, None, 100).await
+        community.history(1, 100).await
     );
     assert!(
         !community
@@ -79,11 +80,11 @@ async fn a_kicked_member_leaves_locally_and_keeps_its_history() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: Some(REASON.into()),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -146,7 +147,7 @@ async fn a_kicked_member_leaves_locally_and_keeps_its_history() {
     assert!(
         opened(&community, 1, &KEPT, Duration::from_secs(1)).await,
         "the kicked member's kept history stays readable (R3-2): {:?}",
-        community.history(1, None, 100).await
+        community.history(1, 100).await
     );
     community
         .post(0, "ann after the kick")
@@ -173,17 +174,19 @@ async fn a_kicked_member_leaves_locally_and_keeps_its_history() {
     // A relogin reloads the vault's keys: the kept history reads as it was,
     // and the post made after the kick is still not opened.
     let bea_key = community.nodes[1].public_key.clone().expect("an identity");
-    community.nodes[1].ok(IpcRequest::Lock).await;
     community.nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: bea_key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     assert!(
         opened(&community, 1, &KEPT, Duration::from_secs(120)).await,
         "the kept history stays readable after a relogin (R3-2): {:?}",
-        community.history(1, None, 100).await
+        community.history(1, 100).await
     );
     let removed = &community.info(1).await["removed"];
     assert!(

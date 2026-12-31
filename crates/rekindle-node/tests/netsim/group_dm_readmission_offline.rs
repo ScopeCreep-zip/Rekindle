@@ -8,7 +8,7 @@
 //! names the one she declined, so it opens nothing at her, and the fresh
 //! first contacts of the new admission carry the keys both ways.
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::{Fault, Netsim, Writes};
 
 use crate::group_dm::{reads, send};
@@ -36,16 +36,13 @@ async fn declined(seed: u64) -> Declined {
     }
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "run 6".to_owned(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "run 6".to_owned(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }
@@ -77,9 +74,7 @@ async fn declined(seed: u64) -> Declined {
     let x = active_base_key(&nodes[1], &cat).await.expect("X");
     // 2. Cat declines: her decline reaches Bea (only Bea's sends are lost)
     // as an initiation over X, and both Ann and Bea apply it.
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Decline.request(gid.clone())).await;
     for at in [0, 1] {
         assert!(
             eventually(&sim, LIMIT * 8, || async {

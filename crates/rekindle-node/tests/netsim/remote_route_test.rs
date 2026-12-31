@@ -17,7 +17,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::{Fault, RELEASES_PEER_ROUTE, RPC_TIMEOUT};
 use rekindle_records::port::RouteClass;
 
@@ -34,10 +34,9 @@ async fn an_importer_releases_a_route_dead_from_outside_within_one_test_cadence(
         node.unlock_new_identity(name).await;
     }
     let invite: rekindle_types::dto::friends::InviteCreated =
-        serde_json::from_value(nodes[0].ok(IpcRequest::FriendInviteCreate).await)
-            .expect("the invite");
+        nodes[0].ask(friend::InviteCreate).await;
     nodes[1]
-        .ok(IpcRequest::FriendAddFromInvite { invite: invite.url })
+        .ask(friend::AddFromInvite { invite: invite.url })
         .await;
     let ola = key(&nodes[1]);
     assert!(

@@ -109,7 +109,7 @@ async fn a_new_session_holds_no_withdrawal() {
     let dir = tempfile::tempdir().unwrap();
     let (host, _) = holding_c1(&dir).await;
     withdraw_c1(&host).await;
-    host.ctx.journal.begin();
+    crate::host::test_fixtures::next_session(&host);
     assert_eq!(standing_about_c1(&host).len(), 0);
     host.shutdown().await.unwrap();
 }
@@ -198,10 +198,10 @@ async fn a_withdrawal_before_the_list_read_carries_the_community_as_held() {
 /// holds neither.
 #[tokio::test]
 async fn a_held_withdrawal_answers_its_windows_reads_from_the_held_view() {
-    use crate::daemon::dispatch::channel_message::handle_read;
-    use crate::daemon::dispatch::community::handle_members;
-    use crate::daemon::DaemonState;
-    use rekindle_ipc::protocol::{ChannelMessageRequest, IpcResponse};
+    use crate::daemon::dispatch::community::Communities;
+    use rekindle_ipc::protocol::community::lifecycle::CommunityMembers;
+    use rekindle_ipc::protocol::community::messages::ChannelMessages;
+    use rekindle_ipc::protocol::Handle as _;
 
     let dir = tempfile::tempdir().unwrap();
     let (host, _) = holding_c1(&dir).await;
@@ -228,43 +228,43 @@ async fn a_held_withdrawal_answers_its_windows_reads_from_the_held_view() {
     host.ctx.communities.keep_withdrawn("c1", held);
     withdraw_c1(&host).await;
 
-    let members =
-        super::own_removal::data(handle_members(&host.ctx, DaemonState::Operational, "c1").await);
-    assert_eq!(
-        members.as_array().map(Vec::len),
-        Some(members_held),
-        "the members as held: {members}"
-    );
-    let read = |request| handle_read(&host.ctx, DaemonState::Operational, request);
-    let page = super::own_removal::data(
-        read(ChannelMessageRequest::ChannelMessages {
+    let community = Communities::of(&host.ctx);
+    let of_c1 = || CommunityMembers {
+        anchor: "c1".into(),
+    };
+    let members = community.handle(of_c1()).await.expect("the held members");
+    assert_eq!(members.len(), members_held, "the members as held");
+    let read = |before| {
+        community.handle(ChannelMessages {
             channel: channel.clone(),
             limit: 50,
+            before,
         })
-        .await,
-    );
+    };
+    let page = read(None).await.expect("a held channel's page");
+    let page = serde_json::to_value(page).unwrap();
     assert_eq!(
-        page,
+        page["messages"],
         serde_json::json!([]),
         "an empty page for a held channel"
     );
-    let older = super::own_removal::data(
-        read(ChannelMessageRequest::ChannelMessagesBefore {
-            community: "c1".into(),
-            channel: channel.clone(),
-            before_timestamp: u64::MAX,
-            limit: 50,
-        })
-        .await,
-    );
-    assert_eq!(older, serde_json::json!([]), "an empty older page");
+    let cursor: rekindle_types::history_place::HistoryCursor =
+        serde_json::from_value(serde_json::json!({
+            "epoch": page["epoch"],
+            "place": {
+                "time": { "wallMs": 1, "tick": 0 },
+                "author": "a",
+                "streamPlace": null,
+                "row": 1,
+            },
+        }))
+        .expect("a cursor");
+    let older = serde_json::to_value(read(Some(cursor)).await.unwrap()).unwrap();
+    assert_eq!(older, page, "an empty older page of the same epoch");
 
     host.join_withdrawal_dismissed("c1");
     assert!(
-        matches!(
-            handle_members(&host.ctx, DaemonState::Operational, "c1").await,
-            IpcResponse::Error { .. }
-        ),
+        community.handle(of_c1()).await.is_err(),
         "the window closed: the Host holds the community no more"
     );
     host.shutdown().await.unwrap();

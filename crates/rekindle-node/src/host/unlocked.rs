@@ -4,6 +4,7 @@
 //! the audit chain, the trusted clients, the friend authority) and what a
 //! lock takes out again.
 
+use rekindle_types::hybrid_time::TimeScope;
 use zeroize::Zeroizing;
 
 use super::identity::Unlocked;
@@ -39,8 +40,6 @@ pub(crate) async fn install(ctx: &DaemonContext, unlocked: Unlocked) -> Result<I
             return Err(e.to_string());
         }
     };
-    // This unlock's events start a new journal epoch (plan D3.2).
-    ctx.journal.begin();
     *ctx.signing_key.write() = Some(crate::state::signing_key::SigningKeyHandle::new(*secret));
     *ctx.friend_store.write() = Some(friend_store);
 
@@ -65,17 +64,52 @@ pub(crate) async fn install(ctx: &DaemonContext, unlocked: Unlocked) -> Result<I
         }
     };
     *ctx.session.write() = Some(session);
+    // Before anything is written: a time given out in an earlier run is
+    // never given out again, so without its floors the unlock fails.
+    if let Err(e) = resume_time(ctx, &view.public_key).await {
+        release(ctx).await;
+        return Err(e);
+    }
     // A download the last Host left running resumes only when asked.
     super::transfers::pause_interrupted(ctx).await;
     let audit = restore_audit(ctx, &view.public_key, failed_attempts).await;
     // The identity's trusted clients get their clearance back (plan D1).
-    crate::daemon::clients::load(ctx).await;
+    if let Err(error) = crate::daemon::clients::load(ctx).await {
+        release(ctx).await;
+        return Err(error);
+    }
     raise_memory_notice(ctx, &held_secrets_locked(ctx));
     Ok(Installed {
         view,
         secret,
         audit,
     })
+}
+
+/// Let the time authority go on from the floors `owner`'s last run stored, and
+/// begin this unlock's epoch, stored before anything carries it: the history
+/// is served and the events are published in it (plan D3.2).
+pub(crate) async fn resume_time(ctx: &DaemonContext, owner: &str) -> Result<(), String> {
+    use rekindle_db::repo::{history_epochs, time_floors};
+    let db = ctx.db.current().map_err(|e| format!("time floors: {e}"))?;
+    let key = owner.to_owned();
+    let floors = db
+        .call(move |conn| time_floors::all(conn, &key))
+        .await
+        .map_err(|e| format!("time floors: {e}"))?;
+    ctx.clock.resume(floors);
+    let begun = (ctx.clock.begin_host_epoch()).map_err(|e| e.to_string())?;
+    let key = owner.to_owned();
+    db.call(move |conn| {
+        let tx = conn.unchecked_transaction()?;
+        time_floors::begin_epoch(&tx, &key, &TimeScope::Host, begun.time, begun.epoch)?;
+        history_epochs::begin(&tx, &key, begun.epoch)?;
+        tx.commit()
+    })
+    .await
+    .map_err(|e| format!("this unlock's epoch: {e}"))?;
+    ctx.journal.begin(begun.epoch);
+    Ok(())
 }
 
 /// Raise [`memory_notice`] for `locked`, standing: it is raised during the
@@ -143,15 +177,19 @@ pub(crate) async fn release(ctx: &DaemonContext) {
     // A skin on trial was never stored: the next unlock shows the choice.
     ctx.skin.trial.clear();
     ctx.skin.failures.clear();
+    ctx.skin.held_presses.clear();
     crate::daemon::clients::unload(ctx).await;
     ctx.mek_cache.write().clear();
     *ctx.signing_key.write() = None;
     super::audit::close(&ctx.audit_chain);
     *ctx.session.write() = None;
+    super::workspace::forget(ctx);
+    ctx.clock.forget();
     // The 1:1 receive state is the identity's, and so are the probes and
     // the profile and prekey leases (their pool ends with the unlock).
     *ctx.friend_store.write() = None;
     ctx.friend_stores.clear();
+    ctx.friend_watches.clear();
     ctx.pending_creations.clear();
     *ctx.own_profile_lease.lock() = None;
     *ctx.own_prekey_lease.lock() = None;
@@ -160,7 +198,17 @@ pub(crate) async fn release(ctx: &DaemonContext) {
     }
     super::identity::lock(&ctx.identity_stores()).await;
     // No event of this session replays into the next (plan D3.2).
-    ctx.journal.begin();
+    match ctx.clock.begin_host_epoch() {
+        Ok(begun) => ctx.journal.begin(begun.epoch),
+        // The identity is out, and that is what a lock owes. Without an epoch
+        // to publish in, the node stops, and its next start says why.
+        Err(e) => {
+            tracing::error!(error = %e, "no epoch to go on in after the lock");
+            ctx.journal.clear();
+            ctx.shutdown
+                .request(crate::daemon::shutdown::ExitReason::EpochNotStored);
+        }
+    }
 }
 
 /// Open the identity's audit chain and record the wrong passphrases the

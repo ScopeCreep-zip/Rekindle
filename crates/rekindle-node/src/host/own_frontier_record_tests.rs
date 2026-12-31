@@ -14,7 +14,9 @@ use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
 use rekindle_governance_runtime::device_signer::first_endorsement;
 use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
 use rekindle_governance_runtime::GovernanceRuntimeError;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest,
+};
 use rekindle_ipc::{Caller, ConnId, HostApi};
 use rekindle_secrets::derive;
 use rekindle_secrets::ed25519_dalek::SigningKey;
@@ -292,7 +294,7 @@ async fn device_re_enrol_view(host: &Host) -> CommunityView {
         .call(
             Caller::shell(),
             IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityViews,
+                LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
             )),
         )
         .await;
@@ -423,7 +425,7 @@ async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit
         ..Caller::shell()
     };
     let re_enrol = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityDeviceReEnrol {},
+        LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol),
     ));
     let selection = host.call(shell.clone(), re_enrol.clone()).await;
     let IpcResponse::IntentRequired(first) = selection else {
@@ -494,10 +496,10 @@ async fn a_held_device_re_enrol_disables_the_control_and_refuses_a_second_commit
         ))
     ));
     for request in [
-        LifecycleRequest::CommunityDeviceReEnrol {},
-        LifecycleRequest::CommunityDeviceEnrol {
+        LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol),
+        LifecycleRequest::CommunityDeviceEnrol(lifecycle::CommunityDeviceEnrol {
             anchor: FRONTIER_COMMUNITY.into(),
-        },
+        }),
     ] {
         let response = host
             .call(

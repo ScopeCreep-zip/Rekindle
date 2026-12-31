@@ -141,7 +141,14 @@ export type ShellOp =
   | { kind: "editName" }
   | { kind: "quit" };
 
-export type SkinRun =
+/** `SkinPressed`: the answer to a press, whichever of the two an action is.
+ *  `requested` holds the name of the feature request the Host ran and that
+ *  request's own value; it is the same after the request's review. */
+export type SkinPressed =
+  | { kind: "run"; arg: SkinRun }
+  | { kind: "requested"; arg: { request: string; value: unknown } };
+
+type SkinRun =
   | { kind: "shell"; arg: ShellOp }
   /** No Rekindle feature yet: `message` is the Host's words for the
    *  window to show (the action's name and its plan row). */

@@ -440,8 +440,19 @@ SHA256(concatenated)` will move to a true binary Merkle tree
   settles a key transfer only when the tag verifies under its own copy of the
   key, so only a party that unwrapped exactly that key can confirm it; no
   signature, so the joiner stays deniable.
-- **Vault key split**: `derive_key` of the Argon2id master under
+- **Vault key split**: `derive_key` of the vault's random master key under
   `rekindle-vault-{sqlcipher,entry,app-db}-v1` (§9).
+- **Vault header**: the keys that lock each keyslot, `derive_key` of the
+  Argon2id output (`VAULT_PASSPHRASE_WRAP_KEY`) and of `salt ‖ name ‖
+  secret` for any other factor (`VAULT_FACTOR_WRAP_KEY`), whose secret is an
+  SSH key's signature or 32 random bytes the platform's keyring keeps; the
+  challenge an SSH key signs (`VAULT_SSH_CHALLENGE`, of the salt), which
+  also names the keyring's entry (`VAULT_KEYRING_ENTRY`); the header's keyed
+  MAC
+  (`VAULT_HEADER_MAC_KEY`, of the master key); and the key that seals a
+  replaced master key until its data has moved
+  (`VAULT_PREVIOUS_WRAP_KEY`, of the new master key). The master key is
+  sealed to each factor with HPKE Auth (§ HPKE, info `VAULT_MASTER_SEAL`).
 - **Governance device keys** (ADR 0022, Proposed; plan E3.2 S7d-keys):
   fork evidence under `rekindle-gov-fork-evidence-v1` over `community ‖
   device key ‖ seq ‖` the two op hashes in byte order; the "retired by
@@ -525,8 +536,10 @@ literals anywhere else ([architecture rule B18](../contributor/architecture-rule
 
 ## 9. Argon2id — passphrase KDF
 
-**Where used.** `rekindle-vault` master-key derivation from the
-user's passphrase. The Argon2id output is then split with
+**Where used.** `rekindle-vault`: the key that locks the passphrase's way
+into the vault. The master key itself is random, so another factor (an
+enrolled SSH key) is added without touching the data, and taking one away
+replaces the master key without asking the passphrase. It is split with
 `blake3::derive_key` into the vault's SQLCipher page key
 (`rekindle-vault-sqlcipher-v1`), its per-entry GCM key
 (`rekindle-vault-entry-v1`) and the identity database's SQLCipher key

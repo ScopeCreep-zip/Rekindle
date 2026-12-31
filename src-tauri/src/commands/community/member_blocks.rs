@@ -1,7 +1,6 @@
 //! A community block by pseudonym (plan E3.1 F3, D26), answered by the Host.
 
-use rekindle_ipc::protocol::MemberRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::members;
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -14,12 +13,12 @@ pub async fn block_community_member(
     community_id: String,
     pseudonym_key: String,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::MemberBlock {
+        members::MemberBlock {
             community: community_id,
             target_pseudonym: pseudonym_key,
-        })),
+        },
     )
     .await
 }
@@ -30,12 +29,12 @@ pub async fn unblock_community_member(
     community_id: String,
     pseudonym_key: String,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::MemberUnblock {
+        members::MemberUnblock {
             community: community_id,
             target_pseudonym: pseudonym_key,
-        })),
+        },
     )
     .await
 }
@@ -45,11 +44,11 @@ pub async fn list_community_blocks(
     state: State<'_, SharedState>,
     community_id: String,
 ) -> Result<Done<Vec<String>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::MemberBlockList {
+        members::MemberBlockList {
             community: community_id,
-        })),
+        },
     )
     .await
 }

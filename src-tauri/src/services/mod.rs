@@ -30,7 +30,6 @@ pub mod video_adapter; // Phase 16 — VideoDeps impl + send/receive facades.
 pub mod voice_adapter; // Phase 14 — VoiceSessionDeps impl + voice free-fn facades.
 pub mod voice_runtime; // Phase 23.C — voice auxiliary helpers (audio device list/prefs + stage audience gate).
 pub mod voice_signaling_adapter; // Phase 14.k — VoiceSignalingDeps impl + signaling facade.
-pub mod window_runtime; // Phase 23.C — window helpers (get_network_status body).
 
 use std::sync::Arc;
 

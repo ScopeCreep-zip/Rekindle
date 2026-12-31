@@ -39,7 +39,7 @@ async fn the_memory_notice_reaches_a_frontend_that_connects_after_the_unlock() {
     use rekindle_types::subscription_events::StreamFrame;
     let dir = tempfile::tempdir().unwrap();
     let (host, _) = crate::host::gate::tests::host_with_identity(&dir).await;
-    host.ctx.journal.begin();
+    crate::host::test_fixtures::next_session(&host);
     super::raise_memory_notice(&host.ctx, &[true, false]);
     // The daemon's bus connection, subscribing with no cursor.
     let mut connected = host.ctx.journal.connect(None);
@@ -55,6 +55,6 @@ async fn the_memory_notice_reaches_a_frontend_that_connects_after_the_unlock() {
     assert_eq!(standing.len(), 1);
     assert!(is_memory_notice(&standing[0].event));
     // The next session starts without it.
-    host.ctx.journal.begin();
+    crate::host::test_fixtures::next_session(&host);
     assert_eq!(host.standing().len(), 0);
 }

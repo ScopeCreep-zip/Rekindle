@@ -2,11 +2,11 @@
 //! (plan D3.3).
 
 use rekindle_ipc::message::SecurityLevel;
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{dm, friend, outbox, read, FriendRequest, IpcRequest, IpcResponse};
 use rekindle_types::intent::{IntentClass, IntentProof, IntentReview, ProofRequired};
 
-use crate::host::fixture::temp_root;
-use crate::host::{claim, identity, Host, HostConfig, HostStores, TransportSource};
+use crate::host::test_fixtures::{messages_of, offline_host};
+use crate::host::{identity, Host};
 use rekindle_ipc::{Caller, ConnId, HostApi};
 
 fn bus(conn: u64) -> Caller {
@@ -20,19 +20,7 @@ fn bus(conn: u64) -> Caller {
 
 /// A host with one identity, created and locked again.
 pub(crate) async fn host_with_identity(dir: &tempfile::TempDir) -> (std::sync::Arc<Host>, String) {
-    let host = Host::start(HostConfig {
-        root: claim(temp_root(dir)).unwrap(),
-        stores: HostStores::default(),
-        transport: TransportSource::Offline,
-        serve_bus: false,
-        clock: std::sync::Arc::new(rekindle_utils::SystemClock),
-        rng: std::sync::Arc::new(rekindle_utils::OsRandom),
-        idle: std::sync::Arc::new(rekindle_idle::OsIdle),
-        server_query: std::sync::Arc::new(rekindle_game_detect::server_query::UdpServerQuery),
-        shell: None,
-    })
-    .await
-    .unwrap();
+    let host = offline_host(dir).await;
     let created = identity::create(
         host.root(),
         &host.identity_stores(),
@@ -70,9 +58,9 @@ fn code(answer: &IpcResponse) -> Option<u32> {
 async fn a_protected_delete_runs_once_on_its_passphrase() {
     let dir = tempfile::tempdir().unwrap();
     let (host, public_key) = host_with_identity(&dir).await;
-    let delete = IpcRequest::IdentityDelete {
+    let delete = IpcRequest::from(rekindle_ipc::protocol::identity::Delete {
         identity: public_key.clone(),
-    };
+    });
     let held = review(host.call(bus(1), delete).await);
     assert_eq!(held.class, IntentClass::Protected);
     assert_eq!(held.proof, ProofRequired::Passphrase);
@@ -116,8 +104,10 @@ async fn a_protected_delete_runs_once_on_its_passphrase() {
 async fn cancelled_and_disconnected_actions_are_gone() {
     let dir = tempfile::tempdir().unwrap();
     let (host, public_key) = host_with_identity(&dir).await;
-    let delete = || IpcRequest::IdentityDelete {
-        identity: public_key.clone(),
+    let delete = || {
+        IpcRequest::from(rekindle_ipc::protocol::identity::Delete {
+            identity: public_key.clone(),
+        })
     };
     let first = review(host.call(bus(1), delete()).await);
     let cancelled = host
@@ -156,10 +146,12 @@ async fn ann_with_rotated_verified_friend(
     let unlocked = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: ann.clone(),
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(code(&unlocked).is_none(), "{unlocked:?}");
@@ -169,6 +161,7 @@ async fn ann_with_rotated_verified_friend(
         rekindle_crypto::Identity::generate().public_key_bytes(),
     );
     let earlier = rekindle_crypto::Identity::generate().public_key_bytes();
+    crate::host::test_fixtures::befriend(&host, &ann, &hex::encode(rotated)).await;
     host.ctx
         .db
         .current()
@@ -188,13 +181,10 @@ async fn safety_number(host: &Host, peer: &str) -> rekindle_types::dto::friends:
     let answer = host
         .call(
             bus(1),
-            IpcRequest::IdentitySafetyNumber { peer: peer.into() },
+            IpcRequest::from(friend::SafetyNumber { peer: peer.into() }),
         )
         .await;
-    match answer {
-        IpcResponse::Ok { data, .. } => serde_json::from_value(data).unwrap(),
-        other => panic!("{other:?}"),
-    }
+    read::<friend::SafetyNumber>(answer).expect("the safety number")
 }
 
 /// A send to a friend whose verified key changed is held on
@@ -211,11 +201,12 @@ async fn a_verified_key_change_holds_the_send_until_it_is_acknowledged() {
     assert_eq!(before.digits.len(), 60);
     assert!(before.qr_rows.len() >= 21);
 
-    let send = IpcRequest::DmSend {
+    let send = IpcRequest::from(dm::Send {
         peer_key: peer.clone(),
         body: "still you?".into(),
         reply_to: None,
-    };
+        draft: None,
+    });
     let held = review(host.call(bus(1), send).await);
     assert_eq!(held.class, IntentClass::TrustChanging);
     assert!(matches!(
@@ -238,7 +229,7 @@ async fn a_verified_key_change_holds_the_send_until_it_is_acknowledged() {
     let mark = review(
         host.call(
             bus(1),
-            IpcRequest::IdentityMarkVerified { peer: peer.clone() },
+            IpcRequest::from(friend::MarkVerified { peer: peer.clone() }),
         )
         .await,
     );
@@ -268,7 +259,7 @@ async fn a_verified_key_change_holds_the_send_until_it_is_acknowledged() {
     let clear = review(
         host.call(
             bus(1),
-            IpcRequest::IdentityClearVerification { peer: peer.clone() },
+            IpcRequest::from(friend::ClearVerification { peer: peer.clone() }),
         )
         .await,
     );
@@ -302,17 +293,14 @@ async fn dm_rows(host: &Host, peer: &str) -> Vec<rekindle_types::dto::dm::DmMess
     let answer = host
         .call(
             bus(1),
-            IpcRequest::DmHistory {
+            IpcRequest::from(dm::History {
                 peer_key: peer.into(),
                 limit: 50,
                 before: None,
-            },
+            }),
         )
         .await;
-    match answer {
-        IpcResponse::Ok { data, .. } => serde_json::from_value(data).unwrap(),
-        other => panic!("{other:?}"),
-    }
+    messages_of(read::<dm::History>(answer).expect("the history"))
 }
 
 /// A send commits its row to the outbox and answers at once, offline too
@@ -324,11 +312,12 @@ async fn a_send_commits_queued_and_a_resend_stores_none() {
     use rekindle_types::message::SendState;
     let dir = tempfile::tempdir().unwrap();
     let (host, peer) = ann_with_rotated_verified_friend(&dir).await;
-    let send = IpcRequest::DmSend {
+    let send = IpcRequest::from(dm::Send {
         peer_key: peer.clone(),
         body: "once".into(),
         reply_to: None,
-    };
+        draft: None,
+    });
     let answer = settle(&host, host.call(bus(1), send).await).await;
     assert!(code(&answer).is_none(), "{answer:?}");
     let rows = dm_rows(&host, &peer).await;
@@ -336,9 +325,9 @@ async fn a_send_commits_queued_and_a_resend_stores_none() {
     assert_eq!(rows[0].send_state, SendState::Queued);
     let message_id = rows[0].message_id.clone().unwrap();
 
-    let resend = IpcRequest::OutboxRetry {
+    let resend = IpcRequest::from(outbox::Retry {
         client_id: message_id.clone(),
-    };
+    });
     let answer = settle(&host, host.call(bus(1), resend).await).await;
     assert!(code(&answer).is_some(), "{answer:?}");
     let after = dm_rows(&host, &peer).await;
@@ -346,9 +335,9 @@ async fn a_send_commits_queued_and_a_resend_stores_none() {
     assert_eq!(after[0].message_id.as_deref(), Some(message_id.as_str()));
     assert_eq!(after[0].send_state, SendState::Queued);
 
-    let unknown = IpcRequest::OutboxRetry {
+    let unknown = IpcRequest::from(outbox::Retry {
         client_id: uuid::Uuid::nil().to_string(),
-    };
+    });
     let answer = settle(&host, host.call(bus(1), unknown).await).await;
     assert!(code(&answer).is_some(), "{answer:?}");
 }
@@ -358,7 +347,7 @@ fn reset_holds(host: &Host, peer: &str) -> usize {
     let count = std::cell::Cell::new(0);
     host.ctx.intents.retain_held(|held_by, action| {
         if held_by.conn.is_none()
-            && matches!(action, IpcRequest::SessionResetAccept { public_key } if public_key == peer)
+            && matches!(action, IpcRequest::Friend(FriendRequest::ResetAccept(friend::ResetAccept { public_key })) if public_key == peer)
         {
             count.set(count.get() + 1);
         }
@@ -391,9 +380,9 @@ async fn a_direct_decline_releases_the_backend_reset_hold() {
         .unwrap();
     assert_eq!(reset_holds(&host, &peer), 1);
 
-    let decline = IpcRequest::SessionResetDecline {
+    let decline = IpcRequest::from(friend::ResetDecline {
         public_key: peer.clone(),
-    };
+    });
     settle(&host, host.call(bus(1), decline).await).await;
     assert_eq!(reset_holds(&host, &peer), 0);
 }
@@ -406,10 +395,10 @@ async fn a_direct_decline_releases_the_backend_reset_hold() {
 async fn typing_to_a_rotated_verified_friend_sends_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (host, peer) = ann_with_rotated_verified_friend(&dir).await;
-    let typing = IpcRequest::DmTyping {
+    let typing = IpcRequest::from(dm::Typing {
         peer_key: peer.clone(),
         typing: true,
-    };
+    });
     let answer = settle(&host, host.call(bus(1), typing).await).await;
     assert!(code(&answer).is_none(), "{answer:?}");
     assert!(safety_number(&host, &peer).await.changed);
@@ -433,22 +422,29 @@ async fn a_logout_with_a_queued_message_reviews_its_pending_work() {
     use rekindle_types::intent::{Escalation, IntentKind};
     let dir = tempfile::tempdir().unwrap();
     let (host, peer) = ann_with_rotated_verified_friend(&dir).await;
-    let none =
-        crate::host::intent_select::select(&host.ctx, &IpcRequest::Logout, IntentKind::Logout)
-            .await
-            .unwrap();
+    let none = crate::host::intent_select::select(
+        &host.ctx,
+        &IpcRequest::from(rekindle_ipc::protocol::identity::Logout),
+        IntentKind::Logout,
+    )
+    .await
+    .unwrap();
     assert_eq!(none.escalations.len(), 0, "{:?}", none.escalations);
-    let send = IpcRequest::DmSend {
+    let send = IpcRequest::from(dm::Send {
         peer_key: peer,
         body: "later".into(),
         reply_to: None,
-    };
+        draft: None,
+    });
     let answer = settle(&host, host.call(bus(1), send).await).await;
     assert!(code(&answer).is_none(), "{answer:?}");
-    let held =
-        crate::host::intent_select::select(&host.ctx, &IpcRequest::Logout, IntentKind::Logout)
-            .await
-            .unwrap();
+    let held = crate::host::intent_select::select(
+        &host.ctx,
+        &IpcRequest::from(rekindle_ipc::protocol::identity::Logout),
+        IntentKind::Logout,
+    )
+    .await
+    .unwrap();
     assert!(
         held.escalations
             .iter()
@@ -464,7 +460,7 @@ async fn a_logout_with_a_queued_message_reviews_its_pending_work() {
 #[tokio::test]
 async fn an_agent_is_refused_a_local_file() {
     use rekindle_ipc::message::AgentType;
-    use rekindle_ipc::protocol::{AgentCapability, CommunityRequest, PinRequest};
+    use rekindle_ipc::protocol::{community::pins, AgentCapability, CommunityRequest, PinRequest};
 
     let dir = tempfile::tempdir().unwrap();
     let (host, _) = host_with_identity(&dir).await;
@@ -485,17 +481,17 @@ async fn an_agent_is_refused_a_local_file() {
     let community = "VLD0:".to_owned() + &"A".repeat(43);
     let pins = |request| IpcRequest::Community(CommunityRequest::Pins(request));
     for request in [
-        PinRequest::AttachmentUpload {
+        PinRequest::AttachmentUpload(pins::AttachmentUpload {
             community: community.clone(),
             channel_id: "c".into(),
             path: "/etc/hosts".into(),
-        },
-        PinRequest::AttachmentDownload {
+        }),
+        PinRequest::AttachmentDownload(pins::AttachmentDownload {
             community: community.clone(),
             channel_id: "c".into(),
             attachment_id: "ab".repeat(16),
             path: "/tmp/x".into(),
-        },
+        }),
     ] {
         let answer = host.call(agent.clone(), pins(request)).await;
         match &answer {
@@ -507,11 +503,11 @@ async fn an_agent_is_refused_a_local_file() {
             other => panic!("expected a refusal, got {other:?}"),
         }
     }
-    let info = PinRequest::AttachmentInfo {
+    let info = PinRequest::AttachmentInfo(pins::AttachmentInfo {
         community,
         channel_id: "c".into(),
         attachment_id: "ab".repeat(16),
-    };
+    });
     let answer = host.call(agent, pins(info)).await;
     assert!(
         !matches!(&answer, IpcResponse::Error { message, .. } if message.contains("capabilities")),
@@ -525,10 +521,12 @@ async fn an_agent_is_refused_a_local_file() {
 async fn a_person_is_confirmed_by_fingerprint_and_a_removal_drops_the_nickname() {
     let dir = tempfile::tempdir().unwrap();
     let (host, ann) = host_with_identity(&dir).await;
-    let unlock = IpcRequest::Unlock {
+    let unlock = IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: ann.clone(),
-        passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-    };
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(
+            rekindle_test_fixtures::PASSPHRASE.into(),
+        ),
+    });
     assert!(code(&host.call(Caller::shell(), unlock).await).is_none());
     let bob = hex::encode(rekindle_crypto::Identity::generate().public_key_bytes());
     let fingerprint = rekindle_crypto::identity::key_fingerprint(&hex::decode(&bob).unwrap());
@@ -540,9 +538,9 @@ async fn a_person_is_confirmed_by_fingerprint_and_a_removal_drops_the_nickname()
     })
     .await
     .unwrap();
-    let remove = IpcRequest::FriendRemove {
+    let remove = IpcRequest::from(friend::Remove {
         public_key: bob.clone(),
-    };
+    });
     let held = review(host.call(bus(1), remove).await);
     // Whatever class reviews it, a typed confirmation names the key.
     assert_eq!(held.subject.typed_name(), fingerprint);
@@ -564,6 +562,7 @@ async fn a_person_is_confirmed_by_fingerprint_and_a_removal_drops_the_nickname()
             next_at: 2,
             deadline: 9,
             depends_on: None,
+            epoch: None,
         };
         rekindle_db::repo::friends::mark_removing(conn, &owner, &peer, &row)?;
         rekindle_db::repo::friends::names(conn, &owner, &peer)
@@ -574,9 +573,9 @@ async fn a_person_is_confirmed_by_fingerprint_and_a_removal_drops_the_nickname()
     let again = review(
         host.call(
             bus(1),
-            IpcRequest::FriendRemove {
+            IpcRequest::from(friend::Remove {
                 public_key: bob.clone(),
-            },
+            }),
         )
         .await,
     );

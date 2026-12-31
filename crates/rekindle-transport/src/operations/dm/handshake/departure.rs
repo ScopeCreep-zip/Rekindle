@@ -2,6 +2,7 @@
 
 use rekindle_codec::capnp_codec::direct::{ContentHint, DirectBody, DmFrame, DmTypeId, FrameBody};
 use rekindle_types::group_dm::GroupDmRosterMember;
+use rekindle_types::hybrid_time::HybridTime;
 
 use super::{answered, attempt_call, client_id, commit, encode, Answered, Rejection};
 use crate::operations::dm::{frame, friend_control, outbox::Attempt, send, Framed};
@@ -162,8 +163,10 @@ pub(super) async fn frame_departure(
             to,
             &departure,
             ContentHint::Default,
-            frame::Position::default(),
-            host.clock().now_ms(),
+            (
+                frame::Position::default(),
+                HybridTime::unordered(host.clock().now_ms()),
+            ),
             Some(profile),
         )
         .await?;

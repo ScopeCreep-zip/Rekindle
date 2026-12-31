@@ -49,8 +49,13 @@ pub fn run(app: &tauri::App, state: &SharedState) -> Result<(), Box<dyn std::err
     let idle = crate::webdriver::idle_source()?;
     #[cfg(not(all(feature = "webdriver-test", debug_assertions)))]
     let idle: Arc<dyn rekindle_utils::IdleSource> = Arc::new(rekindle_idle::OsIdle);
-    let claimed = match rekindle_node::host::claim(root.clone()) {
-        Ok(claimed) => claimed,
+    let claimed = match rekindle_node::host::claim(root.clone(), Arc::clone(&state.clock)) {
+        Ok(claimed) => {
+            // Before the first window: each asks for the node's time before
+            // it draws.
+            state.event_router.begin_run(claimed.run_clock());
+            claimed
+        }
         Err(e) => {
             tracing::error!(error = %e, "data root claim failed");
             show_startup_error(app, &format!("{e:#}"));
@@ -148,7 +153,7 @@ pub fn run(app: &tauri::App, state: &SharedState) -> Result<(), Box<dyn std::err
                             &app_for_lifecycle,
                             event_dispatch::WebviewEvent::Lifecycle {
                                 state: next,
-                                at_ms: rekindle_utils::timestamp_ms_i64(),
+                                at_ms: state_for_lifecycle.clock.now_ms_i64(),
                             },
                         );
                         // The network status carries the lifecycle's
@@ -247,7 +252,6 @@ async fn start_host(
         // The WebDriver shell calls its own Host directly. A fleet of
         // isolated desktop roots must never touch the user's shared bus.
         serve_bus: !cfg!(all(feature = "webdriver-test", debug_assertions)),
-        clock: Arc::clone(&state.clock),
         rng: Arc::clone(&state.rng),
         idle,
         server_query: std::sync::Arc::new(rekindle_game_detect::server_query::UdpServerQuery),

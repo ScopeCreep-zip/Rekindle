@@ -92,17 +92,6 @@
     padding: 4px;
   }
 
-  /* With nothing to scroll the reserved bar is disabled (WebKit
-   * RenderLayerScrollableArea: an always-present bar without overflow is
-   * `ScrollbarState::Disabled`, and `:disabled` matches its pieces; its thumb
-   * has no length): an empty gutter of the pane's background, no track art,
-   * so an idle window shows no stub bar. Scrolling, it is the pack's bar. */
-  .skin-reflow-body::-webkit-scrollbar:disabled,
-  .skin-reflow-body::-webkit-scrollbar-track:vertical:disabled {
-    background: transparent;
-    border-image: none;
-  }
-
   /* The pack's kept frame rows (`--reflow-head`/`--reflow-foot`, window px
    * the Host serves as `SkinReflow.stacks`, ReflowLayout.tsx) hold the
    * title row and tabs (the head) and the actions (the foot); the content

@@ -46,7 +46,6 @@ pub mod intent_facts;
 mod keys;
 pub mod manifest;
 pub mod pinned;
-mod post;
 pub mod sanitize;
 pub mod serve;
 pub mod upload;
@@ -59,8 +58,7 @@ mod test_mock;
 pub use cache::{scope_root, CacheConfig, CacheScope, ChunkCache, FileCacheStore};
 pub use chunker::{merkle_root_of, ChunkedFile, Chunker, CHUNK_SIZE_BYTES, MAX_FILE_SIZE_BYTES};
 pub use deps::{
-    read_bitmap_for, ChannelPost, FileCacheDeps, FilesDeps, FilesEvent, InsertChannelMessage,
-    SharedFilesDeps,
+    read_bitmap_for, ChannelPost, FileCacheDeps, FilesDeps, FilesEvent, SharedFilesDeps,
 };
 pub use dht_scan::{discover_sources_in_entries, fetch_offer_in_entries, DiscoveredSource};
 pub use download::{
@@ -77,6 +75,6 @@ pub use sanitize::sanitize_filename;
 pub use serve::serve_attachment_request;
 pub use upload::{
     guess_mime_type, send_voice_message_bytes, upload_bytes_as_attachment, upload_file,
-    AttachmentRecordJson, UploadRequest,
+    UploadRequest,
 };
 pub use verify::{verify_chunk, verify_merkle_root};

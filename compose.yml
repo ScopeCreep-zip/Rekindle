@@ -1,25 +1,131 @@
-# Rekindle Multi-Node Test Environment
+# Rekindle on a Veilid network of its own, with no way out of it.
 #
-# 3 independent Rekindle nodes for testing multi-user features:
-#   - alice: community creator, friend requester
-#   - bob: community joiner, friend acceptor
-#   - carol: third participant for group dynamics
+#   scripts/harness.sh up       build, start, and wait until all are ready
+#   scripts/harness.sh status   what every node says of itself
+#   scripts/harness.sh test     alice, bob and carol use it for real
+#   scripts/harness.sh down     stop; `clean` also forgets everyone
 #
-# Usage:
-#   mise run rekindle:up          # Build + start all 3 nodes
-#   mise run rekindle:status      # Check init status
-#   mise run rekindle:shell alice # Shell into alice's container
-#   mise run rekindle:down        # Stop all nodes
+# Ten Veilid nodes are the network: `bootstrap` and nine of `veilid`. A value
+# is stored once five nodes take it, of the ten closest to it, and Rekindle's
+# own nodes store nothing for others, so fewer do not make a network
+# (veilid-core 0.5.8 `VeilidConfigInternalDHT`: set_value_count 5,
+# consensus_width 10; only a special build of Veilid changes them).
 #
-# Each node runs systemd as PID 1 with:
-#   - Persistent Veilid storage (survives restarts)
-#   - Persistent Rekindle session + config
-#   - Nix daemon for package management
-#   - Kernel keyring for credential storage
-#   - The release binary bind-mounted from the host build
-#   - Internet access for Veilid bootstrap
+# alice, bob and carol each run systemd and the shipped rekindled.service, as
+# their own user's service.
+#
+# Every program is the host's: built by cargo, or Veilid's from the locked
+# nixpkgs, and all linked into /nix/store, which is mounted.
+name: rekindle
 
-include:
-  - path: .config/docker/compose.alice.yml
-  - path: .config/docker/compose.bob.yml
-  - path: .config/docker/compose.carol.yml
+x-container: &container
+  image: rekindle-harness
+  build:
+    context: .
+    dockerfile: .config/docker/Dockerfile.compose
+  networks: [sealed]
+  healthcheck:
+    test: [CMD, node-state, --ready]
+    interval: 5s
+    timeout: 5s
+    retries: 60
+
+x-veilid: &veilid
+  <<: *container
+  entrypoint: [veilid-node]
+  cap_add: [NET_ADMIN]
+  volumes:
+    - /nix/store:/nix/store:ro
+    - ${VEILID_SERVER:?run scripts/harness.sh}:/usr/bin/veilid-server:ro
+    - network:/network:ro
+
+x-person: &person
+  <<: *container
+  privileged: true
+  stop_signal: SIGRTMIN+3
+  stop_grace_period: 20s
+  environment:
+    container: docker
+  tmpfs:
+    - /run:exec,mode=755
+    - /run/lock:exec,mode=755
+    - /tmp:exec,mode=1777
+
+services:
+  # The first node: the others join through it, by the record it leaves in
+  # `network`. It keeps its key, and so its record.
+  bootstrap:
+    <<: *veilid
+    entrypoint: [veilid-node, --first]
+    volumes:
+      - /nix/store:/nix/store:ro
+      - ${VEILID_SERVER:?run scripts/harness.sh}:/usr/bin/veilid-server:ro
+      - network:/network
+      - bootstrap:/var/db/veilid-server
+    networks:
+      sealed:
+        ipv4_address: 11.77.0.10
+
+  veilid:
+    <<: *veilid
+    depends_on: [bootstrap]
+    deploy:
+      replicas: 9
+
+  alice:
+    <<: *person
+    container_name: rekindle-alice
+    hostname: alice
+    volumes:
+      - /nix/store:/nix/store:ro
+      - ${REKINDLE_BIN:?run scripts/harness.sh}:/opt/rekindle:ro
+      - network:/network:ro
+      - alice:/home/rekindle
+
+  bob:
+    <<: *person
+    container_name: rekindle-bob
+    hostname: bob
+    volumes:
+      - /nix/store:/nix/store:ro
+      - ${REKINDLE_BIN:?run scripts/harness.sh}:/opt/rekindle:ro
+      - network:/network:ro
+      - bob:/home/rekindle
+
+  carol:
+    <<: *person
+    container_name: rekindle-carol
+    hostname: carol
+    volumes:
+      - /nix/store:/nix/store:ro
+      - ${REKINDLE_BIN:?run scripts/harness.sh}:/opt/rekindle:ro
+      - network:/network:ro
+      - carol:/home/rekindle
+
+volumes:
+  network:
+  bootstrap:
+  alice:
+  bob:
+  carol:
+
+networks:
+  # Veilid calls only public addresses the internet, so these are ones. They
+  # are nobody's here: the network is internal, and the bridge has no address
+  # on the host, which therefore has no route to them.
+  #
+  # Both families, because a node without a public IPv6 address publishes itself
+  # only once another relays IPv6 for it, and on a new network no other can
+  # (veilid-core 0.5.8 `relay_requirements.rs`). `sealed-route` gives each its
+  # address.
+  sealed:
+    internal: true
+    enable_ipv6: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+    ipam:
+      config:
+        - subnet: 11.77.0.0/24
+          ip_range: 11.77.0.128/25
+        - subnet: 3fff:b::/48

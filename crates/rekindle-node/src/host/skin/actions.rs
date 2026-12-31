@@ -11,7 +11,8 @@
 use std::collections::BTreeMap;
 
 use rekindle_ipc::protocol::{
-    GroupDmRequest, IpcRequest, IpcResponse, LobbyRequest, ServersRequest, TransferRequest,
+    game, group_dm, host, lobby, presence, servers, transfer, voice, IpcRequest, Refusal,
+    ServersRequest, SkinRequest, TransferRequest,
 };
 use rekindle_types::dto::local_search::LocalSearchScope;
 use rekindle_types::dto::skin_action::{EngineView, MenuRegistry, SkinAction as A};
@@ -197,8 +198,8 @@ pub(crate) struct Selected<'a> {
 /// on the server their presence shares, launched by the one launch path
 /// (`GameLaunch`, TrustChanging for a peer's address). Refused with the
 /// Host's own `not_joinable` reason, the check the `Join` capability makes.
-fn join_friend(friend: &str, game: Option<&GameInfoState>) -> Result<Mapped, IpcResponse> {
-    let refused = |why: String| IpcResponse::error(409, format!("JoinFriend: {friend} {why}"));
+fn join_friend(friend: &str, game: Option<&GameInfoState>) -> Result<Mapped, Refusal> {
+    let refused = |why: String| Refusal::new(409, format!("JoinFriend: {friend} {why}"));
     let game = game.ok_or_else(|| refused("is in no game".into()))?;
     let server = game.server_address.as_deref();
     if let Some(reason) = crate::host::journal_entry::not_joinable(Some(game.game_id), server) {
@@ -208,30 +209,31 @@ fn join_friend(friend: &str, game: Option<&GameInfoState>) -> Result<Mapped, Ipc
         .map(ServerAddress::parse)
         .and_then(Result::ok)
         .ok_or_else(|| refused("shares no server".into()))?;
-    Ok(Mapped::Request(Box::new(IpcRequest::GameLaunch {
+    let launch = game::Launch {
         game_id: game.game_id,
         server: Some(server),
         source: JoinSource::FriendPresence,
-    })))
+    };
+    Ok(Mapped::Request(Box::new(launch.into())))
 }
 
 /// `AddServer` (SK2-G §3): the selected server into our favourites, the
 /// existing `FavouriteServerAdd` (labelled later from the Servers view).
-fn add_server(server: Option<&(u32, String)>) -> Result<Mapped, IpcResponse> {
+fn add_server(server: Option<&(u32, String)>) -> Result<Mapped, Refusal> {
     let (game_id, address) = server.ok_or_else(|| {
-        IpcResponse::error(
+        Refusal::new(
             409,
             "AddServer acts on the selected server: none is selected",
         )
     })?;
     let server = ServerAddress::parse(address)
-        .map_err(|e| IpcResponse::error(400, format!("AddServer: {address}: {e}")))?;
+        .map_err(|e| Refusal::new(400, format!("AddServer: {address}: {e}")))?;
     Ok(Mapped::Request(Box::new(IpcRequest::Servers(
-        ServersRequest::FavouriteAdd {
+        ServersRequest::FavouriteAdd(servers::FavouriteAdd {
             game_id: *game_id,
             server,
             label: String::new(),
-        },
+        }),
     ))))
 }
 
@@ -242,11 +244,7 @@ fn add_server(server: Option<&(u32, String)>) -> Result<Mapped, IpcResponse> {
 /// # Errors
 /// 409 for a selection-dependent action while nothing it acts on is
 /// selected.
-pub(crate) fn map(
-    action: &A,
-    selected: Selected<'_>,
-    reads: &Reads,
-) -> Result<Mapped, IpcResponse> {
+pub(crate) fn map(action: &A, selected: Selected<'_>, reads: &Reads) -> Result<Mapped, Refusal> {
     let Selected {
         friend,
         transfer,
@@ -268,7 +266,7 @@ pub(crate) fn map(
     let panel = |p| shell(ShellOp::OpenPanel(p));
     let selected = || {
         friend.map(str::to_owned).ok_or_else(|| {
-            IpcResponse::error(
+            Refusal::new(
                 409,
                 format!("{action:?} acts on the selected friend: none is selected"),
             )
@@ -276,7 +274,7 @@ pub(crate) fn map(
     };
     let transfer_selected = || {
         transfer.cloned().ok_or_else(|| {
-            IpcResponse::error(
+            Refusal::new(
                 409,
                 format!("{action:?} acts on the selected transfer: none is selected"),
             )
@@ -289,19 +287,19 @@ pub(crate) fn map(
         // a reveal; "Search for Files" lists our transfers.
         A::StartDownload => {
             let (attachment_id, target) = transfer_selected()?;
-            transfer_request(TransferRequest::Start {
+            transfer_request(TransferRequest::Start(transfer::Start {
                 attachment_id,
                 target,
                 dest: None,
-            })
+            }))
         }
-        A::StopDownload => transfer_request(TransferRequest::Stop {
+        A::StopDownload => transfer_request(TransferRequest::Stop(transfer::Stop {
             attachment_id: transfer_selected()?.0,
-        }),
-        A::OpenDownload => transfer_request(TransferRequest::Open {
+        })),
+        A::OpenDownload => transfer_request(TransferRequest::Open(transfer::Open {
             attachment_id: transfer_selected()?.0,
-        }),
-        A::DownloadInfo => transfer_request(TransferRequest::List),
+        })),
+        A::DownloadInfo => transfer_request(TransferRequest::List(transfer::List)),
         // SK2-G §8: the local search, scoped by the window's view.
         A::SearchFor => match search {
             Some(scope) => shell(ShellOp::OpenSearch {
@@ -309,13 +307,13 @@ pub(crate) fn map(
             }),
             None => Ok(gap(action)),
         },
-        A::LogOff => Ok(Request(Box::new(IpcRequest::Logout))),
-        A::RefreshServer => Ok(Request(Box::new(IpcRequest::Servers(
-            ServersRequest::Refresh,
+        A::LogOff => Ok(Request(Box::new(IpcRequest::from(
+            rekindle_ipc::protocol::identity::Logout,
         )))),
-        A::SetStatus(status) => Ok(Request(Box::new(IpcRequest::PresenceSet {
-            status: *status,
-        }))),
+        A::RefreshServer => Ok(Request(Box::new(IpcRequest::Servers(
+            ServersRequest::Refresh(servers::Refresh),
+        )))),
+        A::SetStatus(status) => Ok(Request(Box::new(presence::Set { status: *status }.into()))),
         // Leave acts on the window's call (`reads.in_call`): a group
         // window's own (whose Cancel and End end our ring), a chat
         // window's 1:1; anywhere else it is the community voice channel's.
@@ -324,10 +322,10 @@ pub(crate) fn map(
         {
             rooms::leave(reads.in_call.as_ref())
         }
-        A::LeaveVoiceChat | A::LeaveGroupVoiceChat => Ok(Request(Box::new(IpcRequest::VoiceLeave))),
-        A::LaunchUrl(u) => Ok(Request(Box::new(IpcRequest::LinkOpen {
+        A::LeaveVoiceChat | A::LeaveGroupVoiceChat => Ok(Request(Box::new(voice::Leave.into()))),
+        A::LaunchUrl(u) => Ok(Request(Box::new(IpcRequest::from(host::LinkOpen {
             url: u.url.clone(),
-        }))),
+        })))),
         // Selection-dependent shell operations.
         A::ChatFriend | A::SendMessage => shell(ShellOp::OpenChat {
             friend: selected()?,
@@ -364,7 +362,7 @@ pub(crate) fn map(
         A::VoiceChat => {
             selected()?;
             reads.ringing_call.clone().map_or_else(
-                || Err(IpcResponse::error(409, "No call from them is ringing.")),
+                || Err(Refusal::new(409, "No call from them is ringing.")),
                 |call_id| shell(ShellOp::Call(CallOp::Answer { call_id })),
             )
         }
@@ -387,11 +385,12 @@ pub(crate) fn map(
         // Game lobbies (SK2-G §5): with no room selected Host opens the
         // new-group panel; a 1:1 window's Join is Xfire's `OnAppCanJoin`.
         A::HostGameLobby => match &rooms.selected {
-            Some(Room::Joined(group_id)) => {
-                Ok(Request(Box::new(IpcRequest::Lobby(LobbyRequest::Host {
+            Some(Room::Joined(group_id)) => Ok(Request(Box::new(
+                lobby::Host {
                     group_id: group_id.clone(),
-                }))))
-            }
+                }
+                .into(),
+            ))),
             _ => panel(ShellPanel::NewGroup),
         },
         A::JoinGameLobby if rooms.selected.is_none() => {
@@ -401,11 +400,12 @@ pub(crate) fn map(
         // Deleting a room is leaving it (SK2-G §6); a picture or video's
         // delete is the media library's (E7.2 G14).
         A::DeleteSelected => match &rooms.selected {
-            Some(Room::Joined(group_id)) => Ok(Request(Box::new(IpcRequest::GroupDm(
-                GroupDmRequest::Leave {
+            Some(Room::Joined(group_id)) => Ok(Request(Box::new(
+                group_dm::Leave {
                     group_id: group_id.clone(),
-                },
-            )))),
+                }
+                .into(),
+            ))),
             _ => Ok(gap(action)),
         },
         A::JoinFriend => join_friend(&selected()?, reads.friend_game.as_ref()),
@@ -464,7 +464,7 @@ pub(crate) fn map(
         // (plan E7.2 G-item A); refused while there is neither.
         A::ShowVoiceWindow => reads.show_call.clone().map_or_else(
             || {
-                Err(IpcResponse::error(
+                Err(Refusal::new(
                     409,
                     "There's no call or voice session to show.",
                 ))
@@ -491,69 +491,45 @@ pub(crate) fn map(
     }
 }
 
-/// A feature gap's answer, with the words the window shows: the action's
-/// user-facing name and, where known, the plan row that builds it.
+/// The answer to an action Rekindle has no feature for yet ([`super::gaps`]).
 fn gap(action: &A) -> Mapped {
-    let (name, row) = gap_name(action);
-    let message = match row {
-        Some(row) => format!("{name} isn't in Rekindle yet (plan {row})"),
-        None => format!("{name} isn't in Rekindle yet"),
-    };
-    Mapped::Run(SkinRun::NotBuiltYet {
-        action: action.clone(),
-        message,
-    })
-}
-
-/// Each gap action's user-facing name and plan row (the table in SK2-T1a's
-/// mapping: lobbies G6, media G14, search G11, overlay G15–G18, menus G9).
-fn gap_name(action: &A) -> (String, Option<&'static str>) {
-    const OVERLAY: Option<&str> = Some("E7.2 G15–G18");
-    let name = |s: &str| s.to_owned();
-    match action {
-        A::OpenSelected => (name("Opening a picture or video"), Some("E7.2 G14")),
-        A::UploadSelected => (name("Uploading a picture or video"), Some("E7.2 G14")),
-        A::DeleteSelected => (name("Deleting a picture or video"), Some("E7.2 G14")),
-        // Search answers a gap only in the pictures and videos views (G11).
-        A::SearchFor => (name("Searching pictures and videos"), Some("E7.2 G14")),
-        A::ShowWindow => (name("Showing the in-game overlay"), OVERLAY),
-        A::HideWindow => (name("Hiding the in-game overlay"), OVERLAY),
-        A::DialogOk | A::DialogCancel => (name("The overlay's dialogs"), OVERLAY),
-        A::EnableOverlay(_) | A::DisableOverlay(_) => {
-            (name("Turning overlay parts on and off"), OVERLAY)
-        }
-        A::UpdateClock => (name("The overlay clock"), OVERLAY),
-        A::TackWindow | A::UntackWindow => (name("Pinning overlay windows"), OVERLAY),
-        A::OpenOverlayOptions => (name("Overlay options"), OVERLAY),
-        A::AttachedClose => (name("Closing an attached overlay window"), OVERLAY),
-        A::BrowseBack | A::BrowseForward => (name("The overlay browser"), OVERLAY),
-        A::Menu(m) | A::ContextMenu(m) => (format!("The {m:?} menu"), Some("E7.2 G9")),
-        other => (format!("{other:?}"), None),
-    }
+    Mapped::Run(super::gaps::not_built(action))
 }
 
 /// What [`resolve`] made of a request.
 #[derive(Debug)]
 pub(crate) enum Resolved {
-    /// Not a skin action, or a request action's own request.
-    Request(IpcRequest),
-    /// A `RunSkinAction` that is no request, with its answer: the request
-    /// still meets its clearance and the gate, and `HostApi::call` answers
-    /// with `run` once they admit it.
-    Run { request: IpcRequest, run: SkinRun },
+    /// Not a press: the request as it came.
+    Other(IpcRequest),
+    /// A press whose action is a feature: that feature's own request, which
+    /// meets its own clearance and the intent gate. Its answer is told as
+    /// the press's (`held_press`).
+    Feature(IpcRequest),
+    /// A press the window's shell runs: the press, carrying its run to its
+    /// handler. `kind` is the run's kinds, for the press's trace.
+    Run { request: IpcRequest, kind: String },
 }
 
-/// `RunSkinAction` in `HostApi::call`, before clearance: the one place an
-/// action is resolved (with the [`super::reads::load`] it reads). A request action
-/// becomes its request (which then meets its own clearance and the intent
-/// gate); any other stays `RunSkinAction` with its run.
+/// The press `request` is, if it is one: the window pressed in, and the
+/// action. The one place that says which request is a press; the reads, the
+/// rooms and [`resolve`] all ask here.
+pub(crate) fn pressed(request: &IpcRequest) -> Option<(&str, &A)> {
+    match request {
+        IpcRequest::Skin(SkinRequest::RunAction(press)) => Some((&press.window, &press.action)),
+        _ => None,
+    }
+}
+
+/// `skin::RunAction` in `HostApi::call`, before clearance: the one place an
+/// action is resolved (with the [`super::reads::load`] it reads). A feature
+/// action becomes its request; any other stays a press, with its run.
 pub(crate) fn resolve(
     skin: &super::SkinState,
     reads: &Reads,
     request: IpcRequest,
-) -> Result<Resolved, IpcResponse> {
-    let IpcRequest::RunSkinAction { window, action, .. } = &request else {
-        return Ok(Resolved::Request(request));
+) -> Result<Resolved, Refusal> {
+    let Some((window, action)) = pressed(&request) else {
+        return Ok(Resolved::Other(request));
     };
     let selections = &skin.selection;
     let at = skin.launchers.selection_window(window);
@@ -571,21 +547,16 @@ pub(crate) fn resolve(
         community: community.as_deref(),
     };
     match map(action, selected, reads)? {
-        Mapped::Request(mapped) => Ok(Resolved::Request(*mapped)),
-        Mapped::Run(run) => Ok(Resolved::Run { request, run }),
-    }
-}
-
-/// The router's answer to an admitted `RunSkinAction` (its run was
-/// resolved by [`resolve`]; `HostApi::call` answers with it), and to
-/// `SkinSelectionSet`.
-pub(crate) fn answer(selections: &Selections, request: IpcRequest) -> IpcResponse {
-    match request {
-        IpcRequest::RunSkinAction { .. } => IpcResponse::ok(&()),
-        IpcRequest::SkinSelectionSet { window, selection } => {
-            selections.set(&window, selection);
-            IpcResponse::ok(&())
+        Mapped::Request(mapped) => Ok(Resolved::Feature(*mapped)),
+        Mapped::Run(run) => {
+            let kind = super::press_trace::run_kind(&run);
+            let IpcRequest::Skin(SkinRequest::RunAction(press)) = request else {
+                return Ok(Resolved::Other(request));
+            };
+            Ok(Resolved::Run {
+                request: press.resolved_to(run).into(),
+                kind,
+            })
         }
-        other => unreachable!("{} is not a skin action request", other.name()),
     }
 }

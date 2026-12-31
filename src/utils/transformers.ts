@@ -102,8 +102,10 @@ export function transformMessage(m: IpcMessage): Message {
     senderId: m.senderId,
     body: decryptionFailed ? "" : m.body,
     timestamp: m.timestamp,
+    place: m.place,
     isOwn: m.isOwn,
     serverMessageId: m.serverMessageId,
+    replyToId: m.replyToId ?? undefined,
     decryptionFailed,
     undecryptable: m.undecryptable ?? null,
     admission: m.admission ?? null,
@@ -113,6 +115,7 @@ export function transformMessage(m: IpcMessage): Message {
     poll: m.poll,
     forwardedFromAuthor: m.forwardedFromAuthor ?? null,
     forwardedFromName: m.forwardedFromName ?? null,
+    broadcastOf: m.broadcastOf ?? null,
     attachment: m.attachment
       ? {
           attachmentId: m.attachment.attachmentId,
@@ -147,8 +150,6 @@ export function transformDmMessage(m: DmMessage): Message {
   return {
     ...transformMessage(m),
     serverMessageId: m.messageId ?? undefined,
-    replyToId: m.replyToId ?? undefined,
-    historyGapThrough: m.historyGapThrough ?? undefined,
     expireSeconds: m.expireSeconds,
     expireAt: m.expireAt ?? undefined,
     timerNotice:
@@ -167,7 +168,8 @@ export function transformHistoryGap(gap: DmHistoryGap): Message {
     id: -gap.throughSeq,
     senderId: gap.peerKey,
     body: "",
-    timestamp: Date.now(),
+    timestamp: gap.place.time.wallMs,
+    place: gap.place,
     isOwn: false,
     historyGapThrough: gap.throughSeq,
   };

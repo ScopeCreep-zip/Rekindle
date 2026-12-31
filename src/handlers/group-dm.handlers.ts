@@ -1,7 +1,7 @@
 import { applyTimerChanged, withoutExpired } from "../actions/disappearing.actions";
 import { handleLoadGroupDms } from "../actions/group-dm.actions";
 import { subscribeChatEvents, subscribeGroupDmEvents, type UnlistenFn } from "../ipc/channels";
-import type { DeliveryRetry } from "../ipc/channels/chat_events";
+import type { DeliveryRetry, DmHistoryGap } from "../ipc/channels/chat_events";
 import {
   type ChannelMessageEvent,
   conversationId,
@@ -9,6 +9,7 @@ import {
 } from "../ipc/channels/chat_events";
 import type { SendState } from "../ipc/commands";
 import { groupDmState, setGroupDmState } from "../stores/group-dm.store";
+import { insertByPlace } from "../utils/message_merge";
 import { withOwnRow } from "../utils/own_rows";
 import { transformDmMessage, transformHistoryGap } from "../utils/transformers";
 
@@ -83,6 +84,7 @@ function appendMessage(
     senderId: m.sender.publicKey,
     body: m.body,
     timestamp: m.timestamp,
+    place: m.place,
     isOwn: false,
     sendState: "delivered",
     historyGapThrough: null,
@@ -93,15 +95,16 @@ function appendMessage(
   // The live copy's timer is unknown until its row is read.
   row.expireSeconds = undefined;
   row.expireAt = undefined;
-  setGroupDmState("conversations", groupId, "messages", (rows) => [...rows, row]);
+  setGroupDmState("conversations", groupId, "messages", (rows) => insertByPlace(rows, row));
   setGroupDmState("conversations", groupId, "typing", m.sender.publicKey, null);
 }
 
 // A member's chain retired entries we never read (`historyGap`): the
 // backend stored the marker row, appended here as history shows it (the
 // DM marker's shape and rendering), once per member and `throughSeq`.
-function applyHistoryGap(groupId: string, member: string, throughSeq: number): void {
-  const marker = transformHistoryGap({ peerKey: member, throughSeq });
+function applyHistoryGap(groupId: string, gap: DmHistoryGap): void {
+  const { peerKey: member, throughSeq } = gap;
+  const marker = transformHistoryGap(gap);
   const convo = groupDmState.conversations[groupId];
   if (!convo) {
     setGroupDmState("conversations", groupId, { messages: [marker], typing: {} });
@@ -111,7 +114,7 @@ function applyHistoryGap(groupId: string, member: string, throughSeq: number): v
     (m) => m.senderId === member && m.historyGapThrough === throughSeq
   );
   if (held) return;
-  setGroupDmState("conversations", groupId, "messages", (msgs) => [...msgs, marker]);
+  setGroupDmState("conversations", groupId, "messages", (msgs) => insertByPlace(msgs, marker));
 }
 
 function setTyping(groupId: string, who: string, name: string | null): void {
@@ -135,7 +138,7 @@ function applyDisappearing(
     if (!groupDmState.conversations[groupId]) {
       setGroupDmState("conversations", groupId, { messages: [], typing: {} });
     }
-    setGroupDmState("conversations", groupId, "messages", (rows) => [...rows, notice]);
+    setGroupDmState("conversations", groupId, "messages", (rows) => insertByPlace(rows, notice));
     return;
   }
   if ("messagesExpired" in event) {
@@ -151,8 +154,7 @@ function applyDisappearing(
  *  states and typing. */
 export function subscribeGroupChatEvents(
   groupId: string,
-  ownKey: () => string,
-  onDisplayed: () => void
+  ownKey: () => string
 ): Promise<UnlistenFn>[] {
   const lifecycle = subscribeGroupDmEvents((event) => {
     applyListEvent(event);
@@ -168,17 +170,15 @@ export function subscribeGroupChatEvents(
     // stored id; never an unread or a notification.
     if ("messageSent" in event && event.messageSent.groupId === groupId) {
       upsertOwnRow(groupId, transformDmMessage(event.messageSent.message));
-      onDisplayed();
       return;
     }
     if ("message" in event && event.message.groupId === groupId) {
       appendMessage(groupId, event.message);
-      onDisplayed();
       return;
     }
     if ("historyGap" in event && event.historyGap.groupId === groupId) {
-      const gap = event.historyGap;
-      applyHistoryGap(groupId, gap.member.publicKey, gap.throughSeq);
+      const { member, throughSeq, place } = event.historyGap;
+      applyHistoryGap(groupId, { peerKey: member.publicKey, throughSeq, place });
     }
   });
   const typing = subscribeChatEvents((event) => {

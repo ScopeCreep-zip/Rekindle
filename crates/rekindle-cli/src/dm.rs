@@ -1,11 +1,14 @@
 //! DM commands: send, inbox, watch, history, read marks, and the
 //! outbox's retry and discard of a failed send.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{dm, outbox, reading};
+use rekindle_types::read_position::Seen;
+use rekindle_types::subscription_events::ConversationRef;
 
 use crate::cli::DmCmd;
 use crate::friend_ref;
 use crate::helpers;
+use crate::history_page;
 use crate::output::format;
 use crate::output::OutputMode;
 use rekindle_client::DaemonClient;
@@ -15,26 +18,29 @@ pub async fn dispatch(cmd: &DmCmd, client: &DaemonClient, mode: OutputMode) -> a
         DmCmd::Send {
             friend, message, ..
         } => {
-            let value = helpers::send(
-                client,
-                IpcRequest::DmSend {
-                    peer_key: friend_ref::resolve(client, friend).await?,
-                    body: message.clone(),
-                    reply_to: None,
-                },
-            )
-            .await?;
-            format::print_structured(&value, mode)
+            let send = dm::Send {
+                peer_key: friend_ref::resolve(client, friend).await?,
+                body: message.clone(),
+                reply_to: None,
+                draft: None,
+            };
+            format::print_structured(&helpers::ask(client, send).await?, mode)
         }
-        DmCmd::Inbox { limit, .. } => {
-            let value = helpers::send(
-                client,
-                IpcRequest::DmInbox {
-                    limit: u32::try_from(*limit).unwrap_or(u32::MAX),
-                },
-            )
-            .await?;
-            format::print_structured(&value, mode)
+        DmCmd::Inbox {
+            friend,
+            limit,
+            since,
+        } => {
+            let request = dm::Inbox {
+                peer_key: friend_ref::resolve_opt(client, friend.as_deref()).await?,
+                limit: *limit,
+            };
+            let mut inbox = helpers::ask(client, request).await?;
+            if let Some(since) = since {
+                // Newest first, so nothing after the limit would be left in.
+                inbox.retain(|entry| entry.timestamp.cast_unsigned() >= *since);
+            }
+            format::print_structured(&inbox, mode)
         }
         DmCmd::Watch { friend } => {
             let friend = friend_ref::resolve_opt(client, friend.as_deref()).await?;
@@ -45,39 +51,32 @@ pub async fn dispatch(cmd: &DmCmd, client: &DaemonClient, mode: OutputMode) -> a
             limit,
             before,
         } => {
-            let value = helpers::send(
-                client,
-                IpcRequest::DmHistory {
-                    peer_key: friend_ref::resolve(client, friend).await?,
-                    limit: *limit,
-                    before: *before,
-                },
-            )
-            .await?;
-            format::print_structured(&value, mode)
+            let history = dm::History {
+                peer_key: friend_ref::resolve(client, friend).await?,
+                limit: *limit,
+                before: before.clone(),
+            };
+            let page = helpers::ask(client, history).await?;
+            format::print_structured(&history_page::shown(page)?, mode)
         }
         DmCmd::Read { friend } => {
-            let value = helpers::send(
-                client,
-                IpcRequest::DmMarkRead {
-                    peer_key: friend_ref::resolve(client, friend).await?,
-                    rendered_through: None,
-                },
-            )
-            .await?;
-            format::print_structured(&value, mode)
+            let request = reading::MarkRead {
+                conversation: ConversationRef::dm(&friend_ref::resolve(client, friend).await?),
+                seen: Seen::Everything,
+            };
+            helpers::ask_and_print(client, request, mode).await
         }
         DmCmd::Retry { client_id } => {
-            let request = IpcRequest::OutboxRetry {
+            let request = outbox::Retry {
                 client_id: client_id.clone(),
             };
-            format::print_structured(&helpers::send(client, request).await?, mode)
+            format::print_structured(&helpers::ask(client, request).await?, mode)
         }
         DmCmd::Discard { client_id } => {
-            let request = IpcRequest::OutboxDiscard {
+            let request = outbox::Discard {
                 client_id: client_id.clone(),
             };
-            format::print_structured(&helpers::send(client, request).await?, mode)
+            format::print_structured(&helpers::ask(client, request).await?, mode)
         }
     }
 }
@@ -139,6 +138,7 @@ async fn watch_dms(
         SubscriptionEvent::ChannelMessage(ChannelMessageEvent::DmHistoryGap {
             peer_key,
             through_seq,
+            ..
         }) if friend.is_none_or(|f| f == peer_key) => Some(format!(
             "! some earlier messages from {} could not be delivered (through #{through_seq})",
             rekindle_client::fmt::abbreviate_key(peer_key)

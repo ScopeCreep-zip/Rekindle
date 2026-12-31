@@ -7,13 +7,16 @@ import type {
   ThreadReplyOutcome,
 } from "./dto";
 import type { PermissionCatalogue } from "./dto_capabilities";
+import type { HistoryCursor, HistoryPage } from "./dto_history";
 import type {
   CreateEventRequest,
   EventInfo,
   ExclusionGroupEdit,
   Message,
+  MessageRef,
   PresencePolicyField,
   PresenceSharingPolicy,
+  Thread,
 } from "./types";
 
 export const governanceCommands = {
@@ -23,21 +26,19 @@ export const governanceCommands = {
 
   // Reactions
   addReaction: (communityId: string, channelId: string, messageId: string, emoji: string) =>
-    hostInvoke<unknown>("add_reaction", { communityId, channelId, messageId, emoji }).then(
+    hostInvoke<null>("add_reaction", { communityId, channelId, messageId, emoji }).then(
       () => undefined
     ),
   removeReaction: (communityId: string, channelId: string, messageId: string, emoji: string) =>
-    hostInvoke<unknown>("remove_reaction", { communityId, channelId, messageId, emoji }).then(
+    hostInvoke<null>("remove_reaction", { communityId, channelId, messageId, emoji }).then(
       () => undefined
     ),
 
   // Pins
   pinMessage: (communityId: string, channelId: string, messageId: string) =>
-    hostInvoke<unknown>("pin_message", { communityId, channelId, messageId }).then(() => undefined),
+    hostInvoke<null>("pin_message", { communityId, channelId, messageId }).then(() => undefined),
   unpinMessage: (communityId: string, channelId: string, messageId: string) =>
-    hostInvoke<unknown>("unpin_message", { communityId, channelId, messageId }).then(
-      () => undefined
-    ),
+    hostInvoke<null>("unpin_message", { communityId, channelId, messageId }).then(() => undefined),
   getChannelPins: (communityId: string, channelId: string) =>
     hostInvoke<{ messageId: string; channelId: string; pinnedBy: string; pinnedAt: number }[]>(
       "get_channel_pins",
@@ -90,7 +91,7 @@ export const governanceCommands = {
       expiresInSeconds: expiresInSeconds ?? null,
     }),
   revokeCommunityInvite: (communityId: string, inviteId: string) =>
-    hostInvoke<unknown>("revoke_community_invite", { communityId, inviteId }),
+    hostInvoke<null>("revoke_community_invite", { communityId, inviteId }),
   listCommunityInvites: (communityId: string) =>
     hostInvoke<InviteDto[]>("list_community_invites", { communityId }),
 
@@ -151,7 +152,7 @@ export const governanceCommands = {
      */
     exclusionGroup?: ExclusionGroupEdit
   ) =>
-    hostInvoke<unknown>("edit_role", {
+    hostInvoke<null>("edit_role", {
       communityId,
       roleId,
       name,
@@ -164,29 +165,29 @@ export const governanceCommands = {
       exclusionGroup: exclusionGroup ?? "unchanged",
     }),
   deleteRole: (communityId: string, roleId: string) =>
-    hostInvoke<unknown>("delete_role", { communityId, roleId }),
+    hostInvoke<null>("delete_role", { communityId, roleId }),
   assignRole: (communityId: string, pseudonymKey: string, roleId: string) =>
-    hostInvoke<unknown>("assign_role", { communityId, pseudonymKey, roleId }),
+    hostInvoke<null>("assign_role", { communityId, pseudonymKey, roleId }),
   unassignRole: (communityId: string, pseudonymKey: string, roleId: string) =>
-    hostInvoke<unknown>("unassign_role", { communityId, pseudonymKey, roleId }),
+    hostInvoke<null>("unassign_role", { communityId, pseudonymKey, roleId }),
   selfAssignRole: (communityId: string, roleId: string) =>
-    hostInvoke<unknown>("self_assign_role", { communityId, roleId }),
+    hostInvoke<null>("self_assign_role", { communityId, roleId }),
   selfUnassignRole: (communityId: string, roleId: string) =>
-    hostInvoke<unknown>("self_unassign_role", { communityId, roleId }),
+    hostInvoke<null>("self_unassign_role", { communityId, roleId }),
   timeoutMember: (
     communityId: string,
     pseudonymKey: string,
     durationSeconds: number,
     reason: string | null
   ) =>
-    hostInvoke<unknown>("timeout_member", {
+    hostInvoke<null>("timeout_member", {
       communityId,
       pseudonymKey,
       durationSeconds,
       reason,
     }).then(() => undefined),
   removeTimeout: (communityId: string, pseudonymKey: string) =>
-    hostInvoke<unknown>("remove_timeout", { communityId, pseudonymKey }).then(() => undefined),
+    hostInvoke<null>("remove_timeout", { communityId, pseudonymKey }).then(() => undefined),
   setChannelOverwrite: (
     communityId: string,
     channelId: string,
@@ -211,7 +212,7 @@ export const governanceCommands = {
   ) =>
     hostInvoke<void>("delete_channel_overwrite", { communityId, channelId, targetType, targetId }),
   setSlowmode: (communityId: string, channelId: string, seconds: number) =>
-    hostInvoke<unknown>("set_slowmode", { communityId, channelId, seconds }).then(() => undefined),
+    hostInvoke<null>("set_slowmode", { communityId, channelId, seconds }).then(() => undefined),
 
   // Threads
   /**
@@ -222,8 +223,8 @@ export const governanceCommands = {
   createThread: (
     communityId: string,
     channelId: string,
-    name: string,
-    starterMessageId: string,
+    name: string | null,
+    starter: MessageRef,
     forumTag?: string | null,
     autoArchiveSeconds?: number
   ) =>
@@ -231,44 +232,28 @@ export const governanceCommands = {
       communityId,
       channelId,
       name,
-      starterMessageId,
+      starter,
       forumTag: forumTag ?? null,
       autoArchiveSeconds: autoArchiveSeconds ?? null,
     }),
   getChannelThreads: (communityId: string, channelId: string) =>
-    hostInvoke<
-      {
-        id: string;
-        channelId: string;
-        name: string;
-        starterMessageId: string;
-        creatorPseudonym: string;
-        forumTag?: string | null;
-        createdAt: number;
-        archived: boolean;
-        autoArchiveSeconds: number;
-        lastMessageAt: number;
-        messageCount: number;
-      }[]
-    >("get_channel_threads", { communityId, channelId }),
+    hostInvoke<Thread[]>("get_channel_threads", { communityId, channelId }),
   getActiveThreads: (communityId: string, channelId: string) =>
-    hostInvoke<
-      {
-        id: string;
-        channelId: string;
-        name: string;
-        starterMessageId: string;
-        creatorPseudonym: string;
-        forumTag?: string | null;
-        createdAt: number;
-        archived: boolean;
-        autoArchiveSeconds: number;
-        lastMessageAt: number;
-        messageCount: number;
-      }[]
-    >("get_active_threads", { communityId, channelId }),
-  sendThreadMessage: (communityId: string, threadId: string, body: string) =>
-    hostInvoke<ThreadReplyOutcome>("send_thread_message", { communityId, threadId, body }),
+    hostInvoke<Thread[]>("get_active_threads", { communityId, channelId }),
+  /** Post to a thread, and to its channel too when `alsoToChannel`. When the
+   *  channel would refuse the post, neither is sent. */
+  sendThreadMessage: (
+    communityId: string,
+    threadId: string,
+    body: string,
+    alsoToChannel: boolean
+  ) =>
+    hostInvoke<ThreadReplyOutcome>("send_thread_message", {
+      communityId,
+      threadId,
+      body,
+      alsoToChannel,
+    }),
   /** Plan FT1: a forum post's thread and its starter, created as one by the Host. */
   createForumPost: (
     communityId: string,
@@ -288,18 +273,18 @@ export const governanceCommands = {
     communityId: string,
     threadId: string,
     limit: number,
-    beforeTimestamp?: number
+    before?: HistoryCursor
   ) =>
-    hostInvoke<Message[]>("get_thread_messages", {
+    hostInvoke<HistoryPage<Message>>("get_thread_messages", {
       communityId,
       threadId,
       limit,
-      beforeTimestamp: beforeTimestamp ?? null,
+      before: before ?? null,
     }),
   archiveThread: (communityId: string, threadId: string) =>
-    hostInvoke<unknown>("archive_thread", { communityId, threadId }).then(() => undefined),
+    hostInvoke<null>("archive_thread", { communityId, threadId }).then(() => undefined),
   unarchiveThread: (communityId: string, threadId: string) =>
-    hostInvoke<unknown>("unarchive_thread", { communityId, threadId }).then(() => undefined),
+    hostInvoke<null>("unarchive_thread", { communityId, threadId }).then(() => undefined),
 
   // Community Events (architecture §21)
   createEvent: (communityId: string, request: CreateEventRequest) =>
@@ -357,14 +342,7 @@ export const governanceCommands = {
     >("get_game_servers", { communityId }),
 
   // Unread tracking
-  markChannelRead: (communityId: string, channelId: string, lastMessageId: string) =>
-    hostInvoke<void>("mark_channel_read", { communityId, channelId, lastMessageId }),
   /** The members the list shows (plan E3.4 Q1, at most 50). */
   setMembersOnScreen: (communityId: string, members: string[]) =>
     hostInvoke<void>("set_members_on_screen", { communityId, members }),
-  getUnreadCounts: (communityId: string) =>
-    hostInvoke<{ channelId: string; unreadCount: number; mentionCount: number }[]>(
-      "get_unread_counts",
-      { communityId }
-    ),
 };

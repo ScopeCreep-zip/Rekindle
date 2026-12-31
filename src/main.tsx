@@ -11,6 +11,7 @@ import ToastContainer from "./components/common/Toast";
 import { useAppearanceChord } from "./hooks/useAppearanceChord";
 import { useSkin } from "./hooks/useSkin";
 import { useWindowInactive } from "./hooks/useWindowInactive";
+import { resyncNodeTimeWhenShown, syncNodeTime } from "./ipc/node_time";
 
 // Lazy-load window components so each webview only compiles
 // the module tree it actually renders (login → 1 tree, not 6).
@@ -93,4 +94,9 @@ function App() {
   );
 }
 
-render(() => <App />, document.getElementById("root")!);
+// Everything drawn may show a date or a countdown, so the node's time comes
+// first.
+void syncNodeTime().then(() => {
+  resyncNodeTimeWhenShown();
+  render(() => <App />, document.getElementById("root")!);
+});

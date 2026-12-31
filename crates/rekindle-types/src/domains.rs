@@ -340,12 +340,37 @@ labels! {
     /// HKDF info: device-pairing key.
     PAIRING = "rekindle-pairing-v1";
 
+    /// BLAKE3 `derive_key` context: the key that locks the passphrase's
+    /// keyslot of a vault, from the stretched passphrase.
+    VAULT_PASSPHRASE_WRAP_KEY = "rekindle-vault-passphrase-wrap-v1";
+    /// BLAKE3 `derive_key` context: the key that locks the keyslot of a
+    /// vault's factor, over `salt ‖ the factor's name in the header ‖ its
+    /// secret`.
+    VAULT_FACTOR_WRAP_KEY = "rekindle-vault-factor-wrap-v1";
+    /// BLAKE3 `derive_key` context: the name of a vault's entry in the
+    /// platform's keyring, over the vault's challenge.
+    VAULT_KEYRING_ENTRY = "rekindle-vault-keyring-entry-v1";
+    /// HPKE Auth info: a vault's master key, sealed to one keyslot by the
+    /// vault's sealing key.
+    VAULT_MASTER_SEAL = "rekindle-vault-master-seal-v1";
+    /// Prefix of what an SSH key signs to open a vault, and the BLAKE3
+    /// `derive_key` context of the rest, from the vault's salt.
+    VAULT_SSH_CHALLENGE = "rekindle-vault-ssh-challenge-v1";
+    /// BLAKE3 `derive_key` context: the name a vault's header gives an SSH
+    /// key, over `challenge ‖ public key`.
+    VAULT_SSH_KEY_ID = "rekindle-vault-ssh-key-id-v1";
+    /// BLAKE3 `derive_key` context: the MAC key of a vault's header, from its
+    /// master key.
+    VAULT_HEADER_MAC_KEY = "rekindle-vault-header-mac-v1";
+    /// BLAKE3 `derive_key` context: the key that seals a vault's replaced
+    /// master key until its data is under the new one, from the new one.
+    VAULT_PREVIOUS_WRAP_KEY = "rekindle-vault-previous-wrap-v1";
     /// BLAKE3 `derive_key` context: the vault's SQLCipher key (plan D1).
     VAULT_SQLCIPHER_KEY = "rekindle-vault-sqlcipher-v1";
     /// BLAKE3 `derive_key` context: the vault's per-entry AEAD key.
     VAULT_ENTRY_KEY = "rekindle-vault-entry-v1";
     /// BLAKE3 `derive_key` context: the identity database's SQLCipher key,
-    /// derived from the vault passphrase (plan D1).
+    /// derived from the vault's master key (plan D1).
     VAULT_APP_DB_KEY = "rekindle-vault-app-db-v1";
     /// HKDF info (salt none): the key that names an identity's file-cache
     /// directories (keyed BLAKE3 of each scope and attachment), from the

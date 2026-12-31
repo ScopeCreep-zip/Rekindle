@@ -1,19 +1,22 @@
-// Rekindle vendors only the macOS and Linux back ends (see README.md, change
-// 3); Windows is driven by tauri-driver, which needs no in-app plugin. On
-// every other target this crate is empty, so `cargo check --workspace` passes
-// there; `rekindle-desktop` refuses its `webdriver-test` feature on those
-// targets (`src-tauri/src/lib.rs`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+// A loopback remote control of every window. It is here only when it is asked
+// for, by the `webdriver-test` feature, and then only on macOS and Linux
+// (README.md, changes 3 and 6; Windows is driven by tauri-driver, which needs
+// no in-app plugin). In any other build this crate is empty, so the whole
+// workspace builds in every profile and on every target. `rekindle-desktop`
+// refuses the feature on the other targets (`src-tauri/src/lib.rs`).
+#![cfg(all(
+    feature = "webdriver-test",
+    any(target_os = "macos", target_os = "linux")
+))]
+
+// Never in a release build (`cargo xtask check-webdriver-release`).
+#[cfg(all(feature = "webdriver-test", not(debug_assertions)))]
+compile_error!("the webdriver-test feature is for debug builds only");
 
 use tauri::{
     plugin::{Builder, TauriPlugin},
     Runtime,
 };
-
-// A loopback remote control of every window: debug builds only (Rekindle
-// patch; `cargo xtask check-webdriver-release`).
-#[cfg(not(debug_assertions))]
-compile_error!("tauri-plugin-wdio-webdriver is a test driver and never builds in release");
 
 mod error;
 #[cfg(target_os = "macos")]

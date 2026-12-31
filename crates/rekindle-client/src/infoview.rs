@@ -9,10 +9,9 @@ use std::fmt::Write as _;
 use rekindle_types::activity::{ActivityKind, ActivityListItem};
 use rekindle_types::dto::friends::Friend;
 use rekindle_types::dto::infoview::{InfoviewAction, InfoviewSection, InfoviewView};
-use rekindle_types::friend::NotJoinableReason;
 use rekindle_utils::text::sanitize_for_display;
 
-use crate::fmt::{abbreviate_key, format_timestamp};
+use crate::fmt::{abbreviate_key, format_timestamp, not_joinable};
 
 /// One line of a rendered Infoview.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,13 +210,10 @@ fn join(action: &InfoviewAction) -> String {
         InfoviewAction::JoinServer { joinable: true, .. } => "  [Join]".into(),
         InfoviewAction::JoinServer {
             joinable_reason, ..
-        } => match joinable_reason {
-            Some(NotJoinableReason::NoServer) => "  [Join: not on a server]".into(),
-            Some(NotJoinableReason::CannotLaunch) => {
-                "  [Join: Rekindle cannot start this game on a server]".into()
-            }
-            None => "  [Join: not joinable]".into(),
-        },
+        } => format!(
+            "  [Join: {}]",
+            joinable_reason.map_or("not joinable", not_joinable)
+        ),
         _ => String::new(),
     }
 }

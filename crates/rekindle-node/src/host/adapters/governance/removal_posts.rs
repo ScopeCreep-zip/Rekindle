@@ -14,14 +14,14 @@
 //! record (plan E3.3), so our channel outbox (`M`/4) is the one place our
 //! posts are.
 
-use rekindle_codec::community::channel_record::ChannelRecordEntry;
 use rekindle_governance::state::GovernanceState;
 use rekindle_types::dht_layout::member_record::OUTBOX;
 use rekindle_types::id::PseudonymKey;
 
 use super::HostGovernance;
-use crate::host::adapters::channel::not_delivered::{fail_not_delivered, OwnPost};
+use crate::host::adapters::channel::not_delivered::fail_not_delivered;
 use crate::host::adapters::channel::HostChannel;
+use rekindle_db::repo::messages::channel::PostKey;
 
 /// What a post written past our removal reads (plan E3.2 S9, F9-3).
 pub(crate) const REMOVED_NOT_DELIVERED: &str = "Not delivered: you were removed from the community";
@@ -60,12 +60,12 @@ impl HostGovernance {
         community_id: &str,
         me: &PseudonymKey,
         gov: &GovernanceState,
-    ) -> Vec<OwnPost> {
+    ) -> Vec<PostKey> {
         let mut posts = Vec::new();
         if let Some(outbox) = self.ctx.outbox.channel_posts() {
             for channel in gov.channels.keys().map(|id| id.to_hex()) {
                 match (outbox.fail_channel(community_id, &channel, REMOVED_NOT_DELIVERED)).await {
-                    Ok(unlanded) => posts.extend(unlanded.into_iter().map(|post| OwnPost {
+                    Ok(unlanded) => posts.extend(unlanded.into_iter().map(|post| PostKey {
                         channel: post.channel,
                         message: post.message,
                     })),
@@ -101,38 +101,13 @@ impl HostGovernance {
         let Some(kept) = kept else {
             return posts;
         };
-        let at = |seq| rekindle_codec::member_record::ChainPosition {
-            anchor: community_id,
-            chain_seq: seq,
-        };
-        for entry in chain.entries.iter().filter(|e| e.seq > kept) {
-            let Ok(decoded) = rekindle_codec::member_record::decode_outbox_entry(
-                &entry.ciphertext,
-                at(entry.seq),
-                &me.0,
-            ) else {
-                continue;
-            };
-            let Some(message) = entry_message_id(&decoded.entry) else {
-                continue;
-            };
-            let channel = HostChannel::of_governance(self).channel_of_tag(
-                community_id,
-                decoded.generation,
-                &decoded.channel_tag,
-            );
-            posts.extend(channel.map(|channel| OwnPost { channel, message }));
-        }
+        posts.extend(HostChannel::of_governance(self).posts_past(
+            community_id,
+            me,
+            &chain.entries,
+            kept,
+        ));
         posts
-    }
-}
-
-/// The message id a post entry carries (a message or a forward).
-fn entry_message_id(entry: &ChannelRecordEntry) -> Option<String> {
-    match entry {
-        ChannelRecordEntry::Message(message) => message.message_id.clone(),
-        ChannelRecordEntry::Forward(forward) => forward.message_id.clone(),
-        _ => None,
     }
 }
 

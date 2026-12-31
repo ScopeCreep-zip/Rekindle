@@ -18,7 +18,7 @@ use rekindle_governance_runtime::device_signer::OpSigner;
 use rekindle_governance_runtime::op_log::{self, HeldOp, OpFate};
 use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::display_catch_up::{PendingGovKind, PendingGovOp, PendingGovState};
@@ -26,7 +26,8 @@ use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::governance::OpHash;
 use rekindle_types::id::RoleId;
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 const SEEN: Duration = Duration::from_secs(180);
 
@@ -35,7 +36,7 @@ const SEEN: Duration = Duration::from_secs(180);
 pub(crate) async fn create_role(community: &Community, i: usize, name: &str) {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: name.into(),
                 permissions: 0,
@@ -44,7 +45,7 @@ pub(crate) async fn create_role(community: &Community, i: usize, name: &str) {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
 }
@@ -52,9 +53,9 @@ pub(crate) async fn create_role(community: &Community, i: usize, name: &str) {
 pub(crate) async fn shows(community: &Community, i: usize, name: &str) -> bool {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleList {
+            MemberRequest::RoleList(members::RoleList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .to_string()
@@ -63,10 +64,10 @@ pub(crate) async fn shows(community: &Community, i: usize, name: &str) -> bool {
 
 pub(crate) async fn unlock(community: &Community, i: usize) {
     let node = &community.nodes[i];
-    node.ok(IpcRequest::Unlock {
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: node.public_key.clone().expect("an identity"),
-        passphrase: PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+    }))
     .await;
 }
 
@@ -75,7 +76,9 @@ async fn a_restored_backup_cut_off_from_every_peer_is_held_then_restore_detected
     let community = Community::of(3, 1515).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[0]);
     unlock(&community, 0).await;
     create_role(&community, 0, "alpha").await;
@@ -87,7 +90,9 @@ async fn a_restored_backup_cut_off_from_every_peer_is_held_then_restore_detected
         "the members see the first branch"
     );
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[0], &backup);
     community.sim.fault(Fault::Partition {
         a: vec![0],

@@ -123,7 +123,12 @@ pub enum PortEvent {
 /// A node this process started, for its owner to stop.
 #[async_trait::async_trait]
 pub trait NodeLifecycle: Send + Sync {
-    /// Leave the network.
+    /// Go onto the network. On it already, or on the way, it succeeds.
+    ///
+    /// # Errors
+    /// The node refused to attach.
+    async fn attach(&self) -> Result<(), PortError>;
+    /// Leave the network. Off it already, it succeeds.
     ///
     /// # Errors
     /// The node refused to detach.

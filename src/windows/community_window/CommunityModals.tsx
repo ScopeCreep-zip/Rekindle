@@ -82,7 +82,6 @@ const CommunityModals: Component<{ vm: CommunityVm }> = (props) => {
         />
         <CreateThreadModal
           isOpen={vm.createThreadTarget() !== null}
-          initialName={vm.createThreadTarget()?.initialName ?? ""}
           onClose={() => vm.setCreateThreadTarget(null)}
           onSubmit={async (name, autoArchive) => {
             try {

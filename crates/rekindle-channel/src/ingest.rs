@@ -13,6 +13,7 @@ use std::hash::BuildHasher;
 use rekindle_codec::community::channel_record::ChannelMessage;
 use rekindle_governance::permissions::{compute_permissions, has_capability};
 use rekindle_governance::state::GovernanceState;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::id::{ChannelId, PseudonymKey, ThreadId};
 use rekindle_types::permissions::BYPASS_SLOWMODE;
 
@@ -306,12 +307,12 @@ fn automod(rules: &AutoModCompiledCache, body: &str) -> Verdict {
 }
 
 /// Where a received post's body was sealed: in its author's channel
-/// outbox (`M`/4) at its stream seq, under the community's anchor (plan
+/// outbox (`M`/4) at its stream place, under the community's anchor (plan
 /// E3.3; a channel has no record).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PostAt<'a> {
     pub anchor: &'a str,
-    pub stream_seq: u64,
+    pub stream_place: StreamPlace,
 }
 
 /// Open `message`'s body, sealed `at`, under the generation it names;
@@ -323,7 +324,10 @@ pub fn open_body<D: ChannelMessagingDeps>(
     at: PostAt<'_>,
     message: &ChannelMessage,
 ) -> Option<String> {
-    let PostAt { anchor, stream_seq } = at;
+    let PostAt {
+        anchor,
+        stream_place,
+    } = at;
     let author: [u8; 32] = hex::decode(&message.sender_pseudonym)
         .ok()?
         .try_into()
@@ -337,7 +341,7 @@ pub fn open_body<D: ChannelMessagingDeps>(
             anchor,
             channel_id,
             author: &author,
-            stream_seq,
+            stream_place,
         },
         &message.ciphertext,
     )?;

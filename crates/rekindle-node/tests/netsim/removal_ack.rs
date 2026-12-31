@@ -13,7 +13,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, outbox, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_protocol::dht::profile::SUBKEY_ROUTE_BLOB;
 use rekindle_records::port::RouteClass;
@@ -32,9 +32,9 @@ fn acknowledged(event: &FriendEvent) -> Option<&str> {
 
 /// Whether Rae's `Unfriended` row to `ann` is gone (no row to discard).
 async fn row_gone(rae: &SimNode, ann: &str) -> bool {
-    rae.call(IpcRequest::OutboxDiscard {
+    rae.call(IpcRequest::from(outbox::Discard {
         client_id: format!("unfriended:{ann}"),
-    })
+    }))
     .await
     .is_err()
 }
@@ -59,7 +59,7 @@ async fn the_removed_friend_acknowledges_and_the_removal_ends() {
     let (rae, ann) = (key(&nodes[0]), key(&nodes[1]));
     let events = nodes[0].events().await;
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: ann.clone(),
         })
         .await;
@@ -114,7 +114,7 @@ async fn a_lost_ack_is_attempted_again_and_the_removal_ends() {
         per_mille: 1000,
     });
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: ann.clone(),
         })
         .await;
@@ -193,7 +193,7 @@ async fn a_removal_notice_reaches_the_route_published_after_the_watch_closed() {
         per_mille: 1000,
     });
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: ann.clone(),
         })
         .await;

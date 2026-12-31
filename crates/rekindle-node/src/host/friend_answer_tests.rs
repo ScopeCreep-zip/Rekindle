@@ -66,8 +66,9 @@ async fn a_cancelled_request_takes_its_request_row_with_it() {
             next_at: 0,
             deadline: i64::MAX,
             depends_on: None,
+            epoch: None,
         };
-        rekindle_db::repo::outbox::enqueue_with_echo(conn, &row, None)?;
+        rekindle_db::repo::outbox::append(conn, &row, None)?;
         let wedged = rekindle_db::repo::outbox::Update {
             state: rekindle_types::message::SendState::Failed,
             attempts: 1,
@@ -122,8 +123,9 @@ async fn a_cancel_whose_outbox_is_gone_after_the_commit_leaves_no_row() {
                 next_at: 0,
                 deadline: i64::MAX,
                 depends_on: None,
+                epoch: None,
             };
-            rekindle_db::repo::outbox::enqueue_with_echo(conn, &row, None)?;
+            rekindle_db::repo::outbox::append(conn, &row, None)?;
         }
         Ok(())
     })

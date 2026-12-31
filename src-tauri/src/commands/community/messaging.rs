@@ -1,6 +1,7 @@
-use rekindle_ipc::protocol::ChannelMessageRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::messages;
+use rekindle_types::dto::community_acts::ChannelPosted;
 use rekindle_types::dto::{CommandError, Done};
+use rekindle_types::history_place::{HistoryCursor, HistoryPage};
 use tauri::State;
 
 use crate::commands::chat::Message;
@@ -17,36 +18,34 @@ pub async fn forward_channel_message(
     dest_community_id: String,
     dest_channel_id: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Messages(
-        ChannelMessageRequest::ChannelMessageForward {
-            source_community: source_community_id,
-            source_channel: source_channel_id,
-            source_message: source_message_id,
-            dest_community: dest_community_id,
-            dest_channel: dest_channel_id,
-        },
-    ));
-    crate::host_call::call(&state, request).await
+) -> Result<Done<ChannelPosted>, CommandError> {
+    let request = messages::ChannelMessageForward {
+        source_community: source_community_id,
+        source_channel: source_channel_id,
+        source_message: source_message_id,
+        dest_community: dest_community_id,
+        dest_channel: dest_channel_id,
+    };
+    crate::host_call::ask(&state, request).await
 }
 
-/// Post a message in a community channel
-/// (`CommunityRequest::ChannelMessageSend`).
+/// Post a message in a community channel (`ChannelMessageRequest::ChannelSend`).
 #[tauri::command]
 pub async fn send_channel_message(
+    community_id: String,
     channel_id: String,
     body: String,
     reply_to_id: Option<String>,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Messages(
-        ChannelMessageRequest::ChannelMessageSend {
-            channel: channel_id,
-            body,
-            reply_to: reply_to_id,
-        },
-    ));
-    crate::host_call::call(&state, request).await
+) -> Result<Done<ChannelPosted>, CommandError> {
+    let request = messages::ChannelSend {
+        community: community_id,
+        channel: channel_id,
+        body,
+        reply_to: reply_to_id,
+        draft: None,
+    };
+    crate::host_call::ask(&state, request).await
 }
 
 /// Replace the body of our message in a channel
@@ -57,15 +56,13 @@ pub async fn edit_channel_message(
     message_id: String,
     new_body: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Messages(
-        ChannelMessageRequest::ChannelMessageEdit {
-            channel: channel_id,
-            message_id,
-            body: new_body,
-        },
-    ));
-    crate::host_call::call(&state, request).await
+) -> Result<Done<()>, CommandError> {
+    let request = messages::ChannelMessageEdit {
+        channel: channel_id,
+        message_id,
+        body: new_body,
+    };
+    crate::host_call::ask(&state, request).await
 }
 
 /// Delete our message in a channel (`CommunityRequest::ChannelMessageDelete`).
@@ -74,50 +71,28 @@ pub async fn delete_channel_message(
     channel_id: String,
     message_id: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Messages(
-        ChannelMessageRequest::ChannelMessageDelete {
-            channel: channel_id,
-            message_id,
-        },
-    ));
-    crate::host_call::call(&state, request).await
+) -> Result<Done<()>, CommandError> {
+    let request = messages::ChannelMessageDelete {
+        channel: channel_id,
+        message_id,
+    };
+    crate::host_call::ask(&state, request).await
 }
 
-/// The latest `limit` messages of a channel, our rows merged with the
-/// channel record's (`CommunityRequest::ChannelMessages`).
+/// The latest `limit` messages of a channel, only those that stand before
+/// `before` when given, our rows merged with the channel record's
+/// (`CommunityRequest::ChannelMessages`).
 #[tauri::command]
 pub async fn get_channel_messages(
     channel_id: String,
     limit: u32,
+    before: Option<HistoryCursor>,
     state: State<'_, SharedState>,
-) -> Result<Done<Vec<Message>>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Messages(
-        ChannelMessageRequest::ChannelMessages {
-            channel: channel_id,
-            limit,
-        },
-    ));
-    crate::host_call::call(&state, request).await
-}
-
-/// A page of a channel's messages older than `before_timestamp`
-/// (`CommunityRequest::ChannelMessagesBefore`).
-#[tauri::command]
-pub async fn get_older_channel_messages(
-    community_id: String,
-    channel_id: String,
-    before_timestamp: u64,
-    limit: u32,
-    state: State<'_, SharedState>,
-) -> Result<Done<Vec<Message>>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Messages(
-        ChannelMessageRequest::ChannelMessagesBefore {
-            community: community_id,
-            channel: channel_id,
-            before_timestamp,
-            limit,
-        },
-    ));
-    crate::host_call::call(&state, request).await
+) -> Result<Done<HistoryPage<Message>>, CommandError> {
+    let request = messages::ChannelMessages {
+        channel: channel_id,
+        limit,
+        before,
+    };
+    crate::host_call::ask(&state, request).await
 }

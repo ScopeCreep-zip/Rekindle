@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_events::SessionJournal;
+use rekindle_types::epoch::Epoch;
 use rekindle_types::subscription_events::{
     Cursor, NetworkEvent, StreamFrame, SubscriptionEvent, SubscriptionFilter,
 };
@@ -12,7 +13,7 @@ use uuid::Uuid;
 
 use super::message::SecurityLevel;
 use super::noise_keys::generate_keypair;
-use super::protocol::{IpcRequest, IpcResponse};
+use super::protocol::{AgentCapability, IpcRequest, IpcResponse};
 use super::registry::ClearanceRegistry;
 use super::server::BusServer;
 use super::{AgentType, BusClient};
@@ -29,6 +30,7 @@ fn changed(key: &str) -> SubscriptionEvent {
 struct Fixture {
     journal: Arc<SessionJournal>,
     client: BusClient,
+    registry: Arc<tokio::sync::RwLock<ClearanceRegistry>>,
     _server: Arc<BusServer>,
     _dir: tempfile::TempDir,
 }
@@ -45,15 +47,17 @@ async fn fixture(journal: Arc<SessionJournal>, clearance: SecurityLevel) -> Fixt
         client_kp.public().try_into().unwrap(),
         clearance,
         AgentType::System,
-        vec![],
+        vec![AgentCapability::EventsRead],
     );
+    let registry = Arc::new(tokio::sync::RwLock::new(registry));
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("bus.sock");
     let server = Arc::new(
         BusServer::bind(
             &sock,
             server_kp.into_inner(),
-            Arc::new(tokio::sync::RwLock::new(registry)),
+            Arc::clone(&registry),
+            super::NodeClock::of_test(),
         )
         .unwrap(),
     );
@@ -68,6 +72,7 @@ async fn fixture(journal: Arc<SessionJournal>, clearance: SecurityLevel) -> Fixt
     Fixture {
         journal,
         client,
+        registry,
         _server: server,
         _dir: dir,
     }
@@ -98,9 +103,7 @@ fn seq(frame: &StreamFrame) -> Option<u64> {
 /// order, then `Resumed`, then live events.
 #[tokio::test]
 async fn a_returning_client_resumes_from_its_cursor() {
-    let journal = Arc::new(SessionJournal::with_rng(Arc::new(
-        rekindle_utils::random::OsRandom,
-    )));
+    let journal = Arc::new(SessionJournal::starting(Epoch::restored(1)));
     let seen = journal.publish(changed("a"));
     journal.publish(changed("b"));
     journal.publish(changed("c"));
@@ -132,11 +135,9 @@ async fn a_returning_client_resumes_from_its_cursor() {
 /// A cursor from another epoch cannot be served: `InvalidSession`.
 #[tokio::test]
 async fn a_stale_cursor_is_an_invalid_session() {
-    let journal = Arc::new(SessionJournal::with_rng(Arc::new(
-        rekindle_utils::random::OsRandom,
-    )));
+    let journal = Arc::new(SessionJournal::starting(Epoch::restored(1)));
     let stale = journal.publish(changed("a"));
-    journal.begin();
+    journal.begin(Epoch::restored(2));
     let mut f = fixture(journal, SecurityLevel::Authenticated).await;
     let mut frames = f.client.take_event_receiver().unwrap();
     assert!(matches!(
@@ -149,13 +150,46 @@ async fn a_stale_cursor_is_an_invalid_session() {
     ));
 }
 
+/// What a revoked automation waits for never comes, so its stream ends; a
+/// person's client only hears nothing until the next unlock.
+#[tokio::test]
+async fn a_revoked_automation_is_told_and_a_locked_client_is_not() {
+    for (clearance, told) in [(SecurityLevel::Agent, true), (SecurityLevel::Admin, false)] {
+        let journal = Arc::new(SessionJournal::starting(Epoch::restored(1)));
+        let mut f = fixture(journal, clearance).await;
+        let mut frames = f.client.take_event_receiver().unwrap();
+        assert!(matches!(
+            subscribe(&f.client, None).await,
+            IpcResponse::Ok { .. }
+        ));
+        f.journal.publish(changed("before"));
+        let before = tokio::time::timeout(WAIT, frames.recv()).await.unwrap();
+        assert!(matches!(before, Some(StreamFrame::Event(_))), "{before:?}");
+
+        // Nothing else happens on this bus that could wake the stream.
+        f.registry.write().await.revoke_by_name("tui");
+        if told {
+            let after = tokio::time::timeout(WAIT, frames.recv()).await.unwrap();
+            assert!(
+                matches!(after, Some(StreamFrame::InvalidSession)),
+                "{after:?}"
+            );
+            f.journal.publish(changed("after"));
+            let quiet = tokio::time::timeout(Duration::from_millis(200), frames.recv()).await;
+            assert!(quiet.is_err(), "nothing follows it: {quiet:?}");
+        } else {
+            f.journal.publish(changed("after"));
+            let quiet = tokio::time::timeout(Duration::from_millis(200), frames.recv()).await;
+            assert!(quiet.is_err(), "{quiet:?}");
+        }
+    }
+}
+
 /// A client without `Authenticated` clearance cannot subscribe.
 #[tokio::test]
 async fn an_unauthenticated_client_cannot_subscribe() {
     let f = fixture(
-        Arc::new(SessionJournal::with_rng(Arc::new(
-            rekindle_utils::random::OsRandom,
-        ))),
+        Arc::new(SessionJournal::starting(Epoch::restored(1))),
         SecurityLevel::Open,
     )
     .await;
@@ -170,10 +204,8 @@ async fn an_unauthenticated_client_cannot_subscribe() {
 /// subscribes later with no cursor receives, then live events (plan E7.1).
 #[tokio::test]
 async fn a_standing_alert_raised_before_a_client_subscribed_reaches_it() {
-    let journal = Arc::new(SessionJournal::with_rng(Arc::new(
-        rekindle_utils::random::OsRandom,
-    )));
-    journal.begin();
+    let journal = Arc::new(SessionJournal::starting(Epoch::restored(1)));
+    journal.begin(Epoch::restored(2));
     let alert = journal.publish_standing(changed("alert"));
     journal.publish(changed("news"));
     let mut f = fixture(journal, SecurityLevel::Authenticated).await;
@@ -202,9 +234,7 @@ async fn a_standing_alert_raised_before_a_client_subscribed_reaches_it() {
 async fn ring_publication_counts_only_clients_whose_subscription_accepts_it() {
     use rekindle_types::subscription_events::{CallEvent, EventCategory};
 
-    let journal = Arc::new(SessionJournal::with_rng(Arc::new(
-        rekindle_utils::random::OsRandom,
-    )));
+    let journal = Arc::new(SessionJournal::starting(Epoch::restored(1)));
     let mut f = fixture(journal, SecurityLevel::Authenticated).await;
     let mut frames = f.client.take_event_receiver().unwrap();
     let event = SubscriptionEvent::Call(CallEvent::Incoming {

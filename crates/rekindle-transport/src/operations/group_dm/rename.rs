@@ -36,7 +36,7 @@ pub async fn rename(host: &dyn FriendHost, group_id: &str, name: &str) -> Result
     }))?;
     let client_id = client_id_text(&mint_client_id(host));
     host.outbox()?
-        .enqueue_group_control(group_id, client_id, payload)
+        .enqueue_control(super::conversation(&id), client_id, payload)
         .await?;
     set_name(host, &id, name).await
 }

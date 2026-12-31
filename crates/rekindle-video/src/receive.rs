@@ -19,6 +19,7 @@ use rekindle_codec::community::envelope::{
     ControlPayload, VideoFragmentPayload, VideoParityFragmentPayload,
 };
 use rekindle_crypto::group::media_key::MediaEncryptionKey;
+use rekindle_types::hybrid_time::ReceivedTime;
 
 use crate::deps::{VideoDeps, VideoEvent};
 use crate::reassembler::ReassembledFrame;
@@ -234,21 +235,22 @@ pub fn handle_video_payload<D: VideoDeps>(
             stream_id,
             relay_host_pseudonym,
             reason,
-            lamport,
+            time,
         } => {
-            // Architecture §10.6 + §22 — drop simultaneous topology
-            // changes with stale lamport so the reassembler doesn't
-            // flap between relays when two peers race a handover. The
-            // higher lamport wins; equal lamport is also rejected
-            // (the first observation already won).
-            if !reassembly.accept_topology_change(community_id, stream_id, lamport) {
-                tracing::debug!(
-                    community = %community_id,
-                    stream = %hex::encode(stream_id),
-                    sender = %sender_pseudonym,
-                    incoming_lamport = lamport,
-                    "ignoring stale TopologyChange"
-                );
+            // Architecture §10.6 + §22 — of the changes two peers race, the
+            // later wins, so the reassembler doesn't flap between relays.
+            // The envelope was verified upstream, so its time is a reading
+            // of the sender's clock; one too far ahead counts from its
+            // arrival and cannot hold every later change off.
+            let time = match deps.place(community_id, ReceivedTime::of_verified(time)) {
+                Ok(time) => time,
+                Err(error) => {
+                    tracing::debug!(%error, "TopologyChange not placed");
+                    return;
+                }
+            };
+            if !reassembly.accept_topology_change(community_id, stream_id, time, sender_pseudonym) {
+                tracing::debug!(stream = %hex::encode(stream_id), "ignoring stale TopologyChange");
                 return;
             }
             // Discard any partial frames buffered against the previous
@@ -261,7 +263,6 @@ pub fn handle_video_payload<D: VideoDeps>(
                 stream_id,
                 relay_host_pseudonym,
                 reason,
-                lamport,
             });
         }
         ControlPayload::MediaCapabilities {

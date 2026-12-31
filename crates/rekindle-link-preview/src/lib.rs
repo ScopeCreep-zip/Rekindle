@@ -230,9 +230,11 @@ pub fn accept_inbound(preview: LinkPreview) -> Option<LinkPreview> {
 
 /// Fetch the OpenGraph text metadata for an https URL. No image is taken:
 /// receivers would have to fetch it, revealing their IP to the site.
+/// `clock` is the node's: it dates the preview.
 pub async fn fetch_link_preview(
     url: &str,
     message_id: &str,
+    clock: &dyn rekindle_utils::Clock,
 ) -> Result<LinkPreview, LinkPreviewError> {
     let parsed = fetchable_url(url)?;
 
@@ -263,7 +265,7 @@ pub async fn fetch_link_preview(
         title: metadata.title,
         description: metadata.description,
         site_name: metadata.site_name,
-        fetched_at: now_unix_ms(),
+        fetched_at: clock.now_ms(),
     })
     .ok_or(LinkPreviewError::BadScheme)
 }
@@ -397,10 +399,6 @@ fn decode_html_entities(s: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&apos;", "'")
-}
-
-fn now_unix_ms() -> u64 {
-    rekindle_utils::time::timestamp_ms()
 }
 
 #[cfg(test)]

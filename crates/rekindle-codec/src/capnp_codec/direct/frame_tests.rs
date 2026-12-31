@@ -128,16 +128,23 @@ fn oversized_and_inflating_frames_are_refused() {
 
 #[test]
 fn the_plaintexts_round_trip() {
-    for content_hint in [
-        ContentHint::Default,
-        ContentHint::Resendable,
-        ContentHint::Implicit,
+    let last = StreamPlace {
+        epoch: Epoch::restored(u64::MAX),
+        seq: u64::MAX,
+    };
+    for (content_hint, stream_place) in [
+        (ContentHint::Default, None),
+        (ContentHint::Resendable, Some(last)),
+        (ContentHint::Implicit, None),
     ] {
         let content = DmContent {
-            stream_seq: 0,
+            stream_place,
             chain_seq: 0,
             content_hint,
-            sent_at_ms: u64::MAX,
+            time: HybridTime {
+                wall_ms: u64::MAX,
+                tick: u32::MAX,
+            },
             payload: vec![1, 2, 3],
         };
         assert_eq!(DmContent::decode(&content.encode().unwrap()).unwrap(), content);

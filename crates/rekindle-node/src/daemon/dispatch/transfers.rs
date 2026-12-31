@@ -1,147 +1,157 @@
 //! The file transfers (plan E7.2 G12, SK2-G design §4), answered by the
 //! Host's transfer driver (`host::transfers`) on both hosts.
 
-use rekindle_ipc::protocol::{IpcResponse, TransferRequest};
+use rekindle_ipc::protocol::transfer::{List, Open, Remove, Start, Stop};
+use rekindle_ipc::protocol::{Answer, Handle, IpcResponse, Refusal, TransferRequest};
 use rekindle_types::dto::skin_run::{ShellOp, SkinRun};
-use rekindle_types::dto::transfer::{TransferReveal, TransferTarget};
+use rekindle_types::dto::transfer::{TransferReveal, TransferRow, TransferTarget};
 
 use super::DaemonContext;
 use crate::host::adapters::files::HostFiles;
 use crate::host::transfers::{self, DownloadEnd, TransferRefused};
 
-fn refused(r: &TransferRefused, what: &str) -> IpcResponse {
+/// Route one transfer request: the router's one arm for the domain.
+pub(super) async fn route(ctx: &DaemonContext, request: TransferRequest) -> IpcResponse {
+    request.route(&Transfers { ctx }).await
+}
+
+/// What answers every transfer request.
+struct Transfers<'a> {
+    ctx: &'a DaemonContext,
+}
+
+fn refused(r: &TransferRefused, what: &str) -> Refusal {
     match r {
-        TransferRefused::Locked => {
-            IpcResponse::error(423, format!("{what}: no identity is unlocked"))
-        }
-        TransferRefused::Db(e) => IpcResponse::error(500, format!("{what}: {e}")),
+        TransferRefused::Locked => Refusal::new(423, format!("{what}: no identity is unlocked")),
+        TransferRefused::Db(e) => Refusal::new(500, format!("{what}: {e}")),
     }
 }
 
-/// A finished download's answer.
-pub(super) fn answer(ended: Result<DownloadEnd, TransferRefused>, what: &str) -> IpcResponse {
-    match ended {
-        Ok(DownloadEnd::Done) => IpcResponse::ok(&()),
-        Ok(DownloadEnd::Stopped) => IpcResponse::error(409, format!("{what}: stopped")),
-        Ok(DownloadEnd::Failed(e)) => super::attachments::refused(&e, what),
-        Err(r) => refused(&r, what),
+/// How a download ended, as its request's answer.
+pub(super) fn ended(end: Result<DownloadEnd, TransferRefused>, what: &str) -> Result<(), Refusal> {
+    match end {
+        Ok(DownloadEnd::Done) => Ok(()),
+        Ok(DownloadEnd::Stopped) => Err(Refusal::new(409, format!("{what}: stopped"))),
+        Ok(DownloadEnd::Failed(e)) => Err(super::community::files_refused(&e, what)),
+        Err(r) => Err(refused(&r, what)),
     }
 }
 
-fn missing(attachment_id: &str) -> IpcResponse {
-    IpcResponse::error(404, format!("no transfer {attachment_id}"))
-}
-
-/// `TransferStart`: resume a stored transfer from its checkpoint, or
-/// start a never-fetched attachment — first asking the shell where to
-/// save it, exactly as `download_attachment`'s save dialog does
-/// (`src-tauri/src/services/community_files_runtime.rs`
-/// `download_with_dialog`, `docs/architecture/files.md` "Download").
-async fn start(
-    ctx: &DaemonContext,
-    attachment_id: String,
-    target: TransferTarget,
-    dest: Option<String>,
-) -> IpcResponse {
-    let what = "start transfer";
-    let stored = match transfers::get(ctx, &attachment_id).await {
-        Ok(stored) => stored,
-        Err(r) => return refused(&r, what),
-    };
-    let (target, dest) = match (stored, dest) {
-        (Some(row), None) if row.target == target => {
-            if !row.state.resumable() {
-                return IpcResponse::error(
-                    409,
-                    format!("{what}: {attachment_id} is {}", row.state.as_str()),
-                );
-            }
-            (row.target, row.dest_path)
-        }
-        (Some(_), _) => {
-            return IpcResponse::error(
-                409,
-                format!("{what}: {attachment_id} is already a transfer; resume it as stored"),
-            )
-        }
-        (None, Some(dest)) => (target, dest),
-        (None, None) => return choose_dest(ctx, attachment_id, target).await,
-    };
-    match transfers::download(ctx, target, &attachment_id, dest.into()).await {
-        Ok(DownloadEnd::Done) => IpcResponse::ok(&None::<SkinRun>),
-        ended => answer(ended, what),
+impl Transfers<'_> {
+    /// The stored transfer of `attachment_id`; 404 when there is none.
+    async fn stored(&self, attachment_id: &str, what: &str) -> Result<TransferRow, Refusal> {
+        transfers::get(self.ctx, attachment_id)
+            .await
+            .map_err(|r| refused(&r, what))?
+            .ok_or_else(|| Refusal::new(404, format!("no transfer {attachment_id}")))
     }
-}
 
-/// A never-fetched attachment's start without a destination: the shell's
-/// save dialog, named after the offer's sanitized filename. 404 when no
-/// message of the channel offers it.
-async fn choose_dest(
-    ctx: &DaemonContext,
-    attachment_id: String,
-    target: TransferTarget,
-) -> IpcResponse {
-    let TransferTarget::Channel { channel_id, .. } = &target;
-    let files = HostFiles::new(super::adapter(ctx));
-    match files.info(channel_id, &attachment_id).await {
-        Ok(Some(record)) => IpcResponse::ok(&Some(SkinRun::Shell(ShellOp::ChooseDownloadDest {
+    /// A never-fetched attachment's start without a destination: the shell's
+    /// save dialog, named after the offer's sanitized filename. 404 when no
+    /// message of the channel offers it.
+    async fn choose_dest(&self, attachment_id: String, target: TransferTarget) -> Answer<Start> {
+        let TransferTarget::Channel { channel_id, .. } = &target;
+        let files = HostFiles::new(super::adapter(self.ctx));
+        let record = files
+            .info(channel_id, &attachment_id)
+            .await
+            .map_err(|e| super::community::files_refused(&e, "start transfer"))?
+            .ok_or_else(|| {
+                Refusal::new(
+                    404,
+                    format!("start transfer: no message offers {attachment_id}"),
+                )
+            })?;
+        Ok(Some(SkinRun::Shell(ShellOp::ChooseDownloadDest {
             suggested_name: rekindle_files::sanitize_filename(&record.filename),
             attachment_id,
             target,
-        }))),
-        Ok(None) => IpcResponse::error(
-            404,
-            format!("start transfer: no message offers {attachment_id}"),
-        ),
-        Err(e) => super::attachments::refused(&e, "start transfer"),
+        })))
     }
 }
 
-/// One transfer request.
-pub(super) async fn route(ctx: &DaemonContext, request: TransferRequest) -> IpcResponse {
-    match request {
-        TransferRequest::List => match transfers::list(ctx).await {
-            Ok(rows) => IpcResponse::ok(&rows),
-            Err(r) => refused(&r, "transfer list"),
-        },
-        TransferRequest::Start {
+impl Handle<List> for Transfers<'_> {
+    async fn handle(&self, _: List) -> Answer<List> {
+        transfers::list(self.ctx)
+            .await
+            .map_err(|r| refused(&r, "transfer list"))
+    }
+}
+
+/// Resume a stored transfer from its checkpoint, or start a never-fetched
+/// attachment: first asking the shell where to save it, exactly as
+/// `download_attachment`'s save dialog does
+/// (`src-tauri/src/services/community_files_runtime.rs`
+/// `download_with_dialog`, `docs/architecture/files.md` "Download").
+impl Handle<Start> for Transfers<'_> {
+    async fn handle(&self, r: Start) -> Answer<Start> {
+        let what = "start transfer";
+        let Start {
             attachment_id,
             target,
             dest,
-        } => start(ctx, attachment_id, target, dest).await,
-        TransferRequest::Stop { attachment_id } => {
-            if transfers::stop(ctx, &attachment_id) {
-                IpcResponse::ok(&())
-            } else {
-                IpcResponse::error(
-                    409,
-                    format!("stop transfer: {attachment_id} is not running"),
-                )
-            }
-        }
-        TransferRequest::Open { attachment_id } => {
-            match transfers::get(ctx, &attachment_id).await {
-                Ok(Some(row)) => match transfers::revealable(&row) {
-                    Some(path) => IpcResponse::ok(&TransferReveal { path }),
-                    None => IpcResponse::error(
+        } = r;
+        let stored = transfers::get(self.ctx, &attachment_id)
+            .await
+            .map_err(|r| refused(&r, what))?;
+        let (target, dest) = match (stored, dest) {
+            (Some(row), None) if row.target == target => {
+                if !row.state.resumable() {
+                    return Err(Refusal::new(
                         409,
-                        format!("open transfer: {attachment_id} has no finished file"),
-                    ),
-                },
-                Ok(None) => missing(&attachment_id),
-                Err(r) => refused(&r, "open transfer"),
+                        format!("{what}: {attachment_id} is {}", row.state.as_str()),
+                    ));
+                }
+                (row.target, row.dest_path)
             }
-        }
-        TransferRequest::Remove {
-            attachment_id,
-            delete_file,
-        } => match transfers::get(ctx, &attachment_id).await {
-            Ok(Some(row)) => match transfers::remove(ctx, &row, delete_file).await {
-                Ok(()) => IpcResponse::ok(&()),
-                Err(r) => refused(&r, "remove transfer"),
-            },
-            Ok(None) => missing(&attachment_id),
-            Err(r) => refused(&r, "remove transfer"),
-        },
+            (Some(_), _) => {
+                return Err(Refusal::new(
+                    409,
+                    format!("{what}: {attachment_id} is already a transfer; resume it as stored"),
+                ))
+            }
+            (None, Some(dest)) => (target, dest),
+            (None, None) => return self.choose_dest(attachment_id, target).await,
+        };
+        let end = transfers::download(self.ctx, target, &attachment_id, dest.into()).await;
+        ended(end, what).map(|()| None)
+    }
+}
+
+impl Handle<Stop> for Transfers<'_> {
+    fn handle(&self, r: Stop) -> impl std::future::Future<Output = Answer<Stop>> + Send {
+        let running = transfers::stop(self.ctx, &r.attachment_id);
+        std::future::ready(if running {
+            Ok(())
+        } else {
+            Err(Refusal::new(
+                409,
+                format!("stop transfer: {} is not running", r.attachment_id),
+            ))
+        })
+    }
+}
+
+impl Handle<Open> for Transfers<'_> {
+    async fn handle(&self, r: Open) -> Answer<Open> {
+        let row = self.stored(&r.attachment_id, "open transfer").await?;
+        transfers::revealable(&row)
+            .map(|path| TransferReveal { path })
+            .ok_or_else(|| {
+                Refusal::new(
+                    409,
+                    format!("open transfer: {} has no finished file", r.attachment_id),
+                )
+            })
+    }
+}
+
+impl Handle<Remove> for Transfers<'_> {
+    async fn handle(&self, r: Remove) -> Answer<Remove> {
+        let what = "remove transfer";
+        let row = self.stored(&r.attachment_id, what).await?;
+        transfers::remove(self.ctx, &row, r.delete_file)
+            .await
+            .map_err(|r| refused(&r, what))
     }
 }

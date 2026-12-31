@@ -71,11 +71,10 @@ pub async fn host_on(
         }
     };
     let host = Host::start(HostConfig {
-        root: claim(root).expect("claim the data root"),
+        root: claim(root, clock).expect("claim the data root"),
         stores,
         transport,
         serve_bus: false,
-        clock,
         rng,
         idle: Arc::clone(&node.idle) as Arc<dyn rekindle_utils::IdleSource>,
         server_query: std::sync::Arc::new(rekindle_game_detect::server_query::UdpServerQuery),

@@ -138,8 +138,8 @@ guaranteeing convergence across replicas regardless of update
 order. Rekindle's governance state is a CRDT computed by
 `rekindle-governance::merge` over all community member subkeys.
 
-**Dedup cache.** 1024-entry FIFO ring buffer keyed by
-`(sender_pseudonym, lamport_clock)` that drops duplicate gossip
+**Dedup cache.** 1024-entry FIFO ring buffer keyed by community,
+sender and the envelope's message id that drops duplicate gossip
 envelopes. Rate-limits epidemic broadcast amplification.
 
 **DFLT record.** Single-owner Veilid DHT record schema. Only the
@@ -240,6 +240,16 @@ containing the governance and registry record keys, the
 pseudonym + route blob. See
 [`architecture/communities.md` §6](architecture/communities.md).
 
+**Epoch.** An uninterrupted segment of time: a run of a node, or the
+numbering of one author's stream. A number counts only within its
+epoch, and an epoch is stored before anything carries it
+(`rekindle-types/src/epoch.rs`).
+
+**Hybrid time.** The wall time a message was written at and a tick that
+keeps it after everything its writer had seen. Given out by the node's
+one time authority (`rekindle-node/src/host/time.rs`); every kind of
+conversation is ordered by it.
+
 **IpcRequest / IpcResponse.** Wire-level enums on the daemon track
 for the encrypted IPC bus between `rekindle-node` and clients
 (`rekindle-cli`, future others). One variant per supported
@@ -250,9 +260,9 @@ reorders out-of-order packets and absorbs network jitter. Sized
 40 / 80 / 120 ms based on group size — see
 [`architecture/voice.md`](architecture/voice.md).
 
-**Lamport clock.** Per-sender logical clock incremented on every
-gossip send / governance write. Used as the primary ordering key
-in CRDT merges; ties are broken by lexicographic pseudonym.
+**Lamport value.** A governance op's place in the merge order: one more
+than the highest of the ops it depends on, ties broken by op hash. It
+is derived, never claimed. Messages are ordered by *hybrid time*.
 
 **LINDDUN.** Privacy-threat taxonomy: Linkability, Identifiability,
 Non-repudiation, Detectability, Disclosure, Unawareness, Non-
@@ -333,9 +343,9 @@ new one. One-time code + salt + record key (typically delivered
 via QR), `app_call` with `PairingPayload`, `PairingAccept` reply.
 See [`architecture/sync.md`](architecture/sync.md).
 
-**Personal sync record.** A DFLT record per identity with 4
-well-known subkeys (manifest / read state / preferences / device
-list) used for cross-device synchronisation.
+**Personal sync record.** A DFLT record per identity for its paired
+devices: manifest, finished onboardings, preferences, device list,
+and 28 pages of what was read.
 
 **Plate Gate.** Fractal-segmentation scheme that lets communities
 exceed Veilid's practical 255-member-per-SMPL-record limit. Each

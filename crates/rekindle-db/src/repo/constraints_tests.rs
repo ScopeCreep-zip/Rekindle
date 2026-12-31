@@ -64,10 +64,15 @@ fn seeded() -> Connection {
          VALUES (?1, 'p', zeroblob(32))",
         "INSERT INTO unprocessed (owner_key, peer_identity, header_dh, header_n, type_id, \
          plaintext, received_at) VALUES (?1, 'p', zeroblob(32), 0, 256, x'00', 0)",
-        "INSERT INTO read_markers (owner_key, scope_kind, community_id, channel_id, \
-         last_read_seq, updated_at) VALUES (?1, 'channel', 'c', 'ch', 0, 0)",
-        "INSERT INTO read_markers (owner_key, scope_kind, peer_key, last_read_seq, updated_at) \
-         VALUES (?1, 'dm', 'f', 0, 0)",
+        "INSERT INTO read_positions (owner_key, kind, conversation_id, community_id) \
+         VALUES (?1, 'channel', 'ch', 'c')",
+        "INSERT INTO read_positions (owner_key, kind, conversation_id, peer_key) \
+         VALUES (?1, 'dm', 'f', 'f')",
+        "INSERT INTO read_runs (position_id, author, stream_epoch, first_seq, last_seq) \
+         SELECT id, 's', 0, 2, 3 FROM read_positions WHERE owner_key = ?1",
+        "INSERT INTO time_floors (owner_key, kind, scope, wall_ms, tick) \
+         VALUES (?1, 'community', 'c', 0, 0)",
+        "INSERT INTO history_epochs (owner_key, epoch) VALUES (?1, 0)",
         "INSERT INTO community_blocks (owner_key, community_id, pseudonym, blocked_at) \
          VALUES (?1, 'c', 'p', 0)",
         "INSERT INTO community_held_threads (owner_key, community_id, thread_id, held_at) \
@@ -153,11 +158,22 @@ const OUT_OF_VOCABULARY: &[(&str, &str, &str)] = &[
     ),
     ("identity", "device_id", "'0123456789abcdef'"),
     ("messages", "mentions_me", "2"),
-    ("read_markers", "scope_kind", "'group'"),
-    ("read_markers", "last_read_seq", "-1"),
-    ("read_markers", "peer_key", "'f'"),
-    ("read_markers", "community_id", "'c'"),
-    ("read_markers", "channel_id", "NULL"),
+    ("read_positions", "kind", "'group'"),
+    ("read_positions", "epoch", "-1"),
+    ("read_positions", "peer_key", "'f'"),
+    ("read_positions", "community_id", "'c'"),
+    ("read_positions", "group_id", "'g'"),
+    ("read_positions", "conversation_id", "'other'"),
+    ("read_runs", "stream_epoch", "-1"),
+    ("read_runs", "first_seq", "0"),
+    ("read_runs", "last_seq", "1"),
+    ("time_floors", "kind", "'channel'"),
+    ("time_floors", "kind", "'host'"),
+    ("history_epochs", "epoch", "-1"),
+    ("time_floors", "scope", "''"),
+    ("time_floors", "wall_ms", "-1"),
+    ("time_floors", "tick", "4294967296"),
+    ("time_floors", "epoch", "-1"),
     ("community_blocks", "pseudonym", "''"),
     ("community_blocks", "pseudonym", "'P'"),
     ("community_blocks", "blocked_at", "-1"),

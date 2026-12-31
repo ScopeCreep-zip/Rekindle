@@ -204,7 +204,7 @@ impl HostGovernance {
         let transfer =
             (pending.transfer.take()).ok_or("the reserved successor is not a transfer")?;
         let created = self.complete_transfer(pending, &transfer, links).await?;
-        self.activate_created(&created.anchor).await;
+        self.activate(&created.anchor);
         Ok(created)
     }
 

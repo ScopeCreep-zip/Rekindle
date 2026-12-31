@@ -2,6 +2,9 @@
 
 use std::time::Duration;
 
+use rekindle_types::dto::servers::ServerRefusal;
+use rekindle_types::friend::NotJoinableReason;
+
 /// What a frontend shows in place of a post the D26 gate hid (an automod
 /// `BlurContent` match, `automod_blurred`): the body stays out of sight.
 pub const AUTOMOD_BLURRED: &str = "[blurred by automod]";
@@ -20,6 +23,27 @@ pub const DELETED_FOR_MEMBERS: &str = "deleted for members";
 #[must_use]
 pub fn removed_by(moderator_name: &str) -> String {
     format!("Removed by {moderator_name}")
+}
+
+/// Why a game on a server cannot be joined.
+#[must_use]
+pub const fn not_joinable(reason: NotJoinableReason) -> &'static str {
+    match reason {
+        NotJoinableReason::NoServer => "not on a server",
+        NotJoinableReason::CannotLaunch => "Rekindle cannot start this game on a server",
+    }
+}
+
+/// Why something cannot be done with a server.
+#[must_use]
+pub const fn server_refusal(reason: ServerRefusal) -> &'static str {
+    match reason {
+        ServerRefusal::AlreadyFavourite => "already a favourite",
+        ServerRefusal::NoNumericGame => "not a game Rekindle knows",
+        ServerRefusal::BadAddress => "not a host:port address",
+        ServerRefusal::NotRemovable => "only a favourite or a recent server can be removed",
+        ServerRefusal::Refreshing => "a refresh is running",
+    }
 }
 
 /// A member's name in a community for display: the name `names` holds for

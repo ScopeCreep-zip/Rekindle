@@ -12,3 +12,19 @@ resolved = "1.0.157"
 # RawValue from a Map skips validation; a crafted Value overflows the stack.
 advisories = ["RUSTSEC-2026-0649", "RUSTSEC-2026-0650"]
 review_by = "2027-03-01"
+
+[[deviation]]
+crate = "ctutils"
+packaged = "0.4.2"
+resolved = "0.4.9"
+# Masks, and u128 compares on 32-bit targets, can branch on a secret.
+advisories = ["RUSTSEC-2026-0385"]
+review_by = "2027-03-01"
+
+[[deviation]]
+crate = "curve25519-dalek"
+packaged = "5.0.0"
+resolved = "5.1.1"
+# The AVX-512 backend can multiply an attacker's point wrongly.
+advisories = ["RUSTSEC-2026-0620"]
+review_by = "2027-03-01"

@@ -16,7 +16,8 @@ use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
 use rekindle_types::dht_layout::member_record::OUTBOX;
 use rekindle_types::id::PseudonymKey;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// A page create, its set and the head set, never a get fanout's deadline.
 const FIRST_APPEND: Duration = Duration::from_secs(5);
@@ -43,7 +44,7 @@ async fn a_new_members_first_post_never_reads_its_own_outbox_from_the_network() 
 
     // The channel opened (its history read) and the first post sent at once.
     community
-        .history(1, None, 50)
+        .history(1, 50)
         .await
         .expect("the joiner reads the channel");
     community
@@ -67,7 +68,7 @@ async fn a_new_members_first_post_never_reads_its_own_outbox_from_the_network() 
     // The join's catch-ups and the history, read again, have run their
     // course: none asked the network for the joiner's own head.
     community
-        .history(1, None, 50)
+        .history(1, 50)
         .await
         .expect("the joiner reads the channel again");
     tokio::time::sleep(Duration::from_secs(60)).await;

@@ -184,11 +184,9 @@ pub async fn request_to_speak<D: VoiceSignalingDeps + ?Sized>(
         .ok_or_else(|| VoiceError::Session("no pseudonym for community".into()))?;
     deps.persist_hand_raise(community_id.to_string(), channel_id.to_string(), true)
         .await;
-    let lamport = deps.next_lamport(community_id)?;
     let envelope = CommunityEnvelope::control(ControlPayload::SpeakRequest {
         channel_id: channel_id.to_string(),
         requester_pseudonym,
-        lamport,
     });
     deps.send_to_mesh(community_id, &envelope);
     Ok(())
@@ -211,13 +209,11 @@ pub async fn respond_to_speak_request<D: VoiceSignalingDeps + ?Sized>(
         .my_pseudonym(community_id)
         .ok_or_else(|| VoiceError::Session("no pseudonym for community".into()))?;
 
-    let lamport = deps.next_lamport(community_id)?;
     let response = CommunityEnvelope::control(ControlPayload::SpeakResponse {
         channel_id: channel_id.to_string(),
         requester_pseudonym: requester_pseudonym.to_string(),
         granted,
         moderator_pseudonym: moderator_pseudonym.clone(),
-        lamport,
     });
     deps.send_to_mesh(community_id, &response);
 
@@ -231,7 +227,6 @@ pub async fn respond_to_speak_request<D: VoiceSignalingDeps + ?Sized>(
             topic: None,
             speakers,
             moderator_pseudonym,
-            lamport: deps.next_lamport(community_id)?,
         });
         deps.send_to_mesh(community_id, &stage_update);
     }

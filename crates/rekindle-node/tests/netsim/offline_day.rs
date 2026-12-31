@@ -7,25 +7,11 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::Fault;
-use rekindle_types::dto::dm::DmMessage;
 use rekindle_types::message::SendState;
 
-use crate::harness::{eventually, start, SimNode};
-use crate::pair::{befriend, key, send, talk, LIMIT};
-
-async fn history(node: &SimNode, peer: &str) -> Vec<DmMessage> {
-    serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history")
-}
+use crate::harness::{eventually, start};
+use crate::pair::{befriend, dm_history as history, key, send, talk, LIMIT};
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
 

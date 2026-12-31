@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, outbox, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
 
@@ -26,7 +26,7 @@ async fn a_new_friendship_settles_the_ended_ones_unfriended() {
     // No frame reaches Ann: Rae's Unfriended stays pending.
     sim.fault(Fault::DropMessages { per_mille: 1000 });
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: ann.clone(),
         })
         .await;
@@ -43,9 +43,9 @@ async fn a_new_friendship_settles_the_ended_ones_unfriended() {
     // a user's Discard to find.
     assert!(
         nodes[0]
-            .call(IpcRequest::OutboxDiscard {
+            .call(IpcRequest::from(outbox::Discard {
                 client_id: format!("unfriended:{ann}"),
-            })
+            }))
             .await
             .is_err(),
         "the ended friendship's Unfriended no longer waits"

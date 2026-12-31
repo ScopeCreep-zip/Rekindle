@@ -1,7 +1,8 @@
 import { type Component, createSignal, For, Show } from "solid-js";
 import { commands } from "../../ipc/commands";
-import { isCommandError } from "../../ipc/commands/dto";
+import { isCancelled } from "../../ipc/commands/dto";
 import type { RegionFit, SkinDraft, SkinDraftReport } from "../../ipc/commands/dto_skin_draft";
+import { errorMessage } from "../../utils/error";
 
 type FitKind = RegionFit["type"];
 
@@ -39,8 +40,7 @@ const SkinRegionImport: Component<{
       );
       if (next) props.onImported(next);
     } catch (e) {
-      if (isCommandError(e) && e.type === "cancelled") return;
-      props.onError(isCommandError(e) && e.type === "failed" ? e.data.message : String(e));
+      if (!isCancelled(e)) props.onError(errorMessage(e));
     }
   }
 

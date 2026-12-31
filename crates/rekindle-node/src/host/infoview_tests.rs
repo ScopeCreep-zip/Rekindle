@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{host, skin, IpcRequest, IpcResponse};
 use rekindle_ipc::Caller;
 use rekindle_types::dto::infoview::{
     InfoviewAction, InfoviewEvent, InfoviewSection, InfoviewSubject, InfoviewView, JoinSource,
@@ -22,10 +22,10 @@ use super::runtime::tests::seed_registry_community;
 use super::Host;
 
 async fn get(host: &Host, subject: InfoviewSubject, window: &str) -> InfoviewView {
-    let request = IpcRequest::InfoviewGet {
+    let request = IpcRequest::from(host::InfoviewGet {
         subject,
         window: window.to_owned(),
-    };
+    });
     match rekindle_ipc::HostApi::call(host, Caller::shell(), request).await {
         IpcResponse::Ok { data, .. } => serde_json::from_value(data).unwrap(),
         other => panic!("{other:?}"),
@@ -439,10 +439,10 @@ async fn a_community_page_counts_us_and_the_members_its_beats_show_present() {
 /// `InfoviewGet { Selection }` for `window`, answered as JSON: its
 /// `subject` is never `selection` (plan E7.15, IV5).
 pub(super) async fn get_selection(host: &Host, window: &str) -> InfoviewView {
-    let request = IpcRequest::InfoviewGet {
+    let request = IpcRequest::from(host::InfoviewGet {
         subject: InfoviewSubject::Selection,
         window: window.to_owned(),
-    };
+    });
     let IpcResponse::Ok { data, .. } =
         rekindle_ipc::HostApi::call(host, Caller::shell(), request).await
     else {
@@ -453,10 +453,10 @@ pub(super) async fn get_selection(host: &Host, window: &str) -> InfoviewView {
 }
 
 fn select(window: &str, selection: Option<SkinSelection>) -> IpcRequest {
-    IpcRequest::SkinSelectionSet {
+    IpcRequest::from(skin::SelectionSet {
         window: window.to_owned(),
         selection,
-    }
+    })
 }
 
 /// The Info popup asks `Selection`: it gets its launcher's selected

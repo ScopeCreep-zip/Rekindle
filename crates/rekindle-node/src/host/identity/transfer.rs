@@ -3,6 +3,7 @@
 use rekindle_db::paths::DataRoot;
 use rekindle_db::registry::{self, IdentityEntry};
 use rekindle_idempotency::attempts::AttemptLimiter;
+use rekindle_types::unlock::UnlockProof;
 use rekindle_vault::{VaultKey, VaultStore};
 
 use super::{archive, open_vault, remove_files, IdentityError, Stores};
@@ -25,7 +26,8 @@ pub fn export(
         .get(public_key)
         .cloned()
         .ok_or(IdentityError::NotFound)?;
-    let opened = open_vault(root, stores.attempts, public_key, passphrase, now_ms)?.vault;
+    let proof = &UnlockProof::passphrase(passphrase);
+    let opened = open_vault(root, stores.attempts, public_key, proof, now_ms)?.vault;
     let live = stores.vault.lock();
     let (vault, header) = match live.as_ref() {
         Some(unlocked) if unlocked.path() == opened.path() => unlocked.export_files()?,
@@ -92,7 +94,13 @@ async fn install_imported(
     let public_key = &entry.public_key;
     let super::Opened {
         vault, app_db_key, ..
-    } = open_vault(root, attempts, public_key, passphrase, now_ms)?;
+    } = open_vault(
+        root,
+        attempts,
+        public_key,
+        &UnlockProof::passphrase(passphrase),
+        now_ms,
+    )?;
     let stored = vault
         .get(&VaultKey::IdentityEd25519)?
         .ok_or_else(|| IdentityError::Corrupt("no private key in the vault".into()))?;

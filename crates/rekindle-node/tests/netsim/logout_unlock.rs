@@ -8,9 +8,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{profile, IpcRequest};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 /// What a stage that outlived its unlock logs (live R1-2).
 const STRAYS: [&str; 3] = [
@@ -25,25 +26,31 @@ async fn logout_right_after_unlock_leaves_the_next_unlock_whole() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     let member = &community.nodes[1];
     let key = member.public_key.clone().expect("an identity");
-    let unlock = || IpcRequest::Unlock {
-        identity: key.clone(),
-        passphrase: PASSPHRASE.into(),
+    let unlock = || {
+        IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
+            identity: key.clone(),
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        })
     };
-    member.ok(IpcRequest::Lock).await;
+    member
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     // Logout at once (a watch re-arm of the ended pool was due), then half
     // a second in (the community stage's presence write in flight).
     for pause in [0, 500] {
         member.ok(unlock()).await;
         tokio::time::sleep(Duration::from_millis(pause)).await;
-        member.ok(IpcRequest::Logout).await;
+        member
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Logout))
+            .await;
     }
     member.ok(unlock()).await;
     assert!(
         eventually(&community.sim, Duration::from_secs(120), || async {
             member
-                .call(IpcRequest::ProfileSetNickname {
+                .call(IpcRequest::from(profile::SetNickname {
                     display_name: "renamed".into(),
-                })
+                }))
                 .await
                 .is_ok()
         })

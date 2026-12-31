@@ -4,10 +4,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rekindle_codec::community::envelope::CommunityEnvelope;
 use rekindle_governance::op::OpStamp;
-use rekindle_governance::state::{ChannelState, GovernanceState};
+use rekindle_governance::state::{ChannelState, GovernanceState, ThreadState};
 use rekindle_records::lease::{CommunityLeases, LeaseId};
 use rekindle_types::attachment::AttachmentOffer;
 use rekindle_types::channel_keys::ChannelKeyProvider;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::id::{ChannelId, RoleId};
 use rekindle_types::message::SendState;
@@ -15,12 +16,10 @@ use rekindle_types::message::SendState;
 use super::{check_forum_post, ForumPost};
 use crate::automod::AutoModCompiledCache;
 use crate::deps::{
-    ChannelInfoSnapshot, ChannelMessageRow, ChannelMessagingDeps, ChannelPost, ChannelSendOutcome,
-    MemberMentionView, OutboxItem, PseudonymCredentials, RoleSnapshot, SentChannelMessageEcho,
-    ThreadInfoSnapshot, ThreadStateSnapshot,
+    ChannelInfoSnapshot, ChannelMessageRow, ChannelMessagingDeps, ChannelPost, MemberMentionView,
+    OutboxItem, PseudonymCredentials, RoleSnapshot, SentChannelMessageEcho,
 };
 use crate::error::ChannelError;
-use crate::event::ChannelEvent;
 
 const CHANNEL_ID: &str = "01010101010101010101010101010101";
 const COMMUNITY_ID: &str = "community";
@@ -134,6 +133,10 @@ fn unexpected_dependency() -> ! {
 
 #[async_trait]
 impl ChannelMessagingDeps for ForumDeps {
+    fn stamp(&self, _community_id: &str) -> rekindle_types::hybrid_time::HybridTime {
+        unexpected_dependency()
+    }
+
     fn now_secs(&self) -> u64 {
         unexpected_dependency()
     }
@@ -182,7 +185,7 @@ impl ChannelMessagingDeps for ForumDeps {
         unexpected_dependency()
     }
 
-    fn thread_state(&self, _community_id: &str, _thread_id: &str) -> Option<ThreadStateSnapshot> {
+    fn thread_state(&self, _community_id: &str, _thread_id: &str) -> Option<ThreadState> {
         unexpected_dependency()
     }
 
@@ -199,10 +202,6 @@ impl ChannelMessagingDeps for ForumDeps {
     }
 
     fn compute_my_permissions(&self, _community_id: &str) -> u64 {
-        unexpected_dependency()
-    }
-
-    fn mark_last_send_at(&self, _community_id: &str, _channel_id: &str, _now_ms: i64) {
         unexpected_dependency()
     }
 
@@ -226,19 +225,15 @@ impl ChannelMessagingDeps for ForumDeps {
         unexpected_dependency()
     }
 
-    async fn queue_post(&self, _post: &ChannelPost) -> Result<(), ChannelError> {
+    async fn commit_posts(
+        &self,
+        _posts: Vec<rekindle_types::own_post::OwnPost>,
+        _draft: Option<rekindle_types::draft::SentDraft>,
+    ) -> Result<Vec<StreamPlace>, ChannelError> {
         unexpected_dependency()
     }
 
     async fn fail_post(&self, _message: &str) {
-        unexpected_dependency()
-    }
-
-    async fn queue_waiting_post(
-        &self,
-        _post: &ChannelPost,
-        _deadline_ms: i64,
-    ) -> Result<(), ChannelError> {
         unexpected_dependency()
     }
 
@@ -250,57 +245,11 @@ impl ChannelMessagingDeps for ForumDeps {
         unexpected_dependency()
     }
 
-    async fn persist_sent_message(
-        &self,
-        _community_id: &str,
-        _channel_id: &str,
-        _outcome: &ChannelSendOutcome,
-        _body: &str,
-    ) -> Result<(), ChannelError> {
-        unexpected_dependency()
-    }
-
-    async fn persist_forwarded_message(
-        &self,
-        _community_id: &str,
-        _channel_id: &str,
-        _outcome: &ChannelSendOutcome,
-        _body: &str,
-        _original_author_pseudonym: &str,
-    ) -> Result<(), ChannelError> {
-        unexpected_dependency()
-    }
-
-    async fn persist_slowmode_state(
-        &self,
-        _community_id: &str,
-        _channel_id: &str,
-        _now_ms: i64,
-    ) -> Result<(), ChannelError> {
-        unexpected_dependency()
-    }
-
     async fn find_channel_message_by_id(
         &self,
         _channel_id: &str,
         _message_id: &str,
     ) -> Option<ChannelMessageRow> {
-        unexpected_dependency()
-    }
-
-    async fn persist_thread_row(
-        &self,
-        _community_id: &str,
-        _thread: &ThreadInfoSnapshot,
-    ) -> Result<(), ChannelError> {
-        unexpected_dependency()
-    }
-
-    async fn load_thread_metadata(
-        &self,
-        _community_id: &str,
-        _thread_id: &str,
-    ) -> Option<ThreadInfoSnapshot> {
         unexpected_dependency()
     }
 
@@ -356,19 +305,7 @@ impl ChannelMessagingDeps for ForumDeps {
         unexpected_dependency()
     }
 
-    fn emit_event(&self, _event: ChannelEvent) {
-        unexpected_dependency()
-    }
-
     fn emit_chat_event_local(&self, _echo: &SentChannelMessageEcho) {
-        unexpected_dependency()
-    }
-
-    fn emit_delivery_succeeded(&self, _community_id: &str, _channel_id: &str, _message_id: &str) {
-        unexpected_dependency()
-    }
-
-    fn emit_delivery_failed(&self, _community_id: &str, _channel_id: &str, _message_id: &str) {
         unexpected_dependency()
     }
 

@@ -237,6 +237,7 @@ impl Canon for ThreadState {
         let Self {
             parent_channel_id,
             name,
+            starter,
             thread_type,
             invited,
             forum_tag,
@@ -246,7 +247,7 @@ impl Canon for ThreadState {
             archived,
             unarchived,
         } = self;
-        put!(out; parent_channel_id, name, thread_type, invited, forum_tag);
+        put!(out; parent_channel_id, name, starter, thread_type, invited, forum_tag);
         put!(out; auto_archive_seconds, creator, created, archived, unarchived);
     }
 }

@@ -4,8 +4,7 @@
 
 use rekindle_governance_runtime::GovernanceRuntimeError;
 
-use super::onboarding_bounds::load_membership;
-use super::{create_ann, offline_host, seed_registry_community};
+use super::{create_ann, load_membership, offline_host, seed_registry_community};
 use crate::host::adapters::governance::invites::InviteRefusal;
 
 #[tokio::test]

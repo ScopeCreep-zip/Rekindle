@@ -11,12 +11,13 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::member_record::FRONTIER;
 
+use crate::community::Community;
 use crate::equivocation::{create_role, shows, unlock};
-use crate::harness::{eventually, start_with, Community};
+use crate::harness::{eventually, start_with};
 use crate::shell_node::SimMode;
 
 /// A community of `n` whose node `shell` is a desktop-mode member; every
@@ -94,11 +95,11 @@ async fn kick(community: &Community, target: usize) {
     let target_pseudonym = community.pseudonym(target).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym,
                 reason: None,
-            },
+            }),
         )))
         .await;
 }
@@ -222,7 +223,9 @@ async fn a_re_unlock_on_the_shell_runs_the_post_rebuild_follow_up_again() {
     );
     // Under the follow-up's least delay, so its task is still waiting.
     tokio::time::sleep(Duration::from_secs(1)).await;
-    community.nodes[1].ok(IpcRequest::Logout).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Logout))
+        .await;
     unlock(&community, 1).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
 

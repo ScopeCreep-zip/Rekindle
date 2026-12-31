@@ -9,8 +9,9 @@ use std::sync::Arc;
 
 use rekindle_codec::community::envelope::CommunityEnvelope;
 use rekindle_secrets::ed25519_dalek::SigningKey;
+use rekindle_types::hybrid_time::{HybridTime, ReceivedTime};
 use rekindle_types::key_format::{pseudonym_hex, KeyFormatError};
-use rekindle_video::{VideoDeps, VideoEvent};
+use rekindle_video::{VideoDeps, VideoError, VideoEvent};
 
 use crate::channels::{CommunityEvent, VideoCodecIncompatibleEvent, VideoCodecIncompatiblePeer};
 use crate::state::AppState;
@@ -26,6 +27,11 @@ impl VideoAdapter {
     pub fn new(state: Arc<AppState>, app_handle: tauri::AppHandle) -> Arc<Self> {
         Arc::new(Self { state, app_handle })
     }
+}
+
+/// The Host, whose time authority orders relay changes.
+fn running_host(state: &AppState) -> Result<Arc<rekindle_node::host::Host>, VideoError> {
+    (state.host.current()).ok_or_else(|| VideoError::Transport("host not started".into()))
 }
 
 /// Phase F — the frontend's `CommunityEvent::VideoEnvelopeRejected` for a
@@ -131,11 +137,12 @@ impl VideoDeps for VideoAdapter {
         );
     }
 
-    fn increment_lamport(
-        &self,
-        community_id: &str,
-    ) -> Result<u64, rekindle_types::lamport::LamportError> {
-        state_helpers::next_message_lamport(&self.state, community_id)
+    fn stamp(&self, community_id: &str) -> Result<HybridTime, VideoError> {
+        Ok(running_host(&self.state)?.stamp_in(community_id))
+    }
+
+    fn place(&self, community_id: &str, received: ReceivedTime) -> Result<HybridTime, VideoError> {
+        Ok(running_host(&self.state)?.place_in(community_id, received))
     }
 
     fn emit_event(&self, event: VideoEvent) {
@@ -279,7 +286,6 @@ fn map_video_event(state: &AppState, event: VideoEvent) -> Option<CommunityEvent
             stream_id,
             relay_host_pseudonym,
             reason,
-            lamport,
         } => CommunityEvent::VideoTopologyChange(crate::channels::VideoTopologyChangeEvent {
             community_id,
             sender_pseudonym,
@@ -287,7 +293,6 @@ fn map_video_event(state: &AppState, event: VideoEvent) -> Option<CommunityEvent
             stream_id: hex::encode(stream_id),
             relay_host_pseudonym,
             reason,
-            lamport,
         }),
         // Phase F — surface the asymmetric-drop case to the UI so
         // sender-side and receiver-side observers both see the same
@@ -358,7 +363,7 @@ pub fn handle_video_payload(
     payload: rekindle_codec::community::envelope::ControlPayload,
 ) {
     let adapter = VideoAdapter::new(state.clone(), app_handle.clone());
-    let now_ms = u32::try_from(rekindle_utils::timestamp_ms() % u64::from(u32::MAX)).unwrap_or(0);
+    let now_ms = u32::try_from(state.clock.now_ms() % u64::from(u32::MAX)).unwrap_or(0);
     rekindle_video::handle_video_payload(
         adapter.as_ref(),
         &state.video_reassembly,

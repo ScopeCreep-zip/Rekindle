@@ -2,8 +2,8 @@
 //! reaching the community's members.
 
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::ActivityRequest;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_ipc::protocol::{community::activities, ActivityRequest};
 use rekindle_types::intent::{IntentKind, Notifies, Reversibility, Subject};
 
 use crate::daemon::dispatch::DaemonContext;
@@ -16,9 +16,9 @@ pub(super) async fn selection(
     ctx: &DaemonContext,
     request: &ActivityRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     let (community, event_id) = match request {
-        ActivityRequest::EventCreate { community, event } => {
+        ActivityRequest::EventCreate(activities::EventCreate { community, event }) => {
             let id = ctx.resolve_community(community)?.anchor;
             s.subject = Subject::Named {
                 name: event.title.clone(),
@@ -27,35 +27,35 @@ pub(super) async fn selection(
             s.notifies = members(ctx, &id);
             return Ok(());
         }
-        ActivityRequest::EventEdit {
+        ActivityRequest::EventEdit(activities::EventEdit {
             community,
             event_id,
             ..
-        }
-        | ActivityRequest::EventCancel {
+        })
+        | ActivityRequest::EventCancel(activities::EventCancel {
             community,
             event_id,
-        }
-        | ActivityRequest::EventDelete {
+        })
+        | ActivityRequest::EventDelete(activities::EventDelete {
             community,
             event_id,
-        }
-        | ActivityRequest::EventRsvp {
+        })
+        | ActivityRequest::EventRsvp(activities::EventRsvp {
             community,
             event_id,
             ..
-        } => (community, event_id),
+        }) => (community, event_id),
         _ => return Ok(()),
     };
     let id = ctx.resolve_community(community)?.anchor;
     let title = crate::daemon::dispatch::adapter(ctx)
         .events(&id)
         .await
-        .map_err(|e| IpcResponse::error(500, format!("events: {e}")))?
+        .map_err(|e| Refusal::new(500, format!("events: {e}")))?
         .into_iter()
         .find(|e| e.id == *event_id)
         .map(|e| e.title)
-        .ok_or_else(|| IpcResponse::error(404, "no such event"))?;
+        .ok_or_else(|| Refusal::new(404, "no such event"))?;
     s.subject = Subject::Named { name: title };
     s.notifies = members(ctx, &id);
     Ok(())

@@ -3,10 +3,10 @@
 //! refused before anything is sent.
 
 use clap::Parser;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::governance::ExclusionGroupEdit;
 
-use super::{moderate_request, role_created, role_request};
+use super::{moderate_request, parse_expiry, role_created, role_request};
 use crate::cli::{Cli, Command, CommunityCmd};
 
 const GOV_ANCHOR: &str = "anchor-key";
@@ -56,7 +56,7 @@ fn role_create_sends_role_create_with_a_hex_mask() {
             "--color",
             "#FF5733",
         ],
-        MemberRequest::RoleCreate {
+        MemberRequest::RoleCreate(members::RoleCreate {
             community: GOV_ANCHOR.into(),
             name: "Mods".into(),
             permissions: 0x18,
@@ -65,7 +65,7 @@ fn role_create_sends_role_create_with_a_hex_mask() {
             mentionable: false,
             self_assignable: false,
             exclusion_group: None,
-        },
+        }),
     );
 }
 
@@ -82,7 +82,7 @@ fn role_create_takes_a_decimal_mask_and_no_color() {
             "--permissions",
             "8",
         ],
-        MemberRequest::RoleCreate {
+        MemberRequest::RoleCreate(members::RoleCreate {
             community: GOV_ANCHOR.into(),
             name: "Mods".into(),
             permissions: 8,
@@ -91,7 +91,7 @@ fn role_create_takes_a_decimal_mask_and_no_color() {
             mentionable: false,
             self_assignable: false,
             exclusion_group: None,
-        },
+        }),
     );
 }
 
@@ -135,7 +135,7 @@ fn role_edit_sends_only_what_changes() {
             "--permissions",
             "0x4",
         ],
-        MemberRequest::RoleUpdate {
+        MemberRequest::RoleUpdate(members::RoleUpdate {
             community: GOV_ANCHOR.into(),
             role_id: GOV_ROLE.into(),
             name: None,
@@ -146,7 +146,7 @@ fn role_edit_sends_only_what_changes() {
             mentionable: None,
             self_assignable: None,
             exclusion_group: ExclusionGroupEdit::Unchanged,
-        },
+        }),
     );
     let msg = refusal(&[
         "role",
@@ -170,16 +170,16 @@ fn role_delete_list_assign_and_unassign_send_their_requests() {
             "--role-id",
             GOV_ROLE,
         ],
-        MemberRequest::RoleDelete {
+        MemberRequest::RoleDelete(members::RoleDelete {
             community: GOV_ANCHOR.into(),
             role_id: GOV_ROLE.into(),
-        },
+        }),
     );
     assert_sends(
         &["role", "list", "--community", GOV_ANCHOR],
-        MemberRequest::RoleList {
+        MemberRequest::RoleList(members::RoleList {
             community: GOV_ANCHOR.into(),
-        },
+        }),
     );
     let target = [
         "--community",
@@ -191,19 +191,19 @@ fn role_delete_list_assign_and_unassign_send_their_requests() {
     ];
     assert_sends(
         &[&["role", "assign"][..], &target].concat(),
-        MemberRequest::RoleAssign {
+        MemberRequest::RoleAssign(members::RoleAssign {
             community: GOV_ANCHOR.into(),
             member_pseudonym: GOV_MEMBER.into(),
             role_id: GOV_ROLE.into(),
-        },
+        }),
     );
     assert_sends(
         &[&["role", "unassign"][..], &target].concat(),
-        MemberRequest::RoleUnassign {
+        MemberRequest::RoleUnassign(members::RoleUnassign {
             community: GOV_ANCHOR.into(),
             member_pseudonym: GOV_MEMBER.into(),
             role_id: GOV_ROLE.into(),
-        },
+        }),
     );
 }
 
@@ -254,26 +254,26 @@ fn ban_unban_and_kick_send_their_requests() {
             "--reason",
             "spam",
         ],
-        MemberRequest::Ban {
+        MemberRequest::Ban(members::Ban {
             community: GOV_ANCHOR.into(),
             target_pseudonym: GOV_MEMBER.into(),
             reason: Some("spam".into()),
-        },
+        }),
     );
     assert_sends(
         &["unban", "--community", GOV_ANCHOR, "--member", GOV_MEMBER],
-        MemberRequest::Unban {
+        MemberRequest::Unban(members::Unban {
             community: GOV_ANCHOR.into(),
             target_pseudonym: GOV_MEMBER.into(),
-        },
+        }),
     );
     assert_sends(
         &["kick", "--community", GOV_ANCHOR, "--member", GOV_MEMBER],
-        MemberRequest::Kick {
+        MemberRequest::Kick(members::Kick {
             community: GOV_ANCHOR.into(),
             target_pseudonym: GOV_MEMBER.into(),
             reason: None,
-        },
+        }),
     );
     assert_sends(
         &[
@@ -285,19 +285,27 @@ fn ban_unban_and_kick_send_their_requests() {
             "--duration",
             "5m",
         ],
-        MemberRequest::Timeout {
+        MemberRequest::Timeout(members::Timeout {
             community: GOV_ANCHOR.into(),
             target_pseudonym: GOV_MEMBER.into(),
             duration_seconds: 300,
             reason: None,
-        },
+        }),
     );
     assert_sends(
         &["bans", "--community", GOV_ANCHOR],
-        MemberRequest::BanList {
+        MemberRequest::BanList(members::BanList {
             community: GOV_ANCHOR.into(),
-        },
+        }),
     );
+}
+
+/// The help offers "never", and it is no error.
+#[test]
+fn an_invite_can_be_made_that_never_expires() {
+    assert_eq!(parse_expiry("never").unwrap(), None);
+    assert_eq!(parse_expiry("7d").unwrap(), Some(604_800));
+    assert!(parse_expiry("5").is_err(), "no unit is guessed");
 }
 
 #[test]

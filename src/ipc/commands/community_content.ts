@@ -1,5 +1,6 @@
 import { hostInvoke, invoke } from "../invoke";
 import type { VoiceMessageAudioView } from "./community";
+import type { HistoryCursor, HistoryPage } from "./dto_history";
 import type { ImageKind } from "./system";
 import type {
   AutoModRuleInfo,
@@ -26,8 +27,9 @@ export const communityContentCommands = {
       categoryId: categoryId ?? null,
       parentVoiceChannelId: parentVoiceChannelId ?? null,
     }).then((created) => created.id),
-  sendChannelMessage: (channelId: string, body: string, replyToId?: string) =>
+  sendChannelMessage: (communityId: string, channelId: string, body: string, replyToId?: string) =>
     hostInvoke<SendChannelMessageResult>("send_channel_message", {
+      communityId,
       channelId,
       body,
       replyToId: replyToId ?? null,
@@ -67,7 +69,7 @@ export const communityContentCommands = {
     destCommunityId: string,
     destChannelId: string
   ) =>
-    hostInvoke<{ status: string; messageId: string }>("forward_channel_message", {
+    hostInvoke<SendChannelMessageResult>("forward_channel_message", {
       sourceCommunityId,
       sourceChannelId,
       sourceMessageId,
@@ -90,15 +92,13 @@ export const communityContentCommands = {
     }),
   /// Show a downloaded attachment in the OS file manager.
   revealDownloadedAttachment: (communityId: string, channelId: string, attachmentId: string) =>
-    hostInvoke<unknown>("reveal_downloaded_attachment", {
+    hostInvoke<null>("reveal_downloaded_attachment", {
       communityId,
       channelId,
       attachmentId,
     }).then(() => undefined),
   pinAttachment: (communityId: string, attachmentId: string, pinned: boolean) =>
-    hostInvoke<unknown>("pin_attachment", { communityId, attachmentId, pinned }).then(
-      () => undefined
-    ),
+    hostInvoke<null>("pin_attachment", { communityId, attachmentId, pinned }).then(() => undefined),
   /// `pcmB64`: the recording as mono little-endian f32 PCM at 16 kHz; the
   /// Host encodes it as Ogg Opus.
   sendVoiceMessage: (communityId: string, channelId: string, pcmB64: string) =>
@@ -130,19 +130,13 @@ export const communityContentCommands = {
       maxJoinsPerInterval,
       joinIntervalSeconds,
     }),
-  getChannelMessages: (channelId: string, limit: number) =>
-    hostInvoke<Message[]>("get_channel_messages", { channelId, limit }),
-  getOlderChannelMessages: (
-    communityId: string,
-    channelId: string,
-    beforeTimestamp: number,
-    limit: number
-  ) =>
-    hostInvoke<Message[]>("get_older_channel_messages", {
-      communityId,
+  /** The newest `limit` messages, only those that stand before `before` when
+   *  given, oldest first. */
+  getChannelMessages: (channelId: string, limit: number, before?: HistoryCursor) =>
+    hostInvoke<HistoryPage<Message>>("get_channel_messages", {
       channelId,
-      beforeTimestamp,
       limit,
+      before: before ?? null,
     }),
   createPoll: (
     communityId: string,
@@ -163,11 +157,11 @@ export const communityContentCommands = {
       durationSeconds: durationSeconds ?? null,
     }),
   votePoll: (communityId: string, channelId: string, pollId: string, selectedAnswers: number[]) =>
-    hostInvoke<unknown>("vote_poll", { communityId, channelId, pollId, selectedAnswers }).then(
+    hostInvoke<null>("vote_poll", { communityId, channelId, pollId, selectedAnswers }).then(
       () => undefined
     ),
   closePoll: (communityId: string, channelId: string, pollId: string) =>
-    hostInvoke<unknown>("close_poll", { communityId, channelId, pollId }).then(() => undefined),
+    hostInvoke<null>("close_poll", { communityId, channelId, pollId }).then(() => undefined),
   getPollResults: (communityId: string, channelId: string, pollId: string) =>
     hostInvoke<number[]>("get_poll_results", { communityId, channelId, pollId }),
   /// `kind` is the picked file's MIME type; the Host decodes it as that
@@ -222,7 +216,7 @@ export const communityContentCommands = {
   playSoundboard: (communityId: string, channelId: string, expressionId: string) =>
     invoke<void>("play_soundboard", { communityId, channelId, expressionId }),
   deleteEmoji: (communityId: string, expressionId: string) =>
-    hostInvoke<unknown>("delete_emoji", { communityId, expressionId }).then(() => undefined),
+    hostInvoke<null>("delete_emoji", { communityId, expressionId }).then(() => undefined),
   listExpressions: (communityId: string) =>
     hostInvoke<ExpressionInfo[]>("list_expressions", { communityId }),
   listAutoModRules: (communityId: string) =>
@@ -246,5 +240,5 @@ export const communityContentCommands = {
       action,
     }),
   deleteAutoModRule: (communityId: string, ruleId: string) =>
-    hostInvoke<unknown>("delete_automod_rule", { communityId, ruleId }).then(() => undefined),
+    hostInvoke<null>("delete_automod_rule", { communityId, ruleId }).then(() => undefined),
 };

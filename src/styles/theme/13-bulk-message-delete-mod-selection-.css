@@ -312,6 +312,20 @@
     color: var(--color-xfire-accent-text);
   }
 
+  .message-from-thread {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-xfire-accent-text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .message-from-thread:hover,
+  .message-from-thread:focus-visible {
+    text-decoration: underline;
+  }
+
   /* ─── Forward message dialog ─── */
   .forward-dialog-overlay {
     position: fixed;

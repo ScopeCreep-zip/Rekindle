@@ -4,7 +4,7 @@
 //! up reading her and being read, whichever of the two arrives first.
 
 use rekindle_db::repo::outbox;
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::{Fault, Netsim, Writes};
 use rekindle_transport::operations::group_dm::parse_group_id;
 use rekindle_types::message::SendState;
@@ -78,7 +78,7 @@ async fn accept_before_grow(kind: Departure, sim: &Netsim, nodes: &[SimNode], gi
         b: vec![0, 2],
     });
     nodes[2]
-        .call_held(IpcRequest::GroupDm(kind.request(gid.to_owned())))
+        .call_held(kind.request(gid.to_owned()))
         .await
         .expect("the departure commits while Bea is unreachable");
     assert!(
@@ -201,16 +201,13 @@ async fn a_departure_from_another_room_keeps_the_shared_rooms_session() {
     let cat = key(&nodes[2]);
     let mut rooms = Vec::new();
     for name in ["shared", "other"] {
-        let gid: String = serde_json::from_value(
-            nodes[0]
-                .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                    name: name.to_owned(),
-                    members: vec![key(&nodes[1]), cat.clone()],
-                    origin_peer: None,
-                }))
-                .await,
-        )
-        .expect("the group id");
+        let gid: String = nodes[0]
+            .ask(group_dm::Create {
+                name: name.to_owned(),
+                members: vec![key(&nodes[1]), cat.clone()],
+                origin_peer: None,
+            })
+            .await;
         for node in &nodes[1..] {
             assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
         }
@@ -241,11 +238,7 @@ async fn a_departure_from_another_room_keeps_the_shared_rooms_session() {
     // session (init K); her key for the shared room then rides it. Bea's
     // answers are lost, so the decline is sent again: a re-delivered init K
     // that removes no one on Bea's side.
-    nodes[2]
-        .ok(IpcRequest::GroupDm(
-            Departure::Decline.request(other.clone()),
-        ))
-        .await;
+    nodes[2].ok(Departure::Decline.request(other.clone())).await;
     accept(&nodes[2], shared).await;
     let _ = eventually(&sim, LIMIT * 4, || async { false }).await;
     assert!(
@@ -287,16 +280,13 @@ async fn an_ended_admissions_key_on_a_friends_chain_is_passed_after_the_grow() {
     befriend(&sim, &nodes[2], &nodes[0]).await;
     befriend(&sim, &nodes[1], &nodes[2]).await;
     let (bea, cat) = (key(&nodes[1]), key(&nodes[2]));
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "friends room".to_owned(),
-                members: vec![bea.clone(), cat.clone()],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "friends room".to_owned(),
+            members: vec![bea.clone(), cat.clone()],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }
@@ -313,7 +303,7 @@ async fn an_ended_admissions_key_on_a_friends_chain_is_passed_after_the_grow() {
     let before = dm_cursor(&nodes[1], &cat).await;
     accept(&nodes[2], &gid).await;
     nodes[2]
-        .call_held(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
+        .call_held(Departure::Leave.request(gid.clone()))
         .await
         .expect("the leave commits while Bea is away");
     assert!(
@@ -404,7 +394,7 @@ async fn a_forged_invite_naming_a_left_room_keeps_the_queued_leave() {
         b: vec![0, 2],
     });
     nodes[2]
-        .call_held(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
+        .call_held(Departure::Leave.request(gid.clone()))
         .await
         .expect("the leave commits while Bea is unreachable");
     assert!(

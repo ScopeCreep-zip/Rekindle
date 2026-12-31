@@ -1,54 +1,41 @@
 //! The audit log and the default notification level (plan E3.1), carried as `CommunityRequest::Audit`.
 
-use serde::{Deserialize, Serialize};
+use rekindle_types::dto::community::CommunityAuditEntry;
 
-use crate::message::SecurityLevel;
-use crate::protocol::{AgentCapability, Lane};
+use crate::protocol::request::{domain, request};
+use crate::protocol::AgentCapability;
 
-/// A audit log and the default notification level request.
-#[derive(Clone, Serialize, Deserialize)]
-pub enum AuditRequest {
+request! {
     /// A page of the community's audit log, newest first: the rows older
     /// than `before_timestamp` (a Lamport time) when given, at most `limit`.
-    AuditLog {
-        community: String,
-        before_timestamp: Option<u64>,
-        limit: u32,
-    },
-
-    /// The community's default notification level, if one is set.
-    NotificationDefaultGet { community: String },
-
-    /// Set the community's default notification level (`all`, `mentions`
-    /// or `nothing`).
-    NotificationDefaultSet { community: String, level: String },
+    #[derive(Debug)]
+    AuditLog { community: String, before_timestamp: Option<u64>, limit: u32 },
+    "AuditLog", Query, Authenticated, Some(AgentCapability::CommunitiesRead)
+        => Vec<CommunityAuditEntry>
 }
 
-impl AuditRequest {
-    /// The variant name, without its fields.
-    #[must_use]
-    pub fn name(&self) -> &'static str {
-        self.class().0
-    }
+request! {
+    /// The community's default notification level, if one is set.
+    #[derive(Debug)]
+    NotificationDefaultGet { community: String },
+    "NotificationDefaultGet", Query, Authenticated, Some(AgentCapability::CommunitiesRead)
+        => Option<String>
+}
 
-    pub(crate) fn class(&self) -> (&'static str, Lane, SecurityLevel) {
-        use Lane::{Query, Write};
-        use SecurityLevel::Authenticated;
-        match self {
-            Self::AuditLog { .. } => ("AuditLog", Query, Authenticated),
-            Self::NotificationDefaultGet { .. } => ("NotificationDefaultGet", Query, Authenticated),
-            Self::NotificationDefaultSet { .. } => ("NotificationDefaultSet", Write, Authenticated),
-        }
-    }
+request! {
+    /// Set the community's default notification level (`all`, `mentions`
+    /// or `nothing`).
+    #[derive(Debug)]
+    NotificationDefaultSet { community: String, level: String },
+    "NotificationDefaultSet", Write, Authenticated, Some(AgentCapability::CommunitiesWrite)
+        => ()
+}
 
-    /// The capability an `Agent`-level sender needs for this request, which every
-    /// request of this domain has.
-    #[must_use]
-    pub fn agent_capability(&self) -> AgentCapability {
-        use AgentCapability as C;
-        match self {
-            Self::AuditLog { .. } | Self::NotificationDefaultGet { .. } => C::CommunitiesRead,
-            Self::NotificationDefaultSet { .. } => C::CommunitiesWrite,
-        }
+domain! {
+    /// An audit log or default notification level request.
+    AuditRequest in Community::Audit {
+        AuditLog,
+        NotificationDefaultGet,
+        NotificationDefaultSet,
     }
 }

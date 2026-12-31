@@ -129,9 +129,16 @@ export async function mountLobbyRoute(t) {
     hosted: hosted.promise,
     acknowledgeHost: acknowledgement.resolve,
     emitLobby(lobby, id = groupId) {
+      const sent = index++;
       stream({
-        index: index++,
-        message: { channel: "chat-event", payload: { groupDm: { lobby: { groupId: id, lobby } } }, cursor: null },
+        index: sent,
+        message: {
+          // The node stamps every frame with its time (`rekindle_ipc::Timestamp`).
+          now: { epoch: 1, monotonicMs: sent, wallMs: 1_700_000_000_000 + sent },
+          channel: "chat-event",
+          payload: { groupDm: { lobby: { groupId: id, lobby } } },
+          cursor: null,
+        },
       });
     },
   };

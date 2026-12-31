@@ -6,7 +6,12 @@ fn vault(dir: &TempDir) -> VaultStore {
         // Create on first use, reopen after: the tests reopen a vault.
         let path = dir.path().join("rekindle.vault");
         if path.exists() {
-            VaultStore::open(&path, "pp").unwrap().0
+            VaultStore::open(
+                &path,
+                &rekindle_types::unlock::UnlockProof::passphrase("pp"),
+            )
+            .unwrap()
+            .0
         } else {
             VaultStore::create(&path, "pp").unwrap().0
         }

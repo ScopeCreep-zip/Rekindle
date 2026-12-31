@@ -1,7 +1,7 @@
 //! DM read receipts (plan E2.5, r10): opt-in, reciprocal, one global
-//! setting, off by default. Our marker `ReadUpTo{stream_seq}` (inside the
-//! ratchet, no timestamp) names the newest entry of the peer's stream that
-//! our focused window rendered; it goes only to an accepted friend, only
+//! setting, off by default. Our marker `ReadUpTo{place}` (inside the
+//! ratchet, no timestamp) names the newest entry of the peer's stream with
+//! nothing unread before it; it goes only to an accepted friend, only
 //! while our setting is on, on the delivery receipts' coalescer
 //! ([`super::ack`]: the 2–10 s delay, held while Invisible and sent once
 //! on leaving it). A received marker raises our entries to `read` in the
@@ -51,41 +51,35 @@ pub(crate) async fn may_send(host: &dyn FriendHost, peer: &str) -> bool {
     allowed(enabled(host).await, friendship)
 }
 
-/// Our focused window rendered `peer`'s message `message_id`: hold our
-/// marker at its stream seq for the coalescer.
+/// We read something of `peer`'s: hold our marker for the coalescer. It says
+/// that all before it was read, so it stands before the first message of
+/// theirs that was not, however much after that one was.
 ///
 /// # Errors
-/// The message's seq could not be read.
-pub(crate) async fn rendered(
-    host: &dyn FriendHost,
-    peer: &str,
-    message_id: &str,
-) -> Result<(), FriendError> {
+/// What was read could not be looked up.
+pub(crate) async fn read(host: &dyn FriendHost, peer: &str) -> Result<(), FriendError> {
     if !may_send(host, peer).await {
         return Ok(());
     }
     let owner = state::owner(host)?;
-    let (pk, mid) = (peer.to_owned(), message_id.to_owned());
-    let seq = state::db_call!(host, "read the rendered message's seq", move |conn| {
-        rekindle_db::repo::messages::received_stream_seq(conn, &owner, &pk, &mid)
+    let pk = peer.to_owned();
+    let place = state::db_call!(host, "look up what was read", move |conn| {
+        rekindle_db::repo::read_positions::read_through(conn, &owner, &pk)
     })
     .await?;
-    if let Some(seq) = seq.and_then(|s| u64::try_from(s).ok()) {
-        ack::hold_read(host, peer, seq);
+    if let Some(place) = place {
+        ack::hold_read(host, peer, place);
     }
     Ok(())
 }
 
-/// `from` read our stream to them through `marker.stream_seq`.
+/// `from` read our stream to them through `marker.place`.
 pub(crate) async fn on_read_up_to(host: &dyn FriendHost, from: &str, marker: &ReadUpTo) {
     let friendship = friendship(host, from);
     if !allowed(enabled(host).await, friendship) {
         tracing::trace!(from = %from, "ReadUpTo ignored");
         return;
     }
-    let Ok(up_to) = i64::try_from(marker.stream_seq) else {
-        return;
-    };
     let outbox = match host.outbox() {
         Ok(outbox) => outbox,
         Err(e) => {
@@ -93,7 +87,7 @@ pub(crate) async fn on_read_up_to(host: &dyn FriendHost, from: &str, marker: &Re
             return;
         }
     };
-    if let Err(e) = outbox.read_up_to(from, up_to).await {
+    if let Err(e) = outbox.read_up_to(from, marker.place).await {
         tracing::warn!(from = %from, error = %e, "ReadUpTo not applied");
     }
 }

@@ -53,9 +53,9 @@ impl PinnedSet {
 /// Architecture §28.9 — moderator-driven pin toggle.
 ///
 /// Caller is gated on `MANAGE_COMMUNITY` via the deps trait; the
-/// orchestrator decodes the hex attachment id, bumps the community
-/// lamport, and writes a `GovernanceEntry::AttachmentPinned` so every
-/// peer's merged state agrees on what's eviction-exempt.
+/// orchestrator decodes the hex attachment id and writes a
+/// `GovernanceEntry::AttachmentPinned`, so every peer's merged state agrees
+/// on what's eviction-exempt.
 pub async fn set_attachment_pinned<D: crate::deps::FilesDeps + ?Sized>(
     deps: &D,
     community_id: &str,

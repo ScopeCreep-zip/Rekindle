@@ -5,9 +5,10 @@ import { errorMessage } from "./error";
 /// Each conversation's last queued draft report: the next waits on it.
 const chains = new Map<string, Promise<void>>();
 
-/// When a draft report's failure was last said (ms): a report goes per
-/// composer edit, so one failure would otherwise toast on every key.
-let failureShownAt = 0;
+/// When a draft report's failure was last said (`performance.now()`): a
+/// report goes per composer edit, so one failure would otherwise toast on
+/// every key.
+let failureShownAt = Number.NEGATIVE_INFINITY;
 const FAILURE_EVERY_MS = 30_000;
 
 /**
@@ -26,7 +27,7 @@ export function sendDraftReport(key: string, send: () => Promise<unknown>): Prom
       await send();
     } catch (e) {
       if (isCommandError(e) && e.type === "cancelled") return;
-      const now = Date.now();
+      const now = performance.now();
       if (now - failureShownAt < FAILURE_EVERY_MS) return;
       failureShownAt = now;
       addToast(`Typing not sent: ${errorMessage(e)}`, "error");

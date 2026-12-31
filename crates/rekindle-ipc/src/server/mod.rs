@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, RwLock};
 use uuid::Uuid;
 
 use super::error::Result;
+use super::message::{NodeClock, Timestamp};
 use super::registry::ClearanceRegistry;
 use super::transport::{Listener, PeerCredentials};
 
@@ -61,7 +62,7 @@ struct ConnectionState {
     connected_at: Instant,
     /// Token bucket rate limiter: tokens remaining this window.
     rate_tokens: std::sync::atomic::AtomicU32,
-    /// Epoch ms when tokens were last refilled.
+    /// Ms since `connected_at` when tokens were last refilled.
     last_token_refill: std::sync::atomic::AtomicU64,
 }
 
@@ -75,8 +76,8 @@ struct ServerState {
     name_to_conn: RwLock<HashMap<String, u64>>,
     /// Connection ID generator.
     next_conn_id: AtomicU64,
-    /// Monotonic epoch for timestamps.
-    epoch: Instant,
+    /// The node's time, stamped on every frame sent or routed.
+    clock: Arc<NodeClock>,
     /// The bus path, bound into every connection's Noise prologue.
     socket_path: PathBuf,
     /// Agent identity and clearance registry — the one the host's
@@ -116,6 +117,16 @@ impl ServerState {
             })
     }
 
+    /// Whether `conn_id`'s key is registered as an automation's now.
+    async fn is_automation(&self, conn_id: u64) -> bool {
+        let registry = self.registry.read().await;
+        let connections = self.connections.read().await;
+        connections
+            .get(&conn_id)
+            .and_then(|conn| registry.lookup(&conn.static_key))
+            .is_some_and(|identity| identity.security_level == crate::message::SecurityLevel::Agent)
+    }
+
     /// The connections whose key holds at least `Authenticated` clearance
     /// in the registry now (an agent also `events:read`).
     async fn cleared_connections(&self) -> std::collections::HashSet<u64> {
@@ -151,10 +162,16 @@ pub struct BusServer {
 impl BusServer {
     /// Bind the bus server at `path` (`transport::Listener::bind`: an
     /// owner-only Unix socket, or an owner-only named pipe on Windows).
+    /// `clock` is the node's time in this run: what every client takes its
+    /// time from.
+    ///
+    /// # Errors
+    /// The socket or pipe could not be bound.
     pub fn bind(
         path: &Path,
         keypair: snow::Keypair,
         registry: Arc<RwLock<ClearanceRegistry>>,
+        clock: Arc<NodeClock>,
     ) -> Result<Self> {
         let listener = Listener::bind(path)?;
 
@@ -170,7 +187,7 @@ impl BusServer {
                 pending_requests: RwLock::new(HashMap::new()),
                 name_to_conn: RwLock::new(HashMap::new()),
                 next_conn_id: AtomicU64::new(1),
-                epoch: Instant::now(),
+                clock,
                 socket_path: path.to_owned(),
                 registry,
                 event_router: parking_lot::RwLock::new(crate::event_router::EventRouter::new()),
@@ -294,9 +311,9 @@ impl BusServer {
         self.state.connections.read().await.len()
     }
 
-    /// The server's monotonic epoch.
-    pub fn epoch(&self) -> Instant {
-        self.state.epoch
+    /// The node's time, as stamped on a frame sent now.
+    pub fn now(&self) -> Timestamp {
+        self.state.clock.now()
     }
 
     /// The socket path this server is bound to.

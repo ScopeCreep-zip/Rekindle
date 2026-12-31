@@ -154,10 +154,10 @@ async fn ratcheted(other: &Host, owner: [u8; 32], content: &[u8]) -> Vec<u8> {
 /// A text's content whose body is not a text.
 fn undecodable_body() -> Vec<u8> {
     DmContent {
-        stream_seq: 0,
+        stream_place: None,
         chain_seq: 0,
         content_hint: ContentHint::Default,
-        sent_at_ms: 1_700_000_000_000,
+        time: rekindle_types::hybrid_time::HybridTime::unordered(1_700_000_000_000),
         payload: vec![0xFF; 3],
     }
     .encode()
@@ -185,7 +185,7 @@ async fn an_undecodable_row_is_deleted_at_the_replay() {
     let (host, owner) = ann(&dir).await;
     let bob = Identity::generate().public_key_bytes();
     befriend(&host, owner, bob).await;
-    let now = rekindle_utils::timestamp_ms_i64();
+    let now = rekindle_utils::Clock::now_ms_i64(host.ctx.clock.as_ref());
     let type_id = DmTypeId::DmText.as_u16();
     for (n, content) in [undecodable_body(), b"not content".to_vec()]
         .into_iter()

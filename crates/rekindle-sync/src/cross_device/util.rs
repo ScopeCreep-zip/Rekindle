@@ -7,8 +7,8 @@
 
 use rand::RngCore;
 use rekindle_types::cross_device_sync::{
-    DeviceList, ReadState, SyncManifest, SyncPreferences, SUBKEY_DEVICE_LIST, SUBKEY_MANIFEST,
-    SUBKEY_PREFERENCES, SUBKEY_READ_STATE,
+    DeviceList, OnboardingDone, ReadStateEntry, SyncManifest, SyncPreferences, READ_PAGES,
+    SUBKEY_DEVICE_LIST, SUBKEY_MANIFEST, SUBKEY_ONBOARDING, SUBKEY_PREFERENCES,
 };
 
 /// Generate a 16-byte random device ID (hex-encoded). Architecture
@@ -22,12 +22,12 @@ pub fn generate_device_id() -> String {
 }
 
 /// Typed decode of a remote personal-sync-record subkey payload.
-/// `apply_remote_subkey` in the watch loop dispatches on this; the
-/// host applies the per-variant side effect (DB upsert for
-/// ReadState, event emit for Preferences / Manifest / DeviceList).
+/// `apply_remote_subkey` in the watch loop dispatches on this and
+/// applies the per-variant side effect.
 #[derive(Debug, Clone)]
 pub enum RemoteSubkeyDecoded {
-    ReadState(ReadState),
+    ReadPage(Vec<ReadStateEntry>),
+    Onboarding(OnboardingDone),
     Preferences(SyncPreferences),
     Manifest(SyncManifest),
     DeviceList(DeviceList),
@@ -39,9 +39,12 @@ pub enum RemoteSubkeyDecoded {
 #[must_use]
 pub fn classify_remote_subkey(subkey: u32, plaintext: &[u8]) -> Option<RemoteSubkeyDecoded> {
     match subkey {
-        SUBKEY_READ_STATE => serde_json::from_slice::<ReadState>(plaintext)
+        page if READ_PAGES.contains(&page) => serde_json::from_slice(plaintext)
             .ok()
-            .map(RemoteSubkeyDecoded::ReadState),
+            .map(RemoteSubkeyDecoded::ReadPage),
+        SUBKEY_ONBOARDING => serde_json::from_slice::<OnboardingDone>(plaintext)
+            .ok()
+            .map(RemoteSubkeyDecoded::Onboarding),
         SUBKEY_PREFERENCES => serde_json::from_slice::<SyncPreferences>(plaintext)
             .ok()
             .map(RemoteSubkeyDecoded::Preferences),

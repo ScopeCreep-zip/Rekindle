@@ -2,175 +2,160 @@
 //! of us and two to seven friends, answer its invite, rename it, invite
 //! more friends, send and read its messages, and leave it. The group's game
 //! lobby (`IpcRequest::Lobby`) and the disappearing timer a group shares
-//! with a 1:1 DM (`IpcRequest::DisappearingSet`) stay their own requests.
-//! Every leaf keeps its own name, as `LobbyRequest`'s do: the variants are
-//! short (`GroupDmRequest::Create`) but each is renamed on the wire, in
-//! `name()` and so in every registry (`COMMAND_TABLE`, the shell's command
-//! map) to its leaf name, which is unique across `IpcRequest`.
+//! with a 1:1 DM (`IpcRequest::Disappearing`) are domains of their own.
+//!
+//! Each request is a type here, with its answer, its name, its lane and who
+//! may send it stated once, beside it ([`Request`](super::Request)).
 
-use serde::{Deserialize, Serialize};
+use rekindle_types::dto::dm::DmMessage;
+use rekindle_types::dto::group_dm::GroupDmView;
+use rekindle_types::history_place::{HistoryCursor, HistoryPage};
 
-use crate::message::SecurityLevel;
-use crate::protocol::{AgentCapability, Lane};
+use super::request::{domain, request};
+use super::AgentCapability::{ImHistory, ImWrite};
 
-/// A group-DM request.
-#[derive(Clone, Serialize, Deserialize)]
-pub enum GroupDmRequest {
-    /// Create a group named `name` of us and `members` (2-7 friends'
-    /// keys); the answer is its id. `origin_peer`: the member whose chat it
-    /// was created from (SK2-G §6, the room attached to that chat).
-    #[serde(rename = "GroupDmCreate")]
-    Create {
-        name: String,
-        members: Vec<String>,
-        origin_peer: Option<String>,
-    },
+request! {
+    /// Create a group named `name` of us and `members` (2-7 friends' keys);
+    /// the answer is its id. `origin_peer`: the member whose chat it was
+    /// created from (SK2-G §6, the room attached to that chat).
+    Create { name: String, members: Vec<String>, origin_peer: Option<String> },
+    "GroupDmCreate", Write, Authenticated, Some(ImWrite) => String
+}
+
+/// The name is the user's words and the origin names a chat: the name's
+/// length, how many members, and whether there is an origin.
+impl std::fmt::Debug for Create {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Create")
+            .field("name_len", &self.name.chars().count())
+            .field("members", &self.members.len())
+            .field("has_origin", &self.origin_peer.is_some())
+            .finish()
+    }
+}
+
+request! {
     /// Accept the pending invite to `group_id` (32 hex).
-    #[serde(rename = "GroupDmAccept")]
+    #[derive(Debug)]
     Accept { group_id: String },
+    "GroupDmAccept", Write, Authenticated, Some(ImWrite) => ()
+}
+
+request! {
     /// Decline the pending invite to `group_id`.
-    #[serde(rename = "GroupDmDecline")]
+    #[derive(Debug)]
     Decline { group_id: String },
+    "GroupDmDecline", Write, Authenticated, Some(ImWrite) => ()
+}
+
+request! {
     /// Leave `group_id`; every other member rotates its key.
-    #[serde(rename = "GroupDmLeave")]
+    #[derive(Debug)]
     Leave { group_id: String },
-    /// Rename `group_id` (its creator only; 1-`MAX_NAME_CHARS`
-    /// characters); every member is told through our group chain.
-    #[serde(rename = "GroupDmRename")]
+    "GroupDmLeave", Write, Authenticated, Some(ImWrite) => ()
+}
+
+request! {
+    /// Rename `group_id` (its creator only; 1-`MAX_NAME_CHARS` characters);
+    /// every member is told through our group chain.
     Rename { group_id: String, name: String },
+    "GroupDmRename", Write, Authenticated, Some(ImWrite) => ()
+}
+
+/// The name is the user's words: its length only.
+impl std::fmt::Debug for Rename {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Rename")
+            .field("group_id", &self.group_id)
+            .field("name_len", &self.name.chars().count())
+            .finish()
+    }
+}
+
+request! {
     /// Invite friends into `group_id` (creator only, at most 8; E7.2 G8).
-    #[serde(rename = "GroupDmInvite")]
-    Invite {
-        group_id: String,
-        members: Vec<String>,
-    },
+    Invite { group_id: String, members: Vec<String> },
+    "GroupDmInvite", Write, Authenticated, Some(ImWrite) => ()
+}
+
+/// How many are invited, not who.
+impl std::fmt::Debug for Invite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Invite")
+            .field("group_id", &self.group_id)
+            .field("members", &self.members.len())
+            .finish()
+    }
+}
+
+request! {
     /// Send `body` to `group_id`, a reply to `reply_to` (the parent's
     /// client id) when given; the answer is the message's client id once
     /// its row and local echo are committed (`queued`, then
-    /// `GroupDmEvent::SendStatus`).
-    #[serde(rename = "GroupDmSend")]
-    Send {
-        group_id: String,
-        body: String,
-        reply_to: Option<String>,
-    },
-    /// The draft to `group_id` changed: `typing` is whether it holds text.
-    /// The Host decides what goes out, as for `DmTyping`.
-    #[serde(rename = "GroupDmTyping")]
-    Typing { group_id: String, typing: bool },
-    /// Every group we are in and every invite we have not answered.
-    #[serde(rename = "GroupDmList")]
-    List,
-    /// The newest `limit` messages of `group_id` before `before` (ms).
-    #[serde(rename = "GroupDmMessages")]
-    Messages {
-        group_id: String,
-        limit: u32,
-        before: Option<i64>,
-    },
-    /// The group's window displayed its messages (plan E7.1): the
-    /// received messages whose disappearing timer had not started start it.
-    #[serde(rename = "GroupDmMarkRead")]
-    MarkRead { group_id: String },
+    /// `GroupDmEvent::SendStatus`). `draft` is the revision of the group's
+    /// draft this was typed as, as in `dm::Send`.
+    Send { group_id: String, body: String, reply_to: Option<String>, draft: Option<u64> },
+    "GroupDmSend", Write, Authenticated, Some(ImWrite) => String
 }
 
-impl GroupDmRequest {
-    /// The variant name, without its fields.
-    #[must_use]
-    pub fn name(&self) -> &'static str {
-        self.class().0
-    }
-
-    pub(crate) fn class(&self) -> (&'static str, Lane, SecurityLevel) {
-        use Lane::{Query, Write};
-        use SecurityLevel::Authenticated;
-        match self {
-            Self::Create { .. } => ("GroupDmCreate", Write, Authenticated),
-            Self::Accept { .. } => ("GroupDmAccept", Write, Authenticated),
-            Self::Decline { .. } => ("GroupDmDecline", Write, Authenticated),
-            Self::Leave { .. } => ("GroupDmLeave", Write, Authenticated),
-            Self::Rename { .. } => ("GroupDmRename", Write, Authenticated),
-            Self::Invite { .. } => ("GroupDmInvite", Write, Authenticated),
-            Self::Send { .. } => ("GroupDmSend", Write, Authenticated),
-            Self::Typing { .. } => ("GroupDmTyping", Write, Authenticated),
-            Self::List => ("GroupDmList", Query, Authenticated),
-            Self::Messages { .. } => ("GroupDmMessages", Query, Authenticated),
-            Self::MarkRead { .. } => ("GroupDmMarkRead", Write, Authenticated),
-        }
-    }
-
-    /// The group's list and messages are read as DM history is; everything
-    /// else writes as a DM does.
-    #[must_use]
-    pub fn agent_capability(&self) -> AgentCapability {
-        match self {
-            Self::List | Self::Messages { .. } => AgentCapability::ImHistory,
-            Self::Create { .. }
-            | Self::Accept { .. }
-            | Self::Decline { .. }
-            | Self::Leave { .. }
-            | Self::Rename { .. }
-            | Self::Invite { .. }
-            | Self::Send { .. }
-            | Self::Typing { .. }
-            | Self::MarkRead { .. } => AgentCapability::ImWrite,
-        }
-    }
-}
-
-impl std::fmt::Debug for GroupDmRequest {
+/// The body is the user's words: its length only.
+impl std::fmt::Debug for Send {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Self::List = self {
-            return f.write_str("GroupDmList");
-        }
-        let mut d = f.debug_struct(self.name());
-        match self {
-            Self::List => {}
-            Self::Create {
-                name,
-                members,
-                origin_peer,
-            } => {
-                d.field("name_len", &name.chars().count())
-                    .field("members", members)
-                    .field("origin_peer", &origin_peer.as_ref().map(|_| "<redacted>"));
-            }
-            Self::Accept { group_id }
-            | Self::Decline { group_id }
-            | Self::Leave { group_id }
-            | Self::MarkRead { group_id } => {
-                d.field("group_id", group_id);
-            }
-            Self::Invite { group_id, members } => {
-                d.field("group_id", group_id)
-                    .field("members", &members.len());
-            }
-            Self::Rename { group_id, name } => {
-                d.field("group_id", group_id)
-                    .field("name_len", &name.chars().count());
-            }
-            Self::Send {
-                group_id,
-                body,
-                reply_to,
-            } => {
-                d.field("group_id", group_id)
-                    .field("body_len", &body.len())
-                    .field("reply_to", reply_to);
-            }
-            Self::Typing { group_id, typing } => {
-                d.field("group_id", group_id).field("typing", typing);
-            }
-            Self::Messages {
-                group_id,
-                limit,
-                before,
-            } => {
-                d.field("group_id", group_id)
-                    .field("limit", limit)
-                    .field("before", before);
-            }
-        }
-        d.finish()
+        f.debug_struct("Send")
+            .field("group_id", &self.group_id)
+            .field("body_len", &self.body.len())
+            .field("reply_to", &self.reply_to)
+            .field("draft", &self.draft)
+            .finish()
+    }
+}
+
+request! {
+    /// The draft to `group_id` changed: `typing` is whether it holds text.
+    /// The Host decides what goes out, as for `dm::Typing`.
+    #[derive(Debug)]
+    Typing { group_id: String, typing: bool },
+    "GroupDmTyping", Write, Authenticated, Some(ImWrite) => ()
+}
+
+request! {
+    /// Every group we are in and every invite we have not answered.
+    #[derive(Debug)]
+    List,
+    "GroupDmList", Query, Authenticated, Some(ImHistory) => Vec<GroupDmView>
+}
+
+request! {
+    /// The newest `limit` messages of `group_id`, only those that stand
+    /// before `before` when given, oldest first.
+    Messages { group_id: String, limit: u32, before: Option<HistoryCursor> },
+    "GroupDmMessages", Query, Authenticated, Some(ImHistory) => HistoryPage<DmMessage>
+}
+
+/// A cursor names a place in the conversation: whether there is one only.
+impl std::fmt::Debug for Messages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Messages")
+            .field("group_id", &self.group_id)
+            .field("limit", &self.limit)
+            .field("older", &self.before.is_some())
+            .finish()
+    }
+}
+
+domain! {
+    /// A group-DM request. The order is the wire: a request is added at the
+    /// end.
+    GroupDmRequest in GroupDm {
+        Create,
+        Accept,
+        Decline,
+        Leave,
+        Rename,
+        Invite,
+        Send,
+        Typing,
+        List,
+        Messages,
     }
 }

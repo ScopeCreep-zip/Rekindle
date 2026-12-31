@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rekindle_records::port::RouteClass;
 
-use crate::harness::Community;
+use crate::community::Community;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_mesh_reaches_members_by_their_member_routes() {

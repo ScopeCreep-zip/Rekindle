@@ -234,7 +234,7 @@ pub(super) fn governance_entry_to_audit_row(
             action: "thread_created".into(),
             actor_pseudonym,
             target: Some(hex::encode(thread_id.0)),
-            details: Some(name),
+            details: name,
             timestamp,
         },
         GovernanceEntry::ThreadArchived { thread_id, .. } => AuditRow {

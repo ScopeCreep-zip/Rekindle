@@ -23,6 +23,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rekindle_utils::atomic_file;
+
 use super::error::{IpcError, Result};
 use super::transport::runtime_dir;
 
@@ -181,20 +183,8 @@ pub async fn write_bus_public_key(public: &[u8; 32]) -> Result<()> {
             source: e,
         })?;
     let pub_path = dir.join("bus.pub");
-    let tmp_path = dir.join("bus.pub.tmp");
-    tokio::fs::write(&tmp_path, public)
-        .await
-        .map_err(IpcError::Io)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        tokio::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o644))
-            .await
-            .map_err(IpcError::Io)?;
-    }
-    tokio::fs::rename(&tmp_path, &pub_path)
-        .await
-        .map_err(IpcError::Io)?;
+    let (target, bytes) = (pub_path.clone(), *public);
+    write_blocking(move || atomic_file::replace_public(&target, &bytes)).await?;
     tracing::info!(pub_path = %pub_path.display(), "bus public key published");
     Ok(())
 }
@@ -204,25 +194,7 @@ pub async fn write_agent_keypair(agent_name: &str, keypair: &snow::Keypair) -> R
     validate_agent_name(agent_name)?;
     let dir = keys_dir()?;
 
-    let pub_path = dir.join(format!("{agent_name}.pub"));
-    let key_path = dir.join(format!("{agent_name}.key"));
-
-    tokio::fs::write(&pub_path, &keypair.public)
-        .await
-        .map_err(IpcError::Io)?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        tokio::fs::set_permissions(&pub_path, std::fs::Permissions::from_mode(0o644))
-            .await
-            .map_err(IpcError::Io)?;
-    }
-
-    write_private_key_atomic(&key_path, &keypair.private).await?;
-
-    // Checksum.
-    let pub_array: [u8; 32] =
+    let public: [u8; 32] =
         keypair
             .public
             .clone()
@@ -230,10 +202,16 @@ pub async fn write_agent_keypair(agent_name: &str, keypair: &snow::Keypair) -> R
             .map_err(|_| IpcError::HandshakeFailed {
                 reason: format!("{agent_name} public key is not 32 bytes"),
             })?;
-    let checksum = keypair_checksum(&pub_array, &keypair.private);
-    tokio::fs::write(dir.join(format!("{agent_name}.checksum")), checksum)
-        .await
-        .map_err(IpcError::Io)?;
+    let checksum = keypair_checksum(&public, &keypair.private);
+    let private = zeroize::Zeroizing::new(keypair.private.clone());
+    let file = |ext: &str| dir.join(format!("{agent_name}.{ext}"));
+    let (pub_path, key_path, checksum_path) = (file("pub"), file("key"), file("checksum"));
+    write_blocking(move || {
+        atomic_file::replace_public(&pub_path, &public)?;
+        atomic_file::replace(&key_path, &private)?;
+        atomic_file::replace(&checksum_path, &checksum)
+    })
+    .await?;
 
     tracing::debug!(agent = agent_name, "agent keypair written");
     Ok(())
@@ -269,7 +247,16 @@ pub async fn load_or_create_agent_keypair(agent_name: &str) -> Result<ZeroizingK
         write_agent_keypair(agent_name, keypair.as_inner()).await?;
         return Ok(keypair);
     }
-    let (private, public) = read_checked_keypair(&dir, agent_name).await?;
+    load_agent_keypair(agent_name).await
+}
+
+/// Load existing credentials without creating or replacing an unregistered key.
+///
+/// # Errors
+/// The name is invalid or any credential file is missing, damaged or unreadable.
+pub async fn load_agent_keypair(agent_name: &str) -> Result<ZeroizingKeypair> {
+    validate_agent_name(agent_name)?;
+    let (private, public) = read_checked_keypair(&keys_dir()?, agent_name).await?;
     Ok(ZeroizingKeypair::new(snow::Keypair {
         private: private.to_vec(),
         public: public.to_vec(),
@@ -329,39 +316,14 @@ async fn read_checked_keypair(
     Ok((private_bytes, public_key))
 }
 
-/// [RC-4] Atomic private key write: tmp file with 0600 from creation, fsync, rename.
-#[cfg(unix)]
-async fn write_private_key_atomic(final_path: &Path, private_key: &[u8]) -> Result<()> {
-    let tmp_path = final_path.with_extension("key.tmp");
-    let private_copy = zeroize::Zeroizing::new(private_key.to_vec());
-    let tmp = tmp_path.clone();
-    let target = final_path.to_owned();
-
-    tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600) // [RC-6] 0600 from creation, no permission window
-            .open(&tmp)?;
-        f.write_all(&private_copy)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, &target)?;
-        Ok(())
-    })
-    .await
-    .map_err(|e| IpcError::Io(std::io::Error::other(e)))?
-    .map_err(IpcError::Io)
-}
-
-#[cfg(not(unix))]
-async fn write_private_key_atomic(final_path: &Path, private_key: &[u8]) -> Result<()> {
-    // Non-Unix: best-effort write without mode enforcement.
-    tokio::fs::write(final_path, private_key)
+/// Run a key file's write, which waits for the disk, off the async threads.
+/// [RC-4] [RC-6] `atomic_file` syncs, renames and creates with mode 0600.
+async fn write_blocking(
+    write: impl FnOnce() -> std::io::Result<()> + Send + 'static,
+) -> Result<()> {
+    tokio::task::spawn_blocking(write)
         .await
+        .map_err(|e| IpcError::Io(std::io::Error::other(e)))?
         .map_err(IpcError::Io)
 }
 

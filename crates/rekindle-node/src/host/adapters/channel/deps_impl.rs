@@ -6,19 +6,21 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use rekindle_channel::deps::{
-    ChannelInfoSnapshot, ChannelMessageRow, ChannelMessagingDeps, ChannelPost, ChannelSendOutcome,
-    MemberMentionView, PseudonymCredentials, RoleSnapshot, SentChannelMessageEcho,
-    ThreadInfoSnapshot, ThreadStateSnapshot,
+    ChannelInfoSnapshot, ChannelMessageRow, ChannelMessagingDeps, ChannelPost, MemberMentionView,
+    PseudonymCredentials, RoleSnapshot, SentChannelMessageEcho,
 };
 use rekindle_channel::error::ChannelError;
-use rekindle_channel::event::ChannelEvent;
 use rekindle_codec::community::envelope::CommunityEnvelope;
-use rekindle_governance::state::GovernanceState;
+use rekindle_governance::state::{GovernanceState, ThreadState};
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
 use rekindle_records::lease::{CommunityLeases, LeaseId};
 use rekindle_types::attachment::AttachmentOffer;
+use rekindle_types::draft::SentDraft;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::governance::{GovernanceEntry, OpHash};
+use rekindle_types::hybrid_time::{HybridTime, TimeScope};
 use rekindle_types::id::{ChannelId, PseudonymKey};
+use rekindle_types::own_post::OwnPost;
 
 use super::HostChannel;
 
@@ -28,6 +30,10 @@ fn adapter(e: impl std::fmt::Display) -> ChannelError {
 
 #[async_trait]
 impl ChannelMessagingDeps for HostChannel {
+    fn stamp(&self, community_id: &str) -> HybridTime {
+        (self.ctx().clock).stamp(&TimeScope::Community(community_id.to_owned()))
+    }
+
     fn now_secs(&self) -> u64 {
         self.ctx().clock.now_secs()
     }
@@ -86,7 +92,7 @@ impl ChannelMessagingDeps for HostChannel {
         (self.ctx().automod_rules.write()).insert(community_id.to_string(), cache);
     }
 
-    fn thread_state(&self, community_id: &str, thread_id: &str) -> Option<ThreadStateSnapshot> {
+    fn thread_state(&self, community_id: &str, thread_id: &str) -> Option<ThreadState> {
         self.thread_state_impl(community_id, thread_id)
     }
 
@@ -104,12 +110,6 @@ impl ChannelMessagingDeps for HostChannel {
 
     fn compute_my_permissions(&self, community_id: &str) -> u64 {
         self.compute_my_permissions_impl(community_id)
-    }
-
-    // ---------- Community / channel state (mutation) ----------
-
-    fn mark_last_send_at(&self, community_id: &str, channel_id: &str, now_ms: i64) {
-        self.mark_last_send_at_impl(community_id, channel_id, now_ms);
     }
 
     // ---------- DHT ----------
@@ -143,20 +143,16 @@ impl ChannelMessagingDeps for HostChannel {
             .map_err(adapter)
     }
 
-    async fn queue_post(&self, post: &ChannelPost) -> Result<(), ChannelError> {
-        self.queue_post_impl(post).await
+    async fn commit_posts(
+        &self,
+        posts: Vec<OwnPost>,
+        draft: Option<SentDraft>,
+    ) -> Result<Vec<StreamPlace>, ChannelError> {
+        self.commit_posts_impl(posts, draft).await
     }
 
     async fn fail_post(&self, message: &str) {
         self.fail_post_impl(message).await;
-    }
-
-    async fn queue_waiting_post(
-        &self,
-        post: &ChannelPost,
-        deadline_ms: i64,
-    ) -> Result<(), ChannelError> {
-        self.queue_waiting_post_impl(post, deadline_ms).await
     }
 
     async fn waiting_posts(&self, community_id: &str) -> Vec<ChannelPost> {
@@ -169,36 +165,6 @@ impl ChannelMessagingDeps for HostChannel {
 
     // ---------- DB (channel messages) ----------
 
-    async fn persist_sent_message(
-        &self,
-        _community_id: &str,
-        channel_id: &str,
-        outcome: &ChannelSendOutcome,
-        body: &str,
-    ) -> Result<(), ChannelError> {
-        self.persist_own_post(channel_id, outcome, body, None).await
-    }
-
-    async fn persist_forwarded_message(
-        &self,
-        _community_id: &str,
-        channel_id: &str,
-        outcome: &ChannelSendOutcome,
-        body: &str,
-        original_author_pseudonym: &str,
-    ) -> Result<(), ChannelError> {
-        (self.persist_own_post(channel_id, outcome, body, Some(original_author_pseudonym))).await
-    }
-
-    async fn persist_slowmode_state(
-        &self,
-        community_id: &str,
-        channel_id: &str,
-        now_ms: i64,
-    ) -> Result<(), ChannelError> {
-        (self.persist_slowmode_impl(community_id, channel_id, now_ms)).await
-    }
-
     async fn find_channel_message_by_id(
         &self,
         channel_id: &str,
@@ -208,36 +174,6 @@ impl ChannelMessagingDeps for HostChannel {
     }
 
     // ---------- DB (threads) ----------
-
-    async fn persist_thread_row(
-        &self,
-        community_id: &str,
-        thread: &ThreadInfoSnapshot,
-    ) -> Result<(), ChannelError> {
-        let (owner, db) = self.owner_and_db()?;
-        let (community, row) = (
-            community_id.to_string(),
-            super::rich::thread_info(thread.clone()),
-        );
-        db.call(move |conn| rekindle_db::repo::threads::upsert(conn, &owner, &community, &row))
-            .await
-            .map_err(adapter)
-    }
-
-    async fn load_thread_metadata(
-        &self,
-        community_id: &str,
-        thread_id: &str,
-    ) -> Option<ThreadInfoSnapshot> {
-        let (owner, db) = self.owner_and_db().ok()?;
-        let (community, thread) = (community_id.to_string(), thread_id.to_string());
-        db.call(move |conn| rekindle_db::repo::threads::get(conn, &owner, &community, &thread))
-            .await
-            .inspect_err(|e| tracing::warn!(error = %e, "thread row read failed"))
-            .ok()
-            .flatten()
-            .map(super::rich::thread_snapshot)
-    }
 
     async fn thread_created_at(
         &self,
@@ -358,20 +294,8 @@ impl ChannelMessagingDeps for HostChannel {
 
     // ---------- Events ----------
 
-    fn emit_event(&self, event: ChannelEvent) {
-        Self::emit_event_impl(&event);
-    }
-
     fn emit_chat_event_local(&self, echo: &SentChannelMessageEcho) {
         self.echo_impl(echo);
-    }
-
-    fn emit_delivery_succeeded(&self, community_id: &str, channel_id: &str, message_id: &str) {
-        self.delivery_impl(community_id, channel_id, message_id, true);
-    }
-
-    fn emit_delivery_failed(&self, community_id: &str, channel_id: &str, message_id: &str) {
-        self.delivery_impl(community_id, channel_id, message_id, false);
     }
 
     fn emit_send_state(

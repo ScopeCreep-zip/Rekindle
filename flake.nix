@@ -2,9 +2,9 @@
   description = "Rekindle — Xfire rebuilt as a decentralized Tauri 2 app";
 
   inputs = {
-    konductor.url = "github:braincraftio/konductor";
+    konductor.url = "github:sesameos/konductor";
     nixpkgs.follows = "konductor/nixpkgs";
-    flake-utils.follows = "konductor/flake-utils";
+    flake-utils.url = "github:numtide/flake-utils";
     rust-overlay.url = "github:oxalica/rust-overlay";
     rust-overlay.inputs.nixpkgs.follows = "nixpkgs";
   };
@@ -43,6 +43,22 @@
             capnproto
             cmake
             libsodium.dev
+            # The linters CI runs (.lefthook.yml, .github/workflows/lint.yml), as
+            # they are: the frontend shell wraps most of them with rules of its
+            # own, and here the repository's rules hold. Before it on PATH.
+            actionlint
+            deadnix
+            gitleaks
+            lychee
+            markdownlint-cli2
+            nixfmt
+            shellcheck
+            shfmt
+            sqlfluff
+            statix
+            taplo
+            typos
+            zizmor
           ]
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
             # Tauri uses GTK 3.24, libsoup 3 and WebKitGTK 4.1 >= 2.40.

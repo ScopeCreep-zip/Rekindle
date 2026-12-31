@@ -3,7 +3,7 @@
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, GroupDmDecline, GroupDmLeave};
 use rekindle_crypto::signal::prekey_record::{PrekeyAction, RETIRED_ARCHIVE_MS};
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::{group_dm, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_records::port::RouteClass;
 use rekindle_transport::operations::dm::{handshake, send_to_peer_call};
@@ -22,10 +22,12 @@ pub(crate) enum Departure {
 }
 
 impl Departure {
-    pub(crate) fn request(self, group_id: String) -> GroupDmRequest {
+    /// The request that departs this way. Which of the two it is is chosen
+    /// as the scenario runs, so it is the request as the bus carries it.
+    pub(crate) fn request(self, group_id: String) -> IpcRequest {
         match self {
-            Self::Leave => GroupDmRequest::Leave { group_id },
-            Self::Decline => GroupDmRequest::Decline { group_id },
+            Self::Leave => group_dm::Leave { group_id }.into(),
+            Self::Decline => group_dm::Decline { group_id }.into(),
         }
     }
 
@@ -49,9 +51,9 @@ pub(crate) async fn pending(node: &SimNode, gid: &str) -> bool {
 }
 
 pub(crate) async fn accept(node: &SimNode, gid: &str) {
-    node.ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+    node.ask(group_dm::Accept {
         group_id: gid.to_owned(),
-    }))
+    })
     .await;
 }
 
@@ -61,16 +63,13 @@ pub(crate) async fn setup(kind: Departure) -> (Netsim, Vec<SimNode>, String) {
     // scenarios exercise a ratchet departure over the handshake stream.
     let mut gid = three_members(&sim, &mut nodes).await;
     if matches!(kind, Departure::Decline) {
-        gid = serde_json::from_value(
-            nodes[0]
-                .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                    name: "another room".to_owned(),
-                    members: vec![key(&nodes[1]), key(&nodes[2])],
-                    origin_peer: None,
-                }))
-                .await,
-        )
-        .expect("the second group id");
+        gid = nodes[0]
+            .ask(group_dm::Create {
+                name: "another room".to_owned(),
+                members: vec![key(&nodes[1]), key(&nodes[2])],
+                origin_peer: None,
+            })
+            .await;
         for node in &nodes[1..] {
             assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
         }
@@ -136,7 +135,7 @@ async fn retry_after_route_death(kind: Departure) {
         class: RouteClass::General,
     });
     nodes[2]
-        .call_held(IpcRequest::GroupDm(kind.request(gid.clone())))
+        .call_held(kind.request(gid.clone()))
         .await
         .expect("the departure review commits while Bea's route is dead");
     assert!(view(&nodes[2], &gid).await.is_none(), "Cat leaves locally");
@@ -172,9 +171,7 @@ async fn ignores_previous_admission(kind: Departure) {
         .membership_generation;
     let old = kind.frame(id, generation);
 
-    nodes[2]
-        .ok(IpcRequest::GroupDm(kind.request(gid.clone())))
-        .await;
+    nodes[2].ok(kind.request(gid.clone())).await;
     withdrawn(&sim, &nodes, &gid).await;
     let creator = view(&nodes[0], &gid).await.expect("the creator's room");
     assert_eq!(
@@ -188,10 +185,10 @@ async fn ignores_previous_admission(kind: Departure) {
     );
     assert_eq!(creator.rename_refused, None, "the creator may still rename");
     nodes[0]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+        .ask(group_dm::Invite {
             group_id: gid.clone(),
             members: vec![cat.clone()],
-        }))
+        })
         .await;
     assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
     accept(&nodes[2], &gid).await;
@@ -263,8 +260,7 @@ async fn group_dm_decline_retries_a_rejected_first_contact() {
     assert!(swept.prekeys >= 2);
 
     accept(bea, &gid).await;
-    cat.ok(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
-        .await;
+    cat.ok(Departure::Decline.request(gid.clone())).await;
     assert!(view(cat, &gid).await.is_none(), "Cat declines locally");
     withdrawn(&sim, &nodes, &gid).await;
 }
@@ -286,15 +282,13 @@ async fn group_dm_late_decline_preserves_readded_member() {
 async fn a_member_who_left_and_was_added_again_is_read_by_a_non_friend() {
     let (sim, nodes, gid) = setup(Departure::Leave).await;
     let cat = key(&nodes[2]);
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Leave.request(gid.clone())).await;
     withdrawn(&sim, &nodes, &gid).await;
     nodes[0]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+        .ask(group_dm::Invite {
             group_id: gid.clone(),
             members: vec![cat.clone()],
-        }))
+        })
         .await;
     assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
     accept(&nodes[2], &gid).await;
@@ -332,15 +326,13 @@ async fn a_member_who_left_and_was_added_again_is_read_by_a_non_friend() {
 async fn a_rejoined_members_lost_first_contact_reaches_a_non_friend_by_the_rendezvous_record() {
     let (sim, nodes, gid) = setup(Departure::Leave).await;
     let cat = key(&nodes[2]);
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Leave.request(gid.clone())).await;
     withdrawn(&sim, &nodes, &gid).await;
     nodes[0]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+        .ask(group_dm::Invite {
             group_id: gid.clone(),
             members: vec![cat.clone()],
-        }))
+        })
         .await;
     assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
     assert!(eventually(&sim, LIMIT, || roster_has(&nodes[1], &gid, &cat)).await);
@@ -378,19 +370,17 @@ async fn a_post_queued_at_a_leave_does_not_hold_back_the_posts_after_a_rejoin() 
         offline: true,
     });
     send(&nodes[2], &gid, "Cat before leaving").await;
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Leave.request(gid.clone())).await;
     withdrawn(&sim, &nodes, &gid).await;
     sim.fault(Fault::DhtOffline {
         node: 2,
         offline: false,
     });
     nodes[0]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+        .ask(group_dm::Invite {
             group_id: gid.clone(),
             members: vec![cat.clone()],
-        }))
+        })
         .await;
     assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
     accept(&nodes[2], &gid).await;
@@ -434,9 +424,7 @@ async fn a_non_friends_post_after_a_rejoin_reaches_the_inviter_and_the_rejoined_
             reader.index
         );
     }
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Leave.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Leave.request(gid.clone())).await;
     withdrawn(&sim, &nodes, &gid).await;
     send(&nodes[1], &gid, "Bea while Cat is out").await;
     assert!(
@@ -449,10 +437,10 @@ async fn a_non_friends_post_after_a_rejoin_reaches_the_inviter_and_the_rejoined_
         "Ann reads Bea's post while Cat is out"
     );
     nodes[0]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+        .ask(group_dm::Invite {
             group_id: gid.clone(),
             members: vec![cat.clone()],
-        }))
+        })
         .await;
     assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
     accept(&nodes[2], &gid).await;

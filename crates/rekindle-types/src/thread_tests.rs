@@ -3,10 +3,13 @@ use super::*;
 #[test]
 fn thread_info_roundtrip() {
     let t = ThreadInfo {
-        id: "thr_abcdef".into(),
-        channel_id: "ch_123".into(),
+        id: "06".repeat(16),
+        channel_id: "05".repeat(16),
         name: "design".into(),
-        starter_message_id: "msg_xyz".into(),
+        starter: MessageRef {
+            author: "abcd".into(),
+            message_id: "msg_xyz".into(),
+        },
         creator_pseudonym: "abcd".into(),
         forum_tag: Some("question".into()),
         created_at: 100,

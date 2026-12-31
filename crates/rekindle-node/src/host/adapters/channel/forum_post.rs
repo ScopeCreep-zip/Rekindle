@@ -35,11 +35,14 @@ impl HostChannel {
             .governance_ops()
             .ok_or_else(|| ChannelError::Adapter("no unlocked outbox".into()))?;
         let body = post.body;
+        let forum = post.channel_id.to_owned();
         let (thread, mut starter, prepared) =
             rekindle_channel::prepare_forum_post(self, community_id, post)?;
-        let thread_id = thread.row.id.clone();
-        let metadata = super::rich::thread_info(thread.row);
+        let thread_id = thread.id;
         let channel = self.clone();
+        // The runtime's commit answers only whether it stood; the starter's
+        // place comes out beside it.
+        let (place, placed) = tokio::sync::oneshot::channel();
         let commit = write_forum_thread(&self.gov, community_id, thread.entry, |op| {
             Box::pin(async move {
                 // The signing pipeline holds the rebuild lock here. Check
@@ -47,7 +50,7 @@ impl HostChannel {
                 channel
                     .require_thread_capability(
                         &starter.community,
-                        &metadata.channel_id,
+                        &forum,
                         ChannelCapability::SendInThreads,
                     )
                     .map_err(|error| match error {
@@ -61,29 +64,32 @@ impl HostChannel {
                     })?;
                 starter.governance_cut =
                     capture_post_cut(&channel.gov, &starter.community, Some(&op)).await?;
-                ops.queue_forum_thread(op, starter, metadata)
+                let stream_place = ops
+                    .queue_forum_thread(op, starter)
                     .await
-                    .map_err(GovernanceRuntimeError::Adapter)
+                    .map_err(GovernanceRuntimeError::Adapter)?;
+                // Fails only when this request was dropped meanwhile.
+                place.send(stream_place).ok();
+                Ok(())
             })
         });
-        let commit = async {
-            commit.await.map_err(|error| match error {
-                GovernanceRuntimeError::PermissionDenied => {
-                    super::thread_refusal::thread_create_refused()
-                }
-                GovernanceRuntimeError::ForumStarterRefused(reason) => {
-                    ChannelError::PermissionDenied(reason)
-                }
-                GovernanceRuntimeError::ForumStarterRemoved { banned } => {
-                    ChannelError::Removed { banned }
-                }
-                _ => ChannelError::Adapter(error.to_string()),
-            })
-        };
-        let sent = rekindle_channel::send_prepared_reply(prepared, commit, |notice| {
+        commit.await.map_err(|error| match error {
+            GovernanceRuntimeError::PermissionDenied => {
+                super::thread_refusal::thread_create_refused()
+            }
+            GovernanceRuntimeError::ForumStarterRefused(reason) => {
+                ChannelError::PermissionDenied(reason)
+            }
+            GovernanceRuntimeError::ForumStarterRemoved { banned } => {
+                ChannelError::Removed { banned }
+            }
+            _ => ChannelError::Adapter(error.to_string()),
+        })?;
+        let stream_place =
+            (placed.await).map_err(|_| ChannelError::Adapter("the starter has no place".into()))?;
+        let sent = rekindle_channel::announce_reply(prepared, stream_place, |notice| {
             self.send_to_mesh(community_id, notice)
-        })
-        .await?;
+        });
         let created = ForumPostCreated {
             thread_id,
             starter_message_id: thread_reply_key(&sent.sender_pseudonym, &sent.message_id),

@@ -7,20 +7,26 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::messages, ChannelMessageRequest, ChannelRequest,
+    CommunityRequest, IpcRequest,
+};
 
-use crate::harness::{eventually, Community};
+use crate::channel_history::messages;
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(240);
 
 fn send(community: &Community, channel: &str, body: &str) -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Messages(
-        ChannelMessageRequest::ChannelSend {
+        ChannelMessageRequest::ChannelSend(messages::ChannelSend {
             community: community.anchor.clone(),
             channel: channel.into(),
             body: body.into(),
             reply_to: None,
-        },
+            draft: None,
+        }),
     ))
 }
 
@@ -28,13 +34,14 @@ fn send(community: &Community, channel: &str, body: &str) -> IpcRequest {
 async fn holds(community: &Community, i: usize, channel: &str, body: &str) -> bool {
     let page = community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessages {
+            ChannelMessageRequest::ChannelMessages(messages::ChannelMessages {
                 channel: channel.to_owned(),
                 limit: 100,
-            },
+                before: None,
+            }),
         )))
         .await;
-    page.is_ok_and(|page| (page.as_array().into_iter().flatten()).any(|m| m["body"] == body))
+    page.is_ok_and(|page| messages(&page).iter().any(|m| m["body"] == body))
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -43,7 +50,7 @@ async fn posts_in_two_channels_sent_together_both_reach_a_member() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     let den = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "den".into(),
                 kind: "text".into(),
@@ -51,7 +58,7 @@ async fn posts_in_two_channels_sent_together_both_reach_a_member() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await["id"]
         .as_str()
@@ -61,9 +68,9 @@ async fn posts_in_two_channels_sent_together_both_reach_a_member() {
     let listed = eventually(&community.sim, LIMIT, || async {
         let list = community.nodes[1]
             .call(IpcRequest::Community(CommunityRequest::Channels(
-                ChannelRequest::ChannelList {
+                ChannelRequest::ChannelList(channels::ChannelList {
                     community: community.anchor.clone(),
-                },
+                }),
             )))
             .await;
         list.is_ok_and(|l| (l.as_array().into_iter().flatten()).any(|c| c["id"] == den))

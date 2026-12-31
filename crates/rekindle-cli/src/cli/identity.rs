@@ -47,28 +47,71 @@ pub struct StatusArgs {
     #[arg(long, num_args = 0..=1, default_missing_value = "all")]
     pub doctor: Option<String>,
 
-    /// Doctor output format: text, json.
-    #[arg(long, requires = "doctor")]
-    pub output: Option<String>,
-
-    /// Set exit code from doctor results (10/11/12).
-    #[arg(long, requires = "doctor")]
+    /// Exit with 1 when a doctor check warns, 2 when one fails.
+    #[arg(long, requires = "doctor", conflicts_with = "watch")]
     pub exit_code: bool,
 
-    /// Continuous status refresh (2s interval).
+    /// Show it again every 2 seconds until Ctrl-C.
     #[arg(long)]
     pub watch: bool,
+}
+
+/// `rekindle identity ssh`.
+#[derive(Subcommand)]
+pub enum SshCmd {
+    /// Let a key of your SSH agent open the unlocked identity. Whoever can
+    /// use that agent can then unlock Rekindle, a host you forward it to
+    /// included.
+    Enroll {
+        /// The key's fingerprint, as `ssh-add -l` shows it; optional when the
+        /// agent holds one key.
+        #[arg(long)]
+        key: Option<String>,
+        /// Read the passphrase from this file (`-` for stdin).
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
+
+    /// The keys that open the unlocked identity.
+    List,
+
+    /// Revoke an SSH key.
+    Revoke {
+        /// Its fingerprint (`rekindle identity ssh list`).
+        key: String,
+        /// Read the passphrase from this file (`-` for stdin).
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
+}
+
+/// `rekindle identity keyring`.
+#[derive(Subcommand)]
+pub enum KeyringCmd {
+    /// Let this system's keyring open the unlocked identity. Whoever can use
+    /// the keyring while it is unlocked can then unlock Rekindle.
+    Enroll {
+        /// Read the passphrase from this file (`-` for stdin).
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
+
+    /// Whether the keyring opens the unlocked identity.
+    Status,
+
+    /// Revoke the keyring.
+    Revoke {
+        /// Read the passphrase from this file (`-` for stdin).
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
 }
 
 /// Identity management subcommands.
 #[derive(Subcommand)]
 pub enum IdentityCmd {
     /// Show local identity (pubkey, display name, DHT keys).
-    Show {
-        /// Output as JSON for scripting.
-        #[arg(long)]
-        json: bool,
-    },
+    Show,
 
     /// The identities on this device.
     List,
@@ -99,6 +142,15 @@ pub enum IdentityCmd {
         #[arg(long)]
         passphrase_file: Option<PathBuf>,
     },
+
+    /// SSH keys that open the unlocked identity without its passphrase.
+    #[command(subcommand)]
+    Ssh(SshCmd),
+
+    /// This system's keyring, which opens the unlocked identity without its
+    /// passphrase.
+    #[command(subcommand)]
+    Keyring(KeyringCmd),
 
     /// Delete an identity from this device (the host asks for its
     /// passphrase).

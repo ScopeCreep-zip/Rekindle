@@ -18,7 +18,7 @@ pub struct PendingFriendRequest {
 /// invite it arrived with (no bundle: the accepter reads the requester's
 /// prekey record, plan E2.4).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Answer {
+pub struct RequestAnswer {
     /// The name the request carried: the Host's own record of who asked
     /// (plan audit U-7), `None` when there is no request.
     pub display_name: Option<String>,
@@ -145,14 +145,14 @@ pub fn answer(
     conn: &Connection,
     owner_key: &str,
     public_key: &str,
-) -> rusqlite::Result<Option<Answer>> {
+) -> rusqlite::Result<Option<RequestAnswer>> {
     conn.query_row(
         "SELECT display_name, profile_dht_key, mailbox_dht_key, route_blob, invite_id, \
                     reply_inbox_key, reply_writer, chain_record_key \
              FROM pending_friend_requests WHERE owner_key = ?1 AND public_key = ?2",
         params![owner_key, public_key],
         |row| {
-            Ok(Answer {
+            Ok(RequestAnswer {
                 display_name: Some(row.get(0)?),
                 profile_dht_key: row.get(1)?,
                 mailbox_dht_key: row.get(2)?,

@@ -2,8 +2,8 @@
 //! and message ids, an attachment id of 16 bytes of hex, a bounded
 //! search query, an absolute local path and a bounded voice message (E3d).
 
-use rekindle_ipc::protocol::IpcResponse;
-use rekindle_ipc::protocol::PinRequest;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_ipc::protocol::{community::pins, PinRequest};
 use rekindle_types::search::MAX_SEARCH_LIMIT;
 
 use super::{community, Checked};
@@ -19,7 +19,7 @@ const MAX_PATH_LEN: usize = 4096;
 
 fn id(value: &str, what: &str) -> Checked {
     if value.is_empty() || value.len() > MAX_PIN_ID_LEN {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!("{what} must be 1–{MAX_PIN_ID_LEN} bytes"),
         ));
@@ -30,7 +30,7 @@ fn id(value: &str, what: &str) -> Checked {
 fn attachment_id(value: &str) -> Checked {
     match hex::decode(value) {
         Ok(bytes) if bytes.len() == 16 => Ok(()),
-        _ => Err(IpcResponse::error(
+        _ => Err(Refusal::new(
             400,
             "invalid attachment id: must be 32 hex characters",
         )),
@@ -41,7 +41,7 @@ fn attachment_id(value: &str) -> Checked {
 /// is checked when the Host reads or writes it (`files::ops`).
 fn local_path(value: &str) -> Checked {
     if value.len() > MAX_PATH_LEN || !std::path::Path::new(value).is_absolute() {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!("a file path must be absolute and at most {MAX_PATH_LEN} bytes"),
         ));
@@ -60,7 +60,7 @@ fn voice(pcm: &[u8]) -> Checked {
         || len < bytes_for(MIN_DURATION_MS)
         || len > bytes_for(MAX_ACCEPTED_MS)
     {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!(
                 "a voice message is {MIN_DURATION_MS}–{MAX_ACCEPTED_MS} ms of f32 PCM at \
@@ -73,87 +73,87 @@ fn voice(pcm: &[u8]) -> Checked {
 
 pub(super) fn check(request: &PinRequest) -> Checked {
     match request {
-        PinRequest::ChannelPins {
+        PinRequest::ChannelPins(pins::ChannelPins {
             community: key,
             channel_id,
-        } => {
+        }) => {
             community(key)?;
             id(channel_id, "channel id")
         }
-        PinRequest::MessagePin {
+        PinRequest::MessagePin(pins::MessagePin {
             community: key,
             channel_id,
             message_id,
-        }
-        | PinRequest::MessageUnpin {
+        })
+        | PinRequest::MessageUnpin(pins::MessageUnpin {
             community: key,
             channel_id,
             message_id,
-        } => {
+        }) => {
             community(key)?;
             id(channel_id, "channel id")?;
             id(message_id, "message id")
         }
-        PinRequest::AttachmentPin {
+        PinRequest::AttachmentPin(pins::AttachmentPin {
             community: key,
             attachment_id,
             ..
-        } => {
+        }) => {
             community(key)?;
             self::attachment_id(attachment_id)
         }
-        PinRequest::AttachmentUpload {
+        PinRequest::AttachmentUpload(pins::AttachmentUpload {
             community: key,
             channel_id,
             path,
-        } => {
+        }) => {
             community(key)?;
             id(channel_id, "channel id")?;
             local_path(path)
         }
-        PinRequest::AttachmentDownload {
+        PinRequest::AttachmentDownload(pins::AttachmentDownload {
             community: key,
             channel_id,
             attachment_id,
             path,
-        } => {
+        }) => {
             community(key)?;
             id(channel_id, "channel id")?;
             self::attachment_id(attachment_id)?;
             local_path(path)
         }
-        PinRequest::AttachmentInfo {
+        PinRequest::AttachmentInfo(pins::AttachmentInfo {
             community: key,
             channel_id,
             attachment_id,
-        }
-        | PinRequest::VoiceMessageAudio {
+        })
+        | PinRequest::VoiceMessageAudio(pins::VoiceMessageAudio {
             community: key,
             channel_id,
             attachment_id,
-        } => {
+        }) => {
             community(key)?;
             id(channel_id, "channel id")?;
             self::attachment_id(attachment_id)
         }
-        PinRequest::VoiceMessageSend {
+        PinRequest::VoiceMessageSend(pins::VoiceMessageSend {
             community: key,
             channel_id,
             pcm,
-        } => {
+        }) => {
             community(key)?;
             id(channel_id, "channel id")?;
             voice(pcm)
         }
-        PinRequest::MessageSearch { request } => {
+        PinRequest::MessageSearch(pins::MessageSearch { request }) => {
             if request.query.len() > MAX_SEARCH_QUERY_LEN {
-                return Err(IpcResponse::error(
+                return Err(Refusal::new(
                     400,
                     format!("a search query is at most {MAX_SEARCH_QUERY_LEN} bytes"),
                 ));
             }
             if request.limit > MAX_SEARCH_LIMIT {
-                return Err(IpcResponse::error(
+                return Err(Refusal::new(
                     400,
                     format!("a search returns at most {MAX_SEARCH_LIMIT} hits"),
                 ));

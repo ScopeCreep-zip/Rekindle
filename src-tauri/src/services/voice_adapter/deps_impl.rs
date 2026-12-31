@@ -1,14 +1,12 @@
-//! Phase 14.r split — `impl VoiceSessionDeps for VoiceAdapter`.
+//! `impl VoiceSessionDeps for VoiceAdapter`: the whole port in one place.
 //!
-//! All voice-session trait surface in one place. Methods either
-//! read/mutate AppState directly (under parking_lot or atomics) or
-//! delegate into the helper modules (`session_setup`, `event_mapping`,
-//! `io_helpers`) for bodies that would otherwise blow the file-size
-//! cap.
+//! A method reads or changes `AppState` itself where that is all it does.
+//! What belongs to another concern lives in that concern's module and is
+//! called from here: `session_setup` (the engine and its loops),
+//! `event_mapping` (what a session reports, as published), `io_helpers`
+//! (routes and devices), `media_keys`, `envelope_sends`.
 
-use rekindle_calls::signaling::deps::friend_shown_name;
-use rekindle_types::key_format::pseudonym_hex;
-use rekindle_types::subscription_events::{SubscriptionEvent, VoiceEvent, VoiceScope};
+use rekindle_types::subscription_events::{SubscriptionEvent, VoiceEvent};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -37,6 +35,10 @@ impl VoiceSessionDeps for VoiceAdapter {
             channel_id,
             session_key,
         )
+    }
+
+    fn clock(&self) -> Arc<dyn rekindle_utils::Clock> {
+        Arc::clone(&self.state.clock)
     }
 
     fn owner_key(&self) -> Result<String, VoiceError> {
@@ -159,62 +161,7 @@ impl VoiceSessionDeps for VoiceAdapter {
     }
 
     fn emit_voice_event(&self, event: VoiceSessionEvent) {
-        // Session membership (video-session caps slots + media-ready
-        // roster input) is driven by the SIGNALING roster via
-        // `CommunityVoiceEvent::VoiceRosterChanged` in the signaling
-        // adapter — NOT from these media-driven events. UserJoined
-        // fires only on the first received voice packet and UserLeft
-        // on silence timeout, so gating membership on them deadlocked
-        // video egress behind inbound audio and dropped present-but-
-        // quiet peers. These events remain UI-facing only.
-        // Phase 5 — quality + receive-stats merge into ONE UI event
-        // (each emission carries both halves from the cache).
-        // Every event below belongs to the running session, so the
-        // scope is read once and shared. No session, nothing to report.
-        let Some(scope) = state_helpers::current_voice_scope(&self.state) else {
-            return;
-        };
-        if let Some(merged) = event_mapping::merge_quality_event(&self.state, &event, &scope) {
-            crate::event_dispatch::emit_subscription(
-                &self.app_handle,
-                &SubscriptionEvent::Voice(merged),
-            );
-            return;
-        }
-        let event = match event {
-            VoiceSessionEvent::UserJoined { peer_pubkey } => {
-                let display_name = match &scope {
-                    VoiceScope::Community { community, .. } => {
-                        if let Err(error) = pseudonym_hex(&peer_pubkey) {
-                            tracing::warn!(%error, "invalid community voice participant");
-                            return;
-                        }
-                        let Ok(host) = state_helpers::host_governance(&self.state) else {
-                            return;
-                        };
-                        host.member_shown_name(community, &peer_pubkey)
-                    }
-                    VoiceScope::Dm { .. } => {
-                        let name = state_helpers::friend_display_name(&self.state, &peer_pubkey);
-                        match friend_shown_name(&peer_pubkey, name) {
-                            Ok(name) => name,
-                            Err(error) => {
-                                tracing::warn!(%error, "invalid DM voice participant");
-                                return;
-                            }
-                        }
-                    }
-                };
-                VoiceEvent::Joined {
-                    scope,
-                    pseudonym: peer_pubkey,
-                    display_name,
-                    route_blob: None,
-                }
-            }
-            event => event_mapping::map(event, &scope),
-        };
-        crate::event_dispatch::emit_voice(&self.app_handle, event);
+        event_mapping::emit(&self.state, &self.app_handle, event);
     }
 
     fn scope(&self) -> std::sync::Arc<rekindle_lifecycle::SessionScope> {
@@ -403,7 +350,7 @@ impl VoiceSessionDeps for VoiceAdapter {
     }
 
     fn log_voice_membership(&self, community_id: &str, channel_id: &str, joined: bool) {
-        io_helpers::log_voice_membership_impl(
+        crate::services::community::analytics::log_voice_membership(
             &self.state,
             &self.pool,
             community_id,

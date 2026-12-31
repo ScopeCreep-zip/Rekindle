@@ -1,10 +1,12 @@
 //! A community channel message as every frontend renders it (plan E3.1
-//! E2c): the Host's `ChannelMessages` and `ChannelMessagesBefore` answer
-//! with these, merged from our stored rows and the channel record.
+//! E2c): the Host's `ChannelMessages` and `ThreadMessages` answer with pages
+//! of these, merged from our stored rows and the channel record.
 
 use serde::{Deserialize, Serialize};
 
+use crate::history_place::HistoryPlace;
 use crate::message::SendState;
+use crate::thread::ThreadReplyRef;
 
 /// The members who reacted to a message with one expression.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,11 +211,19 @@ pub struct ChannelMessageView {
     pub undecryptable: Option<Undecryptable>,
     #[serde(default)]
     pub automod_blurred: bool,
+    /// When it was written, ms since the epoch.
     pub timestamp: i64,
+    /// Where it stands in its channel or thread: what windows sort by, and
+    /// the place an older page is asked for before.
+    pub place: HistoryPlace,
     pub is_own: bool,
     /// The sender's message id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_message_id: Option<String>,
+    /// The message id of the message it answers, as the live event names it;
+    /// absent for one that answers none, or one we never held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reactions: Option<Vec<ReactionGroup>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -227,6 +237,10 @@ pub struct ChannelMessageView {
     /// sender's header shows); present only with `forwarded_from_author`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forwarded_from_name: Option<String>,
+    /// The sender's thread reply that this message shows in the channel too:
+    /// a frontend names the thread and opens it at that reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broadcast_of: Option<ThreadReplyRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment: Option<MessageAttachment>,
     /// `ChannelEntry::Message.flags` (VOICE_MESSAGE=0x10,

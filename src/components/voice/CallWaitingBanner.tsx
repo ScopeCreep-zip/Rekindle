@@ -1,9 +1,10 @@
-import { type Component, createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, Show } from "solid-js";
 import {
   handleAcceptIncomingCall,
   handleDeclineIncomingCall,
   handleEndDmCall,
 } from "../../actions/calls.actions";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import { callsState } from "../../stores/calls.store";
 
 // Wave 12 W12.3 — slim banner that appears when a NEW incoming call
@@ -18,23 +19,12 @@ import { callsState } from "../../stores/calls.store";
 //     mute-without-end (no envelope for that yet); revisit if/when a
 //     `CallHoldRequest` lands.
 const CallWaitingBanner: Component = () => {
-  const [now, setNow] = createSignal(Date.now());
-  let interval: ReturnType<typeof setInterval> | undefined;
-
   const incoming = () =>
     callsState.activeCall != null && callsState.incomingCalls.length > 0
       ? callsState.incomingCalls[0]
       : undefined;
 
-  createEffect(() => {
-    if (incoming()) {
-      interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
-        if (interval) clearInterval(interval);
-        interval = undefined;
-      });
-    }
-  });
+  const now = useNodeNow(() => Boolean(incoming()));
 
   const remainingSeconds = (): number => {
     const entry = incoming();

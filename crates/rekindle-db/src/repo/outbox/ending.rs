@@ -123,6 +123,7 @@ pub fn queue_friend_list(
             next_at: list.due,
             deadline: list.deadline,
             depends_on: None,
+            epoch: None,
         },
     )
 }

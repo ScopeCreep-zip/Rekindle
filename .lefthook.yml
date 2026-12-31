@@ -13,11 +13,11 @@
 #
 # Run a hook stage manually (no git commit needed):
 #   lefthook run pre-commit          # only staged files
-#   lefthook run pre-commit --all    # all files (CI also uses --all)
+#   lefthook run pre-commit --all-files
 #   lefthook run pre-push
 #
 # Each command's `glob:` filters files; commands without glob run
-# unconditionally. CI calls `lefthook run pre-commit --all`.
+# unconditionally. Each runs what its job in .github/workflows/lint.yml runs.
 
 assert_lefthook_installed: true
 min_version: "1.10.0"
@@ -30,18 +30,18 @@ pre-commit:
     # ── Rust ──────────────────────────────────────────────────────
     cargo-fmt:
       glob: "*.rs"
-      run: cargo fmt --all -- --check {staged_files}
-      stage_fixed: true
+      # Not the files: rustfmt given one also checks what no crate includes.
+      run: cargo fmt --all -- --check
 
     # ── TypeScript / JavaScript / JSON / CSS-via-biome ────────────
     biome:
-      glob: "*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc}"
-      run: pnpm exec biome check --no-errors-on-unmatched {staged_files}
+      glob: "src/**"
+      run: pnpm exec biome check src/
 
     # ── CSS (Tailwind 4 + @theme) ─────────────────────────────────
     stylelint:
-      glob: "src/styles/**/*.css"
-      run: pnpm exec stylelint {staged_files}
+      glob: "src/styles/**"
+      run: pnpm exec stylelint "src/styles/**/*.css"
 
     # ── TOML ──────────────────────────────────────────────────────
     taplo:
@@ -51,7 +51,8 @@ pre-commit:
     # ── Markdown ──────────────────────────────────────────────────
     markdownlint:
       glob: "*.md"
-      run: pnpm exec markdownlint-cli2 {staged_files}
+      # Without the globs of the configuration, which add every other file.
+      run: pnpm exec markdownlint-cli2 --no-globs {staged_files}
 
     # ── YAML (workflows + dependabot) ─────────────────────────────
     actionlint:
@@ -83,11 +84,11 @@ pre-commit:
     # ── Cap'n Proto ───────────────────────────────────────────────
     capnp-compile:
       glob: "schemas/*.capnp"
-      run: capnp compile -o /dev/null --src-prefix=schemas {staged_files}
+      run: capnp compile -o- --src-prefix=schemas {staged_files} >/dev/null
 
     # ── SQL ───────────────────────────────────────────────────────
     sqlfluff:
-      glob: "src-tauri/migrations/*.sql"
+      glob: "crates/rekindle-db/schema/*.sql"
       run: sqlfluff lint {staged_files}
 
     # ── Repo-wide: typos + secret scan ────────────────────────────
@@ -108,6 +109,43 @@ pre-push:
 
     cargo-test:
       run: cargo test --workspace --no-fail-fast
+
+    # The rest of .github/workflows/lint.yml, whole-repository checks.
+    knip:
+      run: pnpm exec knip
+
+    typecheck:
+      run: pnpm typecheck
+
+    frontend-unit:
+      # On the Node that CI pins: later ones dropped the option it runs with.
+      run: pnpm --config.use-node-version=22.22.2 test:unit
+
+    dependency-cruiser:
+      run: pnpm exec depcruise --config .dependency-cruiser.cjs --ignore-known .dependency-cruiser-known-violations.json src
+
+    zizmor:
+      run: zizmor .
+
+    lychee:
+      run: git ls-files -z "*.md" | xargs -0 lychee --config lychee.toml
+
+    # In the image CI runs: the nixpkgs package does not build. It wants the
+    # code at /src, and a worktree names its history by its own path.
+    semgrep:
+      run: >-
+        docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp
+        --volume "$PWD:/src:ro" --workdir /src
+        --volume "$(git rev-parse --path-format=absolute --git-common-dir):$(git rev-parse --path-format=absolute --git-common-dir):ro"
+        returntocorp/semgrep:1.186.0@sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1
+        semgrep --config p/javascript --config p/typescript --config p/owasp-top-ten --config p/security-audit --config p/react --config .semgrep.yml --error --metrics=off --strict
+
+    # The driver is empty without its feature, so neither run above sees it.
+    cargo-clippy-webdriver:
+      run: cargo clippy -p rekindle-desktop -p tauri-plugin-wdio-webdriver --all-targets --features webdriver-test -- -D warnings
+
+    cargo-test-webdriver:
+      run: cargo test -p tauri-plugin-wdio-webdriver --features webdriver-test --no-fail-fast
 
 # ─── commit-msg ─────────────────────────────────────────────────────────
 # (No conventional-commit enforcement today; the project's commit

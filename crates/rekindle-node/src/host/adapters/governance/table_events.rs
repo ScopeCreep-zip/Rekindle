@@ -11,7 +11,8 @@
 //!
 //! Each event carries the whole table from the state now in place (the
 //! same builders `role list` and `channel list` answer with), so a frontend
-//! replaces its copy rather than patching it.
+//! replaces its copy rather than patching it. `ExpressionsChanged` alone
+//! carries none: its table holds every picture and sound.
 
 use rekindle_governance::diff::GovernanceDiff;
 use rekindle_types::display::CategoryDisplay;
@@ -46,10 +47,7 @@ impl HostGovernance {
             self.ctx.publish_event(SubscriptionEvent::Governance(
                 GovernanceEvent::RolesChanged {
                     community: community_id.to_string(),
-                    roles: crate::daemon::dispatch::governance::role_displays(
-                        &self.ctx,
-                        community_id,
-                    ),
+                    roles: self.role_list(community_id),
                 },
             ));
         }
@@ -57,11 +55,15 @@ impl HostGovernance {
             self.ctx.publish_event(SubscriptionEvent::Governance(
                 GovernanceEvent::ChannelsChanged {
                     community: community_id.to_string(),
-                    channels: crate::daemon::dispatch::channel::channel_overviews(
-                        &self.ctx,
-                        community_id,
-                    ),
+                    channels: self.channel_overviews(community_id),
                     categories: self.category_displays(community_id),
+                },
+            ));
+        }
+        if !diff.expressions.is_empty() {
+            self.ctx.publish_event(SubscriptionEvent::Governance(
+                GovernanceEvent::ExpressionsChanged {
+                    community: community_id.to_string(),
                 },
             ));
         }

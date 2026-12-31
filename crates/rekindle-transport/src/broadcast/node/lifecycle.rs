@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rekindle_records::port::{PortEvent, PortSet};
+use rekindle_records::port::{NodeLifecycle, PortEvent, PortSet};
 use tokio::sync::mpsc;
 use tracing::{info, warn, Instrument as _};
 
@@ -133,7 +133,11 @@ impl TransportNode {
         // a login is reachable at once. Their owner waits for readiness.
         ports.routes.want_own();
         let liveness = crate::liveness::Liveness::new(rng, Arc::clone(&ports.routes), sees_inbound);
+        let seen_gossip = Arc::new(parking_lot::RwLock::new(
+            rekindle_codec::dedup::DedupCache::new(config.dedup_cache_capacity),
+        ));
         let node = Self {
+            seen_gossip,
             liveness,
             liveness_handles: Vec::new(),
             ports,
@@ -160,11 +164,11 @@ impl TransportNode {
         self.dispatch_handle = Some(tokio::spawn(
             dispatch::run_dispatch_loop(
                 Arc::clone(&handler),
-                Arc::clone(&self.config),
                 events,
                 shutdown_rx,
                 Arc::clone(&self.ports.messages),
                 Arc::clone(&self.shared_state),
+                Arc::clone(&self.seen_gossip),
                 dispatch::RouteOwners {
                     routes: Arc::clone(&self.ports.routes),
                     peers: Arc::clone(&self.peer_registry),
@@ -220,6 +224,38 @@ impl TransportNode {
             .in_current_span(),
         ));
         self.route_publisher_shutdown_tx = Some(ra_tx);
+    }
+
+    /// Go back onto the network after a [`Self::detach`]. The attachment's
+    /// own events tell how it goes, and readiness renews our routes.
+    ///
+    /// # Errors
+    /// The network is not this node's, or it refused to attach.
+    pub async fn attach(&self) -> Result<()> {
+        self.lifecycle()?
+            .attach()
+            .await
+            .map_err(|e| TransportError::AttachFailed {
+                reason: e.to_string(),
+            })
+    }
+
+    /// Leave the network and keep running. Writes wait for readiness, as
+    /// they do when the connection is lost.
+    ///
+    /// # Errors
+    /// The network is not this node's, or it refused to detach.
+    pub async fn detach(&self) -> Result<()> {
+        self.lifecycle()?
+            .detach()
+            .await
+            .map_err(|e| TransportError::DetachFailed {
+                reason: e.to_string(),
+            })
+    }
+
+    fn lifecycle(&self) -> Result<&Arc<dyn NodeLifecycle>> {
+        (self.ports.lifecycle.as_ref()).ok_or(TransportError::NetworkNotOwned)
     }
 
     /// Graceful shutdown: stop the route publisher and dispatch, release

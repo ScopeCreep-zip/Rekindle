@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{profile, IpcRequest, IpcResponse};
 use rekindle_utils::log_capture::CapturedLines;
 
 use super::Traced;
@@ -18,8 +18,7 @@ fn logged(request: &IpcRequest, response: &IpcResponse) -> String {
         .with_writer(move || writer.clone())
         .finish();
     tracing::subscriber::with_default(subscriber, || {
-        Traced::new(request, "buddy-list", Instant::now())
-            .finish(response, Duration::from_millis(7));
+        Traced::new(request, Instant::now()).finish(response, Duration::from_millis(7));
     });
     kept.text()
 }
@@ -27,15 +26,14 @@ fn logged(request: &IpcRequest, response: &IpcResponse) -> String {
 #[test]
 fn the_line_names_the_command_never_its_fields() {
     let name = "Ann Quillfeather";
-    let request = IpcRequest::ProfileSetNickname {
+    let request = IpcRequest::from(profile::SetNickname {
         display_name: name.into(),
-    };
+    });
     let line = logged(
         &request,
         &IpcResponse::error(409, format!("{name} is taken")),
     );
     assert!(line.contains("command=\"ProfileSetNickname\""), "{line}");
-    assert!(line.contains("window=\"buddy-list\""), "{line}");
     assert!(line.contains("took_ms=7"), "{line}");
     assert!(line.contains("outcome=\"error\" code=409"), "{line}");
     assert!(!line.contains("Quillfeather"), "the name leaked: {line}");

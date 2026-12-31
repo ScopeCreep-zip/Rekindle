@@ -20,13 +20,19 @@
 use std::sync::Arc;
 
 use rekindle_channel::deps::PendingThreadReply;
-use rekindle_db::repo::outbox as repo;
+use rekindle_db::repo::messages::channel::ChannelMessageInsert;
+use rekindle_db::repo::{channels, drafts, outbox as repo, time_floors};
+use rekindle_db::rusqlite::{self, Connection};
 use rekindle_outbox::{
-    Deadline, Entry, Outbox, OutboxError, OutboxRow, StreamKind, OUTBOX_DEADLINE,
+    Deadline, Entry, Outbox, OutboxError, OutboxRow, StateChange, StreamKind, OUTBOX_DEADLINE,
 };
-use rekindle_types::message::{ChannelPost, PostEntry};
+use rekindle_types::draft::SentDraft;
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::TimeScope;
+use rekindle_types::message::{ChannelPost, PostEntry, SendState};
+use rekindle_types::own_post::OwnPost;
 
-use super::{storage, HostOutbox, OutboxSlot};
+use super::{new_row::new_row, storage, HostOutbox, OutboxSlot};
 use crate::host::runtime::Host;
 
 /// The unlocked identity's `channel_post` stream.
@@ -50,6 +56,12 @@ pub(super) fn post_entry(post: &ChannelPost, deadline: Deadline) -> Result<Entry
     })
 }
 
+/// A post's place in its stream. Every `channel_post` stream has an epoch, so
+/// a row without one is a fault of the store.
+pub(crate) fn placed(place: Option<StreamPlace>) -> Result<StreamPlace, OutboxError> {
+    place.ok_or_else(|| OutboxError::Storage("a channel post's stream has no epoch".into()))
+}
+
 /// Read row-less echoes on exactly this thread's stream.
 pub(crate) async fn pending_thread_replies(
     db: &rekindle_db::Db,
@@ -66,15 +78,12 @@ pub(crate) async fn pending_thread_replies(
     for row in rows {
         let row = super::row_of(row)?;
         let post = post_of_row(&row).map_err(|e| storage(&e))?;
-        if let PostEntry::ThreadReply {
-            body, sent_at_ms, ..
-        } = post.entry
-        {
+        if let PostEntry::ThreadReply { body, .. } = post.entry {
             replies.push(PendingThreadReply {
                 message_id: post.message,
                 body,
-                sent_at_ms,
-                stream_seq: u64::try_from(row.stream_seq).map_err(|e| storage(&e))?,
+                time: post.time,
+                stream_place: placed(row.place())?,
                 send_state: row.state,
             });
         }
@@ -83,79 +92,65 @@ pub(crate) async fn pending_thread_replies(
 }
 
 impl ChannelPosts {
-    /// Store `post`'s row, its echo the post already written `queued`.
+    /// Store `posts` at the end of their streams, each with the message it
+    /// shows here, and empty the draft they were typed as, in one transaction.
+    /// Returns each one's place in its stream.
     ///
     /// # Errors
-    /// The storage failed, or no queued post is `post.message`.
-    pub async fn queue(&self, post: &ChannelPost) -> Result<(), OutboxError> {
-        let row = self.0.new_row(post_entry(post, Deadline::Horizon)?);
-        let (db, owner) = self.0.deps().db()?;
-        db.call(move |conn| {
-            let new = repo::NewRow {
-                owner_key: &owner,
-                stream: &row.stream,
-                client_id: &row.client_id,
-                kind: row.kind.as_str(),
-                payload: &row.payload,
-                next_at: row.next_at,
-                deadline: row.deadline,
-                depends_on: None,
-            };
-            repo::enqueue_for_message(conn, &new, &row.client_id)
-        })
-        .await
-        .map_err(|e| storage(&e))?;
-        self.0.wake();
-        Ok(())
-    }
-
-    /// Store our edit or delete `post`'s row with no echo (plan E3.3: the
-    /// change is stored on its target's row once queued). Returns its
-    /// stream seq, the change's place (D22, rule E1).
-    ///
-    /// # Errors
-    /// The storage failed.
-    pub async fn queue_change(&self, post: &ChannelPost) -> Result<u64, OutboxError> {
-        let row = self.0.new_row(post_entry(post, Deadline::Horizon)?);
-        let seqs = self
-            .0
-            .deps()
-            .insert_all(vec![(row, None)], |_, _| Ok(()))
-            .await?;
-        self.0.wake();
-        u64::try_from(seqs[0]).map_err(|e| storage(&e))
-    }
-
-    /// Store `post`'s row waiting for its channel's key until `deadline`
-    /// (ms), its echo the post already written `awaiting_key`.
-    ///
-    /// # Errors
-    /// The storage failed, or no waiting post is `post.message`.
-    pub async fn queue_waiting(
+    /// The draft is not the one stored any more, or the storage failed.
+    /// Nothing was stored.
+    pub async fn commit(
         &self,
-        post: &ChannelPost,
-        deadline: i64,
-    ) -> Result<(), OutboxError> {
-        let row = self.0.new_row(post_entry(post, Deadline::At(deadline))?);
+        posts: Vec<OwnPost>,
+        draft: Option<SentDraft>,
+    ) -> Result<Vec<StreamPlace>, OutboxError> {
+        use rekindle_outbox::OutboxDeps as _;
+        let mut rows = Vec::with_capacity(posts.len());
+        for own in posts {
+            let deadline = own.waits_until.map_or(Deadline::Horizon, Deadline::At);
+            rows.push((self.0.new_row(post_entry(&own.post, deadline)?), own));
+        }
         let (db, owner) = self.0.deps().db()?;
-        db.call(move |conn| {
-            let new = repo::NewRow {
-                owner_key: &owner,
-                stream: &row.stream,
-                client_id: &row.client_id,
-                kind: row.kind.as_str(),
-                payload: &row.payload,
-                next_at: row.next_at,
-                deadline: row.deadline,
-                depends_on: None,
-            };
-            repo::enqueue_waiting_for_message(conn, &new, &row.client_id)
-        })
-        .await
-        .map_err(|e| storage(&e))?;
-        // The engine's pass learns the new deadline.
+        let clock = Arc::clone(&self.0.deps().clock);
+        let committed = db
+            .call(move |conn| {
+                let tx = conn.unchecked_transaction()?;
+                if let Some(draft) = &draft {
+                    if !drafts::take(&tx, &owner, draft, clock.now_ms())? {
+                        return Ok(None);
+                    }
+                }
+                let mut stored = Vec::with_capacity(rows.len());
+                for (row, own) in rows {
+                    let new = new_row(&tx, &clock, &owner, &row, None)?;
+                    let place = store(&tx, &new, &own)?;
+                    stored.push((row, own.shown.is_some(), place));
+                }
+                tx.commit()?;
+                Ok(Some(stored))
+            })
+            .await
+            .map_err(|e| storage(&e))?
+            .ok_or(OutboxError::StaleDraft)?;
+        let mut places = Vec::with_capacity(committed.len());
+        for (row, is_shown, place) in committed {
+            places.push(place);
+            if is_shown {
+                // Its echo tells the frontends of it.
+                continue;
+            }
+            self.0.deps().publish(StateChange {
+                stream: row.stream,
+                stream_seq: i64::try_from(place.seq).map_err(|e| storage(&e))?,
+                client_id: row.client_id,
+                kind: row.kind,
+                state: SendState::Queued,
+                wedge_reason: None,
+                retry: None,
+            });
+        }
         self.0.wake();
-        Ok(())
+        Ok(places)
     }
 
     /// The posts waiting for their channel's key, of `community` only when
@@ -264,6 +259,44 @@ impl ChannelPosts {
     pub async fn fail(&self, message: &str) -> Result<bool, OutboxError> {
         self.0.discard(message).await
     }
+}
+
+/// Store `row`, which carries `own`, in the transaction `tx`. A post that shows
+/// a message counts for its channel's slowmode.
+fn store(tx: &Connection, row: &repo::NewRow<'_>, own: &OwnPost) -> rusqlite::Result<StreamPlace> {
+    let (post, owner) = (&own.post, row.owner_key);
+    let Some(shown) = &own.shown else {
+        // The row is the only place this time is stored, so the floor is
+        // raised with it: a restart cannot give the time out again.
+        let scope = TimeScope::Community(post.community.clone());
+        time_floors::raise(tx, owner, &scope, post.time)?;
+        return repo::enqueue_post(tx, row, None, own.state());
+    };
+    let written = post.time.wall_ms_i64();
+    channels::set_last_send(tx, owner, &post.community, &post.channel, written)?;
+    let message = ChannelMessageInsert {
+        owner_key: owner,
+        community_id: &post.community,
+        channel_id: &post.channel,
+        sender_key: &shown.sender,
+        body: &shown.body,
+        time: post.time,
+        stream_place: None,
+        mek_generation: shown
+            .mek_generation
+            .map(|generation| i64::try_from(generation).unwrap_or(i64::MAX)),
+        message_id: &post.message,
+        chain: None,
+        automod_blurred: false,
+        forwarded_from_author: shown.forwarded_from.as_deref(),
+        broadcast_of: shown.broadcast_of.as_ref(),
+        flags: shown.flags,
+        attachment_json: shown.attachment_json.as_deref(),
+        send_state: own.state(),
+        reply_to: shown.reply_to.as_deref(),
+        mentions_me: false,
+    };
+    repo::enqueue_post(tx, row, Some(&message), own.state())
 }
 
 fn post_of(row: &OutboxRow) -> Option<ChannelPost> {

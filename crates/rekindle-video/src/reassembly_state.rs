@@ -1,14 +1,15 @@
 //! Phase 16 — Per-community video reassembly state.
 //!
 //! Wraps `Reassembler` (per-community) + the local sender's announced
-//! stream-id set + per-stream Lamport clock for `TopologyChange`
-//! LWW. Hosted on AppState (src-tauri); methods here are pure and
+//! stream-id set + each stream's last accepted `TopologyChange`. Hosted on AppState (src-tauri); methods here are pure and
 //! parking_lot-locked so multiple concurrent senders + receivers
 //! don't collide.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use parking_lot::Mutex;
+use rekindle_types::hybrid_time::HybridTime;
 
 use crate::reassembler::{ReassembledFrame, Reassembler};
 use crate::{VideoFragment, VideoParityFragment};
@@ -25,12 +26,12 @@ pub struct VideoReassemblyState {
     /// via `clear()`. Bounded growth: one entry per concurrent
     /// outbound video stream — typically 1 or 2 per community.
     started_streams: Mutex<HashSet<(String, [u8; 16])>>,
-    /// Architecture §10.6 + §22 — per-stream Lamport clock of the
-    /// last accepted `TopologyChange`. When two peers simultaneously
-    /// switch the relay (mesh ↔ SFU), only the higher-lamport entry
-    /// wins; lower-lamport messages are dropped so the reassembler
-    /// doesn't flap between relays. Keyed by `(community_id, stream_id)`.
-    last_topology_lamport: Mutex<HashMap<(String, [u8; 16]), u64>>,
+    /// Architecture §10.6 + §22 — the time and sender of each stream's last
+    /// accepted `TopologyChange`. When two peers switch the relay at once
+    /// (mesh ↔ SFU), the later wins and the other is dropped, so the
+    /// reassembler doesn't flap between relays. Keyed by
+    /// `(community_id, stream_id)`.
+    last_topology: Mutex<HashMap<(String, [u8; 16]), (HybridTime, String)>>,
     /// Clock (ms) of the last key request per `(community_id, sender)`
     /// (plan C7.20) — one request per window even at 15 fps of frames
     /// under a key we lack.
@@ -114,7 +115,7 @@ impl VideoReassemblyState {
         self.started_streams
             .lock()
             .retain(|(cid, _)| cid != community_id);
-        self.last_topology_lamport
+        self.last_topology
             .lock()
             .retain(|(cid, _), _| cid != community_id);
         self.last_key_request_ms
@@ -125,7 +126,7 @@ impl VideoReassemblyState {
     pub fn clear(&self) {
         self.inner.lock().clear();
         self.started_streams.lock().clear();
-        self.last_topology_lamport.lock().clear();
+        self.last_topology.lock().clear();
         self.last_key_request_ms.lock().clear();
     }
 
@@ -144,26 +145,30 @@ impl VideoReassemblyState {
         }
     }
 
-    /// Architecture §10.6 + §22 tie-break — return `true` when the
-    /// incoming `TopologyChange` lamport is strictly greater than the
-    /// last-seen lamport for `(community, stream)`. Updates the stored
-    /// lamport on accept; rejects (returns false) for stale or
-    /// duplicate-lamport messages, eliminating the flap that occurs
-    /// when two peers race a relay handover.
+    /// Architecture §10.6 + §22 tie-break — whether the `TopologyChange` of
+    /// `(community, stream)` that `sender` made at `time` is later than the
+    /// last one accepted, and so replaces it. Equal times are settled by the
+    /// sender, so every receiver keeps the same one whatever order the two
+    /// arrive in.
     pub fn accept_topology_change(
         &self,
         community_id: &str,
         stream_id: [u8; 16],
-        lamport: u64,
+        time: HybridTime,
+        sender: &str,
     ) -> bool {
-        let key = (community_id.to_string(), stream_id);
-        let mut map = self.last_topology_lamport.lock();
-        let entry = map.entry(key).or_insert(0);
-        if lamport > *entry {
-            *entry = lamport;
-            true
-        } else {
-            false
+        let change = (time, sender.to_string());
+        let mut last = self.last_topology.lock();
+        match last.entry((community_id.to_string(), stream_id)) {
+            Entry::Occupied(held) if change <= *held.get() => false,
+            Entry::Occupied(mut held) => {
+                held.insert(change);
+                true
+            }
+            Entry::Vacant(first) => {
+                first.insert(change);
+                true
+            }
         }
     }
 }

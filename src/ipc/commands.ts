@@ -14,6 +14,7 @@ import { communityContentCommands } from "./commands/community_content";
 import { lobbyCommands } from "./commands/dto_lobby";
 import { governanceCommands } from "./commands/governance";
 import { groupDmCommands } from "./commands/group_dm";
+import { readingCommands } from "./commands/reading";
 import { syncCommands } from "./commands/sync";
 import { systemCommands } from "./commands/system";
 import { voiceCommands } from "./commands/voice";
@@ -31,5 +32,6 @@ export const commands = {
   ...systemCommands,
   ...syncCommands,
   ...groupDmCommands,
+  ...readingCommands,
   ...lobbyCommands,
 };

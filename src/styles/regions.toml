@@ -487,6 +487,7 @@
 '.thread-list-item-meta' = { on = ["--color-xfire-bg-dark"] }
 '.thread-list-section' = { on = ["--color-xfire-bg-dark"] }
 '.thread-panel-archived' = { on = ["--color-xfire-bg-dark"] }
+'.thread-panel-also' = { on = ["--color-xfire-bg-dark"] }
 '.thread-starter-badge' = { on = ["--color-xfire-accent 6% over --color-xfire-bg-dark", "--color-xfire-accent 6% over --color-xfire-bg-panel"], on_hover = ["--color-xfire-accent 9% over --color-xfire-bg-dark", "--color-xfire-accent 9% over --color-xfire-bg-panel"] }
 '.message-action-btn' = { on = ["--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.message-action-btn:hover' = { on = ["--color-xfire-overlay 10% over --color-xfire-bg-panel", "--color-xfire-overlay 10% over --color-xfire-bg-chat"] }
@@ -592,6 +593,7 @@
 '.community-device-notice.community-device-needs-reenrol' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg"] }
 '.message-forwarded-header' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.message-forwarded-icon' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
+'.message-from-thread' = { on = ["--color-xfire-bg-dark", "--color-xfire-bg-panel", "--color-xfire-bg-chat"] }
 '.forward-dialog-title' = { on = ["--color-xfire-bg"] }
 '.forward-dialog-close' = { on = ["--color-xfire-bg"] }
 '.forward-dialog-close:hover' = { on = ["--color-xfire-bg"] }

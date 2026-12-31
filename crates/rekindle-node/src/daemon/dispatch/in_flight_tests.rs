@@ -65,12 +65,13 @@ async fn abort_all_names_every_unanswered_request() {
 #[tokio::test(start_paused = true)]
 async fn the_drain_names_what_it_waited_for_and_aborted() {
     use rekindle_ipc::protocol::IpcRequest;
-    let held = IpcRequest::DmSend {
+    let held = IpcRequest::from(rekindle_ipc::protocol::dm::Send {
         peer_key: "peer-key-hex-0123".into(),
         body: "secret message text".into(),
         reply_to: None,
-    };
-    let quick = IpcRequest::Status;
+        draft: None,
+    });
+    let quick = IpcRequest::from(rekindle_ipc::protocol::node::Status);
     let mut in_flight = InFlight::default();
     let stuck = correlation();
     let done_soon = correlation();

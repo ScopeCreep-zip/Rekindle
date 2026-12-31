@@ -25,8 +25,8 @@ fn insert_message(
     conn.execute(
         "INSERT INTO messages \
          (owner_key, conversation_id, conversation_type, sender_key, body, \
-          automod_blurred, timestamp, is_read, mek_generation, message_id, attachment_json) \
-         VALUES ('owner_pk', ?1, 'channel', ?2, ?3, 0, ?4, 0, 0, ?5, ?6)",
+          automod_blurred, timestamp, mek_generation, message_id, attachment_json) \
+         VALUES ('owner_pk', ?1, 'channel', ?2, ?3, 0, ?4, 0, ?5, ?6)",
         rusqlite::params![
             conversation_id,
             sender,

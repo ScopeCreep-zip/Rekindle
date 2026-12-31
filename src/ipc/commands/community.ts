@@ -13,7 +13,7 @@ import type { ImageKind } from "./system";
  *  `needsReenrol` while it holds no key endorsed for our current member record. */
 export type DeviceStatus = "enrolled" | "needsReenrol";
 
-/** A governance write's answer (`OpOutcome`, plan E3.2 S7d-keys.8): `pending` while the
+/** A governance write's answer (`EntryWritten`, plan E3.2 S7d-keys.8): `pending` while the
  *  outbox has not landed the op; `heldOpId` names a write the unlock barrier holds, unsigned,
  *  as the community's `CatchUp` pending list lists it (null once signed). */
 export interface GovernanceWriteAnswer {

@@ -3,7 +3,7 @@
 //! each change, so a friend added by code shows the name they chose, not
 //! their fingerprint, on both sides.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
 
 use crate::harness::{eventually, start, SimNode};
@@ -24,10 +24,9 @@ async fn both_sides_show_the_names_chosen_after_an_add_by_code() {
     }
     let (rae, ann) = (key(&nodes[0]), key(&nodes[1]));
     let events = nodes[0].events().await;
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: rekindle_types::dto::friends::FriendCodeView = nodes[1].ask(friend::Code).await;
     nodes[0]
-        .ok(IpcRequest::FriendAddFromCode {
+        .ask(friend::AddFromCode {
             code: code.url,
             message: "hi".to_string(),
         })
@@ -37,7 +36,7 @@ async fn both_sides_show_the_names_chosen_after_an_add_by_code() {
         "Ann holds the request"
     );
     nodes[1]
-        .ok(IpcRequest::FriendAccept {
+        .ask(friend::Accept {
             public_key: rae.clone(),
         })
         .await;

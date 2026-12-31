@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use rekindle_types::governance::OpHash;
+use rekindle_types::governance::{OpHash, ThreadStarter};
 use rekindle_types::id::{CategoryId, ChannelId, EventId, PseudonymKey, RoleId, ThreadId};
 
 use crate::op::OpStamp;
@@ -169,6 +169,13 @@ impl<T: Canon> Canon for std::collections::BTreeSet<T> {
 impl Canon for OpHash {
     fn put(&self, out: &mut Vec<u8>) {
         self.0.put(out);
+    }
+}
+
+impl Canon for ThreadStarter {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.author.put(out);
+        self.message_id.put(out);
     }
 }
 

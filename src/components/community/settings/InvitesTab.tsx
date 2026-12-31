@@ -5,6 +5,7 @@ import {
   handleRevokeCommunityInvite,
 } from "../../../actions/community.actions";
 import type { InviteDto } from "../../../ipc/commands/dto";
+import { nodeNowSecs } from "../../../ipc/node_time";
 import { communityState } from "../../../stores/community.store";
 import { addToast } from "../../../stores/toast.store";
 import { formatExpiry } from "../../../utils/formatting";
@@ -185,11 +186,7 @@ const InvitesTab: Component<InvitesTabProps> = (props) => {
                   Uses: {invite.uses} / {invite.maxUses}
                   {" \u00B7 "}
                   Expires: {formatExpiry(invite.expiresAt)}
-                  <Show
-                    when={
-                      invite.expiresAt !== null && invite.expiresAt <= Math.floor(Date.now() / 1000)
-                    }
-                  >
+                  <Show when={invite.expiresAt !== null && invite.expiresAt <= nodeNowSecs()}>
                     {" (expired)"}
                   </Show>
                 </span>

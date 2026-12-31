@@ -93,10 +93,21 @@ async function infoviewCrop(launcher: string): Promise<string[]> {
       if (!r || r.top < v.top - 1 || r.bottom > Math.min(v.bottom, window.innerHeight) + 1)
         out.push("View Profile is cut off on opening");
     }
-    if (view.scrollWidth > view.clientWidth + 1)
+    if (view.scrollWidth > view.clientWidth + 1) {
+      // The elements that reach past the box, outermost first, so the
+      // finding names what is too wide.
+      const edge = v.left + view.clientLeft + view.clientWidth;
+      const past = Array.from(view.querySelectorAll<HTMLElement>("*"))
+        .filter((el) => el.getBoundingClientRect().right > edge + 1)
+        .slice(0, 4)
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return `${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.width)} px`;
+        });
       out.push(
-        `the Infoview's content is ${view.scrollWidth} px wide in its ${view.clientWidth} px box`
+        `the Infoview's content is ${view.scrollWidth} px wide in its ${view.clientWidth} px box (past it: ${past.join(", ") || "no element"})`
       );
+    }
 
     const last = view.lastElementChild;
     if (kind === "community" && last?.getAttribute("aria-label") !== "Game servers")

@@ -52,7 +52,7 @@ impl WakeDetector {
 pub(crate) fn start(ctx: &DaemonContext, scope: &Arc<rekindle_lifecycle::SessionScope>) {
     let friends = super::adapters::friends::HostFriends::of(ctx);
     let governance = crate::daemon::dispatch::adapter(ctx);
-    let mut detector = WakeDetector::new(Arc::clone(&ctx.clock));
+    let mut detector = WakeDetector::new(ctx.wall_clock());
     scope.spawn_with_token_or_drop("wake trigger", move |stop| async move {
         let mut ticks = tokio::time::interval(WAKE_TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

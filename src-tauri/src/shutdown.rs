@@ -91,8 +91,9 @@ pub async fn graceful_shutdown(state: &SharedState, root: Option<&rekindle_db::p
     if let (true, Some(root)) = (wiped, root) {
         // The webview stores are the root's own (`DataRoot::webview`): a
         // root under a test base never reaches a real install's.
-        let finished = rekindle_node::host::wipe::finish(root)
-            .and_then(|()| rekindle_node::host::wipe::remove_paths(&root.webview.dirs()));
+        let finished = rekindle_node::host::wipe::finish(root).and(
+            rekindle_node::host::wipe::remove_paths(&root.webview.dirs()),
+        );
         match finished {
             Ok(()) => tracing::info!("data root and webview stores wiped"),
             Err(e) => tracing::error!(error = %e, "wipe incomplete"),

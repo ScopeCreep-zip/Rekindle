@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+use rekindle_ipc::protocol::{group_calls, GroupCallRequest, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_records::port::RouteClass;
 use rekindle_types::dto::group_ring::GroupRingLegState;
@@ -66,7 +66,7 @@ async fn a_status_change_mid_retry_stops_the_acks() {
         .await
     );
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Invisible,
         })
         .await;
@@ -110,9 +110,11 @@ async fn the_deadline_stops_the_acks() {
     // None followed the deadline.
     assert_eq!(acks_lost(&sim), lost);
     nodes[0]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-            call_id: id.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+            group_calls::End {
+                call_id: id.clone(),
+            },
+        )))
         .await;
 }
 

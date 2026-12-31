@@ -55,7 +55,7 @@ pub(super) fn update_peer_route(
                 let member = OnlineMember {
                     route_blob,
                     status: status.to_string(),
-                    last_seen: rekindle_utils::timestamp_secs(),
+                    last_seen: state.clock.now_secs(),
                     ..Default::default()
                 };
                 gossip

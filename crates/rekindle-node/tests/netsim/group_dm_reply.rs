@@ -2,7 +2,7 @@
 //! parent's client id rides inside Bea's sealed entry and every member
 //! (Ann, Bea, Cat) stores and serves the reply with it.
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 
 use crate::group_dm::{history, three_members};
 use crate::harness::{eventually, start, SimNode};
@@ -28,11 +28,12 @@ async fn a_group_reply_reaches_every_member_with_its_parent() {
         .and_then(|m| m.message_id)
         .expect("Ann's message has a client id");
     nodes[1]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Send {
+        .ask(group_dm::Send {
             group_id: gid.clone(),
             body: "re: hi".to_string(),
             reply_to: Some(parent.clone()),
-        }))
+            draft: None,
+        })
         .await;
     for node in &nodes {
         assert!(

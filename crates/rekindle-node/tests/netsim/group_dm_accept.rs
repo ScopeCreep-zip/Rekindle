@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::{group_dm, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 
 use crate::group_dm::{own_chain, reads, send, view};
@@ -36,16 +36,13 @@ async fn a_member_chain_is_on_the_network_before_its_key_leaves() {
     }
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     assert!(
         chain_on_network(&sim, &nodes[0], &gid),
         "the creator's chain is on the network when the group names it"
@@ -58,9 +55,9 @@ async fn a_member_chain_is_on_the_network_before_its_key_leaves() {
         "Bea holds the invite"
     );
     nodes[1]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        .ask(group_dm::Accept {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     assert!(
         chain_on_network(&sim, &nodes[1], &gid),
@@ -80,16 +77,13 @@ async fn a_post_that_arrives_before_the_posters_accept_is_shown_once_it_lands() 
     }
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(
             eventually(&sim, LIMIT, || async {
@@ -101,9 +95,9 @@ async fn a_post_that_arrives_before_the_posters_accept_is_shown_once_it_lands() 
         );
     }
     nodes[2]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        .ask(group_dm::Accept {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     send(&nodes[2], &gid, "from Cat").await;
     assert!(
@@ -115,9 +109,9 @@ async fn a_post_that_arrives_before_the_posters_accept_is_shown_once_it_lands() 
         hangs: true,
     });
     nodes[1]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        .ask(group_dm::Accept {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     send(&nodes[1], &gid, "from Bea").await;
     assert!(
@@ -151,16 +145,13 @@ async fn a_lost_invite_is_sent_again_until_received() {
         node: 0,
         per_mille: 1000,
     });
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     tokio::time::sleep(Duration::from_secs(30)).await;
     sim.fault(Fault::DropFrom {
         node: 0,
@@ -177,9 +168,9 @@ async fn a_lost_invite_is_sent_again_until_received() {
         );
     }
     nodes[1]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        .ask(group_dm::Accept {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     send(&nodes[1], &gid, "from Bea").await;
     assert!(
@@ -201,16 +192,13 @@ async fn an_accept_waits_for_a_members_unreadable_prekeys() {
     }
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(
             eventually(&sim, LIMIT, || async {
@@ -222,9 +210,9 @@ async fn an_accept_waits_for_a_members_unreadable_prekeys() {
         );
     }
     nodes[2]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        .ask(group_dm::Accept {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     let offline_once_chained = async {
         while own_chain(&nodes[1], &gid).is_none() {
@@ -236,7 +224,7 @@ async fn an_accept_waits_for_a_members_unreadable_prekeys() {
         });
     };
     let (accepted, ()) = tokio::join!(
-        nodes[1].call(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        nodes[1].call(IpcRequest::from(group_dm::Accept {
             group_id: gid.clone(),
         })),
         offline_once_chained

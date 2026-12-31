@@ -1,7 +1,7 @@
 //! Channel delete and rename (plan E3.1 E1): Host calls.
 
-use rekindle_ipc::protocol::ChannelRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::channels;
+use rekindle_types::dto::community_acts::EntryWritten;
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -14,13 +14,13 @@ pub async fn delete_channel(
     community_id: String,
     channel_id: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<EntryWritten>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelDelete {
+        channels::ChannelDelete {
             community: community_id,
             channel_id,
-        })),
+        },
     )
     .await
 }
@@ -32,13 +32,13 @@ pub async fn rename_channel(
     new_name: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelRename {
+        channels::ChannelRename {
             community: community_id,
             channel_id,
             name: new_name,
-        })),
+        },
     )
     .await
 }

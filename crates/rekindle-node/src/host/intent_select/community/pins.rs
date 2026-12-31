@@ -1,8 +1,10 @@
 //! The selection of a pin and search request (plans D3.3, E3.1).
 
+use rekindle_ipc::protocol::community::pins;
+
 use super::{
-    channel_name, community, members, DaemonContext, Escalation, IntentKind, IpcResponse,
-    PinRequest, Reversibility, Selection, Subject,
+    channel_subject, community, DaemonContext, Escalation, IntentKind, PinRequest, Refusal,
+    Reversibility, Selection, Subject,
 };
 use rekindle_types::intent::AttachmentFacts;
 
@@ -11,50 +13,43 @@ pub(super) fn selection(
     ctx: &DaemonContext,
     request: &PinRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
-        PinRequest::MessagePin {
+        PinRequest::MessagePin(pins::MessagePin {
             community: target,
             channel_id: channel,
             ..
-        }
-        | PinRequest::MessageUnpin {
+        })
+        | PinRequest::MessageUnpin(pins::MessageUnpin {
             community: target,
             channel_id: channel,
             ..
-        } => {
-            let (id, community_name) = community(ctx, target)?;
-            s.subject = Subject::Channel {
-                name: channel_name(ctx, &id, channel),
-                community_name,
-                id: channel.clone(),
-            };
-            s.notifies = members(ctx, &id);
-
-            if matches!(request, PinRequest::MessagePin { .. }) {
+        }) => {
+            channel_subject(ctx, target, channel, s)?;
+            if matches!(request, PinRequest::MessagePin(_)) {
                 s.reversibility = Reversibility::ReversibleByInverse(IntentKind::UnpinMessage);
             }
-            if matches!(request, PinRequest::MessageUnpin { .. }) {
+            if matches!(request, PinRequest::MessageUnpin(_)) {
                 s.reversibility = Reversibility::ReversibleByInverse(IntentKind::PinMessage);
             }
         }
-        PinRequest::AttachmentPin {
+        PinRequest::AttachmentPin(pins::AttachmentPin {
             community: target, ..
-        } => {
+        }) => {
             let (id, name) = community(ctx, target)?;
 
             s.subject = Subject::Community { id, name };
         }
-        PinRequest::AttachmentUpload {
+        PinRequest::AttachmentUpload(pins::AttachmentUpload {
             community: target,
             channel_id: channel,
             path,
-        } => {
+        }) => {
             let path = std::path::Path::new(path);
             crate::host::adapters::files::ops::upload_source(path)
-                .map_err(|e| IpcResponse::error(400, format!("upload attachment: {e}")))?;
+                .map_err(|e| Refusal::new(400, format!("upload attachment: {e}")))?;
             let size_bytes = std::fs::symlink_metadata(path)
-                .map_err(|e| IpcResponse::error(400, format!("upload attachment: {e}")))?
+                .map_err(|e| Refusal::new(400, format!("upload attachment: {e}")))?
                 .len();
             channel_subject(ctx, target, channel, s)?;
             s.escalations.push(Escalation::Attachment(AttachmentFacts {
@@ -65,34 +60,17 @@ pub(super) fn selection(
                 metadata_removed: false,
             }));
         }
-        PinRequest::AttachmentDownload {
+        PinRequest::AttachmentDownload(pins::AttachmentDownload {
             community: target,
             channel_id: channel,
             ..
-        }
-        | PinRequest::VoiceMessageSend {
+        })
+        | PinRequest::VoiceMessageSend(pins::VoiceMessageSend {
             community: target,
             channel_id: channel,
             ..
-        } => channel_subject(ctx, target, channel, s)?,
+        }) => channel_subject(ctx, target, channel, s)?,
         _ => {}
     }
-    Ok(())
-}
-
-/// The channel `channel` of `target` as the subject, reaching its members.
-fn channel_subject(
-    ctx: &DaemonContext,
-    target: &str,
-    channel: &str,
-    s: &mut Selection,
-) -> Result<(), IpcResponse> {
-    let (id, community_name) = community(ctx, target)?;
-    s.subject = Subject::Channel {
-        name: channel_name(ctx, &id, channel),
-        community_name,
-        id: channel.to_owned(),
-    };
-    s.notifies = members(ctx, &id);
     Ok(())
 }

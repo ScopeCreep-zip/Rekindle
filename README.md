@@ -127,7 +127,7 @@ the desktop shell.
 | Serialization | [Cap'n Proto](https://capnproto.org/) (wire format) |
 | Voice | [Opus](https://opus-codec.org/) codec, [cpal](https://github.com/RustAudio/cpal) audio I/O |
 | Storage | SQLite (chat history), `rekindle-vault` (SQLCipher-backed, double-encrypted secrets), DHT (presence/keys) |
-| Dev Environment | [Konductor](https://github.com/braincraftio/konductor) (Nix flake) |
+| Dev Environment | [Konductor](https://github.com/sesameos/konductor) (Nix flake) |
 
 ## Project Structure
 
@@ -201,7 +201,7 @@ then `npm install -g pnpm`.
 **Nix (optional dev environment):**
 
 A `flake.nix` is included for [Nix](https://nixos.org/) users. It extends the
-[Konductor](https://github.com/braincraftio/konductor) `frontend` devshell with
+[Konductor](https://github.com/sesameos/konductor) `frontend` devshell with
 Rekindle-specific build deps. To use it, uncomment `use flake` in `.envrc` and
 run `direnv allow`, or enter the shell manually with `nix develop`.
 
@@ -305,4 +305,4 @@ dual licensed as above, without any additional terms or conditions.
 
 - [Xfire](https://en.wikipedia.org/wiki/Xfire) — the original gaming chat client that inspired this project
 - [Veilid](https://veilid.com/) — the P2P network powering Rekindle
-- [Konductor](https://github.com/braincraftio/konductor) — reproducible dev environments
+- [Konductor](https://github.com/sesameos/konductor) — reproducible dev environments

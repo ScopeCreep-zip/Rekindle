@@ -104,5 +104,4 @@ pub struct VideoTopologyChangeEvent {
     pub stream_id: String,
     pub relay_host_pseudonym: Option<String>,
     pub reason: String,
-    pub lamport: u64,
 }

@@ -20,6 +20,8 @@
 #[cfg(test)]
 mod accept_fit_tests;
 mod body;
+#[cfg(test)]
+mod body_samples;
 mod frame;
 #[cfg(test)]
 mod group_tests;

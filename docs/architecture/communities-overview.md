@@ -117,19 +117,17 @@ missed if a watch lapses.
 
 ### The chiral notification model
 
-Gossip carries **notifications**, not cargo. The wire payload is
-metadata:
+Gossip carries **notifications**, not cargo. The wire payload says which
+record changed, never what was written:
 
 ```text
-MessageNotification {
-    channel_id, subkey_index, message_id,
-    lamport_ts, sequence, content_hash,
-}
+WatchRelay { record_key, subkey, content_hash, observer_pseudonym }
 ```
 
-The MEK-encrypted ciphertext lives only in the SMPL DHT record.
-Recipients get the notification via gossip (fast) and fetch the
-ciphertext from DHT (authoritative). This keeps ciphertext on
+A ring watcher's `HeadAdvanced` hint does the same for a member record's
+heads. The encrypted entry lives only in its author's DHT records
+(the channel outbox, `M`/4). Recipients get the notification via gossip
+(fast) and fetch the ciphertext from DHT (authoritative). This keeps ciphertext on
 Veilid's ~5 storage replicas instead of 50–100+ gossip relay nodes
 — a critical privacy property for vulnerable users facing
 harvest-now-decrypt-later threats.
@@ -219,7 +217,7 @@ Privacy properties:
 | Pattern | Purpose | Mechanism |
 | --------- | --------- | ----------- |
 | **Record warming** | Keep DHT records cached in network nodes | Idle clients cycle every 5 minutes, performing `get_value` on subkey 0 of all community records. Refreshes TTL without payload. |
-| **History advertisements** | Newcomers find peers who hold the messages they need | Members advertise `history_ranges: Vec<(channel_id, from_lamport, to_lamport)>` in `MemberPresence`. |
+| **History advertisements** | Newcomers find peers who hold the messages they need | Each member record's history ad (`M`/5) names, for each channel, the time of the oldest and newest message held (`HistoryRange`). |
 | **Watch relay** | Extend Veilid's limited per-record watch slots | Members with watch slots relay `ValueChange` notifications via gossip to watchless peers. |
 | **Bootstrap bundles** | Single round-trip onboarding | One `app_call` returns governance + members + channel keys + current MEK + recent messages. Replaces 30+ DHT reads. |
 | **Gossip topology optimisation** | Reliable paths emerge organically | Per-peer delivery metrics weight fan-out targets. High-reliability "ziplines" emerge from usage patterns, not central planning. |
@@ -355,7 +353,7 @@ priority. When principles conflict, lower-numbered principles win.
 | Pure CRDT merge engine | `crates/rekindle-governance/` — Tier 6, no I/O, no async |
 | Async governance lifecycle | `crates/rekindle-governance-runtime/` — Tier 6 |
 | SMPL record lifecycle, retry queue | `crates/rekindle-records/` — Tier 3 |
-| Gossip primitives (D-fanout, dedup, Lamport) | `crates/rekindle-gossip/` — Tier 5 |
+| Gossip primitives (D-fanout, dedup) | `crates/rekindle-gossip/` — Tier 5 |
 | Private route lifecycle, peer cache | `crates/rekindle-route/` — Tier 4 |
 | Signed envelope build / verify, dedup | `crates/rekindle-codec/` — Tier 3 |
 | Cross-device sync, gap detection | `crates/rekindle-sync/` |

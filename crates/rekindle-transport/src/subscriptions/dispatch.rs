@@ -25,10 +25,9 @@ use rekindle_records::port::{AppCallId, AppMessagePort, PeerTarget, PortEvent, R
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
-use crate::config::TransportConfig;
+use crate::broadcast::node::SeenGossip;
 use crate::crypto::envelope::{Addressing, SignedPayload};
 use crate::frame;
-use crate::gossip::DedupCache;
 use crate::handler::InboundHandler;
 use crate::liveness::ProbeAnswer;
 use crate::operations::direct::{CALL_DEADLINE, NAK};
@@ -50,14 +49,13 @@ pub(crate) struct RouteOwners {
 /// ([`super::drain`]).
 pub(crate) async fn run_dispatch_loop<H: InboundHandler>(
     handler: Arc<H>,
-    config: Arc<TransportConfig>,
     mut events: mpsc::Receiver<PortEvent>,
     mut shutdown_rx: mpsc::Receiver<()>,
     messages: Arc<dyn AppMessagePort>,
     shared: Arc<SharedState>,
+    seen: SeenGossip,
     routes: RouteOwners,
 ) {
-    let mut dedup = DedupCache::new(config.dedup_cache_capacity);
     let (value_changes, worker) = ValueChanges::new(Arc::clone(&handler));
     info!("transport dispatch loop started");
 
@@ -79,7 +77,7 @@ pub(crate) async fn run_dispatch_loop<H: InboundHandler>(
                         routes: &routes,
                         value_changes: &value_changes,
                     };
-                    dispatch_event(&handler, &mut dedup, &ctx, event).await;
+                    dispatch_event(&handler, &seen, &ctx, event).await;
                 }
             }
         }
@@ -110,7 +108,7 @@ struct DispatchCtx<'a> {
 
 async fn dispatch_event<H: InboundHandler>(
     handler: &Arc<H>,
-    dedup: &mut DedupCache,
+    seen: &SeenGossip,
     ctx: &DispatchCtx<'_>,
     event: PortEvent,
 ) {
@@ -127,7 +125,7 @@ async fn dispatch_event<H: InboundHandler>(
             if !crate::operations::direct::rings::recognized(&message) {
                 routes.liveness.heard_over(route.as_deref());
             }
-            dispatch_app_message(handler, dedup, &message).await;
+            dispatch_app_message(handler, seen, &message).await;
         }
         PortEvent::AppCall {
             call_id,
@@ -198,18 +196,14 @@ async fn dispatch_event<H: InboundHandler>(
     }
 }
 
-async fn dispatch_app_message<H: InboundHandler>(
-    handler: &Arc<H>,
-    dedup: &mut DedupCache,
-    raw: &[u8],
-) {
+async fn dispatch_app_message<H: InboundHandler>(handler: &Arc<H>, seen: &SeenGossip, raw: &[u8]) {
     // Routed by the ingress tag (§6 ledger), so no path trial-decodes: a
     // 1:1 message carries `'D'` and gossip `'G'`. No transport frame
     // travels as an app message, so anything else is dropped (plan E2.3).
     match rekindle_codec::ingress::classify(raw) {
         Ingress::Direct(_) => handler.on_direct(raw).await,
         Ingress::Gossip(envelope) => {
-            super::dispatch_gossip::dispatch_bare_gossip(handler, dedup, envelope).await;
+            super::dispatch_gossip::dispatch_bare_gossip(handler, seen, envelope).await;
         }
         Ingress::Untagged => {
             warn!(raw_len = raw.len(), "dropping untagged app_message");

@@ -5,23 +5,27 @@
 
 use std::time::Duration;
 
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, community::settings, LifecycleRequest, MemberRequest,
+    SettingsRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
-use rekindle_ipc::protocol::{LifecycleRequest, MemberRequest, SettingsRequest};
 use rekindle_types::dto::onboarding::{
     OnboardingConfigEdit, OnboardingModeDto, OnboardingOptionEdit, OnboardingQuestionEdit,
     WelcomeScreenDto,
 };
 use rekindle_types::presence::OnboardingAnswer;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The role ids node `i` lists for member `pseudonym`.
 async fn member_roles(community: &Community, i: usize, pseudonym: &str) -> Vec<String> {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityMembers {
+            LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .as_array()
@@ -74,9 +78,9 @@ pub(crate) async fn first_option_answer(
 ) -> OnboardingAnswer {
     let flow = community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::OnboardingConfigGet {
+            SettingsRequest::OnboardingConfigGet(settings::OnboardingConfigGet {
                 community: key.to_owned(),
-            },
+            }),
         )))
         .await;
     let question = &flow["questions"][0];
@@ -107,7 +111,7 @@ async fn onboarding_role_assignment() {
     let key = community.anchor.clone();
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: key.clone(),
                 name: "raiders".into(),
                 permissions: 0,
@@ -116,24 +120,24 @@ async fn onboarding_role_assignment() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::OnboardingConfigSet {
+            SettingsRequest::OnboardingConfigSet(settings::OnboardingConfigSet {
                 community: key.clone(),
                 config: prompt(&role_id),
-            },
+            }),
         )))
         .await;
     let refused = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::OnboardingConfigSet {
+            SettingsRequest::OnboardingConfigSet(settings::OnboardingConfigSet {
                 community: key.clone(),
                 config: prompt(&role_id),
-            },
+            }),
         )))
         .await
         .expect_err("a member without MANAGE_COMMUNITY is refused");
@@ -143,9 +147,9 @@ async fn onboarding_role_assignment() {
         eventually(&community.sim, Duration::from_secs(60), || async {
             community.nodes[1]
                 .ok(IpcRequest::Community(CommunityRequest::Settings(
-                    SettingsRequest::OnboardingConfigGet {
+                    SettingsRequest::OnboardingConfigGet(settings::OnboardingConfigGet {
                         community: key.clone(),
-                    },
+                    }),
                 )))
                 .await["questions"]
                 .as_array()
@@ -156,18 +160,18 @@ async fn onboarding_role_assignment() {
     );
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::OnboardingSubmit {
+            SettingsRequest::OnboardingSubmit(settings::OnboardingSubmit {
                 community: key.clone(),
                 answers: vec![first_option_answer(&community, 1, &key).await],
                 acknowledged_rules: false,
-            },
+            }),
         )))
         .await;
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::OnboardingComplete {
+            SettingsRequest::OnboardingComplete(settings::OnboardingComplete {
                 community: key.clone(),
-            },
+            }),
         )))
         .await;
 
@@ -186,11 +190,11 @@ async fn onboarding_role_assignment() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleUnassign {
+            MemberRequest::RoleUnassign(members::RoleUnassign {
                 community: key.clone(),
                 member_pseudonym: bea.clone(),
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await;
     for i in 0..2 {
@@ -217,10 +221,10 @@ async fn welcome_screen_round_trip() {
     };
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::WelcomeScreenSet {
+            SettingsRequest::WelcomeScreenSet(settings::WelcomeScreenSet {
                 community: key.clone(),
                 screen: screen.clone(),
-            },
+            }),
         )))
         .await;
     for i in [0, 1] {
@@ -228,9 +232,9 @@ async fn welcome_screen_round_trip() {
             eventually(&community.sim, Duration::from_secs(60), || async {
                 let read = community.nodes[i]
                     .ok(IpcRequest::Community(CommunityRequest::Settings(
-                        SettingsRequest::WelcomeScreenGet {
+                        SettingsRequest::WelcomeScreenGet(settings::WelcomeScreenGet {
                             community: key.clone(),
-                        },
+                        }),
                     )))
                     .await;
                 serde_json::from_value::<WelcomeScreenDto>(read).ok() == Some(screen.clone())

@@ -18,14 +18,11 @@ fn offer_with_id(attachment_id: [u8; 16], chunk_count: u32) -> AttachmentOffer {
 
 fn msg_entry(attachment: Option<AttachmentOffer>) -> ChannelRecordEntry {
     ChannelRecordEntry::Message(ChannelMessage {
-        sequence: 1,
         sender_pseudonym: "sender".into(),
         ciphertext: Vec::new(),
         mek_generation: 0,
-        timestamp: 0,
         reply_to: None,
         revives: None,
-        lamport_ts: 1,
         message_id: Some("m1".into()),
         attachment,
         flags: 0,
@@ -38,18 +35,12 @@ fn full_bitmap_bytes(chunk_count: u32) -> Vec<u8> {
     AttachmentBitmap::full(chunk_count).as_bytes().to_vec()
 }
 
-fn cached_entry(
-    attachment_id: [u8; 16],
-    chunk_count: u32,
-    author: &str,
-    lamport_ts: u64,
-) -> ChannelRecordEntry {
+fn cached_entry(attachment_id: [u8; 16], chunk_count: u32, author: &str) -> ChannelRecordEntry {
     ChannelRecordEntry::AttachmentCached(ChannelAttachmentCached {
         attachment_id,
         chunk_bitmap: full_bitmap_bytes(chunk_count),
         chunk_count,
         author_pseudonym: author.into(),
-        lamport_ts,
     })
 }
 
@@ -83,7 +74,7 @@ fn fetch_offer_returns_none_when_attachment_id_absent() {
 fn fetch_offer_skips_non_message_entries() {
     let target = [4u8; 16];
     let entries = vec![
-        cached_entry(target, 3, "peer", 1),
+        cached_entry(target, 3, "peer"),
         msg_entry(Some(offer_with_id(target, 3))),
     ];
     let got = fetch_offer_in_entries(&entries, target).expect("should find");
@@ -96,9 +87,9 @@ fn fetch_offer_skips_non_message_entries() {
 fn discover_sources_returns_one_per_author() {
     let aid = [5u8; 16];
     let entries = vec![
-        cached_entry(aid, 4, "alice", 1),
-        cached_entry(aid, 4, "bob", 1),
-        cached_entry(aid, 4, "carol", 1),
+        cached_entry(aid, 4, "alice"),
+        cached_entry(aid, 4, "bob"),
+        cached_entry(aid, 4, "carol"),
     ];
     let sources = discover_sources_in_entries(&entries, aid, 4);
     assert_eq!(sources.len(), 3);
@@ -110,10 +101,8 @@ fn discover_sources_returns_one_per_author() {
 }
 
 #[test]
-fn discover_sources_applies_lww_by_lamport_ts() {
+fn an_authors_last_possession_stands() {
     let aid = [6u8; 16];
-    // Build two bitmaps with different "has(0)" values to detect
-    // which one was kept after the LWW dedup. lamport_ts=5 wins.
     let mut early_bitmap = AttachmentBitmap::new(2);
     early_bitmap.set(0); // only chunk 0
     let early_bytes = early_bitmap.as_bytes().to_vec();
@@ -127,22 +116,18 @@ fn discover_sources_applies_lww_by_lamport_ts() {
             chunk_bitmap: early_bytes,
             chunk_count: 2,
             author_pseudonym: "alice".into(),
-            lamport_ts: 2,
         }),
         ChannelRecordEntry::AttachmentCached(ChannelAttachmentCached {
             attachment_id: aid,
             chunk_bitmap: late_bytes,
             chunk_count: 2,
             author_pseudonym: "alice".into(),
-            lamport_ts: 5,
         }),
     ];
     let sources = discover_sources_in_entries(&entries, aid, 2);
     assert_eq!(sources.len(), 1);
     let s = &sources[0];
     assert_eq!(s.pseudonym, "alice");
-    // The lamport=5 entry's bitmap should be the one kept: chunk 1
-    // present, chunk 0 absent.
     assert!(!s.bitmap.has(0));
     assert!(s.bitmap.has(1));
 }
@@ -151,8 +136,8 @@ fn discover_sources_applies_lww_by_lamport_ts() {
 fn discover_sources_rejects_mismatched_chunk_count() {
     let aid = [7u8; 16];
     let entries = vec![
-        cached_entry(aid, 4, "alice", 1),
-        cached_entry(aid, 8, "bob", 1), // wrong chunk_count
+        cached_entry(aid, 4, "alice"),
+        cached_entry(aid, 8, "bob"), // wrong chunk_count
     ];
     let sources = discover_sources_in_entries(&entries, aid, 4);
     assert_eq!(sources.len(), 1);
@@ -164,8 +149,8 @@ fn discover_sources_rejects_mismatched_attachment_id() {
     let target = [8u8; 16];
     let other = [9u8; 16];
     let entries = vec![
-        cached_entry(target, 4, "alice", 1),
-        cached_entry(other, 4, "bob", 1),
+        cached_entry(target, 4, "alice"),
+        cached_entry(other, 4, "bob"),
     ];
     let sources = discover_sources_in_entries(&entries, target, 4);
     assert_eq!(sources.len(), 1);
@@ -184,9 +169,18 @@ fn discover_sources_returns_empty_when_no_matching_entries() {
 #[test]
 fn the_offer_author_is_a_source_of_every_chunk() {
     let aid = [8u8; 16];
+    let mut partial = AttachmentBitmap::new(3);
+    partial.set(0);
     let entries = vec![
         msg_entry(Some(offer_with_id(aid, 3))),
         msg_entry(Some(offer_with_id([1u8; 16], 3))),
+        // Whatever the uploader later advertises, it still holds the file.
+        ChannelRecordEntry::AttachmentCached(ChannelAttachmentCached {
+            attachment_id: aid,
+            chunk_bitmap: partial.as_bytes().to_vec(),
+            chunk_count: 3,
+            author_pseudonym: "sender".into(),
+        }),
     ];
     let sources = discover_sources_in_entries(&entries, aid, 3);
     assert_eq!(sources.len(), 1);
@@ -202,10 +196,8 @@ fn the_offer_author_is_a_source_of_every_chunk() {
 fn sources_keep_the_arrival_order_of_their_authors() {
     let aid = [9u8; 16];
     let authors = ["hal", "bea", "zed", "ann", "cal", "eve", "dan", "gus"];
-    let mut entries: Vec<_> = (authors.iter())
-        .map(|a| cached_entry(aid, 3, a, 1))
-        .collect();
-    entries.push(cached_entry(aid, 3, "bea", 2));
+    let mut entries: Vec<_> = (authors.iter()).map(|a| cached_entry(aid, 3, a)).collect();
+    entries.push(cached_entry(aid, 3, "bea"));
     let sources = discover_sources_in_entries(&entries, aid, 3);
     let order: Vec<&str> = sources.iter().map(|s| s.pseudonym.as_str()).collect();
     assert_eq!(order, authors);

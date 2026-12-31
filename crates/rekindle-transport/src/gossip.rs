@@ -1,4 +1,4 @@
-//! Gossip mesh primitives — dedup, fanout, Lamport clocks, rate limiting.
+//! Gossip mesh primitives — dedup, fanout, rate limiting.
 //!
 //! Per-community peer set management with adaptive fanout degree.
 //! Gossip messages are broadcast to a subset of online peers, forwarded
@@ -21,20 +21,6 @@ use rekindle_gossip::rate_limit::TokenBucket;
 /// tests below are the transport-side contract and pass unchanged
 /// against it.
 pub use rekindle_codec::dedup::DedupCache;
-
-// ── Lamport clock ────────────────────────────────────────────────────
-
-/// Lamport logical clock — see [`rekindle_gossip::lamport::LamportClock`].
-///
-/// This crate carried its own copy whose `merge` was a bare
-/// `self.value.max(received) + 1`. That has no drift ceiling and no
-/// checked arithmetic, so a single peer sending `lamport = u64::MAX`
-/// would overflow the `+ 1` (panic in debug, wrap to 0 in release) and
-/// otherwise fast-forward the clock permanently, destroying causal
-/// ordering for the rest of the community's lifetime. The shared clock
-/// applies the M9.2 drift cap (`MAX_LAMPORT_DRIFT`) and returns
-/// `Option<u64>` so the caller drops the offending envelope instead.
-pub use rekindle_gossip::lamport::LamportClock;
 
 // ── Fanout degree ────────────────────────────────────────────────────
 
@@ -134,16 +120,14 @@ impl Default for RateLimiter {
 
 /// Per-community gossip overlay state.
 ///
-/// Tracks the members heard from, the Lamport clock and the inbound rate
-/// floor. The fan-out targets are not here: the Host picks them from the
+/// Tracks the members heard from and the inbound rate floor. Gossip orders
+/// nothing: what is ordered carries its author's signed `HybridTime`. The fan-out targets are not here: the Host picks them from the
 /// roster's live beats and their `M`/6 routes (plan E3.4 S5).
 pub struct GossipMesh {
     /// Community ID this mesh belongs to.
     pub community_id: String,
     /// All known online members: pseudonym_key → route blob.
     pub online_members: HashMap<String, OnlineMember>,
-    /// Lamport clock for outgoing messages.
-    pub clock: LamportClock,
     /// Rate limiter for inbound messages.
     pub rate_limiter: RateLimiter,
 }
@@ -164,7 +148,6 @@ impl GossipMesh {
         Self {
             community_id,
             online_members: HashMap::new(),
-            clock: LamportClock::default(),
             rate_limiter: RateLimiter::default(),
         }
     }
@@ -188,36 +171,23 @@ impl GossipMesh {
     }
 
     /// Receiver-side admission check for one inbound gossip envelope,
-    /// evaluated at `now`.
+    /// evaluated at `now`: the sender's token bucket (§20.2). Honest peers
+    /// dropping the excess is what makes the floor binding on a client that
+    /// ignores its own send-side limiter.
     ///
-    /// Two gates, in order:
-    ///
-    /// 1. **Rate floor** (§20.2) — the sender's token bucket. Honest
-    ///    peers dropping the excess is what makes the floor binding on
-    ///    a client that ignores its own send-side limiter.
-    /// 2. **Lamport merge** — advances this mesh's clock past the
-    ///    received timestamp, by at most `MAX_LAMPORT_DRIFT + 1`
-    ///    (`LamportClock::merge` clamps). The envelope is admitted
-    ///    whatever it claims; a forged timestamp cannot pin the clock.
-    ///
-    /// The caller must have verified the envelope signature first —
-    /// neither gate is meaningful for an unauthenticated sender.
-    pub fn admit_gossip_at(
-        &mut self,
-        sender: &str,
-        lamport_ts: u64,
-        now: Instant,
-    ) -> GossipAdmission {
-        if !self.rate_limiter.check_at(sender, now) {
-            return GossipAdmission::RateLimited;
+    /// The caller must have verified the envelope signature first — the
+    /// gate is not meaningful for an unauthenticated sender.
+    pub fn admit_gossip_at(&mut self, sender: &str, now: Instant) -> GossipAdmission {
+        if self.rate_limiter.check_at(sender, now) {
+            GossipAdmission::Accept
+        } else {
+            GossipAdmission::RateLimited
         }
-        self.clock.merge(lamport_ts);
-        GossipAdmission::Accept
     }
 
     /// [`Self::admit_gossip_at`] against the current instant.
-    pub fn admit_gossip(&mut self, sender: &str, lamport_ts: u64) -> GossipAdmission {
-        self.admit_gossip_at(sender, lamport_ts, tokio::time::Instant::now().into_std())
+    pub fn admit_gossip(&mut self, sender: &str) -> GossipAdmission {
+        self.admit_gossip_at(sender, tokio::time::Instant::now().into_std())
     }
 
     /// Evict members not seen within `ttl_secs` seconds.

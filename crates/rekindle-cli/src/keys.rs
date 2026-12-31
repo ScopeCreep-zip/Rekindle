@@ -1,7 +1,7 @@
 //! Key management commands: MEK list/rotate/request, prekey status, inspect.
 
-use rekindle_ipc::protocol::ChannelMessageRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{community::messages, ChannelMessageRequest};
+use rekindle_ipc::protocol::{host, CommunityRequest, IpcRequest};
 
 use crate::cli::KeyCmd;
 use crate::helpers;
@@ -16,9 +16,9 @@ pub async fn dispatch(cmd: &KeyCmd, client: &DaemonClient, mode: OutputMode) -> 
                 let value = helpers::send(
                     client,
                     IpcRequest::Community(CommunityRequest::Messages(
-                        ChannelMessageRequest::MekList {
+                        ChannelMessageRequest::MekList(messages::MekList {
                             community: community.clone(),
-                        },
+                        }),
                     )),
                 )
                 .await?;
@@ -28,10 +28,10 @@ pub async fn dispatch(cmd: &KeyCmd, client: &DaemonClient, mode: OutputMode) -> 
                 let value = helpers::send(
                     client,
                     IpcRequest::Community(CommunityRequest::Messages(
-                        ChannelMessageRequest::MekRotate {
+                        ChannelMessageRequest::MekRotate(messages::MekRotate {
                             community: community.clone(),
                             channel: channel.clone(),
-                        },
+                        }),
                     )),
                 )
                 .await?;
@@ -41,11 +41,11 @@ pub async fn dispatch(cmd: &KeyCmd, client: &DaemonClient, mode: OutputMode) -> 
                 let value = helpers::send(
                     client,
                     IpcRequest::Community(CommunityRequest::Messages(
-                        ChannelMessageRequest::MekRequest {
+                        ChannelMessageRequest::MekRequest(messages::MekRequest {
                             community: community.clone(),
                             channel: channel.clone(),
                             generation: 0, // daemon resolves latest needed generation
-                        },
+                        }),
                     )),
                 )
                 .await?;
@@ -56,16 +56,18 @@ pub async fn dispatch(cmd: &KeyCmd, client: &DaemonClient, mode: OutputMode) -> 
             crate::cli::PrekeyCmd::Status => {
                 // The prekey record and its upkeep (plan E2.4): the same
                 // `PrekeyStatus` the GUI's debug `pqxdh_bundle_info` shows.
-                let value = helpers::send(client, IpcRequest::PrekeyStatus).await?;
+                let value = helpers::send(client, IpcRequest::from(host::PrekeyStatus)).await?;
                 format::print_structured(&value, mode)
             }
         },
         KeyCmd::Inspect { community } => {
             let value = helpers::send(
                 client,
-                IpcRequest::Community(CommunityRequest::Messages(ChannelMessageRequest::MekList {
-                    community: community.clone(),
-                })),
+                IpcRequest::Community(CommunityRequest::Messages(ChannelMessageRequest::MekList(
+                    messages::MekList {
+                        community: community.clone(),
+                    },
+                ))),
             )
             .await?;
             format::print_structured(&value, mode)

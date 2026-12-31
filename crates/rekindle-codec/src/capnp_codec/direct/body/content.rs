@@ -1,6 +1,7 @@
 //! Content bodies: text, its edits, deletes and reactions, read receipts
 //! and typing.
 
+use rekindle_types::epoch::{Epoch, StreamPlace};
 use rekindle_types::key_format::{self, MAX_REACTION_LEN};
 
 use crate::capnp_codec::direct::{fixed, message_body, text, ClientId};
@@ -29,12 +30,22 @@ pub const MAX_DM_ACK_SEQS: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DmAck {
     pub stream_seqs: Vec<u64>,
+    /// The epoch of every one of `stream_seqs`; `None` when it names none.
+    pub stream_epoch: Option<Epoch>,
     pub through: u64,
 }
 
 impl DmAck {
     pub(super) fn write(&self, mut b: dm_ack::Builder<'_>) -> Result<(), CodecError> {
+        if self.stream_seqs.is_empty() != self.stream_epoch.is_none() {
+            return Err(CodecError::Serialization(
+                "a DmAck names entries and their epoch, or neither".into(),
+            ));
+        }
         b.set_through(self.through);
+        if let Some(epoch) = self.stream_epoch {
+            b.set_stream_epoch(epoch.get());
+        }
         let mut seqs =
             b.init_stream_seqs(crate::capnp_codec::wire_len(self.stream_seqs.len())?);
         for (i, seq) in (0u32..).zip(&self.stream_seqs) {
@@ -52,6 +63,7 @@ impl DmAck {
             )));
         }
         Ok(Self {
+            stream_epoch: (!seqs.is_empty()).then(|| Epoch::restored(r.get_stream_epoch())),
             stream_seqs: seqs.iter().collect(),
             through: r.get_through(),
         })
@@ -167,21 +179,25 @@ impl DmReaction {
     }
 }
 
-/// 0x0400 ReadUpTo: we have read the peer's messages through `stream_seq`
-/// on our DM stream with them (plan E2.5, r10). It carries no timestamp.
+/// 0x0400 ReadUpTo: we have read the peer's messages through `place` of their
+/// DM stream to us (plan E2.5, r10). It carries no timestamp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadUpTo {
-    pub stream_seq: u64,
+    pub place: StreamPlace,
 }
 
 impl ReadUpTo {
     pub(super) fn write(&self, mut b: read_up_to::Builder<'_>) {
-        b.set_stream_seq(self.stream_seq);
+        b.set_stream_seq(self.place.seq);
+        b.set_stream_epoch(self.place.epoch.get());
     }
 
     pub(super) fn read(r: read_up_to::Reader<'_>) -> Self {
         Self {
-            stream_seq: r.get_stream_seq(),
+            place: StreamPlace {
+                epoch: Epoch::restored(r.get_stream_epoch()),
+                seq: r.get_stream_seq(),
+            },
         }
     }
 }

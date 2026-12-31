@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
-use rekindle_types::governance::OpHash;
+use rekindle_types::governance::{OpHash, ThreadStarter};
 use rekindle_types::id::{CategoryId, ChannelId, EventId, PseudonymKey, RoleId, ThreadId};
 
 use crate::link_round::LinkRoundState;
@@ -271,9 +271,11 @@ decanon_struct!(OverwriteState {
     deny,
     stamp
 });
+decanon_struct!(ThreadStarter { author, message_id });
 decanon_struct!(ThreadState {
     parent_channel_id,
     name,
+    starter,
     thread_type,
     invited,
     forum_tag,

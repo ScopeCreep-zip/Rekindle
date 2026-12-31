@@ -1,3 +1,4 @@
+import { unreadTotal } from "../../ipc/channels/chat_events";
 import { commands } from "../../ipc/commands";
 import { communityState, setCommunityState } from "../../stores/community.store";
 import { addToast } from "../../stores/toast.store";
@@ -44,24 +45,9 @@ function publishActiveChannel(communityId: string, channelId: string, kind: stri
   }, 400);
 }
 
-/// Mark `channelId` read up to its latest loaded message. Also called
-/// when the Host counts a message in the channel the user is viewing.
-/// A marker names a stored message: with none loaded there is nothing to
-/// mark (the Host refuses an empty id, IB2). Whether a mark was sent.
-export function markChannelReadToLatest(communityId: string, channelId: string): boolean {
-  const msgs = communityState.channelMessages[channelId];
-  const lastMessageId = [...(msgs ?? [])].reverse().find((m) => m.serverMessageId)?.serverMessageId;
-  if (!lastMessageId) return false;
-  commands.markChannelRead(communityId, channelId, lastMessageId).catch((e) => {
-    console.warn("Failed to mark channel read:", e);
-  });
-  return true;
-}
-
 export function handleSelectChannel(channelId: string): void {
   setCommunityState("activeChannel", channelId);
 
-  // Auto-mark-read: find the last message and send mark-read to the server
   const communityId = communityState.activeCommunity;
   if (communityId) {
     const community = communityState.communities[communityId];
@@ -75,9 +61,6 @@ export function handleSelectChannel(channelId: string): void {
         const kind = chType === "voice" || chType === "stage" ? "voice" : "text";
         publishActiveChannel(communityId, channelId, kind);
       }
-
-      // The Host zeroes its count and publishes `UnreadChanged`.
-      markChannelReadToLatest(communityId, channelId);
     }
   }
 
@@ -90,22 +73,20 @@ export function handleSelectChannel(channelId: string): void {
 /// Fetch unread counts from the backend and update the store.
 export async function handleLoadUnreadCounts(communityId: string): Promise<void> {
   try {
-    const counts = await commands.getUnreadCounts(communityId);
-    const community = communityState.communities[communityId];
-    if (community) {
-      for (const { channelId, unreadCount } of counts) {
-        const chIdx = community.channels.findIndex((ch) => ch.id === channelId);
-        if (chIdx >= 0) {
-          setCommunityState(
-            "communities",
-            communityId,
-            "channels",
-            chIdx,
-            "unreadCount",
-            unreadCount
-          );
-        }
+    const waiting = await commands.getUnreadCounts();
+    // A channel the Host does not name has nothing unread.
+    const unread = new Map<string, number>();
+    for (const count of waiting) {
+      if (count.context === "friendRequests") continue;
+      const { conversation } = count.context;
+      if ("channel" in conversation && conversation.channel.community === communityId) {
+        unread.set(conversation.channel.channel, unreadTotal(count));
       }
+    }
+    if (communityState.communities[communityId]) {
+      setCommunityState("communities", communityId, "channels", (chs) =>
+        chs.map((ch) => ({ ...ch, unreadCount: unread.get(ch.id) ?? 0 }))
+      );
     }
   } catch (e) {
     console.error("Failed to load unread counts:", e);

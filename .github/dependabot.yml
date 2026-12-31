@@ -112,7 +112,7 @@ updates:
       - dependency-name: "ctrlc"
       - dependency-name: "ctutils"
       - dependency-name: "curve25519-dalek"
-        versions: [">5.0.0, <6.0.0"]
+        versions: [">5.1.1, <6.0.0"]
       - dependency-name: "curve25519-dalek-derive"
       - dependency-name: "darling"
       - dependency-name: "darling_core"
@@ -196,6 +196,7 @@ updates:
       - dependency-name: "jni-sys-macros"
       - dependency-name: "js-sys"
       - dependency-name: "keyring-manager"
+        versions: [">0.10.0, <0.11.0"]
       - dependency-name: "keyvaluedb"
       - dependency-name: "keyvaluedb-memorydb"
       - dependency-name: "keyvaluedb-sqlite"
@@ -310,6 +311,7 @@ updates:
       - dependency-name: "shlex"
       - dependency-name: "signal-hook-registry"
       - dependency-name: "signature"
+        versions: [">3.0.0, <4.0.0"]
       - dependency-name: "simd_cesu8"
       - dependency-name: "simdutf8"
       - dependency-name: "slab"

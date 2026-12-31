@@ -28,6 +28,7 @@ fn a_removal_clears_the_nickname_and_a_re_add_starts_clean() {
         next_at: 2,
         deadline: 9,
         depends_on: None,
+        epoch: None,
     };
     friends::mark_removing(&conn, OWNER, BOB, &row).unwrap();
     assert_eq!(nickname_of(&conn, BOB), None, "gone while removing");

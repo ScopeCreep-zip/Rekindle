@@ -4,11 +4,10 @@
 //! and import, select, set-login, list and remove round-trip. The helper
 //! is a stand-in script answering a frame the real pipeline produced.
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{read, skin, IpcRequest, IpcResponse, Request};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_skin::helper::{frame, HelperOpts};
 use rekindle_skin::{builtin, conform, validate};
-use rekindle_types::dto::skin_library::{SkinEntry, SkinLibrary};
 use rekindle_types::intent::{Escalation, IntentClass, IntentProof};
 
 use super::{create_ann, offline_host, status_of};
@@ -40,11 +39,15 @@ pub(super) async fn run(
     }
 }
 
-pub(super) fn data<T: serde::de::DeserializeOwned>(answer: IpcResponse) -> T {
-    match answer {
-        IpcResponse::Ok { data, .. } => serde_json::from_value(data).unwrap(),
-        other => panic!("expected Ok, got {other:?}"),
-    }
+/// `answer` read as `R`'s own answer: a test names the request, never the
+/// type its answer decodes to.
+pub(super) fn answered<R: Request>(answer: IpcResponse) -> R::Answer {
+    read::<R>(answer).unwrap_or_else(|unread| panic!("{} was not answered: {unread:?}", R::NAME))
+}
+
+/// Ask `request`, committing its review if it has one, and read its answer.
+pub(super) async fn ask<R: Request>(host: &Host, request: R) -> R::Answer {
+    answered::<R>(run(host, request.into()).await.0)
 }
 
 /// A stand-in helper that reads the package and answers `answer`'s frame.
@@ -81,16 +84,16 @@ async fn an_id_naming_no_builtin_and_no_row_is_refused() {
     let host = offline_host(&dir).await;
     create_ann(&host).await;
     for id in ["builtin:nope", UNKNOWN] {
-        let (answer, review) = run(&host, IpcRequest::SkinSelect { id: id.into() }).await;
+        let (answer, review) = run(&host, IpcRequest::from(skin::Select { id: id.into() })).await;
         assert_eq!(status_of(&answer), Some(404), "select {id}: {answer:?}");
         assert!(review.is_none(), "choosing a skin is Routine");
-        let (answer, _) = run(&host, IpcRequest::SkinSetLogin { id: id.into() }).await;
+        let (answer, _) = run(&host, IpcRequest::from(skin::SetLogin { id: id.into() })).await;
         assert_eq!(status_of(&answer), Some(404), "set-login {id}: {answer:?}");
     }
-    let (answer, review) = run(&host, IpcRequest::SkinRemove { id: UNKNOWN.into() }).await;
+    let (answer, review) = run(&host, IpcRequest::from(skin::Remove { id: UNKNOWN.into() })).await;
     assert_eq!(status_of(&answer), Some(404));
     assert_eq!(review.unwrap().0, IntentClass::Consequential);
-    let library: SkinLibrary = data(host.call(Caller::shell(), IpcRequest::SkinList).await);
+    let library = ask(&host, skin::List).await;
     assert_eq!(library.active, builtin::DEFAULT);
     assert_eq!(library.login, builtin::DEFAULT);
     assert!(!host.ctx.root.skins().exists(), "nothing written");
@@ -108,7 +111,7 @@ async fn a_package_the_helper_refuses_is_refused_with_its_typed_error() {
         .helper
         .set(stand_in(&dir, &Err(refusal.clone())))
         .unwrap();
-    let (answer, review) = run(&host, IpcRequest::SkinImport { bytes: bad }).await;
+    let (answer, review) = run(&host, IpcRequest::from(skin::Import { bytes: bad })).await;
     assert_eq!(review.unwrap().0, IntentClass::TrustChanging);
     match answer {
         IpcResponse::Error {
@@ -118,7 +121,7 @@ async fn a_package_the_helper_refuses_is_refused_with_its_typed_error() {
         }
         other => panic!("expected the helper's refusal, got {other:?}"),
     }
-    let library: SkinLibrary = data(host.call(Caller::shell(), IpcRequest::SkinList).await);
+    let library = ask(&host, skin::List).await;
     // The committed packs and the conforming alternate.
     assert_eq!(
         library.skins.len(),
@@ -146,7 +149,7 @@ async fn the_conforming_alternate_is_listed_selectable_and_a_login_skin() {
         .helper
         .set(stand_in(&dir, &Ok(canonical)))
         .unwrap();
-    let library: SkinLibrary = data(host.call(Caller::shell(), IpcRequest::SkinList).await);
+    let library = ask(&host, skin::List).await;
     let at = library
         .skins
         .iter()
@@ -163,27 +166,23 @@ async fn the_conforming_alternate_is_listed_selectable_and_a_login_skin() {
     assert_eq!((symbiosis.short_targets, symbiosis.conforming), (3, false));
     assert_eq!(alternate.credits, symbiosis.credits);
 
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinSelect {
-            id: conform::ID.into(),
-        },
-    )
-    .await;
-    let library: SkinLibrary = data(answer);
+    let chosen = skin::Select {
+        id: conform::ID.into(),
+    };
+    let library = ask(&host, chosen).await;
     assert_eq!(library.active, conform::ID);
     assert!(library.trial.is_none(), "a built-in is stored at once");
 
     let (answer, review) = run(
         &host,
-        IpcRequest::SkinSetLogin {
+        IpcRequest::from(skin::SetLogin {
             id: conform::ID.into(),
-        },
+        }),
     )
     .await;
     assert!(review.is_none(), "a built-in login skin is Routine");
-    assert_eq!(data::<SkinLibrary>(answer).login, conform::ID);
-    let library: SkinLibrary = data(host.call(Caller::shell(), IpcRequest::SkinList).await);
+    assert_eq!(answered::<skin::SetLogin>(answer).login, conform::ID);
+    let library = ask(&host, skin::List).await;
     assert_eq!(
         library.login,
         conform::ID,
@@ -202,14 +201,10 @@ async fn import_select_set_login_and_remove_round_trip() {
         .helper
         .set(stand_in(&dir, &Ok(canonical.clone())))
         .unwrap();
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinImport {
-            bytes: canonical.bytes.clone(),
-        },
-    )
-    .await;
-    let entry: SkinEntry = data(answer);
+    let import = skin::Import {
+        bytes: canonical.bytes.clone(),
+    };
+    let entry = ask(&host, import).await;
     assert_eq!(entry.id, format!("pkg:{}", canonical.address()));
     // Plan SK14: an imported pack's count comes from its bytes as served.
     let shorts = conform::short_targets_of(&canonical.bytes).unwrap();
@@ -221,14 +216,10 @@ async fn import_select_set_login_and_remove_round_trip() {
     let credited = entry.credits.clone().expect("Symbiosis states its credits");
     assert_eq!(credited.authors, ["Xfire, Inc."]);
 
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinSelect {
-            id: entry.id.clone(),
-        },
-    )
-    .await;
-    let library: SkinLibrary = data(answer);
+    let chosen = skin::Select {
+        id: entry.id.clone(),
+    };
+    let library = ask(&host, chosen).await;
     assert_eq!(library.trial.map(|t| t.id), Some(entry.id.clone()));
     assert!(library.skins.iter().any(|s| s.id == entry.id));
     // `SkinList` carries the credits of the built-ins and the library.
@@ -243,21 +234,21 @@ async fn import_select_set_login_and_remove_round_trip() {
     );
     let (answer, review) = run(
         &host,
-        IpcRequest::SkinKeep {
+        IpcRequest::from(skin::Keep {
             id: entry.id.clone(),
             keep: true,
-        },
+        }),
     )
     .await;
     assert!(review.is_none(), "keeping a skin is Routine");
-    let library: SkinLibrary = data(answer);
+    let library = answered::<skin::Keep>(answer);
     assert_eq!(library.active, entry.id);
     assert!(library.trial.is_none());
     let (answer, _) = run(
         &host,
-        IpcRequest::SkinRemove {
+        IpcRequest::from(skin::Remove {
             id: entry.id.clone(),
-        },
+        }),
     )
     .await;
     assert_eq!(status_of(&answer), Some(409), "the skin in use stays");
@@ -265,15 +256,15 @@ async fn import_select_set_login_and_remove_round_trip() {
     // A library skin on the login screen is held for acknowledgement.
     let (answer, review) = run(
         &host,
-        IpcRequest::SkinSetLogin {
+        IpcRequest::from(skin::SetLogin {
             id: entry.id.clone(),
-        },
+        }),
     )
     .await;
     let (class, escalations) = review.unwrap();
     assert_eq!(class, IntentClass::TrustChanging);
     assert_eq!(escalations, vec![Escalation::VisibleBeforeUnlock]);
-    let library: SkinLibrary = data(answer);
+    let library = answered::<skin::SetLogin>(answer);
     let hash = library.login.strip_prefix("dev:").unwrap().to_owned();
     assert_ne!(hash, canonical.address(), "a stripped copy, re-hashed");
     let copy = std::fs::read(host.ctx.root.skins().join(format!("{hash}.rkskin"))).unwrap();
@@ -284,13 +275,13 @@ async fn import_select_set_login_and_remove_round_trip() {
     // A built-in on the login screen is Routine; the copy goes.
     let (answer, review) = run(
         &host,
-        IpcRequest::SkinSetLogin {
+        IpcRequest::from(skin::SetLogin {
             id: builtin::DEFAULT.into(),
-        },
+        }),
     )
     .await;
     assert!(review.is_none());
-    assert_eq!(data::<SkinLibrary>(answer).login, builtin::DEFAULT);
+    assert_eq!(answered::<skin::SetLogin>(answer).login, builtin::DEFAULT);
     assert!(!host
         .ctx
         .root
@@ -300,19 +291,15 @@ async fn import_select_set_login_and_remove_round_trip() {
 
     run(
         &host,
-        IpcRequest::SkinSelect {
+        IpcRequest::from(skin::Select {
             id: builtin::DEFAULT.into(),
-        },
+        }),
     )
     .await;
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinRemove {
-            id: entry.id.clone(),
-        },
-    )
-    .await;
-    let library: SkinLibrary = data(answer);
+    let removed = skin::Remove {
+        id: entry.id.clone(),
+    };
+    let library = ask(&host, removed).await;
     assert!(library.skins.iter().all(|s| s.id != entry.id));
 }
 
@@ -332,16 +319,8 @@ async fn a_skin_is_chosen_while_the_network_is_detached() {
         .set(stand_in(&dir, &Ok(canonical)))
         .unwrap();
     let other = format!("{}{}", builtin::PREFIX, builtin::PACKS[1].id);
-    let (answer, _) = run(&host, IpcRequest::SkinSelect { id: other.clone() }).await;
-    assert_eq!(
-        data::<SkinLibrary>(answer).active,
-        other,
-        "chosen while detached"
-    );
-    let (answer, _) = run(&host, IpcRequest::SkinSetLogin { id: other.clone() }).await;
-    assert_eq!(
-        data::<SkinLibrary>(answer).login,
-        other,
-        "login skin set while detached"
-    );
+    let chosen = ask(&host, skin::Select { id: other.clone() }).await;
+    assert_eq!(chosen.active, other, "chosen while detached");
+    let set = ask(&host, skin::SetLogin { id: other.clone() }).await;
+    assert_eq!(set.login, other, "login skin set while detached");
 }

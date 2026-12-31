@@ -13,7 +13,8 @@
 //! chain's copy is then a duplicate the cursor passes (finding G3: a hint
 //! that only diffed read the chain before the append and applied nothing
 //! until the chain's watch fired, 15 s later). Both copies store under
-//! the author's outbox stream seq ([`super::content::GroupContentInner::stream_seq`]).
+//! its place in the author's outbox stream
+//! ([`super::content::GroupContentInner::stream_place`]).
 //!
 //! The diff's triggers mirror the DM chain's: a member's hint, its
 //! chain's watch ([`on_watch_change`], opened by [`watch_all`] at unlock and
@@ -27,13 +28,15 @@ use rekindle_dm::group::group_id_hex;
 use rekindle_dm::DmError;
 use rekindle_records::chain::ChainEntry;
 use rekindle_sync::stream::{Held, SinkError, StreamSink};
-use rekindle_types::message::{ConversationType, SendState};
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::TimeScope;
+use rekindle_types::message::ConversationType;
 use rekindle_types::subscription_events::{
-    GroupDmEvent, GroupDmMember, SubscriptionEvent, TypingContext,
+    ConversationRef, GroupDmEvent, GroupDmMember, SubscriptionEvent,
 };
 
 use super::content::{parse_inner, stream_name, GroupContentInner};
-use crate::operations::dm::client_id_text;
+use crate::operations::dm::{client_id_text, ReceivedText};
 use crate::operations::friend::inbox::records;
 use crate::operations::friend::{state, FriendHost};
 use crate::operations::typing;
@@ -56,12 +59,6 @@ pub fn parse_watch_key(key: &str) -> Option<(String, String)> {
     Some((group.to_owned(), member.to_owned()))
 }
 
-fn typing_context(group_id: &GroupId) -> TypingContext {
-    TypingContext::GroupDm {
-        group_id: group_id_hex(group_id),
-    }
-}
-
 /// A member's hint over their pairwise session: typing is shown (never
 /// stored); any other entry is stored at once and makes us diff their
 /// chain (for entries whose hint was lost). Whether it applied.
@@ -76,7 +73,7 @@ pub async fn on_hint(host: &dyn FriendHost, sender: &str, content: &GroupContent
                 ..
             }) = parse_inner(&plain)
             {
-                let ctx = typing_context(&content.group_id);
+                let ctx = ConversationRef::group(&group_id_hex(&content.group_id));
                 if t.typing {
                     let name = typing::peer_name(host, sender);
                     typing::started(host, ctx, sender, name, TYPING_TTL_MS);
@@ -253,12 +250,12 @@ impl GroupSink<'_> {
     }
 
     /// [`advance`](Self::advance) past the applied entry `seq`, recording
-    /// its outbox stream seq at the cursor (plan E2.6 G4).
+    /// its place in its writer's outbox stream at the cursor (plan E2.6 G4).
     async fn advance_entry(
         &self,
         stream: &str,
         writer: &str,
-        (seq, stream_seq): (u64, u64),
+        (seq, place): (u64, StreamPlace),
     ) -> Result<(), SinkError> {
         let owner = state::owner(self.host).map_err(sink_error)?;
         let (stream, writer, now) = (
@@ -270,7 +267,7 @@ impl GroupSink<'_> {
             rekindle_db::repo::stream_cursors::advance_entry(
                 conn,
                 (&owner, &stream, &writer),
-                (seq, stream_seq),
+                (seq, place),
                 now,
             )
         })
@@ -279,16 +276,16 @@ impl GroupSink<'_> {
         .map_err(sink_error)
     }
 
-    /// The outbox stream seq of `writer`'s entry `next` (the first after a
-    /// retire mark), or `None` when it is not this group's or does not
-    /// open (refused, unreadable): then nothing is known from it. A key
-    /// not held yet or our storage failing is an error: the cursor stays
+    /// The place in `writer`'s outbox stream of their entry `next` (the
+    /// first after a retire mark), or `None` when it is not this group's or
+    /// does not open (refused, unreadable): then nothing is known from it. A
+    /// key not held yet or our storage failing is an error: the cursor stays
     /// and the next diff judges the mark again.
-    async fn next_stream_seq(
+    async fn next_place(
         &self,
         writer: &str,
         next: &ChainEntry,
-    ) -> Result<Option<u64>, SinkError> {
+    ) -> Result<Option<StreamPlace>, SinkError> {
         let Ok(DirectBody::GroupContent(content)) =
             DirectBody::decode(DmTypeId::GroupContent, &next.ciphertext)
         else {
@@ -301,17 +298,16 @@ impl GroupSink<'_> {
         match rekindle_dm::open_received(deps.as_ref(), writer, &content).await {
             Ok(plain) => Ok(parse_inner(&plain)
                 .ok()
-                .map(|inner| inner.stream_seq)
-                .filter(|s| *s >= 1)),
+                .and_then(|inner| inner.stream_place)),
             Err(e @ (DmError::KeyMissing { .. } | DmError::Storage(_))) => Err(sink_error(e)),
             Err(_) => Ok(None),
         }
     }
 
     /// Whether we hold every entry of `writer`'s stretch retired before
-    /// `next` (plan E2.6 G4): each outbox stream seq strictly between the
-    /// cursor's and `next`'s is a stored message, as their hints store
-    /// them. Without `next`, or one that tells no stream seq, we cannot
+    /// `next` (plan E2.6 G4): each number of their outbox stream strictly
+    /// between the cursor's and `next`'s is a stored message, as their hints
+    /// store them. Without `next`, or one that tells no place, we cannot
     /// know, and a hidden real gap is worse than a false one: not held.
     async fn stretch_held(
         &self,
@@ -322,7 +318,7 @@ impl GroupSink<'_> {
         let Some(next) = next else {
             return Ok(false);
         };
-        let Some(next_seq) = self.next_stream_seq(writer, next).await? else {
+        let Some(next_place) = self.next_place(writer, next).await? else {
             return Ok(false);
         };
         let owner = state::owner(self.host).map_err(sink_error)?;
@@ -333,13 +329,13 @@ impl GroupSink<'_> {
         );
         state::db_call!(self.host, "check retired group stretch", move |conn| {
             let after =
-                rekindle_db::repo::stream_cursors::stream_seq(conn, &owner, &stream, &member)?;
+                rekindle_db::repo::stream_cursors::stream_place(conn, &owner, &stream, &member)?;
             rekindle_db::repo::history_gap::stretch_held(
                 conn,
                 &owner,
                 (&group, ConversationType::GroupDm),
                 &member,
-                (after, next_seq),
+                (after, next_place),
             )
         })
         .await
@@ -347,95 +343,65 @@ impl GroupSink<'_> {
     }
 
     /// Store `writer`'s opened entry (its hint, or its chain copy); a
-    /// replay or the other copy finds it held. Its outbox stream seq (0:
-    /// unreadable, or none).
-    async fn store(&self, writer: &str, plain: &[u8]) -> Result<u64, SinkError> {
+    /// replay or the other copy finds it held. Its place in their outbox
+    /// stream (`None`: unreadable, or on none).
+    async fn store(&self, writer: &str, plain: &[u8]) -> Result<Option<StreamPlace>, SinkError> {
         let GroupContentInner {
             body,
-            sent_at_ms,
-            stream_seq,
+            time: written,
+            stream_place,
         } = match parse_inner(plain) {
             Ok(parsed) => parsed,
             Err(e) => {
                 tracing::info!(from = %writer, error = %e, "group entry unreadable; skipped");
-                return Ok(0);
+                return Ok(None);
             }
         };
         if let DirectBody::GroupDmRename(rename) = &body {
             super::rename::on_rename(self.host, &self.group_id, writer, rename)
                 .await
                 .map_err(sink_error)?;
-            return Ok(stream_seq);
+            return Ok(stream_place);
         }
         if rekindle_dm::admission::is_lobby_kind(body.type_id()) {
-            super::lobby::on_lobby(self.host, &self.group_id, writer, &body, sent_at_ms)
+            super::lobby::on_lobby(self.host, &self.group_id, writer, &body, written)
                 .await
                 .map_err(sink_error)?;
-            return Ok(stream_seq);
+            return Ok(stream_place);
         }
         let DirectBody::DmText(text) = body else {
             tracing::debug!(from = %writer, kind = ?body.type_id(), "group kind not stored");
-            return Ok(stream_seq);
+            return Ok(stream_place);
         };
-        let owner = state::owner(self.host).map_err(sink_error)?;
-        let gid = group_id_hex(&self.group_id);
-        let message_id = client_id_text(&text.client_id);
-        let reply_to = text.reply_to.as_ref().map(client_id_text);
-        let timestamp = i64::try_from(sent_at_ms).unwrap_or(i64::MAX);
-        let (group, author, text_body, mid, parent) = (
-            gid.clone(),
-            writer.to_string(),
-            text.body.clone(),
-            message_id.clone(),
-            reply_to.clone(),
-        );
-        let entry_seq = stream_seq;
-        let stream_seq = i64::try_from(stream_seq).ok().filter(|s| *s >= 1);
-        // Its timer starts when the group window displays it (plan E7.1).
-        let expire_seconds = text.expire_seconds;
-        let received_at = self.host.clock().now_ms_i64();
-        let (stored, timestamp) = state::db_call!(self.host, "store group message", move |conn| {
-            rekindle_db::repo::received_dm::insert_received(
-                conn,
-                &rekindle_db::repo::messages::NewDm {
-                    owner_key: &owner,
-                    peer_key: &group,
-                    conversation_type: ConversationType::GroupDm,
-                    expire_seconds,
-                    expire_at: None,
-                    sender_key: &author,
-                    body: &text_body,
-                    timestamp,
-                    is_read: false,
-                    message_id: &mid,
-                    reply_to: parent.as_deref(),
-                    send_state: SendState::Delivered,
-                    stream_seq,
-                },
-                received_at,
-                crate::operations::dm::MAX_FUTURE_SKEW_MS,
-            )
-        })
-        .await
-        .map_err(sink_error)?;
-        if !stored.inserted {
-            return Ok(entry_seq);
-        }
-        typing::stopped(self.host, &typing_context(&self.group_id), writer);
+        let received = ReceivedText {
+            conversation: super::conversation(&self.group_id),
+            sender: writer.to_string(),
+            text: text.clone(),
+            written,
+            stream_place,
+            unprocessed: None,
+        };
+        let Some(place) = received.store(self.host).await.map_err(sink_error)? else {
+            return Ok(stream_place);
+        };
+        let group = ConversationRef::group(&group_id_hex(&self.group_id));
+        typing::stopped(self.host, &group, writer);
         let deps = self.host.group_dm().map_err(sink_error)?;
         self.host
             .publish(SubscriptionEvent::GroupDm(GroupDmEvent::Message {
-                group_id: gid,
-                message_id,
+                group_id: group_id_hex(&self.group_id),
+                message_id: client_id_text(&text.client_id),
                 sender: GroupDmMember {
                     public_key: writer.to_string(),
                     display_name: deps.display_name(writer).await,
                 },
                 body: text.body,
-                timestamp,
-                reply_to,
+                timestamp: place.time.wall_ms_i64(),
+                place,
+                reply_to: text.reply_to.as_ref().map(client_id_text),
             }));
-        Ok(entry_seq)
+        crate::operations::reading::publish_unread(self.host, &group).await;
+        Ok(stream_place)
     }
 }
 
@@ -471,19 +437,22 @@ impl StreamSink for GroupSink<'_> {
             }
         };
         let deps = self.host.group_dm().map_err(sink_error)?;
-        let stream_seq = match rekindle_dm::open_received(deps.as_ref(), writer, &content).await {
+        let place = match rekindle_dm::open_received(deps.as_ref(), writer, &content).await {
             Ok(plain) => self.store(writer, &plain).await?,
             Err(e @ (DmError::KeyMissing { .. } | DmError::Storage(_))) => {
                 return Err(sink_error(e));
             }
             Err(e) => {
                 tracing::info!(from = %writer, seq = entry.seq, error = %e, "group entry refused");
-                0
+                None
             }
         };
-        self.advance_entry(stream, writer, (entry.seq, stream_seq))
-            .await
-            .map(|()| Held::Stored)
+        // With no place told, the cursor keeps the last one known.
+        match place {
+            Some(place) => self.advance_entry(stream, writer, (entry.seq, place)).await,
+            None => self.advance(stream, writer, entry.seq).await,
+        }
+        .map(|()| Held::Stored)
     }
 
     /// The member retired entries before we read them (their chain
@@ -507,19 +476,17 @@ impl StreamSink for GroupSink<'_> {
         }
         let owner = state::owner(self.host).map_err(sink_error)?;
         let gid = group_id_hex(&self.group_id);
-        let (group, member, now) = (
-            gid.clone(),
-            writer.to_string(),
-            self.host.clock().now_ms_i64(),
-        );
-        state::db_call!(self.host, "store group history gap", move |conn| {
+        let scope = TimeScope::GroupDm(gid.clone());
+        let time = self.host.stamp(&scope);
+        let (group, member) = (gid.clone(), writer.to_string());
+        let place = state::db_call!(self.host, "store group history gap", move |conn| {
             rekindle_db::repo::history_gap::insert(
                 conn,
                 &owner,
                 (&group, ConversationType::GroupDm),
                 &member,
                 through,
-                now,
+                (&scope, time),
             )
         })
         .await
@@ -534,6 +501,7 @@ impl StreamSink for GroupSink<'_> {
                     display_name: deps.display_name(writer).await,
                 },
                 through_seq: through,
+                place,
             }));
         self.advance(stream, writer, through).await
     }

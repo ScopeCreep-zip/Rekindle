@@ -271,18 +271,29 @@ dependency — see [`../decisions/0006-vault-replaces-stronghold.md`](../decisio
 
 ### Protection
 
-- Vault file (`{pubkey}.vault`) encrypted with a key derived from the
-  user's local passphrase via Argon2id (64-byte master), then split with
-  `blake3::derive_key` under three labels: `rekindle-vault-sqlcipher-v1`
+- Vault file (`{pubkey}.vault`) encrypted under a random 32-byte master
+  key, split with `blake3::derive_key` under three labels:
+  `rekindle-vault-sqlcipher-v1`
   (the vault's SQLCipher page key), `rekindle-vault-entry-v1` (the
   per-entry AES-256-GCM key) and `rekindle-vault-app-db-v1` (the identity
   database's SQLCipher key) (`rekindle-vault/src/store.rs`).
-- The Argon2id parameters and the 32-byte salt live in the 64-byte
-  `{pubkey}.vault.hdr` header (plaintext — neither is secret, only unique
-  per vault; `rekindle-vault/src/header.rs`).
+- The master key is stored only in the `{pubkey}.vault.hdr` header,
+  sealed once for each factor. A factor is a recipient, as in age: an
+  X25519 key pair whose private half is locked with AES-256-GCM under the
+  passphrase, stretched with Argon2id, or under an enrolled SSH key's
+  signature of the vault's challenge; the master key is sealed to the
+  public half with HPKE. The header also holds the Argon2id parameters
+  and the salt, a MAC under the master key, and a generation the vault
+  compares with the last one it saw (`rekindle-vault/src/header.rs`).
+- Taking an SSH key away replaces the master key and encrypts the vault,
+  this device's vault and the identity database again, so a header kept
+  from before opens nothing. The other factors are not asked for
+  anything (`rekindle-vault/src/store/rekey.rs`).
 - Keys zeroised from memory when the vault handle is dropped.
 - Vault file never leaves the device.
-- Login is the act of providing the passphrase to unlock the vault.
+- Login is the act of opening the vault, with the passphrase or with an
+  enrolled SSH key. The client asks its own SSH agent for the signature;
+  the Host unwraps the key.
 
 Ratchet sessions and prekey secrets are not vault entries: they live in
 the identity database `state/{pk}.db` (`ratchet_sessions`,

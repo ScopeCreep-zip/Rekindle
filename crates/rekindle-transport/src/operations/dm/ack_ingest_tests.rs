@@ -8,10 +8,15 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rekindle_codec::capnp_codec::direct::DmAck;
 use rekindle_db::repo::outbox::{ListWrite, Row};
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::subscription_events::ConversationContext;
 
 use super::{ingest, Ingested};
 use crate::operations::dm::outbox::{DmOutbox, OutgoingDm};
 use crate::operations::friend::FriendError;
+
+/// The epoch our stream is numbered in.
+const EPOCH: Epoch = Epoch::restored(1);
 
 /// Entries 1..=n sent, none delivered (each entry's chain seq is its
 /// stream seq).
@@ -29,21 +34,15 @@ fn unused() -> FriendError {
 
 #[async_trait]
 impl DmOutbox for Rows {
-    async fn enqueue(&self, _: &str, _: OutgoingDm) -> Result<i64, FriendError> {
+    async fn enqueue(&self, _: ConversationContext, _: OutgoingDm) -> Result<i64, FriendError> {
         Err(unused())
     }
-    async fn enqueue_group(&self, _: &str, _: OutgoingDm) -> Result<i64, FriendError> {
-        Err(unused())
-    }
-    async fn enqueue_group_control(
+    async fn enqueue_control(
         &self,
-        _: &str,
+        _: ConversationContext,
         _: String,
         _: Vec<u8>,
     ) -> Result<i64, FriendError> {
-        Err(unused())
-    }
-    async fn enqueue_control(&self, _: &str, _: String, _: Vec<u8>) -> Result<i64, FriendError> {
         Err(unused())
     }
     async fn enqueue_handshake(&self, _: &str, _: String, _: Vec<u8>) -> Result<i64, FriendError> {
@@ -84,8 +83,9 @@ impl DmOutbox for Rows {
     async fn retry(&self, _: &str) -> Result<bool, FriendError> {
         Err(unused())
     }
-    async fn acknowledge(&self, _: &str, stream_seq: i64) -> Result<bool, FriendError> {
-        Ok(self.0.lock().remove(&stream_seq))
+    async fn acknowledge(&self, _: &str, place: StreamPlace) -> Result<bool, FriendError> {
+        let seq = i64::try_from(place.seq).unwrap_or(i64::MAX);
+        Ok(place.epoch == EPOCH && self.0.lock().remove(&seq))
     }
     async fn acknowledge_chain_through(&self, _: &str, through: u64) -> Result<usize, FriendError> {
         let through = i64::try_from(through).unwrap_or(i64::MAX);
@@ -94,7 +94,7 @@ impl DmOutbox for Rows {
         rows.retain(|seq| *seq > through);
         Ok(before - rows.len())
     }
-    async fn read_up_to(&self, _: &str, _: i64) -> Result<usize, FriendError> {
+    async fn read_up_to(&self, _: &str, _: StreamPlace) -> Result<usize, FriendError> {
         Err(unused())
     }
     async fn receive(&self, _: &str, _: &str) -> Result<bool, FriendError> {
@@ -120,6 +120,7 @@ async fn an_acks_named_seqs_settle_before_its_through() {
     let rows = Rows::sent(4);
     let ack = DmAck {
         stream_seqs: vec![3, 4],
+        stream_epoch: Some(EPOCH),
         through: 4,
     };
     assert_eq!(

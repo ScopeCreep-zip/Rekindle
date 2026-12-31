@@ -172,7 +172,7 @@ fn parse_date(text: &str) -> Result<Date> {
 
 /// Today's UTC date (Howard Hinnant's `civil_from_days`).
 pub(crate) fn today() -> Date {
-    let secs = rekindle_utils::time::timestamp_ms() / 1000;
+    let secs = rekindle_utils::Clock::now_secs(&rekindle_utils::SystemClock);
     let days = i64::try_from(secs / 86_400).unwrap_or(0) + 719_468;
     let era = days.div_euclid(146_097);
     let doe = days.rem_euclid(146_097);

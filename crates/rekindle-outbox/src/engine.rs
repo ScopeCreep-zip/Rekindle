@@ -5,6 +5,7 @@ use std::time::Duration;
 use futures::stream::{FuturesUnordered, StreamExt};
 
 use rekindle_crypto::horizon::DELIVERY_HORIZON;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::message::SendState;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -390,18 +391,18 @@ impl<D: OutboxDeps> Outbox<D> {
         Ok(rows)
     }
 
-    /// The peer acknowledged `stream_seq` of `stream`. Returns whether a
-    /// row was waiting for it.
+    /// The peer acknowledged the entry at `place` of `stream`. Returns
+    /// whether a row was waiting for it.
     ///
     /// # Errors
     /// The storage failed.
     pub async fn acknowledge(
         &self,
         stream: &str,
-        stream_seq: i64,
+        place: StreamPlace,
         ack: PeerAck,
     ) -> Result<bool, OutboxError> {
-        let Some(row) = self.deps.row_at(stream, stream_seq).await? else {
+        let Some(row) = self.deps.row_at(stream, place).await? else {
             return Ok(false);
         };
         self.settle_acked(&row, ack).await?;

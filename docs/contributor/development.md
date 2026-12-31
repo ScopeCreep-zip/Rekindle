@@ -34,7 +34,7 @@ If a commit already carries another address, re-author it before you push, for e
 
 ### Konductor (Recommended on Linux)
 
-[Konductor](https://github.com/braincraftio/konductor) is a Nix flake providing
+[Konductor](https://github.com/sesameos/konductor) is a Nix flake providing
 a reproducible development environment. Rekindle's `frontend` devshell includes
 dependencies for Tauri 2 development.
 

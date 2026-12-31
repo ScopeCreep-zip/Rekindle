@@ -19,10 +19,10 @@ disallowed-methods = [
     { path = "std::sync::Mutex::new", reason = "Use parking_lot::Mutex::new — faster, no poison." },
     { path = "std::sync::RwLock::new", reason = "Use parking_lot::RwLock::new." },
 
-    # ── Time: prefer rekindle-utils helpers ──────────────────────
-    # rekindle-utils::time provides monotonic + clock helpers that
-    # respect the project's testing seam.
-    { path = "std::time::SystemTime::now", reason = "Use rekindle_utils::time::now_ms / now_secs for testability." },
+    # ── Time: read through the clock you were given ──────────────
+    # The node owns the time (rekindle_utils::Clock). Only SystemClock
+    # reads the system's; `cargo xtask check-wall-clock` covers the rest.
+    { path = "std::time::SystemTime::now", reason = "Take the time from the rekindle_utils::Clock you are given." },
 
     # ── Tokio footguns (Phase 0, decomposed-harvest plan) ────────
     # block_in_place silently deadlocks the current_thread runtime

@@ -5,12 +5,12 @@
 
 mod channels;
 pub mod commands;
-pub mod db;
 pub mod db_helpers;
 mod deep_links;
 pub mod event_dispatch;
 pub mod event_router;
 pub mod event_snapshot;
+pub mod held_links;
 pub mod host_call;
 mod invoke;
 pub mod keystore;
@@ -183,8 +183,16 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let label = window.label();
                 if label == window_labels::BUDDY_LIST {
-                    // Hide buddy list to tray instead of closing
-                    let _ = window.hide();
+                    // The buddy list stays: hidden to the tray, or
+                    // minimised where there is no tray to show it again.
+                    let shown = tray::is_shown(window.app_handle());
+                    let kept = match tray::BuddyListClose::with_tray(shown) {
+                        tray::BuddyListClose::HideToTray => window.hide(),
+                        tray::BuddyListClose::Minimise => window.minimize(),
+                    };
+                    if let Err(error) = kept {
+                        tracing::warn!(%error, "the buddy list could not be put away");
+                    }
                     api.prevent_close();
                 } else if label == window_labels::LOGIN {
                     // If login is closed and no buddy-list visible, exit the app
@@ -204,8 +212,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Rekindle")
         .run(|app_handle, event| match &event {
-            tauri::RunEvent::ExitRequested { code, api, .. } if code.is_none() => {
-                // code: None  = all windows closed (keep alive for tray icon)
+            tauri::RunEvent::ExitRequested { code, api, .. }
+                if code.is_none() && tray::is_shown(app_handle) =>
+            {
+                // code: None  = all windows closed: kept alive for the tray
+                // icon, which is the way back. With no tray there is none,
+                // so the app ends.
                 // code: Some  = programmatic exit via app.exit() (let it proceed)
                 api.prevent_exit();
             }

@@ -18,15 +18,14 @@ use std::time::Duration;
 use rekindle_game_detect::server_query::{
     query_info, QueryError, ServerQuery, ServerQueryProtocol,
 };
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::dto::servers::{
     RefreshAnswer, ServerInfo, ServerRefusal, ServerVerdict, ServersView,
 };
 use rekindle_types::game_server::ServerAddress;
 use rekindle_types::intent::Recipient;
 
-use crate::daemon::dispatch::{state_error, DaemonContext};
-use crate::daemon::DaemonState;
+use crate::daemon::dispatch::DaemonContext;
 
 /// How long one server has to answer.
 pub(crate) const QUERY_TIMEOUT: Duration = Duration::from_secs(2);
@@ -108,21 +107,23 @@ impl RefreshState {
 /// `ServersRefresh`: mark every row `querying` (or `unanswered` when its
 /// game has no query), push the view, and ask in the background. Answers
 /// `started: false` while a refresh runs.
-pub(crate) async fn start(ctx: &DaemonContext, state: DaemonState) -> IpcResponse {
-    if !state.can_query() {
-        return state_error(state, "query");
-    }
+pub(super) async fn start(ctx: &DaemonContext) -> Result<RefreshAnswer, Refusal> {
     let refresh = &ctx.servers.refresh;
     if refresh.running.swap(true, Ordering::AcqRel) {
-        return IpcResponse::ok(&RefreshAnswer { started: false });
+        return Ok(RefreshAnswer { started: false });
     }
-    let view = match super::compose(ctx).await {
-        Ok(view) => view,
-        Err(e) => {
-            refresh.running.store(false, Ordering::Release);
-            return e;
-        }
-    };
+    let started = ask_all(ctx).await;
+    if started.is_err() {
+        refresh.running.store(false, Ordering::Release);
+    }
+    started
+}
+
+/// Mark the rows and start the queries, for [`start`], which holds
+/// `running`.
+async fn ask_all(ctx: &DaemonContext) -> Result<RefreshAnswer, Refusal> {
+    let refresh = &ctx.servers.refresh;
+    let view = super::compose(ctx).await?;
     let generation = refresh.results.lock().generation;
     let mut jobs = Vec::new();
     for (key, asked) in targets(&view) {
@@ -140,19 +141,14 @@ pub(crate) async fn start(ctx: &DaemonContext, state: DaemonState) -> IpcRespons
     }
     // The queries run on the unlock's scope (rule B20), so a lock stops them.
     let scope = ctx.unlock_scope.read().clone();
-    let (Some(ctx_arc), Some(scope)) = (ctx.this.upgrade(), scope) else {
-        refresh.running.store(false, Ordering::Release);
-        return IpcResponse::error(503, "the session is ending");
-    };
-    if scope
+    let ending = || Refusal::new(503, "the session is ending");
+    let ctx_arc = ctx.this.upgrade().ok_or_else(ending)?;
+    scope
+        .ok_or_else(ending)?
         .spawn("servers refresh", run(ctx_arc, generation, jobs))
-        .is_err()
-    {
-        refresh.running.store(false, Ordering::Release);
-        return IpcResponse::error(503, "the session is ending");
-    }
+        .map_err(|_| ending())?;
     super::push(ctx).await;
-    IpcResponse::ok(&RefreshAnswer { started: true })
+    Ok(RefreshAnswer { started: true })
 }
 
 /// Each distinct server in the view, in the view's order, with the address
@@ -185,7 +181,7 @@ fn targets(view: &ServersView) -> Vec<(InfoKey, Option<ServerAddress>)> {
 ///
 /// # Errors
 /// The view cannot be composed.
-pub(crate) async fn disclosed(ctx: &DaemonContext) -> Result<Vec<Recipient>, IpcResponse> {
+pub(crate) async fn disclosed(ctx: &DaemonContext) -> Result<Vec<Recipient>, Refusal> {
     let view = super::compose(ctx).await?;
     let db = rekindle_game_detect::GameDatabase::shared();
     Ok(targets(&view)

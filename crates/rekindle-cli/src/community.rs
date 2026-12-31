@@ -1,5 +1,6 @@
 //! Community commands: create, join, leave, list, info.
 
+use rekindle_ipc::protocol::community::{lifecycle, messages};
 use rekindle_ipc::protocol::{
     ChannelMessageRequest, CommunityRequest, IpcRequest, LifecycleRequest,
 };
@@ -13,6 +14,7 @@ use crate::output::OutputMode;
 use crate::output::{format, table};
 use rekindle_client::DaemonClient;
 
+mod create;
 mod list;
 mod profile;
 mod roles;
@@ -28,25 +30,24 @@ pub async fn dispatch(
         CommunityCmd::Create {
             name,
             description,
+            icon,
             approval_required,
             co_creators,
-            ..
         } => {
-            let validated_name = helpers::validate_name(name, "Community")?;
-            let request = LifecycleRequest::CommunityCreate {
-                name: validated_name,
+            let request = lifecycle::CommunityCreate {
+                name: helpers::validate_name(name, "Community")?,
                 description: description.clone().unwrap_or_default(),
                 approval_required: *approval_required,
                 co_creators: co_creators.clone(),
             };
-            lifecycle(client, mode, request).await
+            create::create(client, mode, request, icon.as_deref()).await
         }
         CommunityCmd::CreatorRemove { anchor, identity } => {
             let (anchor, identity) = (anchor.clone(), identity.clone());
             lifecycle(
                 client,
                 mode,
-                LifecycleRequest::CreatorRemove { anchor, identity },
+                LifecycleRequest::CreatorRemove(lifecycle::CreatorRemove { anchor, identity }),
             )
             .await
         }
@@ -55,7 +56,9 @@ pub async fn dispatch(
             lifecycle(
                 client,
                 mode,
-                LifecycleRequest::CommunityCreateCancel { anchor },
+                LifecycleRequest::CommunityCreateCancel(lifecycle::CommunityCreateCancel {
+                    anchor,
+                }),
             )
             .await
         }
@@ -64,21 +67,30 @@ pub async fn dispatch(
             lifecycle(
                 client,
                 mode,
-                LifecycleRequest::CreatorInviteAnswer { anchor, accept },
+                LifecycleRequest::CreatorInviteAnswer(lifecycle::CreatorInviteAnswer {
+                    anchor,
+                    accept,
+                }),
             )
             .await
         }
-        CommunityCmd::Join { invite, .. } => {
-            let invite = invite.clone();
-            lifecycle(client, mode, LifecycleRequest::CommunityJoin { invite }).await
+        CommunityCmd::Join {
+            invite,
+            display_name,
+        } => {
+            let request = LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: invite.clone(),
+                display_name: display_name.clone(),
+            });
+            lifecycle(client, mode, request).await
         }
         CommunityCmd::Leave { community } => {
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityLeave {
+                    LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                         anchor: community.clone(),
-                    },
+                    }),
                 )),
             )
             .await?;
@@ -94,9 +106,9 @@ pub async fn dispatch(
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityForget {
+                    LifecycleRequest::CommunityForget(lifecycle::CommunityForget {
                         anchor: community.clone(),
-                    },
+                    }),
                 )),
             )
             .await?;
@@ -118,9 +130,9 @@ pub async fn dispatch(
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityInfo {
+                    LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo {
                         anchor: community.clone(),
-                    },
+                    }),
                 )),
             )
             .await?;
@@ -187,10 +199,10 @@ pub async fn dispatch(
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityApprove {
+                    LifecycleRequest::CommunityApprove(lifecycle::CommunityApprove {
                         anchor: community.clone(),
                         member_pseudonym: member.clone(),
-                    },
+                    }),
                 )),
             )
             .await?;
@@ -211,11 +223,11 @@ pub async fn dispatch(
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityReject {
+                    LifecycleRequest::CommunityReject(lifecycle::CommunityReject {
                         anchor: community.clone(),
                         member_pseudonym: member.clone(),
                         reason: reason.clone().unwrap_or_default(),
-                    },
+                    }),
                 )),
             )
             .await?;
@@ -228,9 +240,9 @@ pub async fn dispatch(
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityPendingMembers {
+                    LifecycleRequest::CommunityPendingMembers(lifecycle::CommunityPendingMembers {
                         anchor: community.clone(),
-                    },
+                    }),
                 )),
             )
             .await?;
@@ -291,11 +303,11 @@ pub fn focus_request(
         .map(|channel| community_ref::channel_id(detail, channel).map(str::to_owned))
         .transpose()?;
     Ok(IpcRequest::Community(CommunityRequest::Messages(
-        ChannelMessageRequest::ChannelSetActive {
+        ChannelMessageRequest::ChannelSetActive(messages::ChannelSetActive {
             community: detail.anchor.clone(),
             channel,
             kind: if voice { "voice" } else { "text" }.into(),
-        },
+        }),
     )))
 }
 
@@ -428,20 +440,22 @@ async fn successor(
         CommunityCmd::PublishSuccessor {
             community,
             continuing,
-        } => LifecycleRequest::CommunityPublishSuccessor {
+        } => LifecycleRequest::CommunityPublishSuccessor(lifecycle::CommunityPublishSuccessor {
             anchor: community.clone(),
             continuing: (!continuing.is_empty()).then(|| continuing.clone()),
-        },
+        }),
         CommunityCmd::FollowSuccessor {
             community,
             new_anchor,
-        } => LifecycleRequest::CommunityFollowSuccessor {
+        } => LifecycleRequest::CommunityFollowSuccessor(lifecycle::CommunityFollowSuccessor {
             anchor: community.clone(),
             new_anchor: new_anchor.clone(),
-        },
-        CommunityCmd::Successors { community } => LifecycleRequest::CommunitySuccessors {
-            anchor: community.clone(),
-        },
+        }),
+        CommunityCmd::Successors { community } => {
+            LifecycleRequest::CommunitySuccessors(lifecycle::CommunitySuccessors {
+                anchor: community.clone(),
+            })
+        }
         _ => anyhow::bail!("not a successor command"),
     };
     lifecycle(client, mode, request).await
@@ -457,23 +471,27 @@ async fn transfer(
         CommunityCmd::Transfer {
             community,
             new_owner,
-        } => LifecycleRequest::CommunityOfferTransfer {
+        } => LifecycleRequest::CommunityOfferTransfer(lifecycle::CommunityOfferTransfer {
             anchor: community.clone(),
             transfer_to: new_owner.clone(),
-        },
+        }),
         CommunityCmd::WithdrawTransfer { community } => {
-            LifecycleRequest::CommunityWithdrawTransfer {
+            LifecycleRequest::CommunityWithdrawTransfer(lifecycle::CommunityWithdrawTransfer {
                 anchor: community.clone(),
-            }
+            })
         }
-        CommunityCmd::AcceptTransfer { community } => LifecycleRequest::CommunityAcceptTransfer {
-            anchor: community.clone(),
-        },
-        CommunityCmd::AnswerLink { community, request } => {
-            LifecycleRequest::CommunityAnswerSuccessorLink {
+        CommunityCmd::AcceptTransfer { community } => {
+            LifecycleRequest::CommunityAcceptTransfer(lifecycle::CommunityAcceptTransfer {
                 anchor: community.clone(),
-                request: request.clone(),
-            }
+            })
+        }
+        CommunityCmd::AnswerLink { community, request } => {
+            LifecycleRequest::CommunityAnswerSuccessorLink(
+                lifecycle::CommunityAnswerSuccessorLink {
+                    anchor: community.clone(),
+                    request: request.clone(),
+                },
+            )
         }
         _ => anyhow::bail!("not a transfer command"),
     };
@@ -488,26 +506,30 @@ async fn device(cmd: &CommunityCmd, client: &DaemonClient, mode: OutputMode) -> 
 
 fn device_request(cmd: &CommunityCmd) -> anyhow::Result<LifecycleRequest> {
     Ok(match cmd {
-        CommunityCmd::EnrolDevice { community } => LifecycleRequest::CommunityDeviceEnrol {
-            anchor: community.clone(),
-        },
-        CommunityCmd::ReEnrolDevice => LifecycleRequest::CommunityDeviceReEnrol {},
+        CommunityCmd::EnrolDevice { community } => {
+            LifecycleRequest::CommunityDeviceEnrol(lifecycle::CommunityDeviceEnrol {
+                anchor: community.clone(),
+            })
+        }
+        CommunityCmd::ReEnrolDevice => {
+            LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol)
+        }
         CommunityCmd::RetireDevice {
             community,
             device_key,
-        } => LifecycleRequest::CommunityDeviceRetire {
+        } => LifecycleRequest::CommunityDeviceRetire(lifecycle::CommunityDeviceRetire {
             anchor: community.clone(),
             device_key: device_key.clone(),
-        },
+        }),
         CommunityCmd::ReadmitDevice {
             community,
             member,
             device_key,
-        } => LifecycleRequest::CommunityDeviceReadmit {
+        } => LifecycleRequest::CommunityDeviceReadmit(lifecycle::CommunityDeviceReadmit {
             anchor: community.clone(),
             member: member.clone(),
             device_key: device_key.clone(),
-        },
+        }),
         _ => anyhow::bail!("not a device command"),
     })
 }

@@ -15,11 +15,14 @@ mod settings;
 
 use rekindle_governance_runtime::GovernanceRuntimeError;
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::{
-    ActivityRequest, AuditRequest, ChannelMessageRequest, ChannelRequest, ExpressionRequest,
-    LifecycleRequest, MemberRequest, PinRequest, RichRequest, SettingsRequest,
+use rekindle_ipc::protocol::community::members::{
+    Ban, Kick, MemberBlock, MemberUnblock, RoleAssign, RoleUnassign, Timeout, TimeoutRemove, Unban,
 };
-use rekindle_ipc::protocol::{CommunityRequest, IpcResponse};
+use rekindle_ipc::protocol::{
+    ActivityRequest, AuditRequest, ChannelMessageRequest, ChannelRequest, CommunityRequest,
+    ExpressionRequest, LifecycleRequest, MemberRequest, PinRequest, Refusal, RichRequest,
+    SettingsRequest,
+};
 use rekindle_types::intent::{Escalation, Fact, IntentKind, Notifies, Reversibility, Subject};
 
 use super::unavailable;
@@ -33,9 +36,9 @@ pub(super) async fn selection(
     ctx: &DaemonContext,
     request: &CommunityRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
-        CommunityRequest::Lifecycle(LifecycleRequest::CommunityDeviceReEnrol {}) => {
+        CommunityRequest::Lifecycle(LifecycleRequest::CommunityDeviceReEnrol(_)) => {
             re_enrol_selection(ctx, s).await
         }
         CommunityRequest::Lifecycle(request) => lifecycle::selection(ctx, request, s),
@@ -47,15 +50,14 @@ pub(super) async fn selection(
         CommunityRequest::Expressions(request) => expressions::selection(ctx, request, s),
         CommunityRequest::Settings(request) => settings::selection(ctx, request, s),
         CommunityRequest::Activities(
-            request @ (ActivityRequest::GameServerAdd { .. }
-            | ActivityRequest::GameServerRemove { .. }),
+            request @ (ActivityRequest::GameServerAdd(_) | ActivityRequest::GameServerRemove(_)),
         ) => super::game_servers::selection(ctx, request, s).await,
         CommunityRequest::Activities(request) => super::events::selection(ctx, request, s).await,
         CommunityRequest::Rich(
-            RichRequest::ThreadList { .. }
-            | RichRequest::ThreadListActive { .. }
-            | RichRequest::ThreadMessages { .. }
-            | RichRequest::PollResults { .. },
+            RichRequest::ThreadList(_)
+            | RichRequest::ThreadListActive(_)
+            | RichRequest::ThreadMessages(_)
+            | RichRequest::PollResults(_),
         )
         | CommunityRequest::Unread(_) => Ok(()),
         CommunityRequest::Rich(request) => super::rich_messaging::selection(ctx, request, s),
@@ -67,77 +69,77 @@ fn member_selection(
     ctx: &DaemonContext,
     request: &MemberRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
-        MemberRequest::RoleAssign {
+        MemberRequest::RoleAssign(RoleAssign {
             community: target,
             member_pseudonym,
             ..
-        }
-        | MemberRequest::RoleUnassign {
+        })
+        | MemberRequest::RoleUnassign(RoleUnassign {
             community: target,
             member_pseudonym,
             ..
-        }
-        | MemberRequest::Kick {
+        })
+        | MemberRequest::Kick(Kick {
             community: target,
             target_pseudonym: member_pseudonym,
             ..
-        }
-        | MemberRequest::Ban {
+        })
+        | MemberRequest::Ban(Ban {
             community: target,
             target_pseudonym: member_pseudonym,
             ..
-        }
-        | MemberRequest::Unban {
+        })
+        | MemberRequest::Unban(Unban {
             community: target,
             target_pseudonym: member_pseudonym,
-        }
-        | MemberRequest::Timeout {
+        })
+        | MemberRequest::Timeout(Timeout {
             community: target,
             target_pseudonym: member_pseudonym,
             ..
-        }
-        | MemberRequest::TimeoutRemove {
+        })
+        | MemberRequest::TimeoutRemove(TimeoutRemove {
             community: target,
             target_pseudonym: member_pseudonym,
-        }
-        | MemberRequest::MemberBlock {
+        })
+        | MemberRequest::MemberBlock(MemberBlock {
             community: target,
             target_pseudonym: member_pseudonym,
-        }
-        | MemberRequest::MemberUnblock {
+        })
+        | MemberRequest::MemberUnblock(MemberUnblock {
             community: target,
             target_pseudonym: member_pseudonym,
-        } => {
+        }) => {
             let (id, _) = community(ctx, target)?;
             s.subject = member_person(ctx, &id, member_pseudonym)?;
             s.reversibility = match request {
-                MemberRequest::RoleAssign { .. } => {
+                MemberRequest::RoleAssign(_) => {
                     Reversibility::ReversibleByInverse(IntentKind::UnassignRole)
                 }
-                MemberRequest::RoleUnassign { .. } => {
+                MemberRequest::RoleUnassign(_) => {
                     Reversibility::ReversibleByInverse(IntentKind::AssignRole)
                 }
-                MemberRequest::Ban { .. } => {
+                MemberRequest::Ban(_) => {
                     Reversibility::ReversibleByInverse(IntentKind::UnbanMember)
                 }
-                MemberRequest::Unban { .. } => {
+                MemberRequest::Unban(_) => {
                     Reversibility::ReversibleByInverse(IntentKind::BanMember)
                 }
-                MemberRequest::Timeout { .. } => {
+                MemberRequest::Timeout(_) => {
                     Reversibility::ReversibleByInverse(IntentKind::RemoveTimeout)
                 }
-                MemberRequest::TimeoutRemove { .. } => {
+                MemberRequest::TimeoutRemove(_) => {
                     Reversibility::ReversibleByInverse(IntentKind::TimeoutMember)
                 }
-                MemberRequest::MemberBlock { .. } => {
+                MemberRequest::MemberBlock(_) => {
                     Reversibility::ReversibleByInverse(IntentKind::UnblockUser)
                 }
-                MemberRequest::MemberUnblock { .. } => {
+                MemberRequest::MemberUnblock(_) => {
                     Reversibility::ReversibleByInverse(IntentKind::BlockUser)
                 }
-                MemberRequest::Kick { .. } => {
+                MemberRequest::Kick(_) => {
                     s.facts.push(Fact::RejoinNeedsInvite);
                     Reversibility::NeedsOthers
                 }
@@ -146,7 +148,7 @@ fn member_selection(
             // A block is ours alone: it reaches no member.
             if !matches!(
                 request,
-                MemberRequest::MemberBlock { .. } | MemberRequest::MemberUnblock { .. }
+                MemberRequest::MemberBlock(_) | MemberRequest::MemberUnblock(_)
             ) {
                 s.notifies = members(ctx, &id);
             }
@@ -164,9 +166,9 @@ fn member_person(
     ctx: &DaemonContext,
     community_id: &str,
     member_pseudonym: &str,
-) -> Result<Subject, IpcResponse> {
+) -> Result<Subject, Refusal> {
     let key = pseudonym(member_pseudonym)
-        .ok_or_else(|| IpcResponse::error(400, "member pseudonym: not a 32-byte hex key"))?;
+        .ok_or_else(|| Refusal::new(400, "member pseudonym: not a 32-byte hex key"))?;
     Ok(Subject::Person {
         local_nickname: None,
         display_name: ctx.communities.member_card_name(community_id, &key),
@@ -175,10 +177,7 @@ fn member_person(
 }
 
 /// A community by anchor key or name: `(id, name)`.
-pub(super) fn community(
-    ctx: &DaemonContext,
-    target: &str,
-) -> Result<(String, String), IpcResponse> {
+pub(super) fn community(ctx: &DaemonContext, target: &str) -> Result<(String, String), Refusal> {
     ctx.resolve_community(target)
         .map(|m| (m.anchor, m.community_name))
 }
@@ -187,6 +186,23 @@ pub(super) fn community(
 /// validated roster in the daemon).
 pub(super) fn members(ctx: &DaemonContext, community_id: &str) -> Notifies {
     Notifies::Members(u32::try_from(ctx.communities.member_count(community_id)).unwrap_or(u32::MAX))
+}
+
+/// The channel `channel` of `target` as the subject, reaching its members.
+fn channel_subject(
+    ctx: &DaemonContext,
+    target: &str,
+    channel: &str,
+    s: &mut Selection,
+) -> Result<(), Refusal> {
+    let (id, community_name) = community(ctx, target)?;
+    s.subject = Subject::Channel {
+        name: channel_name(ctx, &id, channel),
+        community_name,
+        id: channel.to_owned(),
+    };
+    s.notifies = members(ctx, &id);
+    Ok(())
 }
 
 pub(super) fn channel_name(ctx: &DaemonContext, community_id: &str, channel_id: &str) -> String {
@@ -204,17 +220,13 @@ pub(super) fn channel_name(ctx: &DaemonContext, community_id: &str, channel_id: 
 }
 
 /// A role's name and how many hold it.
-fn role(
-    ctx: &DaemonContext,
-    community_id: &str,
-    role_id: &str,
-) -> Result<(String, u32), IpcResponse> {
+fn role(ctx: &DaemonContext, community_id: &str, role_id: &str) -> Result<(String, u32), Refusal> {
     let state = ctx
         .communities
         .governance_state(community_id)
         .ok_or_else(|| unavailable("the community's governance", "not loaded"))?;
     let id = rekindle_types::id::RoleId::from_hex(role_id)
-        .ok_or_else(|| IpcResponse::error(400, "invalid role id: must be 32 hex characters"))?;
+        .ok_or_else(|| Refusal::new(400, "invalid role id: must be 32 hex characters"))?;
     let name = state
         .roles
         .get(&id)
@@ -226,10 +238,7 @@ fn role(
 }
 
 /// E6 for leaving: the last admin, or the only member.
-fn leave_escalations(
-    ctx: &DaemonContext,
-    community_id: &str,
-) -> Result<Vec<Escalation>, IpcResponse> {
+fn leave_escalations(ctx: &DaemonContext, community_id: &str) -> Result<Vec<Escalation>, Refusal> {
     let state = ctx
         .communities
         .governance_state(community_id)
@@ -254,18 +263,17 @@ async fn channel_delete_escalations(
     ctx: &DaemonContext,
     community_id: &str,
     channel: &str,
-) -> Result<Vec<Escalation>, IpcResponse> {
+) -> Result<Vec<Escalation>, Refusal> {
     let state = ctx
         .communities
         .governance_state(community_id)
         .ok_or_else(|| unavailable("the community's governance", "not loaded"))?;
-    let Some((id, hex_id)) =
-        crate::daemon::dispatch::channel::resolve_channel(ctx, community_id, channel)
-    else {
-        return Err(IpcResponse::error(404, "channel not found"));
-    };
+    let id = crate::daemon::dispatch::adapter(ctx)
+        .channel_named(community_id, channel)
+        .ok_or_else(|| Refusal::new(404, "channel not found"))?;
+    let hex_id = hex::encode(id.0);
     let members = roster(ctx, community_id);
-    let (owner, db) = (ctx.require_owner()?, ctx.require_db()?);
+    let (db, owner) = ctx.require_identity()?;
     let messages = db
         .call(move |conn| rekindle_db::repo::intent_facts::channel_messages(conn, &owner, &hex_id))
         .await
@@ -301,12 +309,12 @@ pub(super) fn pseudonym(hex_key: &str) -> Option<rekindle_types::id::PseudonymKe
 /// S7d-keys.10): it states the restore or copy the Host found and the seq
 /// the old key is retired at (the lowest over the communities that found
 /// it); nothing undoes it.
-async fn re_enrol_selection(ctx: &DaemonContext, s: &mut Selection) -> Result<(), IpcResponse> {
+async fn re_enrol_selection(ctx: &DaemonContext, s: &mut Selection) -> Result<(), Refusal> {
     check_re_enrol_hold(ctx)?;
     let last_seq = crate::daemon::dispatch::adapter(ctx)
         .re_enrol_last_seq()
         .await
-        .ok_or_else(|| IpcResponse::error(409, "this device's key needs no re-enrolment"))?;
+        .ok_or_else(|| Refusal::new(409, "this device's key needs no re-enrolment"))?;
     s.subject = Subject::Named {
         name: "this device's key in every community".into(),
     };
@@ -316,11 +324,11 @@ async fn re_enrol_selection(ctx: &DaemonContext, s: &mut Selection) -> Result<()
 }
 
 /// Device enrolment requests cannot start a review over a committed approval.
-fn check_re_enrol_hold(ctx: &DaemonContext) -> Result<(), IpcResponse> {
+fn check_re_enrol_hold(ctx: &DaemonContext) -> Result<(), Refusal> {
     crate::daemon::dispatch::adapter(ctx)
         .require_no_held_re_enrol()
         .map_err(|error| match error {
-            GovernanceRuntimeError::DeviceActRefused(reason) => IpcResponse::error(409, reason),
-            error => IpcResponse::error(500, error.to_string()),
+            GovernanceRuntimeError::DeviceActRefused(reason) => Refusal::new(409, reason),
+            error => Refusal::new(500, error.to_string()),
         })
 }

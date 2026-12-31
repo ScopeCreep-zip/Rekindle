@@ -138,7 +138,7 @@ pub(crate) async fn release(host: &dyn FriendHost, peer: &str) {
             frame::processed(host, &opened);
             continue;
         }
-        if opened.stream_seq > 0 {
+        if opened.stream_place.is_some() {
             crate::operations::dm::stream::on_hint(host, peer);
         }
         if let Routed::Unported(opened) = handlers::handle(host, opened).await {

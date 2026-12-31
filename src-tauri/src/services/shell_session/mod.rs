@@ -53,10 +53,7 @@ impl ShellHooks for ShellSession {
     }
 
     fn own_gossip_signed(&self, community_id: &str, sender: &str, dedup_key: &str) {
-        self.state
-            .dedup_cache
-            .lock()
-            .check_and_insert(community_id, sender, dedup_key);
+        crate::services::gossip_adapter::note_seen(&self.state, community_id, sender, dedup_key);
     }
 
     fn community_left(&self, community_id: &str) {

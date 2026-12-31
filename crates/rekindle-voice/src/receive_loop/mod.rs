@@ -4,7 +4,7 @@
 //! using Opus (with FEC/PLC fallback), mixes with `AudioMixer`, and
 //! pushes to the playback channel on a 20 ms tick.
 //!
-//! Parameterized over `Arc<dyn VoiceSessionDeps>` for AppState lookups
+//! Parameterized over `DepsHandle` for AppState lookups
 //! (MEK, active calls, stage gate, member-name resolution).
 //! Pre-Phase-14 this lived in `src-tauri/services/voice/receive_loop.rs`
 //! (463 LoC).
@@ -21,11 +21,13 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::codec::{EncodedFrame, OpusCodec};
 use crate::jitter::{JitterBuffer, JitterFrame};
+use crate::level::LevelMeter;
 use crate::liveness::MediaLiveness;
 use crate::media_crypto::{FrameOpener, MediaKeys, MediaScope, OpenError};
 use crate::mixer::AudioMixer;
 use crate::receiver_report::SenderEcho;
-use crate::session_deps::{MediaKeySource, VoiceSessionDeps, VoiceSessionEvent};
+use crate::session_deps::{DepsHandle, MediaKeySource};
+use crate::session_event::VoiceSessionEvent;
 use crate::transport::VoicePacket;
 
 pub struct VoiceReceiveParams {
@@ -33,7 +35,7 @@ pub struct VoiceReceiveParams {
     pub playback_tx: Option<mpsc::Sender<Vec<f32>>>,
     /// Cancelled when the loop's session scope shuts down.
     pub stop: tokio_util::sync::CancellationToken,
-    pub deps: Arc<dyn VoiceSessionDeps>,
+    pub deps: DepsHandle,
     pub our_public_key: String,
     pub deafened_flag: Arc<AtomicBool>,
     pub speaker_ref_tx: broadcast::Sender<Vec<f32>>,
@@ -77,6 +79,7 @@ struct ParticipantDecoder {
     /// echo that lets *them* compute the round trip.
     echo: SenderEcho,
     is_speaking: bool,
+    level: LevelMeter,
     last_packet_time: Instant,
 }
 
@@ -102,7 +105,7 @@ struct VoiceReceiveLoop {
     packet_rx: mpsc::Receiver<VoicePacket>,
     playback_tx: mpsc::Sender<Vec<f32>>,
     stop: tokio_util::sync::CancellationToken,
-    deps: Arc<dyn VoiceSessionDeps>,
+    deps: DepsHandle,
     our_key_bytes: Vec<u8>,
     deafened_flag: Arc<AtomicBool>,
     speaker_ref_tx: broadcast::Sender<Vec<f32>>,
@@ -147,6 +150,8 @@ struct VoiceReceiveLoop {
     channel_id: Option<String>,
     report_signing_key: Option<ed25519_dalek::SigningKey>,
     media_liveness: Arc<MediaLiveness>,
+    /// The node's clock (`VoiceSessionDeps::clock`).
+    clock: Arc<dyn rekindle_utils::Clock>,
     /// Origin for the loop's local millisecond clock. Only differences
     /// within it are ever used (DLSR is a duration), so the origin is
     /// arbitrary — it just has to be monotonic and stable for the
@@ -183,6 +188,7 @@ impl VoiceReceiveLoop {
         ));
         Some(Self {
             opener: FrameOpener::new(keys),
+            clock: params.deps.clock(),
             packet_rx: params.packet_rx,
             playback_tx,
             stop: params.stop,
@@ -309,6 +315,7 @@ impl VoiceReceiveLoop {
                             echo: SenderEcho::default(),
                             jitter_buffer: JitterBuffer::new(self.jitter_base_ms),
                             is_speaking: false,
+                            level: LevelMeter::default(),
                             last_packet_time: Instant::now(),
                         },
                     );
@@ -335,12 +342,12 @@ impl VoiceReceiveLoop {
             );
             participant.last_packet_time = Instant::now();
             // Media-plane proof of life for the presence reconcile.
-            // Wall-clock ms (`timestamp_ms`), NOT `local_ms`: the
-            // ledger is shared with the send loop's receiver-report
-            // path, and the loops' `Instant` origins differ — only the
-            // wall clock is a domain both sides already stamp.
+            // The node's clock, NOT `local_ms`: the ledger is shared with
+            // the send loop's receiver-report path, and the loops'
+            // `Instant` origins differ — only the node's clock is a domain
+            // both sides already stamp.
             self.media_liveness
-                .note(&hex::encode(&sender_key), rekindle_utils::timestamp_ms());
+                .note(&hex::encode(&sender_key), self.clock.now_ms());
 
             if !participant.is_speaking {
                 participant.is_speaking = true;
@@ -411,7 +418,7 @@ impl VoiceReceiveLoop {
 
         // When a frame popped now reaches the speaker: after the playback
         // ring's depth.
-        let played_wall_ms = rekindle_utils::timestamp_ms().saturating_add(u64::from(
+        let played_wall_ms = self.clock.now_ms().saturating_add(u64::from(
             self.playback_depth_ms
                 .load(std::sync::atomic::Ordering::Relaxed),
         ));
@@ -458,6 +465,15 @@ impl VoiceReceiveLoop {
                 }
             };
 
+            // Concealment after somebody stopped is no voice of theirs.
+            if participant.is_speaking {
+                if let Some(level) = participant.level.note(&decoded) {
+                    self.deps.emit_voice_event(VoiceSessionEvent::UserLevel {
+                        peer_pubkey: hex::encode(key),
+                        level,
+                    });
+                }
+            }
             streams.push((hex::encode(key), decoded));
         }
         self.playout.decoded += decoded_frames;
@@ -530,6 +546,7 @@ impl VoiceReceiveLoop {
                 && participant.last_packet_time.elapsed() > Duration::from_millis(500)
             {
                 participant.is_speaking = false;
+                participant.level.stop();
                 self.deps.emit_voice_event(VoiceSessionEvent::UserSpeaking {
                     peer_pubkey: hex::encode(key),
                     speaking: false,

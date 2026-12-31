@@ -312,24 +312,9 @@ proptest! {
             icon_hash: None,
             banner_hash: None,
         });
-        let create_without_record = at(create_lamport, GovernanceEntry::ThreadCreated {
-            thread_id,
-            parent_channel_id,
-            name: "ops".into(),
-            thread_type: "public".into(),
-            invited: Vec::new(),
-            forum_tag: None,
-            auto_archive_seconds: 86_400,
-        });
-        let create_with_record = at(create_lamport.saturating_add(record_delta), GovernanceEntry::ThreadCreated {
-            thread_id,
-            parent_channel_id,
-            name: "ops".into(),
-            thread_type: "public".into(),
-            invited: Vec::new(),
-            forum_tag: None,
-            auto_archive_seconds: 86_400,
-        });
+        let create = crate::fixture::thread_created(&creator, thread_id, parent_channel_id);
+        let create_without_record = at(create_lamport, create.clone());
+        let create_with_record = at(create_lamport.saturating_add(record_delta), create);
         let archive = at(create_lamport.saturating_add(archive_delta), GovernanceEntry::ThreadArchived {
             thread_id,
         });

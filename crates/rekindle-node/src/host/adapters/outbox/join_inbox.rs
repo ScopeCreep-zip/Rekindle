@@ -153,7 +153,7 @@ async fn write_empty_slot(
             Ok(SetOutcome::Superseded(_)) => continue,
             Ok(SetOutcome::Landed | SetOutcome::Unchanged) => {}
             Ok(SetOutcome::Offline | SetOutcome::Unconfirmed) | Err(_) => {
-                return AttemptOutcome::Deferred
+                return AttemptOutcome::Deferred;
             }
         }
         match pool.get(lease, slot, true).await {

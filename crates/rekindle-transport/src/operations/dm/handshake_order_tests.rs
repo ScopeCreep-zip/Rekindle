@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rekindle_db::repo::outbox::{ListWrite, Row};
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::subscription_events::ConversationContext;
 
 use super::{mark, settle_pending, waits_for};
 use crate::operations::dm::outbox::{DmOutbox, OutgoingDm};
@@ -21,21 +23,15 @@ fn unused() -> FriendError {
 
 #[async_trait]
 impl DmOutbox for Counting {
-    async fn enqueue(&self, _: &str, _: OutgoingDm) -> Result<i64, FriendError> {
+    async fn enqueue(&self, _: ConversationContext, _: OutgoingDm) -> Result<i64, FriendError> {
         Err(unused())
     }
-    async fn enqueue_group(&self, _: &str, _: OutgoingDm) -> Result<i64, FriendError> {
-        Err(unused())
-    }
-    async fn enqueue_group_control(
+    async fn enqueue_control(
         &self,
-        _: &str,
+        _: ConversationContext,
         _: String,
         _: Vec<u8>,
     ) -> Result<i64, FriendError> {
-        Err(unused())
-    }
-    async fn enqueue_control(&self, _: &str, _: String, _: Vec<u8>) -> Result<i64, FriendError> {
         Err(unused())
     }
     async fn enqueue_handshake(&self, _: &str, _: String, _: Vec<u8>) -> Result<i64, FriendError> {
@@ -77,13 +73,13 @@ impl DmOutbox for Counting {
     async fn retry(&self, _: &str) -> Result<bool, FriendError> {
         Err(unused())
     }
-    async fn acknowledge(&self, _: &str, _: i64) -> Result<bool, FriendError> {
+    async fn acknowledge(&self, _: &str, _: StreamPlace) -> Result<bool, FriendError> {
         Err(unused())
     }
     async fn acknowledge_chain_through(&self, _: &str, _: u64) -> Result<usize, FriendError> {
         Err(unused())
     }
-    async fn read_up_to(&self, _: &str, _: i64) -> Result<usize, FriendError> {
+    async fn read_up_to(&self, _: &str, _: StreamPlace) -> Result<usize, FriendError> {
         Err(unused())
     }
     async fn receive(&self, _: &str, _: &str) -> Result<bool, FriendError> {

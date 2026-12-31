@@ -38,6 +38,7 @@ fn joiner_card() -> OwnCardText {
 
 fn profile() -> OwnProfile {
     OwnProfile {
+        display_name: None,
         status: SessionStatus::Online,
         beat_seq: 1,
         now_ms: 1_000,

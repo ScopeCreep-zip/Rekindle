@@ -1,5 +1,4 @@
-use rekindle_ipc::protocol::AuditRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::audit;
 use rekindle_types::dto::community::CommunityAuditEntry;
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
@@ -15,13 +14,13 @@ pub async fn get_audit_log(
     before_timestamp: Option<u64>,
     limit: u32,
 ) -> Result<Done<Vec<CommunityAuditEntry>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Audit(AuditRequest::AuditLog {
+        audit::AuditLog {
             community: community_id,
             before_timestamp,
             limit,
-        })),
+        },
     )
     .await
 }

@@ -16,12 +16,19 @@ import ThreadListPanel from "../../components/community/ThreadListPanel";
 import ThreadPanel from "../../components/community/ThreadPanel";
 import { communityState } from "../../stores/community.store";
 import { channelDeniedFor } from "../../utils/denied";
+import { postingDisabledReason } from "./postingDisabledReason";
 import type { CommunityVm } from "./useCommunityWindow";
 
 /// Phase 3 unified right rail: members, pinned messages, thread list, or
 /// the open thread, switched on `vm.rightPanel()`.
 const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
   const vm = props.vm;
+  const threadChannelDenied = (): string | null | undefined => {
+    const community = vm.activeCommunity();
+    const channel = community?.channels.find((c) => c.id === vm.activeThread()?.channelId);
+    if (!channel || channel.type === "forum") return undefined;
+    return postingDisabledReason(community, channel) ?? null;
+  };
   return (
     <Show when={vm.activeCommunity()}>
       <div class="right-panel">
@@ -74,6 +81,7 @@ const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
                 vm.activeThread()?.channelId,
                 "sendInThreads"
               )}
+              channelDenied={threadChannelDenied()}
               onSend={handleSendThreadMessage}
               onArchive={vm.handleArchiveActiveThread}
               onUnarchive={handleUnarchiveThread}
@@ -119,6 +127,7 @@ const CommunityRightPanel: Component<{ vm: CommunityVm }> = (props) => {
                 handleClosePoll(vm.selectedCommunityId(), vm.selectedChannelId(), pollId)
               }
               myPseudonymKey={vm.activeCommunity()?.myPseudonymKey}
+              memberNames={vm.memberNames()}
               nameOf={vm.memberName}
             />
           </Match>

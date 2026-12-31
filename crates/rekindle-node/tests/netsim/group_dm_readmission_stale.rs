@@ -4,7 +4,6 @@
 //! the co-member refuse her new admission's accept, whichever of the two
 //! arrives first.
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::{Fault, Netsim};
 
 use crate::group_dm_departure::{accept, pending, roster_has, Departure};
@@ -40,9 +39,7 @@ async fn away_through_the_return(sim: &Netsim, nodes: &[SimNode], gid: &str) -> 
     });
     accept(&nodes[2], gid).await;
     nodes[2]
-        .call_held(IpcRequest::GroupDm(
-            Departure::Leave.request(gid.to_owned()),
-        ))
+        .call_held(Departure::Leave.request(gid.to_owned()))
         .await
         .expect("the leave commits while Bea is away");
     assert!(

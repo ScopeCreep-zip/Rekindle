@@ -1,0 +1,17 @@
+#!/bin/bash
+# Ask the veilid-server of this container for something, over its own
+# interface, and print the value it answers with.
+#
+# usage: veilid-ask '{"op":"GetState"}'
+set -euo pipefail
+
+exec 3<>/dev/tcp/127.0.0.1/5959
+jq -nc --argjson op "$1" '{id: 1} + $op' >&3
+# One JSON object a line, and its events come in between.
+while read -r -t 3 line <&3; do
+    if jq -e 'select(.type == "Response" and .id == 1)' <<<"${line}" >/dev/null; then
+        jq -ce '.value' <<<"${line}"
+        exit
+    fi
+done
+exit 1

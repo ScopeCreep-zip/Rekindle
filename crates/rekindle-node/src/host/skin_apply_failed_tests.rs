@@ -5,13 +5,13 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{skin, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_skin::{builtin, validate};
-use rekindle_types::dto::skin_library::{SkinApplyFailure, SkinEntry, SkinLibrary};
+use rekindle_types::dto::skin_library::{SkinApplyFailure, SkinLibrary};
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, SystemEvent};
 
-use super::skin_requests::{data, run, stand_in};
+use super::skin_requests::{answered, ask, stand_in};
 use super::skin_trial::shown;
 use super::{create_ann, offline_host, status_of};
 use crate::host::direct_call_tests::{capture, Captured};
@@ -27,11 +27,11 @@ fn image() -> SkinApplyFailure {
 }
 
 fn failed(window: &str, skin: &str, cause: SkinApplyFailure) -> IpcRequest {
-    IpcRequest::SkinApplyFailed {
+    IpcRequest::from(skin::ApplyFailed {
         window: window.into(),
         skin: Some(skin.into()),
         cause,
-    }
+    })
 }
 
 async fn report(host: &Host, request: IpcRequest) -> IpcResponse {
@@ -39,7 +39,7 @@ async fn report(host: &Host, request: IpcRequest) -> IpcResponse {
 }
 
 async fn library(host: &Host) -> SkinLibrary {
-    data(host.call(Caller::shell(), IpcRequest::SkinList).await)
+    ask(host, skin::List).await
 }
 
 /// The next `SkinApplyFailed` on the journal, as (window, skin, cause, reverted, notify_settings).
@@ -159,20 +159,12 @@ async fn a_skin_on_trial_that_fails_is_reverted_and_logged() {
         .helper
         .set(stand_in(&dir, &Ok(canonical.clone())))
         .unwrap();
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinImport {
-            bytes: canonical.bytes,
-        },
-    )
-    .await;
-    let id = data::<SkinEntry>(answer).id;
+    let import = skin::Import {
+        bytes: canonical.bytes,
+    };
+    let id = ask(&host, import).await.id;
     let before = library(&host).await.active;
-    let chosen: SkinLibrary = data(
-        run(&host, IpcRequest::SkinSelect { id: id.clone() })
-            .await
-            .0,
-    );
+    let chosen = ask(&host, skin::Select { id: id.clone() }).await;
     assert!(chosen.trial.is_some(), "a library skin goes on trial");
     assert_eq!(shown(&host).await, id);
 
@@ -224,16 +216,10 @@ async fn n_windows_reporting_one_failure_publish_one_event_per_window() {
     let mut events = host.ctx.journal.subscribe(None);
     for round in 0..2 {
         if round == 1 {
-            let again: SkinLibrary = data(
-                run(
-                    &host,
-                    IpcRequest::SkinSelect {
-                        id: builtin::DEFAULT.into(),
-                    },
-                )
-                .await
-                .0,
-            );
+            let default = skin::Select {
+                id: builtin::DEFAULT.into(),
+            };
+            let again = ask(&host, default).await;
             assert_eq!(again.active, builtin::DEFAULT);
         }
 
@@ -243,7 +229,7 @@ async fn n_windows_reporting_one_failure_publish_one_event_per_window() {
             for window in REPORTING_WINDOWS {
                 for _ in 0..2 {
                     let answer = report(&host, failed(window, builtin::DEFAULT, image())).await;
-                    assert_eq!(data::<String>(answer), image().notice());
+                    assert_eq!(answered::<skin::ApplyFailed>(answer), image().notice());
                 }
             }
         }
@@ -303,7 +289,7 @@ async fn two_windows_that_never_started_apply_each_get_the_load_timeout_notice()
         for window in ["buddy-list", REPORTING_WINDOW] {
             let answer = report(&host, failed(window, builtin::DEFAULT, cause.clone())).await;
             assert_eq!(
-                data::<String>(answer),
+                answered::<skin::ApplyFailed>(answer),
                 SkinApplyFailure::LOAD_TIMEOUT_MESSAGE
             );
         }
@@ -359,18 +345,14 @@ async fn n_windows_failing_a_trial_revert_it_once_and_tell_each_window() {
         .helper
         .set(stand_in(&dir, &Ok(canonical.clone())))
         .unwrap();
-    let (answer, _) = run(
-        &host,
-        IpcRequest::SkinImport {
-            bytes: canonical.bytes,
-        },
-    )
-    .await;
-    let id = data::<SkinEntry>(answer).id;
+    let import = skin::Import {
+        bytes: canonical.bytes,
+    };
+    let id = ask(&host, import).await.id;
     let before = library(&host).await.active;
-    let select = IpcRequest::SkinSelect { id: id.clone() };
+    let select = skin::Select { id: id.clone() };
     for round in 0..2 {
-        let chosen: SkinLibrary = data(run(&host, select.clone()).await.0);
+        let chosen = ask(&host, select.clone()).await;
         assert!(chosen.trial.is_some(), "round {round}: on trial");
         let cursor = host.ctx.journal.head();
         let mut events = host.ctx.journal.subscribe(None);

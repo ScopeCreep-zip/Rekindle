@@ -8,13 +8,13 @@ import {
   handleEditChannelMessage,
   handlePinMessage,
   handleRemoveReaction,
-  handleRetryChannelMessage,
   handleUnpinMessage,
   handleVotePoll,
 } from "../../actions/community.actions";
 import MessageInput from "../../components/chat/MessageInput";
 import MessageList from "../../components/chat/MessageList";
 import { SlotMount } from "../../components/skin-tree/slots";
+import type { ConversationRef } from "../../ipc/channels/chat_events";
 import { communityState } from "../../stores/community.store";
 import { channelDeniedFor } from "../../utils/denied";
 import { postingDisabledReason } from "./postingDisabledReason";
@@ -35,9 +35,14 @@ const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
       vm.selectedChannelId(),
       "manageMessages"
     );
+  const conversation = (): ConversationRef | undefined => {
+    const [community, channel] = [vm.selectedCommunityId(), vm.selectedChannelId()];
+    return community && channel ? { channel: { community, channel } } : undefined;
+  };
   return (
     <>
       <MessageList
+        conversation={conversation()}
         communityId={vm.selectedCommunityId()}
         channelId={vm.selectedChannelId()}
         messages={vm.channelMessages()}
@@ -57,7 +62,6 @@ const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
         }
         onLoadOlder={vm.handleLoadOlder}
         isLoadingOlder={vm.isLoadingOlder()}
-        onRetry={(messageId) => handleRetryChannelMessage(vm.selectedChannelId(), messageId)}
         onReply={vm.handleReply}
         onReaction={(messageId, emoji) =>
           handleAddReaction(vm.selectedCommunityId(), vm.selectedChannelId(), messageId, emoji)
@@ -73,9 +77,7 @@ const ChannelChat: Component<{ vm: CommunityVm }> = (props) => {
             handlePinMessage(vm.selectedCommunityId(), vm.selectedChannelId(), messageId);
           }
         }}
-        onCreateThread={(messageId) => {
-          vm.openCreateThreadModal(messageId);
-        }}
+        onCreateThread={vm.openCreateThreadModal}
         onCreatePoll={(messageId) => vm.setCreatePollTarget(messageId)}
         onOpenThread={vm.handleOpenThread}
         onEdit={(messageId, currentBody) => {

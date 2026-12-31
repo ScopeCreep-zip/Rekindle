@@ -77,8 +77,7 @@ pub(crate) fn sign_and_record<D: GossipDeps>(
 }
 
 /// Encode + sign the envelope, insert the dedup key, then fan out via
-/// `send_to_mesh_raw`. The envelope's Lamport timestamp was taken from
-/// the community clock when it was built — that is the send's one tick.
+/// `send_to_mesh_raw`.
 ///
 /// Synchronous up to the fan-out spawn: the peers are the overlay's at the
 /// call, so a caller that changes the overlay next (a removal's install
@@ -146,6 +145,18 @@ pub fn send_to_mesh_raw_while<D: GossipDeps>(
             community = %community_id,
             "send_to_mesh_raw: peers empty, queued for later drain",
         );
+        return Ok(());
+    }
+    // Never to the member who signed it: a relayed frame is not sent back
+    // to its author, as libp2p gossipsub's `forward_msg` and iroh-gossip's
+    // `eager_push` leave out the message's source. Our own frames name us,
+    // and we are not among our peers.
+    let author = signed.sender_pseudonym.as_str();
+    let peers: Vec<PeerInfo> = (peers.into_iter())
+        .filter(|peer| !peer.pseudonym_key.eq_ignore_ascii_case(author))
+        .collect();
+    if peers.is_empty() {
+        // Its author is the only member in reach: nobody else to tell.
         return Ok(());
     }
 

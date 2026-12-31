@@ -47,18 +47,6 @@ pub enum TransportNotification {
         timestamp: u64,
     },
 
-    /// A new channel message was posted.
-    ///
-    /// Carries metadata only -- the message body is in the DHT channel log.
-    /// Consumers use this to trigger a history read for the new message.
-    MessagePosted {
-        community_id: String,
-        channel_id: String,
-        message_id: String,
-        sender_pseudonym: String,
-        lamport_ts: u64,
-    },
-
     /// A member is typing in a channel (gossip TypingIndicator).
     ///
     /// Ephemeral -- not stored, expires after ~5 seconds if not refreshed.
@@ -74,14 +62,6 @@ pub enum TransportNotification {
         pseudonym_key: String,
         status: String,
         game_name: Option<String>,
-    },
-
-    /// A gossip control operation was received that doesn't have a
-    /// dedicated notification variant.
-    GossipControl {
-        community_id: String,
-        sender_pseudonym: String,
-        lamport_ts: u64,
     },
 
     /// A DHT value changed (watch notification).

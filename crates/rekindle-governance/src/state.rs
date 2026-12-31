@@ -301,7 +301,8 @@ pub struct OverwriteState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThreadState {
     pub parent_channel_id: ChannelId,
-    pub name: String,
+    pub name: Option<String>,
+    pub starter: rekindle_types::governance::ThreadStarter,
     pub thread_type: String,
     pub invited: Vec<PseudonymKey>,
     pub forum_tag: Option<String>,

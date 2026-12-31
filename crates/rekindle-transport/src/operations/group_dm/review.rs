@@ -7,6 +7,7 @@
 use rekindle_types::intent::Escalation;
 
 use super::{find, send};
+use crate::operations::dm::NewText;
 use crate::operations::friend::{state, verification, FriendError, FriendHost};
 
 /// Every other member's key, by the group's roster.
@@ -38,7 +39,7 @@ pub async fn key_changes(
     Ok(out)
 }
 
-/// Send `body` to `group_id` ([`send`]); a send whose review was held on
+/// Send `text` to `group_id` ([`send`]); a send whose review was held on
 /// members' key changes (`acknowledges_key_changes`) acknowledges each
 /// first, so their frames, the hint included, are not refused.
 ///
@@ -47,8 +48,7 @@ pub async fn key_changes(
 pub async fn send_reviewed(
     host: &dyn FriendHost,
     group_id: &str,
-    body: &str,
-    reply_to: Option<&str>,
+    text: NewText<'_>,
     acknowledges_key_changes: bool,
 ) -> Result<String, FriendError> {
     if acknowledges_key_changes {
@@ -58,5 +58,5 @@ pub async fn send_reviewed(
             }
         }
     }
-    send(host, group_id, body, reply_to).await
+    send(host, group_id, text).await
 }

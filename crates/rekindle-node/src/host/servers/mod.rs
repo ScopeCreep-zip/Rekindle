@@ -5,17 +5,23 @@
 //! request path serves the desktop, the TUI and the CLI (decisions 51, 52).
 
 mod compose;
+mod favourites;
 pub(crate) mod refresh;
 mod worker;
 
 use std::collections::VecDeque;
 
 use rekindle_db::repo::recent_servers::{self, RecentServer};
-use rekindle_ipc::protocol::{IpcResponse, ServersRequest};
+use rekindle_ipc::protocol::servers::{
+    FavouriteAdd, FavouriteRemove, FavouritesGet, RecentRemove, Refresh, View,
+};
+use rekindle_ipc::protocol::{Answer, Handle, IpcResponse, Refusal, ServersRequest};
+use rekindle_types::dto::servers::ServersView;
 use rekindle_types::game_server::ServerAddress;
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
-use crate::daemon::dispatch::{state_error, DaemonContext};
+use crate::daemon::dispatch::DaemonContext;
+use crate::daemon::dispatch::StateServes;
 use crate::daemon::DaemonState;
 
 pub(crate) use compose::compose;
@@ -88,70 +94,78 @@ impl ServersState {
     }
 }
 
-/// Route `ServersView` (Query) or `RecentServerRemove` (Write), which
-/// answer the view; the favourites trio answers its own list.
+/// Route one Servers request: the router's one arm for the domain. Each is
+/// taken while the identity is unlocked, attached or not: the lists are
+/// local, and a Refresh asks the game servers, not the network we attach to.
 pub(crate) async fn route(
     ctx: &DaemonContext,
     state: DaemonState,
     request: ServersRequest,
 ) -> IpcResponse {
-    match request {
-        ServersRequest::Refresh => return refresh::start(ctx, state).await,
-        request @ (ServersRequest::FavouritesGet
-        | ServersRequest::FavouriteAdd { .. }
-        | ServersRequest::FavouriteRemove { .. }) => {
-            return crate::daemon::dispatch::own_favourite_servers::route(ctx, state, request)
-                .await;
-        }
-        ServersRequest::View => {
-            if !state.can_query() {
-                return state_error(state, "query");
-            }
-        }
-        ServersRequest::RecentRemove { game_id, server } => {
-            if !state.can_write() {
-                return state_error(state, "write");
-            }
-            let (db, owner) = match (ctx.require_db(), ctx.require_owner()) {
-                (Ok(db), Ok(owner)) => (db, owner),
-                (Err(e), _) | (_, Err(e)) => return e,
-            };
-            let removed = db
-                .call(move |conn| {
-                    recent_servers::remove(conn, &owner, game_id, server.as_str())?;
-                    Ok(())
-                })
-                .await;
-            if let Err(e) = removed {
-                return IpcResponse::error(500, format!("recent server not removed: {e}"));
-            }
-            return answer_and_push(ctx).await;
-        }
+    if let Err(refused) = state.queryable() {
+        return refused.into();
     }
-    match compose(ctx).await {
-        Ok(view) => IpcResponse::ok(&view),
-        Err(e) => e,
+    request.route(&Servers { ctx }).await
+}
+
+/// What answers every Servers request.
+struct Servers<'a> {
+    ctx: &'a DaemonContext,
+}
+
+impl Handle<View> for Servers<'_> {
+    async fn handle(&self, _: View) -> Answer<View> {
+        compose(self.ctx).await
     }
 }
 
-/// Compose the view, push it to every window showing it, and answer it.
-async fn answer_and_push(ctx: &DaemonContext) -> IpcResponse {
-    match compose(ctx).await {
-        Ok(view) => {
-            let answer = IpcResponse::ok(&view);
-            ctx.publish_event(SubscriptionEvent::System(SystemEvent::ServersViewChanged {
-                view,
-            }));
-            answer
-        }
-        Err(e) => e,
+impl Handle<RecentRemove> for Servers<'_> {
+    async fn handle(&self, r: RecentRemove) -> Answer<RecentRemove> {
+        let (db, owner) = self.ctx.require_identity()?;
+        db.call(move |conn| recent_servers::remove(conn, &owner, r.game_id, r.server.as_str()))
+            .await
+            .map_err(|e| Refusal::new(500, format!("recent server not removed: {e}")))?;
+        compose_and_push(self.ctx).await
     }
+}
+
+impl Handle<FavouritesGet> for Servers<'_> {
+    async fn handle(&self, _: FavouritesGet) -> Answer<FavouritesGet> {
+        favourites::list(self.ctx).await
+    }
+}
+
+impl Handle<FavouriteAdd> for Servers<'_> {
+    async fn handle(&self, r: FavouriteAdd) -> Answer<FavouriteAdd> {
+        favourites::add(self.ctx, r).await
+    }
+}
+
+impl Handle<FavouriteRemove> for Servers<'_> {
+    async fn handle(&self, r: FavouriteRemove) -> Answer<FavouriteRemove> {
+        favourites::remove(self.ctx, r).await
+    }
+}
+
+impl Handle<Refresh> for Servers<'_> {
+    async fn handle(&self, _: Refresh) -> Answer<Refresh> {
+        refresh::start(self.ctx).await
+    }
+}
+
+/// Compose the view and push it to every window showing it.
+async fn compose_and_push(ctx: &DaemonContext) -> Result<ServersView, Refusal> {
+    let view = compose(ctx).await?;
+    ctx.publish_event(SubscriptionEvent::System(SystemEvent::ServersViewChanged {
+        view: view.clone(),
+    }));
+    Ok(view)
 }
 
 /// We visited `server` for `game_id` (our presence shows it, or we launched
 /// to it): record it in `recent_servers` and push the view.
 pub(crate) async fn visited(ctx: &DaemonContext, game_id: u32, server: &ServerAddress) {
-    let (Ok(db), Ok(owner)) = (ctx.require_db(), ctx.require_owner()) else {
+    let Ok((db, owner)) = ctx.require_identity() else {
         return;
     };
     let recent = RecentServer {
@@ -165,10 +179,15 @@ pub(crate) async fn visited(ctx: &DaemonContext, game_id: u32, server: &ServerAd
             Ok(())
         })
         .await;
-    match stored {
-        Ok(()) => {
-            answer_and_push(ctx).await;
-        }
-        Err(e) => tracing::warn!(game_id, ?e, "recent server not stored"),
+    if let Err(e) = stored {
+        tracing::warn!(game_id, ?e, "recent server not stored");
+        return;
+    }
+    if let Err(refused) = compose_and_push(ctx).await {
+        tracing::warn!(
+            game_id,
+            code = refused.code,
+            "the Servers view was not pushed"
+        );
     }
 }

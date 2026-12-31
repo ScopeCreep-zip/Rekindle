@@ -1,7 +1,7 @@
 //! Skin action routes: each built-in pack's notifications control reaches the inbox,
 //! and search opens in the window's recorded view.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{skin, IpcRequest, SkinRequest};
 use rekindle_types::dto::local_search::LocalSearchScope;
 use rekindle_types::dto::skin::SkinWindow;
 use rekindle_types::dto::skin_action::{EngineMenu, EngineView, MenuEntry, SkinAction as A};
@@ -23,20 +23,25 @@ fn press_for(nodes: &[ShellNode], matches: &impl Fn(&A) -> bool) -> Option<Strin
     })
 }
 
+/// The run a press of `action` in `window` resolves to, as its handler is
+/// handed it.
+fn run_of(skin: &SkinState, window: &str, node: String, action: A) -> SkinRun {
+    let request = IpcRequest::from(skin::RunAction::press(window.into(), node, action));
+    match resolve(skin, &Reads::default(), request) {
+        Ok(Resolved::Run {
+            request: IpcRequest::Skin(SkinRequest::RunAction(press)),
+            ..
+        }) => press.resolved().cloned().expect("a resolved press"),
+        other => panic!("the press did not resolve to a shell operation: {other:?}"),
+    }
+}
+
 #[test]
 fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
     let inbox = ShellOp::OpenPanel(ShellPanel::Notifications);
     let skin = SkinState::default();
     let resolve_press = |window: &str, node: String, action: A| {
-        let request = IpcRequest::RunSkinAction {
-            window: window.into(),
-            node,
-            action,
-        };
-        let Ok(Resolved::Run { run, .. }) = resolve(&skin, &Reads::default(), request) else {
-            panic!("the notifications control did not resolve to a shell operation");
-        };
-        addressed(&skin.launchers, window, run)
+        addressed(&skin.launchers, window, run_of(&skin, window, node, action))
     };
     for pack in &rekindle_skin::builtin::PACKS {
         let address = blake3::hash(pack.bytes).to_hex();
@@ -107,15 +112,7 @@ fn every_built_in_skin_routes_its_notifications_control_to_the_inbox() {
 
 /// `SearchFor` pressed in `window` (SK2-G §8), as `resolve` maps it.
 fn search_for(skin: &SkinState, window: &str) -> SkinRun {
-    let pressed = IpcRequest::RunSkinAction {
-        window: window.into(),
-        node: "SearchButton".into(),
-        action: A::SearchFor,
-    };
-    match resolve(skin, &Reads::default(), pressed) {
-        Ok(Resolved::Run { run, .. }) => run,
-        other => panic!("{other:?}"),
-    }
+    run_of(skin, window, "SearchButton".into(), A::SearchFor)
 }
 
 fn open_search(scope: LocalSearchScope) -> SkinRun {

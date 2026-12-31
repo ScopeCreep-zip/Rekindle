@@ -12,26 +12,10 @@ use rekindle_netsim::{Fault, FORGETS_PEER_ROUTE, RELEASES_PEER_ROUTE};
 use rekindle_records::port::{RouteClass, RoutePauseCause, RouteState};
 use rekindle_route::budget::BUDGET_CAPACITY;
 use rekindle_route::liveness::REPORT_ROTATE_AGE;
-use rekindle_types::message::SendState;
 use rekindle_types::subscription_events::{NetworkEvent, SubscriptionEvent};
 
 use crate::harness::{eventually, start, SimNode};
-use crate::pair::{befriend, key, send, talk, LIMIT};
-
-async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(rekindle_ipc::protocol::IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history
-        .iter()
-        .any(|m| m.is_own && m.body == body && m.send_state == SendState::Delivered)
-}
+use crate::pair::{befriend, delivered, dm_history, key, send, talk, LIMIT};
 
 async fn friends(seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>) {
     let (sim, mut nodes) = start(2, seed).await;
@@ -208,16 +192,7 @@ async fn selected_route_released_before_use() {
     let body = "during local route selection";
     send(&nodes[0], &bo, body).await;
     assert!(eventually(&sim, LIMIT, || delivered(&nodes[0], &bo, body)).await);
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        nodes[1]
-            .ok(rekindle_ipc::protocol::IpcRequest::DmHistory {
-                peer_key: ada,
-                limit: 100,
-                before: None,
-            })
-            .await,
-    )
-    .unwrap();
+    let history = dm_history(&nodes[1], &ada).await;
     assert_eq!(history.iter().filter(|m| m.body == body).count(), 1);
     assert_eq!(
         sim.trace()

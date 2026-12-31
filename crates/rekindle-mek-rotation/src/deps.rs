@@ -86,7 +86,7 @@ pub trait MekPersist: Send + Sync {
 /// the cache + persist trait objects (so the adapter can swap impls
 /// independently of the orchestrator wiring) plus the I/O methods
 /// the rotator + receiver paths need: pseudonym lookup, online-peer
-/// enumeration, broadcast, event emit, Lamport clock.
+/// enumeration, broadcast, event emit.
 #[async_trait]
 pub trait MekDistributeDeps: Send + Sync {
     /// The scope of the session this rotation belongs to. The cascade wait

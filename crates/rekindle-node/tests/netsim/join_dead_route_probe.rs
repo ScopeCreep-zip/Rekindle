@@ -13,12 +13,15 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::{Fault, Writes, RELEASES_PEER_ROUTE};
 use rekindle_records::port::RouteClass;
 use rekindle_route::liveness::{FAILURE_CACHE, REFETCH_GAP};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::join_alone::holds_member;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -50,7 +53,10 @@ async fn a_live_inviter_route_whose_test_ping_was_lost_is_imported_again_and_the
     });
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     let pseudonym = community.pseudonym(1).await;

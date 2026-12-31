@@ -28,6 +28,17 @@ fn test_config(bitrate_kbps: u32) -> CaptureConfig {
     }
 }
 
+/// A session stamped from the system's clock.
+fn start(
+    config: &CaptureConfig,
+    frame_tx: tokio::sync::mpsc::Sender<EncodedFrame>,
+    preview_tx: tokio::sync::mpsc::Sender<PreviewFrame>,
+    error_tx: tokio::sync::mpsc::Sender<String>,
+) -> Result<NativeCaptureSession, CaptureError> {
+    let clock = std::sync::Arc::new(rekindle_utils::SystemClock);
+    NativeCaptureSession::start(config, clock, frame_tx, preview_tx, error_tx)
+}
+
 fn drain_for(
     rx: &mut tokio::sync::mpsc::Receiver<EncodedFrame>,
     duration: Duration,
@@ -52,7 +63,7 @@ fn frames_flow_and_first_is_keyframe() {
     let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel(256);
     let (preview_tx, _preview_rx) = tokio::sync::mpsc::channel(64);
     let (error_tx, _error_rx) = tokio::sync::mpsc::channel(4);
-    let session = NativeCaptureSession::start(&test_config(300), frame_tx, preview_tx, error_tx)
+    let session = start(&test_config(300), frame_tx, preview_tx, error_tx)
         .expect("videotestsrc pipeline starts");
     let frames = drain_for(&mut frame_rx, Duration::from_millis(1_200));
     session.stop();
@@ -69,7 +80,7 @@ fn force_keyframe_yields_keyframe_quickly() {
     let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel(256);
     let (preview_tx, _preview_rx) = tokio::sync::mpsc::channel(64);
     let (error_tx, _error_rx) = tokio::sync::mpsc::channel(4);
-    let session = NativeCaptureSession::start(&test_config(300), frame_tx, preview_tx, error_tx)
+    let session = start(&test_config(300), frame_tx, preview_tx, error_tx)
         .expect("videotestsrc pipeline starts");
     // Let the stream settle past its initial keyframe.
     let _ = drain_for(&mut frame_rx, Duration::from_millis(500));
@@ -197,8 +208,8 @@ fn post_start_failure_fires_error_channel() {
     let (preview_tx, _preview_rx) = tokio::sync::mpsc::channel(64);
     let mut config = test_config(300);
     config.source_override = Some("videotestsrc num-buffers=10".into());
-    let session = NativeCaptureSession::start(&config, frame_tx, preview_tx, error_tx)
-        .expect("finite videotestsrc starts");
+    let session =
+        start(&config, frame_tx, preview_tx, error_tx).expect("finite videotestsrc starts");
     let _ = drain_for(&mut frame_rx, Duration::from_millis(300));
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut message = None;
@@ -227,7 +238,7 @@ fn broken_pipeline_reports_unavailable() {
     let (preview_tx, _preview_rx) = tokio::sync::mpsc::channel(64);
     let mut config = test_config(300);
     config.source_override = Some("no-such-element-exists".into());
-    let err = NativeCaptureSession::start(&config, frame_tx, preview_tx, error_tx).unwrap_err();
+    let err = start(&config, frame_tx, preview_tx, error_tx).unwrap_err();
     assert!(matches!(err, CaptureError::Unavailable(_)), "{err}");
 }
 

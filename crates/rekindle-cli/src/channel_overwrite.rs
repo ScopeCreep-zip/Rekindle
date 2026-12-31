@@ -2,7 +2,7 @@
 //! over the daemon's `ChannelOverwriteSet` / `ChannelOverwriteDelete`. The
 //! host validates and reviews each write; the CLI only shapes the request.
 
-use rekindle_ipc::protocol::{ChannelRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{community::channels, ChannelRequest, CommunityRequest, IpcRequest};
 use rekindle_types::id::RoleId;
 
 use crate::cli::{CommunityChannelCmd, OverwriteCmd};
@@ -44,14 +44,14 @@ pub fn request(cmd: &OverwriteCmd) -> anyhow::Result<IpcRequest> {
             deny,
         } => {
             let (target_type, target_id) = parse_target(target)?;
-            ChannelRequest::ChannelOverwriteSet {
+            ChannelRequest::ChannelOverwriteSet(channels::ChannelOverwriteSet {
                 community: community.clone(),
                 channel_id: channel.clone(),
                 target_type,
                 target_id,
                 allow: mask(allow)?,
                 deny: mask(deny)?,
-            }
+            })
         }
         OverwriteCmd::Delete {
             community,
@@ -59,12 +59,12 @@ pub fn request(cmd: &OverwriteCmd) -> anyhow::Result<IpcRequest> {
             target,
         } => {
             let (target_type, target_id) = parse_target(target)?;
-            ChannelRequest::ChannelOverwriteDelete {
+            ChannelRequest::ChannelOverwriteDelete(channels::ChannelOverwriteDelete {
                 community: community.clone(),
                 channel_id: channel.clone(),
                 target_type,
                 target_id,
-            }
+            })
         }
     };
     Ok(IpcRequest::Community(CommunityRequest::Channels(channel)))

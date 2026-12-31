@@ -142,14 +142,14 @@ pub use member_blocks::{
 };
 pub use messaging::{
     __cmd__delete_channel_message, __cmd__edit_channel_message, __cmd__forward_channel_message,
-    __cmd__get_channel_messages, __cmd__get_older_channel_messages, __cmd__send_channel_message,
+    __cmd__get_channel_messages, __cmd__send_channel_message,
     __tauri_command_name_delete_channel_message, __tauri_command_name_edit_channel_message,
     __tauri_command_name_forward_channel_message, __tauri_command_name_get_channel_messages,
-    __tauri_command_name_get_older_channel_messages, __tauri_command_name_send_channel_message,
+    __tauri_command_name_send_channel_message,
 };
 pub use messaging::{
     delete_channel_message, edit_channel_message, forward_channel_message, get_channel_messages,
-    get_older_channel_messages, send_channel_message,
+    send_channel_message,
 };
 pub use moderation::{
     __cmd__admin_delete_channel_message, __cmd__ban_member, __cmd__bulk_delete_channel_messages,
@@ -263,12 +263,8 @@ pub use threads::{
     archive_thread, create_forum_post, create_thread, get_active_threads, get_channel_threads,
     get_thread_messages, send_thread_message, unarchive_thread,
 };
-pub use unread::{
-    __cmd__get_unread_counts, __cmd__mark_channel_read, __cmd__set_members_on_screen,
-    __tauri_command_name_get_unread_counts, __tauri_command_name_mark_channel_read,
-    __tauri_command_name_set_members_on_screen,
-};
-pub use unread::{get_unread_counts, mark_channel_read, set_members_on_screen};
+pub use unread::set_members_on_screen;
+pub use unread::{__cmd__set_members_on_screen, __tauri_command_name_set_members_on_screen};
 pub use video::{
     __cmd__default_media_capabilities, __cmd__derive_video_stream_id,
     __cmd__force_native_keyframes, __cmd__list_native_video_devices, __cmd__native_video_active,

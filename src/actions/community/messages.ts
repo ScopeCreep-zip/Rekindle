@@ -1,8 +1,10 @@
 import { commands } from "../../ipc/commands";
 import { isCommandError } from "../../ipc/commands/dto";
+import { newestOf } from "../../ipc/commands/dto_history";
 import { eventAfter, readMark } from "../../stores/admission_events.store";
 import { clearBulkSelection } from "../../stores/chat.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
+import { cursorBefore, rememberHistoryEpoch } from "../../stores/history_epochs.store";
 import { addToast } from "../../stores/toast.store";
 import { afterDraftReports, sendDraftReport } from "../../utils/draft_reports";
 import { errorMessage } from "../../utils/error";
@@ -10,6 +12,7 @@ import { mergeRead } from "../../utils/message_merge";
 import { transformMessages } from "../../utils/transformers";
 
 export async function handleSendChannelMessage(
+  communityId: string,
   channelId: string,
   body: string,
   replyToId?: string
@@ -21,7 +24,7 @@ export async function handleSendChannelMessage(
   // send's own answer by message id).
   try {
     const result = await afterDraftReports(`channel:${channelId}`, () =>
-      commands.sendChannelMessage(channelId, body.trim(), replyToId)
+      commands.sendChannelMessage(communityId, channelId, body.trim(), replyToId)
     );
     const status = result.status;
     setCommunityState("channelMessages", channelId, (msgs) =>
@@ -77,50 +80,26 @@ export async function handleAdminDeleteChannelMessage(
   }
 }
 
-export async function handleRetryChannelMessage(
-  channelId: string,
-  messageId: number
-): Promise<void> {
-  const messages = communityState.channelMessages[channelId];
-  if (!messages) return;
-  const message = messages.find((m) => m.id === messageId);
-  if (message?.status !== "failed") return;
-
-  setCommunityState("channelMessages", channelId, (msgs) =>
-    msgs.map((m) => (m.id === messageId ? { ...m, status: "sending" as const } : m))
-  );
-
-  try {
-    const result = await commands.sendChannelMessage(channelId, message.body);
-    setCommunityState("channelMessages", channelId, (msgs) =>
-      msgs.map((m) =>
-        m.id === messageId ? { ...m, status: result.status, serverMessageId: result.messageId } : m
-      )
-    );
-  } catch {
-    setCommunityState("channelMessages", channelId, (msgs) =>
-      msgs.map((m) => (m.id === messageId ? { ...m, status: "failed" as const } : m))
-    );
-  }
-}
-
+/** Read the page before the oldest message shown; whether there may be more. */
 export async function handleLoadOlderMessages(
-  communityId: string,
   channelId: string,
-  beforeTimestamp: number,
   limit: number = 50
 ): Promise<boolean> {
+  const before = cursorBefore(channelId, communityState.channelMessages[channelId] ?? []);
+  if (!before) return false;
   try {
-    const messages = await commands.getOlderChannelMessages(
-      communityId,
-      channelId,
-      beforeTimestamp,
-      limit
+    const page = await commands.getChannelMessages(channelId, limit, before);
+    if (page.status === "reset") {
+      // The rows shown are from a history the Host no longer holds.
+      setCommunityState("channelMessages", channelId, []);
+      await handleLoadChannelMessages(channelId, limit);
+      return true;
+    }
+    rememberHistoryEpoch(channelId, page.epoch);
+    setCommunityState("channelMessages", channelId, (prev) =>
+      mergeRead(prev ?? [], transformMessages(page.messages))
     );
-    if (messages.length === 0) return false;
-    const mapped = transformMessages(messages);
-    setCommunityState("channelMessages", channelId, (prev) => [...mapped, ...(prev ?? [])]);
-    return messages.length >= limit;
+    return page.messages.length >= limit;
   } catch (e) {
     console.error("Failed to load older messages:", e);
     return false;
@@ -131,7 +110,8 @@ export async function handleLoadChannelMessages(channelId: string, limit: number
   try {
     const mark = readMark();
     setCommunityState("channelMessages", channelId, (rows) => rows ?? []);
-    const messages = await commands.getChannelMessages(channelId, limit);
+    const { epoch, messages } = newestOf(await commands.getChannelMessages(channelId, limit));
+    rememberHistoryEpoch(channelId, epoch);
     const mapped = transformMessages(messages);
     setCommunityState("channelMessages", channelId, (existing) =>
       mergeRead(existing ?? [], mapped, (m) => eventAfter(m.serverMessageId, mark))

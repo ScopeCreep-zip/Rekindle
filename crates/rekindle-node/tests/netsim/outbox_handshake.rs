@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::Fault;
 use rekindle_types::subscription_events::FriendEvent;
 
@@ -29,15 +29,14 @@ async fn a_request_to_an_unreachable_peer_is_queued_and_sent_later() {
     let (rae, ann) = (key(&nodes[0]), key(&nodes[1]));
     // By Ann's friend code: the request goes by app_call, which a
     // partition stops (an invite's request is a record write instead).
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: rekindle_types::dto::friends::FriendCodeView = nodes[1].ask(friend::Code).await;
     sim.fault(Fault::Partition {
         a: vec![0],
         b: vec![1],
     });
     let events = nodes[0].events().await;
     nodes[0]
-        .ok(IpcRequest::FriendAddFromCode {
+        .ask(friend::AddFromCode {
             code: code.url,
             message: "hi".to_string(),
         })
@@ -75,14 +74,13 @@ async fn an_offline_redemption_is_committed_and_lands_after_the_heal() {
     }
     let rae = key(&nodes[0]);
     let invite: rekindle_types::dto::friends::InviteCreated =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendInviteCreate).await)
-            .expect("the invite");
+        nodes[1].ask(friend::InviteCreate).await;
     sim.fault(Fault::DhtOffline {
         node: 0,
         offline: true,
     });
     nodes[0]
-        .ok(IpcRequest::FriendAddFromInvite { invite: invite.url })
+        .ask(friend::AddFromInvite { invite: invite.url })
         .await;
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert!(

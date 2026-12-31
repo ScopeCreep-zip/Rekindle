@@ -16,7 +16,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::Fault;
 
 use crate::harness::{eventually, start};
@@ -31,15 +31,14 @@ async fn a_request_committed_without_a_route_of_our_own_lands_once_we_are_back()
     for (node, name) in nodes.iter_mut().zip(["Rae", "Ann"]) {
         node.unlock_new_identity(name).await;
     }
-    let code: rekindle_types::dto::friends::FriendCodeView =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: rekindle_types::dto::friends::FriendCodeView = nodes[1].ask(friend::Code).await;
     sim.fault(Fault::InternetReady {
         node: 0,
         ready: false,
     });
     sim.fault(Fault::RouteDeath { node: 0 });
     nodes[0]
-        .ok(IpcRequest::FriendAddFromCode {
+        .ask(friend::AddFromCode {
             code: code.url,
             message: "hi".to_string(),
         })

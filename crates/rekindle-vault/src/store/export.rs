@@ -25,8 +25,8 @@ impl Drop for ScratchCopy {
 }
 
 impl VaultStore {
-    /// The vault file's bytes and its header's, for an identity archive,
-    /// with every device-scoped entry removed (ADR 0022 rule 4: a device key
+    /// The vault file's bytes and a header that only the passphrase opens,
+    /// for an identity archive, with every device-scoped entry removed (ADR 0022 rule 4: a device key
     /// never travels with an export; the importing device mints its own,
     /// [`crate::device::open`]).
     ///
@@ -40,8 +40,20 @@ impl VaultStore {
     /// # Errors
     /// I/O or SQLite.
     pub fn export_files(&self) -> Result<(Vec<u8>, Vec<u8>), VaultError> {
+        // Held throughout, so the header is of the vault that is copied.
+        let keyslots = self.keyslots.lock();
+        let keyslots = keyslots
+            .as_ref()
+            .ok_or_else(|| VaultError::Schema("a device vault is never exported".into()))?;
+        if keyslots.header.is_unfinished() {
+            return Err(VaultError::Unfinished);
+        }
+        let header = keyslots
+            .header
+            .clone()
+            .passphrase_only(&keyslots.master)
+            .encode();
         let conn = self.conn.lock();
-        let header = std::fs::read(crate::header::header_path(&self.path))?;
         let scratch = ScratchCopy(scratch_path(&self.path));
         write_private_new(&scratch.0, &std::fs::read(&self.path)?)?;
         let target = scratch

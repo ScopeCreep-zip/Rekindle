@@ -1,6 +1,7 @@
 import { subscribePresenceEvents, type UnlistenFn } from "../ipc/channels";
 import type { PresenceEvent, PresenceSnapshot } from "../ipc/channels/presence_events";
 import { gameName } from "../ipc/channels/presence_events";
+import { nodeNowMs } from "../ipc/node_time";
 import type { UserStatus } from "../stores/auth.store";
 import { authState, setAuthState } from "../stores/auth.store";
 import { communityState, setCommunityState } from "../stores/community.store";
@@ -57,7 +58,7 @@ function applyToFriend(publicKey: string, snapshot: PresenceSnapshot): void {
   if (snapshot.status !== null) {
     setFriendsState("friends", publicKey, "status", snapshot.status as UserStatus);
     if (snapshot.status === "offline") {
-      setFriendsState("friends", publicKey, "lastSeenAt", Date.now());
+      setFriendsState("friends", publicKey, "lastSeenAt", nodeNowMs());
     }
   }
   if (snapshot.statusMessage !== null) {

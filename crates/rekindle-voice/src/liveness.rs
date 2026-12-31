@@ -21,9 +21,9 @@
 //! to admit stale-row peers whose media is flowing.
 //!
 //! Pure and time-injectable like `jitter`: callers pass `now_ms` from
-//! one shared millisecond clock (`rekindle_utils::timestamp_ms()` in
-//! production — the ledger spans loops with different `Instant`
-//! origins, so an origin-relative clock cannot key it). Interior
+//! the node's clock (`VoiceSessionDeps::clock` — the ledger spans loops
+//! with different `Instant` origins, so an origin-relative clock cannot
+//! key it). Interior
 //! mutability (a `parking_lot::Mutex` held only for sync map ops,
 //! never across an `.await` — the guard is !Send) lets one
 //! `Arc<MediaLiveness>` be shared by the receive loop, the send loop,

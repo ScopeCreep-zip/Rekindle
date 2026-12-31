@@ -126,14 +126,18 @@ impl HostChannel {
             decoded.generation,
             &decoded.channel_tag,
         )?;
-        let post = match &decoded.entry {
-            ChannelRecordEntry::Message(m) => Some((&m.sender_pseudonym, m.timestamp)),
-            ChannelRecordEntry::Forward(f) => Some((&f.sender_pseudonym, f.timestamp)),
+        let author_hex = hex::encode(author.0);
+        // Whether a post is its chain's author's own; `None` for an entry
+        // that is no post.
+        let own = match &decoded.entry {
+            ChannelRecordEntry::Message(m) => Some(m.sender_pseudonym == author_hex),
+            ChannelRecordEntry::Forward(f) => Some(f.sender_pseudonym == author_hex),
+            ChannelRecordEntry::Broadcast(_) => Some(true),
             _ => None,
         };
         let mut admission = None;
-        if let Some((sender, timestamp)) = post {
-            if blocked || sender != &hex::encode(author.0) {
+        if let Some(own) = own {
+            if blocked || !own {
                 return None;
             }
             admission = self
@@ -143,7 +147,7 @@ impl HostChannel {
                     author,
                     &decoded.governance_cut,
                     thread,
-                    timestamp,
+                    decoded.time.wall_ms,
                 )
                 .await
                 .inspect_err(|error| {
@@ -156,8 +160,8 @@ impl HostChannel {
         }
         Some(OutboxItem {
             author: author.clone(),
-            stream_seq: decoded.stream_seq,
-            committed_at: decoded.committed_at,
+            stream_place: decoded.stream_place,
+            time: decoded.time,
             entry: decoded.entry,
             admission: admission.map(admission_view),
         })

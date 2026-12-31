@@ -4,12 +4,13 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::MemberRequest;
+use rekindle_ipc::protocol::{community::members, MemberRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::governance::AutoModAction;
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
-use crate::harness::{eventually, Community, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 
@@ -20,7 +21,7 @@ async fn mod_report_reaches_moderators() {
     let owner = &community.nodes[0];
     owner
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::AutomodRuleSet {
+            MemberRequest::AutomodRuleSet(members::AutomodRuleSet {
                 community: community.anchor.clone(),
                 rule_id: None,
                 name: "asks for help".into(),
@@ -28,7 +29,7 @@ async fn mod_report_reaches_moderators() {
                 keywords: vec!["help".into()],
                 regex_patterns: Vec::new(),
                 action: AutoModAction::AlertModerators,
-            },
+            }),
         )))
         .await;
     let alerts = owner.events().await;
@@ -56,9 +57,9 @@ async fn mod_report_reaches_moderators() {
 
     let queue = owner
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::ModReportList {
+            MemberRequest::ModReportList(members::ModReportList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     let reports = queue.as_array().expect("a report list");

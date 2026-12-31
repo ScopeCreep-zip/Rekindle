@@ -13,6 +13,7 @@ import { createStore } from "solid-js/store";
 import type { CommandError, Done, IntentProof, IntentReview, UndoOffer } from "../ipc/commands/dto";
 import { isCommandError } from "../ipc/commands/dto";
 import { hostInvoke, invoke, registerIntentPresenter, registerUndoPresenter } from "../ipc/invoke";
+import { nodeNowMs } from "../ipc/node_time";
 import { errorMessage } from "../utils/error";
 import { kindPhrase } from "../utils/intent_text";
 import { addToast, removeToast } from "./toast.store";
@@ -117,6 +118,14 @@ function settle(entry: Pending): void {
   showFirst();
 }
 
+/** The held review was answered, here or in another client of the user's. */
+export function dropHeldReview(holdId: string): void {
+  const at = queue.findIndex((p) => p.holdId === holdId);
+  if (at < 0) return;
+  queue.splice(at, 1);
+  if (at === 0) showFirst();
+}
+
 /**
  * Whether an answer still belongs to `entry`: it was sent for `sent`, and the
  * entry may since have taken a refreshed review (a new id) or left the queue.
@@ -204,7 +213,7 @@ function presentUndo(offer: UndoOffer): void {
     ariaLabel: `Undo: ${kindPhrase(offer.inverse)}`,
     run: takeUndo,
   });
-  undoTimer = setTimeout(clearUndo, Math.max(0, offer.expiresAtMs - Date.now()));
+  undoTimer = setTimeout(clearUndo, Math.max(0, offer.expiresAtMs - nodeNowMs()));
 }
 
 /** Take back the offered action. The inverse is a request of its own: a

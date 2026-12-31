@@ -29,13 +29,14 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::{Fault, RELEASES_PEER_ROUTE, RPC_TIMEOUT};
 use rekindle_node::host::adapters::governance::MemberCallError;
 use rekindle_records::port::RouteClass;
 use rekindle_types::dht_layout::member_record::ROUTES;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const ANSWERED: &str = "RequestMEK answered";
 
@@ -325,11 +326,11 @@ async fn a_member_that_missed_the_rotation_asks_and_is_answered_by_m6() {
     let target = community.pseudonym(kicked).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: target,
                 reason: None,
-            },
+            }),
         )))
         .await;
     assert!(

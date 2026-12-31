@@ -9,11 +9,9 @@ import {
 } from "solid-js";
 import { handleEndDmCall, handleStartDmCall } from "../../actions/calls.actions";
 import {
-  handleDiscardSendMessage,
   handleDraftChanged,
   handleLoadHistory,
-  handleResetUnread,
-  handleRetrySendMessage,
+  handleMessagesRead,
   handleSendMessage,
 } from "../../actions/chat.actions";
 import { handleLoadDisappearingTimer } from "../../actions/disappearing.actions";
@@ -127,18 +125,7 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
     if (id) void handleEndDmCall(id);
   }
 
-  function handleRetry(messageId: number): void {
-    handleRetrySendMessage(peerId, messageId);
-  }
-
-  function handleDiscard(messageId: number): void {
-    handleDiscardSendMessage(peerId, messageId);
-  }
-
   const unlisteners: Promise<UnlistenFn>[] = [];
-  // Focusing the window reads what it shows (plan E2.5: the read marker
-  // follows focus and rendering).
-  const onFocus = (): void => handleResetUnread(peerId);
 
   onMount(async () => {
     // Register event listeners FIRST so no events are missed during hydration.
@@ -162,12 +149,9 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
     setChatState("activeConversation", peerId);
     await Promise.all([handleLoadHistory(peerId, 50), handleLoadDisappearingTimer(peerId)]);
     setHistoryReady(true);
-    handleResetUnread(peerId);
-    window.addEventListener("focus", onFocus);
   });
 
   onCleanup(() => {
-    window.removeEventListener("focus", onFocus);
     for (const p of unlisteners) {
       p.then((unlisten) => unlisten());
     }
@@ -297,11 +281,11 @@ const DirectChat: Component<{ peerId: string }> = (props) => {
           </Show>
           <GameInviteList peerId={peerId} peerName={peerName()} />
           <MessageList
+            conversation={{ dm: { peerKey: peerId } }}
+            onRead={() => handleMessagesRead(peerId)}
             messages={messages()}
             ownName={ownName()}
             peerName={peerName()}
-            onRetry={handleRetry}
-            onDiscard={handleDiscard}
             historyReady={historyReady()}
           />
         </SlotMount>

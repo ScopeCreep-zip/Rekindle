@@ -32,6 +32,7 @@ import {
 } from "../../ipc/channels";
 import { commands } from "../../ipc/commands";
 import type { ShellOp } from "../../ipc/commands/dto_skin_run";
+import type { MessageRef } from "../../ipc/commands/types";
 import type { Message } from "../../stores/chat.store";
 import type { Thread } from "../../stores/community.store";
 import { communityState, setCommunityState } from "../../stores/community.store";
@@ -233,22 +234,22 @@ export function useCommunityWindow() {
     }
   }
 
-  function openCreateThreadModal(starterMessageId: string): void {
-    setCreateThreadTarget({
-      starterMessageId,
-      initialName: "",
-    });
+  function openCreateThreadModal(starter: MessageRef): void {
+    setCreateThreadTarget(starter);
   }
 
-  async function handleSubmitCreateThread(name: string, autoArchiveSeconds: number): Promise<void> {
-    const target = createThreadTarget();
-    if (!target) return;
+  async function handleSubmitCreateThread(
+    name: string | null,
+    autoArchiveSeconds: number
+  ): Promise<void> {
+    const starter = createThreadTarget();
+    if (!starter) return;
     const { handleCreateThread } = await import("../../actions/community.actions");
     const threadId = await handleCreateThread(
       selectedCommunityId(),
       selectedChannelId(),
       name,
-      target.starterMessageId,
+      starter,
       undefined,
       autoArchiveSeconds
     );
@@ -265,17 +266,13 @@ export function useCommunityWindow() {
   }
 
   async function handleLoadOlder(): Promise<void> {
-    const communityId = selectedCommunityId();
     const channelId = selectedChannelId();
-    if (!communityId || !channelId || isLoadingOlder() || !hasMoreOlder()) return;
-
-    const msgs = channelMessages();
-    if (msgs.length === 0) return;
-    const oldest = msgs[0];
+    if (!channelId || isLoadingOlder() || !hasMoreOlder()) return;
+    if (channelMessages().length === 0) return;
 
     setIsLoadingOlder(true);
     try {
-      const hasMore = await handleLoadOlderMessages(communityId, channelId, oldest.timestamp, 50);
+      const hasMore = await handleLoadOlderMessages(channelId);
       setHasMoreOlder(hasMore);
     } finally {
       setIsLoadingOlder(false);
@@ -293,7 +290,7 @@ export function useCommunityWindow() {
   }
 
   function handleChannelSend(channelId: string, body: string, replyToId?: string): void {
-    handleSendChannelMessage(channelId, body, replyToId);
+    handleSendChannelMessage(selectedCommunityId(), channelId, body, replyToId);
   }
 
   function channelHeaderIcon(): GlyphName {

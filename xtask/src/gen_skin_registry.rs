@@ -14,7 +14,7 @@ use std::path::Path;
 use anyhow::{anyhow, Context, Result};
 use std::collections::BTreeMap;
 
-use rekindle_skin::generate::{json_schema, tokens_css, tokens_ts, tui_palette, HEADER};
+use rekindle_skin::generate::{json_schema, tokens_css, tokens_ts, tui_palette, TuiGround, HEADER};
 use std::fmt::Write as _;
 
 use rekindle_skin::regions::css::{families, family_css, RegionMap};
@@ -131,11 +131,23 @@ fn artefacts() -> Result<Vec<(String, String)>> {
         ),
         (
             "crates/rekindle-tui/themes/rekindle-dark.toml",
-            tui_palette(Base::Dark),
+            tui_palette(Base::Dark, TuiGround::Stated),
         ),
         (
             "crates/rekindle-tui/themes/rekindle-light.toml",
-            tui_palette(Base::Light),
+            tui_palette(Base::Light, TuiGround::Stated),
+        ),
+        (
+            "crates/rekindle-tui/themes/rekindle-hc-dark.toml",
+            tui_palette(Base::HcDark, TuiGround::Stated),
+        ),
+        (
+            "crates/rekindle-tui/themes/rekindle-hc-light.toml",
+            tui_palette(Base::HcLight, TuiGround::Stated),
+        ),
+        (
+            "crates/rekindle-tui/themes/terminal.toml",
+            tui_palette(Base::Dark, TuiGround::Terminal),
         ),
         (
             "crates/rekindle-skin/schema/tokens.schema.json",

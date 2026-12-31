@@ -2,18 +2,17 @@
 //! Host reading what the GUI wrote into the shared map.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use rekindle_governance::state::{GovernanceState, RoleState};
-use rekindle_ipc::protocol::MemberRequest;
+use rekindle_ipc::protocol::{community::members, MemberRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_transport::session::CommunityMembership;
 use rekindle_types::id::{PseudonymKey, RoleId};
 use rekindle_types::intent::{Fact, IntentKind, Notifies, Subject};
 
 use super::{new_map, CommunityState, CommunityStore, MemberRecord};
-use crate::host::fixture::temp_root;
-use crate::host::{claim, identity, Host, HostConfig, HostStores, TransportSource};
+use crate::host::test_fixtures::offline_host_on;
+use crate::host::{identity, HostStores};
 
 /// The keepalive starts once per community per session; lock (`clear`)
 /// and leave (`remove`) let the next session start it again (C7.8b).
@@ -98,19 +97,7 @@ async fn a_shell_host_selects_a_role_delete_from_gui_written_state() {
     let dir = tempfile::tempdir().unwrap();
     let stores = HostStores::default();
     let gui = stores.clone();
-    let host = Host::start(HostConfig {
-        root: claim(temp_root(&dir)).unwrap(),
-        stores,
-        transport: TransportSource::Offline,
-        serve_bus: false,
-        clock: Arc::new(rekindle_utils::SystemClock),
-        rng: Arc::new(rekindle_utils::OsRandom),
-        idle: Arc::new(rekindle_idle::OsIdle),
-        server_query: std::sync::Arc::new(rekindle_game_detect::server_query::UdpServerQuery),
-        shell: None,
-    })
-    .await
-    .unwrap();
+    let host = offline_host_on(&dir, stores, None).await;
     assert_eq!(host.mode(), crate::host::HostMode::Shell);
     let made = identity::create(
         host.root(),
@@ -172,10 +159,12 @@ async fn a_shell_host_selects_a_role_delete_from_gui_written_state() {
         .write()
         .insert("gov-key".to_string(), community);
 
-    let request = IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleDelete {
-        community: "gov-key".into(),
-        role_id: "05".repeat(16),
-    }));
+    let request = IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleDelete(
+        members::RoleDelete {
+            community: "gov-key".into(),
+            role_id: "05".repeat(16),
+        },
+    )));
     let selection = crate::host::intent_select::select(&host.ctx, &request, IntentKind::DeleteRole)
         .await
         .expect("the GUI's state is the Host's");
@@ -193,18 +182,7 @@ async fn a_shell_host_selects_a_role_delete_from_gui_written_state() {
 }
 
 fn thread_by(creator: &PseudonymKey) -> rekindle_governance::state::ThreadState {
-    rekindle_governance::state::ThreadState {
-        parent_channel_id: rekindle_types::id::ChannelId([1; 16]),
-        name: "side".into(),
-        thread_type: "public".into(),
-        invited: Vec::new(),
-        forum_tag: None,
-        auto_archive_seconds: 3600,
-        creator: creator.clone(),
-        created: rekindle_governance::fixture::stamp(2),
-        archived: None,
-        unarchived: None,
-    }
+    rekindle_governance::fixture::thread_by(creator, rekindle_types::id::ChannelId([1; 16]))
 }
 
 /// A timed-out member's `ThreadCreated` received by the store is held from

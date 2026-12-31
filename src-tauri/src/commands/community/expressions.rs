@@ -1,5 +1,4 @@
-use rekindle_ipc::protocol::ExpressionRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::expressions;
 use rekindle_types::dto::community::ExpressionInfo;
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::image_kind::ImageKind;
@@ -17,16 +16,14 @@ pub async fn upload_emoji(
     bytes: Vec<u8>,
     kind: ImageKind,
 ) -> Result<Done<String>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Expressions(
-            ExpressionRequest::EmojiUpload {
-                community: community_id,
-                name,
-                bytes,
-                kind,
-            },
-        )),
+        expressions::EmojiUpload {
+            community: community_id,
+            name,
+            bytes,
+            kind,
+        },
     )
     .await
 }
@@ -41,17 +38,15 @@ pub async fn upload_sticker(
     kind: ImageKind,
     tags: Option<Vec<String>>,
 ) -> Result<Done<String>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Expressions(
-            ExpressionRequest::StickerUpload {
-                community: community_id,
-                name,
-                bytes,
-                kind,
-                tags: tags.unwrap_or_default(),
-            },
-        )),
+        expressions::StickerUpload {
+            community: community_id,
+            name,
+            bytes,
+            kind,
+            tags: tags.unwrap_or_default(),
+        },
     )
     .await
 }
@@ -102,14 +97,12 @@ pub async fn delete_emoji(
     community_id: String,
     expression_id: String,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Expressions(
-            ExpressionRequest::ExpressionDelete {
-                community: community_id,
-                expression_id,
-            },
-        )),
+        expressions::ExpressionDelete {
+            community: community_id,
+            expression_id,
+        },
     )
     .await
 }
@@ -120,13 +113,11 @@ pub async fn list_expressions(
     state: State<'_, SharedState>,
     community_id: String,
 ) -> Result<Done<Vec<ExpressionInfo>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Expressions(
-            ExpressionRequest::Expressions {
-                community: community_id,
-            },
-        )),
+        expressions::Expressions {
+            community: community_id,
+        },
     )
     .await
 }

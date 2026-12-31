@@ -72,8 +72,8 @@ pub(super) fn recorded(
     Ok(Opened {
         sender_hex,
         type_id,
-        sent_at_ms: content.sent_at_ms,
-        stream_seq: content.stream_seq,
+        time: content.time,
+        stream_place: content.stream_place,
         chain_seq: content.chain_seq,
         body,
         unprocessed: Some(inbound.key),

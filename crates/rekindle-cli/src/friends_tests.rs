@@ -2,7 +2,7 @@ use super::qr_text;
 
 #[test]
 fn a_qr_is_drawn_light_around_dark() {
-    let text = qr_text(&["10".into(), "01".into()]);
+    let text = qr_text(&["10".into(), "01".into()]).expect("square matrix");
     let lines: Vec<&str> = text.lines().collect();
     // (2 rows + 8 quiet) / 2 lines, (2 + 8) columns each.
     assert_eq!(lines.len(), 5);

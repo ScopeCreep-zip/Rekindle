@@ -20,6 +20,7 @@ use rekindle_types::dto::group_lobby::{
     LobbyRefusal as R, LobbyStatus, LobbyVerdict as V, LobbyView,
 };
 use rekindle_types::game_server::ServerAddress;
+use rekindle_types::hybrid_time::{HybridTime, ReceivedTime, TimeScope};
 use rekindle_types::subscription_events::{GroupDmEvent, SubscriptionEvent};
 
 use super::content::held;
@@ -217,7 +218,7 @@ async fn commit_and_fold(
     let payload = dm_outbox::payload(&body)?;
     let client_id = client_id_text(&mint_client_id(host));
     host.outbox()?
-        .enqueue_group_control(&group_id_hex(id), client_id, payload)
+        .enqueue_control(super::conversation(id), client_id, payload)
         .await?;
     let me = own(host)?;
     fold(host, id, &me, &body, host.clock().now_ms_i64()).await
@@ -231,7 +232,7 @@ pub(super) async fn on_lobby(
     group_id: &GroupId,
     writer: &str,
     body: &DirectBody,
-    sent_at_ms: u64,
+    written: HybridTime,
 ) -> Result<(), FriendError> {
     let group = held(host, group_id).await?;
     let frame = GroupFrame::Lobby {
@@ -247,8 +248,9 @@ pub(super) async fn on_lobby(
         tracing::info!(from = %writer, ?admission, "lobby entry not admitted; dropped");
         return Ok(());
     }
-    let at = i64::try_from(sent_at_ms).unwrap_or(i64::MAX);
-    fold(host, group_id, writer, body, at).await
+    let scope = TimeScope::from(&super::conversation(group_id));
+    let at = host.place(&scope, ReceivedTime::of_verified(written));
+    fold(host, group_id, writer, body, at.wall_ms_i64()).await
 }
 
 /// Fold `writer`'s `body` into `group_lobbies`; a change is published as

@@ -8,37 +8,20 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::latency::{MESSAGE, SET};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_types::message::{SendState, CALL_TIMEOUT_MS, DM_ACK_DELAY_MAX_MS};
 
 use crate::harness::{eventually, start, SimNode, PASSPHRASE};
-use crate::pair::{befriend, is_accepted_friend, key, send, talk, LIMIT};
+use crate::pair::{
+    befriend, delivered, dm_history, holds_message, is_accepted_friend, key, send, talk, LIMIT,
+};
 
 const BODIES: [&str; 3] = ["one", "two", "three"];
 
-async fn history(node: &SimNode, peer: &str) -> Vec<rekindle_types::dto::dm::DmMessage> {
-    serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history")
-}
-
-async fn has(node: &SimNode, peer: &str, body: &str, own: bool, state: Option<SendState>) -> bool {
-    history(node, peer)
-        .await
-        .iter()
-        .any(|m| m.is_own == own && m.body == body && state.is_none_or(|s| m.send_state == s))
-}
-
 async fn states(node: &SimNode, peer: &str) -> Vec<(String, SendState)> {
-    history(node, peer)
+    dm_history(node, peer)
         .await
         .into_iter()
         .map(|m| (m.body, m.send_state))
@@ -74,19 +57,15 @@ async fn a_new_friendships_first_hints_show_at_once_and_settle_by_one_ack() {
     }
     for body in BODIES {
         assert!(
-            eventually(&sim, SET.min / 2, || has(
-                &nodes[1], &ida, body, false, None
-            ))
-            .await,
+            eventually(&sim, SET.min / 2, || holds_message(&nodes[1], &ida, body)).await,
             "Jon shows {body} at its hint: {:?}",
             states(&nodes[1], &ida).await
         );
     }
-    let delivered = Some(SendState::Delivered);
     for body in BODIES {
         assert!(
-            eventually(&sim, ack_window() + MESSAGE.max * 2, || has(
-                &nodes[0], &jon, body, true, delivered
+            eventually(&sim, ack_window() + MESSAGE.max * 2, || delivered(
+                &nodes[0], &jon, body
             ))
             .await,
             "{body} settled by Jon's ack: {:?}",
@@ -120,7 +99,7 @@ async fn a_refriended_peers_new_chain_steps_the_cursor_from_its_first_hint() {
     talk(&sim, &nodes[0], &nodes[1], "before").await;
     talk(&sim, &nodes[0], &nodes[1], "and again").await;
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: jon.clone(),
         })
         .await;
@@ -154,7 +133,7 @@ async fn fourth_ack_covers_the_first_three(sim: &Netsim, nodes: &[SimNode], ida:
     }
     for body in BODIES {
         assert!(
-            eventually(sim, SET.min / 2, || has(&nodes[1], ida, body, false, None)).await,
+            eventually(sim, SET.min / 2, || holds_message(&nodes[1], ida, body)).await,
             "Jon shows {body} at its hint"
         );
     }
@@ -164,13 +143,10 @@ async fn fourth_ack_covers_the_first_three(sim: &Netsim, nodes: &[SimNode], ida:
         per_mille: 0,
     });
     send(&nodes[0], jon, "four").await;
-    let delivered = Some(SendState::Delivered);
+    let bound = SET.min / 2 + ack_window() + MESSAGE.max * 2;
     for body in BODIES.into_iter().chain(["four"]) {
         assert!(
-            eventually(sim, SET.min / 2 + ack_window() + MESSAGE.max * 2, || has(
-                &nodes[0], jon, body, true, delivered
-            ))
-            .await,
+            eventually(sim, bound, || delivered(&nodes[0], jon, body)).await,
             "{body} settled by the fourth's through: {:?}",
             states(&nodes[0], jon).await
         );
@@ -193,12 +169,10 @@ async fn a_lost_first_ack_is_answered_again_at_the_re_hint() {
     let (sim, nodes, ida, jon) = new_friends(101).await;
     talk(&sim, &nodes[0], &nodes[1], "hello").await;
     assert!(
-        eventually(&sim, first_reask(), || has(
+        eventually(&sim, first_reask(), || delivered(
             &nodes[0],
             &jon,
-            "hello: 0 to 1",
-            true,
-            Some(SendState::Delivered)
+            "hello: 0 to 1"
         ))
         .await,
         "hello settled"
@@ -210,10 +184,7 @@ async fn a_lost_first_ack_is_answered_again_at_the_re_hint() {
     let started = tokio::time::Instant::now();
     send(&nodes[0], &jon, "one").await;
     assert!(
-        eventually(&sim, SET.min / 2, || has(
-            &nodes[1], &ida, "one", false, None
-        ))
-        .await,
+        eventually(&sim, SET.min / 2, || holds_message(&nodes[1], &ida, "one")).await,
         "Jon shows it at its hint"
     );
     tokio::time::sleep(ack_window()).await;
@@ -222,19 +193,12 @@ async fn a_lost_first_ack_is_answered_again_at_the_re_hint() {
         per_mille: 0,
     });
     assert!(
-        !has(&nodes[0], &jon, "one", true, Some(SendState::Delivered)).await,
+        !delivered(&nodes[0], &jon, "one").await,
         "the first ack was lost"
     );
     let bound = first_reask() + ack_window() + MESSAGE.max * 2;
     assert!(
-        eventually(&sim, bound, || has(
-            &nodes[0],
-            &jon,
-            "one",
-            true,
-            Some(SendState::Delivered)
-        ))
-        .await,
+        eventually(&sim, bound, || delivered(&nodes[0], &jon, "one")).await,
         "settled by the re-ack within {bound:?} (after {:?}): {:?}",
         started.elapsed(),
         states(&nodes[0], &jon).await
@@ -252,12 +216,10 @@ async fn a_re_hint_then_its_chain_copy_is_one_message_acked_by_its_chain_seq() {
     let (sim, nodes, ida, jon) = new_friends(103).await;
     talk(&sim, &nodes[0], &nodes[1], "hello").await;
     assert!(
-        eventually(&sim, first_reask(), || has(
+        eventually(&sim, first_reask(), || delivered(
             &nodes[0],
             &jon,
-            "hello: 0 to 1",
-            true,
-            Some(SendState::Delivered)
+            "hello: 0 to 1"
         ))
         .await,
         "hello settled"
@@ -272,16 +234,13 @@ async fn a_re_hint_then_its_chain_copy_is_one_message_acked_by_its_chain_seq() {
     });
     send(&nodes[0], &jon, "solo").await;
     assert!(
-        eventually(&sim, SET.min / 2, || has(
-            &nodes[1], &ida, "solo", false, None
-        ))
-        .await,
+        eventually(&sim, SET.min / 2, || holds_message(&nodes[1], &ida, "solo")).await,
         "Jon shows it at its hint"
     );
     // Past the first re-ask: its re-hint reached Jon, its ack lost too.
     tokio::time::sleep(first_reask() + ack_window() + MESSAGE.max * 2).await;
     assert!(
-        !has(&nodes[0], &jon, "solo", true, Some(SendState::Delivered)).await,
+        !delivered(&nodes[0], &jon, "solo").await,
         "no ack reached Ida"
     );
     sim.fault(Fault::DropFrom {
@@ -293,26 +252,21 @@ async fn a_re_hint_then_its_chain_copy_is_one_message_acked_by_its_chain_seq() {
         offline: false,
     });
     // Jon's unlock catches up (`catch_up_all`) and reads the chain copy.
-    nodes[1].ok(IpcRequest::Lock).await;
     nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: jon.clone(),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     assert!(
-        eventually(&sim, LIMIT, || has(
-            &nodes[0],
-            &jon,
-            "solo",
-            true,
-            Some(SendState::Delivered)
-        ))
-        .await,
+        eventually(&sim, LIMIT, || delivered(&nodes[0], &jon, "solo")).await,
         "settled by Jon's ack: {:?}",
         states(&nodes[0], &jon).await
     );
-    let copies = history(&nodes[1], &ida)
+    let copies = dm_history(&nodes[1], &ida)
         .await
         .iter()
         .filter(|m| !m.is_own && m.body == "solo")

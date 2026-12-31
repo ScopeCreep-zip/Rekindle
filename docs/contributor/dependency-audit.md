@@ -30,7 +30,6 @@ crate and JavaScript API share a major and minor version.
 | `chacha20` | 0.10.1 | 0.10.2 | Veilid core optimized 0.5.8 uses the shared chacha20 0.10 release line. Cargo cannot split 0.10.1 and 0.10.2. |
 | `clap` | 4.6.6 | 4.6.10 | Veilid core 0.5.8 uses the shared clap 4 release line. |
 | `crossbeam-channel` | 0.5.16 | 0.5.17 | Veilid async-sqlite 0.5.7 uses the shared crossbeam-channel 0.5 release line. |
-| `curve25519-dalek` | 5.0.0 | 5.1.0 | Veilid core optimized 0.5.8 uses the shared curve25519-dalek 5 release line. |
 | `notify-rust` | 4.18.2 | 4.19.0 | notify-rust 4.19.0 enables zbus 6 on non-macOS Unix. Its proxy feature requires bitflags ^2.13.2, which replaces Veilid bitflags 2.13.1. |
 | `objc2` | 0.6.4 | 0.6.5 | Veilid tools 0.5.8 uses the shared objc2 0.6 release line, which links the Objective-C runtime. |
 | `regex` | 1.13.1 | 1.13.2 | Veilid validator 0.20.0 uses the shared regex 1 release line. |
@@ -43,7 +42,7 @@ crate and JavaScript API share a major and minor version.
 | `tokio-util` | 0.7.19 | 0.7.20 | Veilid tools 0.5.8 uses the shared tokio-util 0.7 release line. |
 | `walkdir` | 2.5.0 | 2.5.1 | Veilid jni 0.22.4 uses the shared walkdir 2 release line. |
 | `windows` | 0.62.2 | 0.101.0 | Tauri 2.13.0 returns a Windows 0.62.2 `HWND`, which goes directly into the Win32 region functions. |
-| `zbus` | 5.19.0 | 6.6.0 | The GlobalShortcuts portal needs the zbus proxy feature. zbus 6.6.0 requires bitflags ^2.13.2 with that feature, and Cargo replaces the shared Veilid bitflags 2.13.1. |
+| `zbus` | 5.19.1 | 6.9.0 | The GlobalShortcuts portal needs the zbus proxy feature. zbus 6.6.0 requires bitflags ^2.13.2 with that feature (6.9.0 not checked), and Cargo replaces the shared Veilid bitflags 2.13.1. 5.19.1 is the 5 line's release without RUSTSEC-2026-0724. |
 | `zeroize` | 1.9.0 | 1.9.2 | Veilid core 0.5.8 uses the shared zeroize 1 release line. |
 
 ## Pre-audit checklist
@@ -169,8 +168,13 @@ parses:
 
 ```sh
 cargo install cargo-cyclonedx --locked
-cargo cyclonedx --format json --override-filename rekindle-cargo-sbom
+SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" cargo cyclonedx --format json \
+  --spec-version 1.6 --target all --override-filename rekindle-cargo-sbom.cdx
 ```
+
+One lands beside each crate. The release's is
+`src-tauri/rekindle-cargo-sbom.cdx.json`, the app's, which lists every
+crate the app links.
 
 Upload the SBOM to the next release; the
 [`/.github/workflows/sbom.yml`](../../.github/workflows/sbom.yml)

@@ -35,6 +35,10 @@ pub(crate) enum Command {
     CheckDuplicateConstants,
     /// Verify domain-separation labels appear only in rekindle-types::domains.
     CheckDomainLiterals,
+    /// Verify the terminal client's sentences are written only in its tables of words.
+    CheckTuiSentences,
+    /// Verify the terminal client names no colour and draws no line character outside its tokens.
+    CheckTuiRawStyle,
     /// Verify src-tauri never uses Tauri's `Emitter` (events go through the router).
     CheckNoEmitter,
     /// Verify no IPC command takes a window region, shape or cursor-ignore flag (plan SK0 S4).
@@ -76,7 +80,7 @@ pub(crate) enum Command {
     CheckTestFixtures,
     /// Verify session work spawns through a `SessionScope`, not bare `tokio::spawn`.
     CheckBareSpawn,
-    /// Verify code the netsim runs reads no wall clock (`Instant::now`, `SystemTime::now`, …).
+    /// Verify no crate reads the time but through the clock it is given.
     CheckWallClock,
     /// Verify every command and IPC request is classified in the intent table.
     CheckIntentTable,

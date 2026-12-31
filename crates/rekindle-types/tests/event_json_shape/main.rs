@@ -21,6 +21,7 @@ mod json;
 mod call;
 mod channel;
 mod crypto;
+mod families;
 mod friend;
 mod governance;
 mod group_dm;
@@ -34,12 +35,18 @@ mod system;
 mod transfer;
 mod typing;
 mod voice;
+mod workspace;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use rekindle_types::subscription_events::{EventCategory, SubscriptionEvent, UnreadContext};
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::history_place::HistoryPlace;
+use rekindle_types::hybrid_time::HybridTime;
+use rekindle_types::subscription_events::{EventCategory, SubscriptionEvent};
 use serde_json::{Map, Value};
+
+use families::{Family, FAMILIES};
 
 // ── Deterministic sample values ─────────────────────────────────────────
 
@@ -72,121 +79,30 @@ pub fn text(s: &str) -> String {
     s.to_owned()
 }
 
+/// The place of message `seq` of `author`, written at `wall_ms`.
+pub fn place(author: char, wall_ms: u64, seq: u64) -> HistoryPlace {
+    let in_stream = StreamPlace {
+        epoch: Epoch::restored(1_700_000_000_000),
+        seq,
+    };
+    HistoryPlace::of(
+        HybridTime::unordered(wall_ms),
+        pk(author),
+        Some(in_stream),
+        0,
+    )
+}
+
+/// The place of our own row `row`, which is in no stream: a gap marker or a
+/// timer notice.
+pub fn row_place(author: char, wall_ms: u64, row: i64) -> HistoryPlace {
+    HistoryPlace::of(HybridTime::unordered(wall_ms), pk(author), None, row)
+}
+
 /// A sample id paired with its event.
 pub type Sample = (String, SubscriptionEvent);
 
 // ── Top-level coverage ──────────────────────────────────────────────────
-
-/// One family: its serde tag, its variant names, and the nested-enum
-/// variant names its fields can carry.
-struct Family {
-    tag: &'static str,
-    names: &'static [&'static str],
-    nested: &'static [&'static str],
-}
-
-const UNREAD_NAMES: &[&str] = &["unreadChanged"];
-const UNREAD_NESTED: &[&str] = &[
-    "UnreadContext.channel",
-    "UnreadContext.dm",
-    "UnreadContext.friendRequests",
-];
-
-const INTENT_PENDING_NAMES: &[&str] = &["intentPending"];
-const HELD_REVIEWS_NAMES: &[&str] = &["heldReviews"];
-
-const FAMILIES: &[Family] = &[
-    Family {
-        tag: "channelMessage",
-        names: channel::NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "groupDm",
-        names: group_dm::NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "typing",
-        names: typing::NAMES,
-        nested: typing::NESTED,
-    },
-    Family {
-        tag: "presence",
-        names: presence::NAMES,
-        nested: presence::NESTED,
-    },
-    Family {
-        tag: "membership",
-        names: membership::NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "friend",
-        names: friend::NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "crypto",
-        names: crypto::NAMES,
-        nested: crypto::NESTED,
-    },
-    Family {
-        tag: "voice",
-        names: voice::NAMES,
-        nested: voice::NESTED,
-    },
-    Family {
-        tag: "governance",
-        names: governance::NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "social",
-        names: social::NAMES,
-        nested: social::NESTED,
-    },
-    Family {
-        tag: "call",
-        names: call::NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "notification",
-        names: notification::NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "network",
-        names: network::NAMES,
-        nested: network::NESTED,
-    },
-    Family {
-        tag: "system",
-        names: system::NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "transfer",
-        names: transfer::NAMES,
-        nested: transfer::NESTED,
-    },
-    Family {
-        tag: "unreadChanged",
-        names: UNREAD_NAMES,
-        nested: UNREAD_NESTED,
-    },
-    Family {
-        tag: "intentPending",
-        names: INTENT_PENDING_NAMES,
-        nested: &[],
-    },
-    Family {
-        tag: "heldReviews",
-        names: HELD_REVIEWS_NAMES,
-        nested: &[],
-    },
-];
 
 /// What one sample exercises: its family tag, its variant name and the
 /// nested-enum variants inside it.
@@ -194,14 +110,6 @@ struct Classified {
     tag: &'static str,
     variant: &'static str,
     nested: Vec<&'static str>,
-}
-
-fn unread_context_name(context: &UnreadContext) -> &'static str {
-    match context {
-        UnreadContext::Channel { .. } => "UnreadContext.channel",
-        UnreadContext::Dm { .. } => "UnreadContext.dm",
-        UnreadContext::FriendRequests => "UnreadContext.friendRequests",
-    }
 }
 
 /// Exhaustive over `SubscriptionEvent`: a new family does not compile
@@ -245,40 +153,29 @@ fn classify(event: &SubscriptionEvent) -> Classified {
             transfer::variant_name(e),
             transfer::nested_names(e),
         ),
-        SubscriptionEvent::UnreadChanged { context, .. } => (
+        SubscriptionEvent::UnreadChanged(count) => (
             "unreadChanged",
             "unreadChanged",
-            vec![unread_context_name(context)],
+            vec![workspace::unread_context_name(&count.context)],
+        ),
+        SubscriptionEvent::Workspace(e) => (
+            "workspace",
+            workspace::variant_name(e),
+            workspace::nested_names(e),
         ),
         SubscriptionEvent::IntentPending { .. } => ("intentPending", "intentPending", vec![]),
         SubscriptionEvent::HeldReviews(_) => ("heldReviews", "heldReviews", vec![]),
+        SubscriptionEvent::IntentSettled { outcome, .. } => (
+            "intentSettled",
+            "intentSettled",
+            vec![intent::outcome_name(*outcome)],
+        ),
     };
     Classified {
         tag,
         variant,
         nested,
     }
-}
-
-fn unread_samples() -> Vec<Sample> {
-    let ev = |suffix: &str, context: UnreadContext, count: u32| {
-        (
-            format!("unreadChanged.unreadChanged.{suffix}"),
-            SubscriptionEvent::UnreadChanged { context, count },
-        )
-    };
-    vec![
-        ev(
-            "channel",
-            UnreadContext::Channel {
-                community: community(),
-                channel: channel(),
-            },
-            3,
-        ),
-        ev("dm", UnreadContext::Dm { peer_key: pk('b') }, 7),
-        ev("friendRequests", UnreadContext::FriendRequests, 1),
-    ]
 }
 
 fn all_samples() -> Vec<Sample> {
@@ -298,7 +195,8 @@ fn all_samples() -> Vec<Sample> {
     all.extend(network::samples());
     all.extend(system::samples());
     all.extend(transfer::samples());
-    all.extend(unread_samples());
+    all.extend(workspace::unread_samples());
+    all.extend(workspace::samples());
     all.push((
         "intentPending.intentPending".to_owned(),
         SubscriptionEvent::IntentPending {
@@ -313,6 +211,18 @@ fn all_samples() -> Vec<Sample> {
             hold_id: intent::id(),
         }]),
     ));
+    all.extend(intent::OUTCOMES.map(|outcome| {
+        (
+            format!(
+                "intentSettled.intentSettled.{}",
+                intent::outcome_name(outcome)
+            ),
+            SubscriptionEvent::IntentSettled {
+                hold_id: intent::id(),
+                outcome,
+            },
+        )
+    }));
     all
 }
 
@@ -454,6 +364,11 @@ fn sample_ids_are_unique_and_name_their_variant() {
     }
 }
 
+/// Whether the family `tag` is one variant whose fields stand under it.
+fn is_one_variant(tag: &str) -> bool {
+    family(tag).names == [tag]
+}
+
 /// The names in the matches are the serde names: the outer key is the
 /// family tag and, inside a family, the inner key is the variant name.
 #[test]
@@ -467,7 +382,11 @@ fn variant_names_match_the_serde_tags() {
             .get(c.tag)
             .unwrap_or_else(|| panic!("{id}: outer tag is not `{}`", c.tag));
         // Single-variant families: their payload is the struct itself.
-        if c.tag == "unreadChanged" || c.tag == "intentPending" || c.tag == "heldReviews" {
+        if is_one_variant(c.tag) {
+            continue;
+        }
+        // A variant without fields is its bare name.
+        if inner.as_str() == Some(c.variant) {
             continue;
         }
         let inner = inner.as_object().expect("struct variant object");
@@ -570,6 +489,11 @@ fn unread_changed_is_covered() {
 }
 
 #[test]
+fn workspace_family_is_covered() {
+    check_family("workspace");
+}
+
+#[test]
 fn intent_pending_is_covered() {
     check_family("intentPending");
 }
@@ -577,4 +501,9 @@ fn intent_pending_is_covered() {
 #[test]
 fn held_reviews_is_covered() {
     check_family("heldReviews");
+}
+
+#[test]
+fn intent_settled_is_covered() {
+    check_family("intentSettled");
 }

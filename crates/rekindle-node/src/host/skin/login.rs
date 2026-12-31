@@ -5,12 +5,12 @@
 //! unlock; it sits outside `state/`, so a schema reset keeps it. With no
 //! `login.json` the login skin is the built-in default.
 
-use std::io::Write as _;
 use std::path::Path;
 
 use rekindle_db::paths::DataRoot;
 use rekindle_skin::builtin;
 use rekindle_skin::output::Canonical;
+use rekindle_utils::atomic_file;
 use serde::{Deserialize, Serialize};
 
 use super::ids::{self, DEV};
@@ -82,7 +82,7 @@ pub(crate) fn set_copy(root: &DataRoot, copy: &Canonical) -> Result<String, Logi
     let dir = root.create_skins_dir()?;
     let hash = copy.address();
     let name = copy_name(&hash);
-    atomic_write(&dir.join(&name), &copy.bytes)?;
+    atomic_file::replace(&dir.join(&name), &copy.bytes)?;
     let id = format!("{DEV}{hash}");
     write_file(&dir, &id)?;
     prune(&dir, Some(&name))?;
@@ -97,7 +97,7 @@ fn write_file(dir: &Path, skin: &str) -> Result<(), LoginSkinError> {
     let json = serde_json::to_vec(&LoginFile {
         skin: skin.to_owned(),
     })?;
-    atomic_write(&dir.join(LOGIN_FILE), &json)?;
+    atomic_file::replace(&dir.join(LOGIN_FILE), &json)?;
     Ok(())
 }
 
@@ -113,25 +113,6 @@ fn prune(dir: &Path, keep: Option<&str>) -> std::io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// A 0600 temp file, synced, renamed over (`rekindle_db::registry::save`).
-fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = std::path::PathBuf::from(tmp);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    drop(file);
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]

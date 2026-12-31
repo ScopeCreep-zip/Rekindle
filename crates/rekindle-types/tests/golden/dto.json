@@ -4,6 +4,14 @@
     "starterMessageId": "abababababababababababababababababababababababababababababababab:tmsg_4567",
     "threadId": "abababababababababababababababab"
   },
+  "ThreadReplyOutcome.copied": {
+    "channelCopy": {
+      "messageId": "msg_89ab",
+      "sendState": "queued"
+    },
+    "messageId": "abababababababababababababababababababababababababababababababab:tmsg_0123",
+    "sendState": "queued"
+  },
   "ThreadReplyOutcome.queued": {
     "messageId": "abababababababababababababababababababababababababababababababab:tmsg_0123",
     "sendState": "queued"
@@ -49,10 +57,26 @@
     },
     "automodBlurred": false,
     "body": "hello channel",
+    "broadcastOf": {
+      "messageId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:tmsg_1",
+      "threadId": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+    },
     "decryptionFailed": false,
     "flags": 0,
     "id": 7,
     "isOwn": false,
+    "place": {
+      "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "row": 0,
+      "streamPlace": {
+        "epoch": 1700000000000,
+        "seq": 1
+      },
+      "time": {
+        "tick": 0,
+        "wallMs": 1760000000
+      }
+    },
     "poll": {
       "answers": [
         {
@@ -79,6 +103,7 @@
         ]
       }
     ],
+    "replyToId": "msg_0",
     "sendState": "delivered",
     "senderId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "serverMessageId": "msg_1",
@@ -289,6 +314,15 @@
     "id": 10,
     "isOwn": false,
     "messageId": null,
+    "place": {
+      "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "row": 10,
+      "streamPlace": null,
+      "time": {
+        "tick": 0,
+        "wallMs": 1700000000000
+      }
+    },
     "replyToId": null,
     "sendState": "delivered",
     "senderId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -310,6 +344,18 @@
     "id": 9,
     "isOwn": true,
     "messageId": "0192d5a8-7f00-7c3a-9b1e-4d2f6a8c0e11",
+    "place": {
+      "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "row": 0,
+      "streamPlace": {
+        "epoch": 1700000000000,
+        "seq": 1
+      },
+      "time": {
+        "tick": 0,
+        "wallMs": 1700000000000
+      }
+    },
     "replyToId": null,
     "sendState": "delivered",
     "senderId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -324,6 +370,15 @@
     "id": 11,
     "isOwn": false,
     "messageId": "0192d5a8-7f00-7c3a-9b1e-4d2f6a8c0e12",
+    "place": {
+      "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "row": 11,
+      "streamPlace": null,
+      "time": {
+        "tick": 0,
+        "wallMs": 1700000000000
+      }
+    },
     "replyToId": null,
     "sendState": "delivered",
     "senderId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -456,6 +511,32 @@
     "originPeer": null,
     "pending": true,
     "renameRefused": "accept the invite first"
+  },
+  "history.cursor": {
+    "epoch": 1700000000000,
+    "place": {
+      "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "row": 0,
+      "streamPlace": {
+        "epoch": 1700000000000,
+        "seq": 1
+      },
+      "time": {
+        "tick": 0,
+        "wallMs": 1760000000
+      }
+    }
+  },
+  "history.page.messages": {
+    "epoch": 1700000000000,
+    "messages": [
+      "oldest",
+      "newest"
+    ],
+    "status": "messages"
+  },
+  "history.page.reset": {
+    "status": "reset"
   },
   "identity.shown": {
     "communities": 2,

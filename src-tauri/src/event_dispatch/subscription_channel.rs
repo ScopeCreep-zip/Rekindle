@@ -1,7 +1,8 @@
 //! Frontend channel routing for host subscription events.
 
 use rekindle_types::subscription_events::{
-    ChannelMessageEvent, SubscriptionEvent, SystemEvent, TypingContext, TypingEvent,
+    ChannelMessageEvent, ConversationRef, SubscriptionEvent, SystemEvent, TypingEvent,
+    UnreadContext, UnreadIn,
 };
 
 /// Which frontend channel a [`SubscriptionEvent`] is consumed on.
@@ -38,11 +39,11 @@ pub(super) fn subscription_channel(event: &SubscriptionEvent) -> &'static str {
         )
         | SubscriptionEvent::Typing(
             TypingEvent::Started {
-                context: TypingContext::Channel { .. },
+                context: ConversationRef::Channel { .. },
                 ..
             }
             | TypingEvent::Stopped {
-                context: TypingContext::Channel { .. },
+                context: ConversationRef::Channel { .. },
                 ..
             },
         )
@@ -53,10 +54,14 @@ pub(super) fn subscription_channel(event: &SubscriptionEvent) -> &'static str {
         // System events (announcements, raids, automod, lockdowns, sync,
         // audit) are handled by the community dispatcher.
         | SubscriptionEvent::System(_)
-        | SubscriptionEvent::UnreadChanged {
-            context: rekindle_types::subscription_events::UnreadContext::Channel { .. },
+        | SubscriptionEvent::UnreadChanged(UnreadIn {
+            context:
+                UnreadContext::Conversation(
+                    ConversationRef::Channel { .. } | ConversationRef::Thread { .. },
+                ),
             ..
-        } => "community-event",
+        }) => "community-event",
+        SubscriptionEvent::Workspace(_) => "workspace-event",
         // A DM's or the friend requests' unread count goes to the friend
         // and chat handlers.
         SubscriptionEvent::UnreadChanged { .. }
@@ -66,7 +71,9 @@ pub(super) fn subscription_channel(event: &SubscriptionEvent) -> &'static str {
         | SubscriptionEvent::Friend(_)
         | SubscriptionEvent::GroupDm(_) => "chat-event",
         SubscriptionEvent::Notification(_) => "notification-event",
-        SubscriptionEvent::IntentPending { .. } | SubscriptionEvent::HeldReviews(_) => "intent-event",
+        SubscriptionEvent::IntentPending { .. }
+        | SubscriptionEvent::HeldReviews(_)
+        | SubscriptionEvent::IntentSettled { .. } => "intent-event",
         SubscriptionEvent::Network(_) => "network-status",
         SubscriptionEvent::Transfer(_) => "transfer-event",
     }

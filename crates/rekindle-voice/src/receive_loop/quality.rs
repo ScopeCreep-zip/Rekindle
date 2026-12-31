@@ -26,7 +26,7 @@ use super::VoiceReceiveLoop;
 /// on the way or was lost, and one request per window recovers either.
 const KEY_REQUEST_INTERVAL: Duration = Duration::from_secs(10);
 use crate::receiver_report::VoiceReceiverReport;
-use crate::session_deps::VoiceSessionEvent;
+use crate::session_event::VoiceSessionEvent;
 
 impl VoiceReceiveLoop {
     /// Count a packet under a sender key we lack and (debounced per

@@ -364,6 +364,10 @@ pub enum Fact {
     /// decision (46)); the acceptance completes only once all have.
     #[serde(rename_all = "camelCase")]
     TransferLinksMissing { creators: Vec<String> },
+    /// An automation asked for this, by the name it is registered under,
+    /// and not the person who reviews it.
+    #[serde(rename_all = "camelCase")]
+    AskedByAgent { name: String },
 }
 
 /// Whether the action can be taken back.
@@ -445,6 +449,19 @@ pub struct IntentReview {
 pub struct HeldReview {
     pub review: IntentReview,
     pub hold_id: IntentId,
+}
+
+/// How the person answered a review the backend held, for whoever waits for
+/// it. Nobody answers one that expires: the review says when it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IntentOutcome {
+    /// They allowed it, and it was done.
+    Done,
+    /// They allowed it, and it could not be done.
+    Failed,
+    /// They declined it; it was not done.
+    Declined,
 }
 
 /// The proof a commit carries (step 3).

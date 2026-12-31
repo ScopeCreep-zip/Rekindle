@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use rekindle_codec::capnp_codec::direct::{DmFrame, DmTypeId};
-use rekindle_ipc::protocol::{GroupCallRequest, GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, group_calls, group_dm, GroupCallRequest, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_types::dto::group_ring::{GroupRingLegState, GroupRingStatus};
 use rekindle_types::subscription_events::{CallEvent, SubscriptionEvent};
@@ -38,15 +38,12 @@ async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
     let group = nodes[0]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
+        .ask(group_dm::Create {
             name: "Raid".into(),
             members: vec![key(&nodes[1]), key(&nodes[2])],
             origin_peer: None,
-        }))
-        .await
-        .as_str()
-        .unwrap()
-        .to_owned();
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(
             eventually(&sim, LIMIT, || async {
@@ -54,9 +51,9 @@ async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
             })
             .await
         );
-        node.ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        node.ask(group_dm::Accept {
             group_id: group.clone(),
-        }))
+        })
         .await;
     }
     (sim, nodes, group)
@@ -64,11 +61,13 @@ async fn held_group(seed: u64) -> (Netsim, Vec<SimNode>, String) {
 
 async fn ring(nodes: &[SimNode], group: &str) -> String {
     nodes[0]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::Start {
-            group_id: group.to_owned(),
-            invitees: vec![key(&nodes[1]), key(&nodes[2])],
-            video: false,
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::Start(
+            group_calls::Start {
+                group_id: group.to_owned(),
+                invitees: vec![key(&nodes[1]), key(&nodes[2])],
+                video: false,
+            },
+        )))
         .await
         .as_str()
         .unwrap()
@@ -77,9 +76,11 @@ async fn ring(nodes: &[SimNode], group: &str) -> String {
 
 async fn status(node: &SimNode, call_id: &str) -> GroupRingStatus {
     let data = node
-        .ok(IpcRequest::GroupCall(GroupCallRequest::Status {
-            call_id: call_id.to_owned(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::Status(
+            group_calls::Status {
+                call_id: call_id.to_owned(),
+            },
+        )))
         .await;
     serde_json::from_value(data).unwrap()
 }
@@ -282,9 +283,11 @@ async fn timeout_only_on_budget_and_join_is_closed_at_expiry() {
         GroupRingLegState::NotReached
     );
     assert!(nodes[1]
-        .call(IpcRequest::GroupCall(GroupCallRequest::Join {
-            call_id: id.clone()
-        }))
+        .call(IpcRequest::GroupCall(GroupCallRequest::Join(
+            group_calls::Join {
+                call_id: id.clone()
+            }
+        )))
         .await
         .is_err());
     assert_eq!(missed(), 1);
@@ -296,10 +299,12 @@ async fn a_group_ring_transport_reply_cannot_confirm_a_leg() {
 
     let (sim, nodes, group) = held_group(15608).await;
     nodes[1]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::MuteCaller {
-            peer: key(&nodes[0]),
-            duration_ms: 60_000,
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::MuteCaller(
+            group_calls::MuteCaller {
+                peer: key(&nodes[0]),
+                duration_ms: 60_000,
+            },
+        )))
         .await;
     let wire = rekindle_transport::operations::dm::wire(&DmFrame {
         type_id: DmTypeId::RingAck,
@@ -355,7 +360,7 @@ async fn locally_suppressed_group_ring_uses_the_shared_deadline() {
     let suppressed = nodes[1].frontend_events();
     let _cat = nodes[2].frontend_events();
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: key(&nodes[1]),
         })
         .await;
@@ -389,7 +394,7 @@ async fn ack_only_after_incoming_and_only_while_the_ring_is_live() {
     let bea = nodes[1].frontend_events();
     let cat = nodes[2].frontend_events();
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Invisible,
         })
         .await;
@@ -413,7 +418,7 @@ async fn ack_only_after_incoming_and_only_while_the_ring_is_live() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     sim.quiesce().await;
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Online,
         })
         .await;
@@ -432,10 +437,12 @@ async fn ingress_gate_parity_for_muted_group_rings() {
     let bea = nodes[1].frontend_events();
     let cat = nodes[2].frontend_events();
     for node in &nodes[1..] {
-        node.ok(IpcRequest::GroupCall(GroupCallRequest::MuteCaller {
-            peer: key(&nodes[0]),
-            duration_ms: 60_000,
-        }))
+        node.ok(IpcRequest::GroupCall(GroupCallRequest::MuteCaller(
+            group_calls::MuteCaller {
+                peer: key(&nodes[0]),
+                duration_ms: 60_000,
+            },
+        )))
         .await;
     }
     let id = ring(&nodes, &group).await;
@@ -460,11 +467,13 @@ async fn simultaneous_group_ring_converges_on_the_larger_handle() {
     let _second = nodes[1].frontend_events();
     befriend(&sim, &nodes[1], &nodes[2]).await;
     let start = |index: usize, invitees: Vec<String>| {
-        nodes[index].ok(IpcRequest::GroupCall(GroupCallRequest::Start {
-            group_id: group.clone(),
-            invitees,
-            video: false,
-        }))
+        nodes[index].ok(IpcRequest::GroupCall(GroupCallRequest::Start(
+            group_calls::Start {
+                group_id: group.clone(),
+                invitees,
+                video: false,
+            },
+        )))
     };
     let (a, b) = tokio::join!(
         start(0, vec![key(&nodes[1]), key(&nodes[2])]),

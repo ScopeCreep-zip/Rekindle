@@ -2,8 +2,8 @@
 //! reaching the community's members.
 
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::ActivityRequest;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_ipc::protocol::{community::activities, ActivityRequest};
 use rekindle_types::intent::{IntentKind, Notifies, Reversibility, Subject};
 
 use crate::daemon::dispatch::DaemonContext;
@@ -16,11 +16,11 @@ pub(super) async fn selection(
     ctx: &DaemonContext,
     request: &ActivityRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
-        ActivityRequest::GameServerAdd {
+        ActivityRequest::GameServerAdd(activities::GameServerAdd {
             community, label, ..
-        } => {
+        }) => {
             let id = ctx.resolve_community(community)?.anchor;
             s.subject = Subject::Named {
                 name: label.clone(),
@@ -28,17 +28,17 @@ pub(super) async fn selection(
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::RemoveGameServer);
             s.notifies = members(ctx, &id);
         }
-        ActivityRequest::GameServerRemove {
+        ActivityRequest::GameServerRemove(activities::GameServerRemove {
             community,
             server_id,
-        } => {
+        }) => {
             let id = ctx.resolve_community(community)?.anchor;
             let governance = crate::daemon::dispatch::adapter(ctx);
             let label = governance
                 .game_server_label(&id, server_id)
                 .await
-                .map_err(|e| IpcResponse::error(500, format!("game server: {e}")))?
-                .ok_or_else(|| IpcResponse::error(404, "no such game server"))?;
+                .map_err(|e| Refusal::new(500, format!("game server: {e}")))?
+                .ok_or_else(|| Refusal::new(404, "no such game server"))?;
             s.subject = Subject::Named { name: label };
             s.notifies = members(ctx, &id);
         }

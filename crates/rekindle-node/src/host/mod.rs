@@ -16,6 +16,7 @@ pub(crate) mod backend_hold;
 #[cfg(test)]
 mod bio_tests;
 pub mod bus_key;
+mod claim;
 mod coalesce;
 pub mod community;
 #[cfg(test)]
@@ -81,7 +82,8 @@ pub(crate) mod journal_entry;
 pub(crate) mod lobby;
 #[cfg(test)]
 mod local_search_tests;
-pub(crate) mod media_devices;
+#[cfg(test)]
+mod media_devices_tests;
 #[cfg(test)]
 mod own_echo_tests;
 pub(crate) mod own_prekeys;
@@ -94,7 +96,6 @@ mod owned_record;
 pub mod policy;
 #[cfg(test)]
 mod prekey_tests;
-pub mod read_markers;
 #[cfg(test)]
 mod receive_tests;
 #[cfg(test)]
@@ -112,6 +113,7 @@ pub mod session;
 pub mod settings_view;
 pub mod shell_hooks;
 pub(crate) mod skin;
+pub mod time;
 pub(crate) mod transfers;
 #[cfg(test)]
 mod transition_race_tests;
@@ -131,10 +133,12 @@ pub mod test_fixtures;
 mod wake;
 pub mod watchdog;
 pub mod wipe;
+pub(crate) mod workspace;
 
 use rekindle_db::paths::DataRoot;
 
-pub use runtime::{claim, ClaimedRoot, Host, HostConfig, HostMode, HostStores, TransportSource};
+pub use claim::{claim, ClaimedRoot};
+pub use runtime::{Host, HostConfig, HostMode, HostStores, TransportSource};
 pub use shell_hooks::{EndReason, OwnRecordKeys, ShellHooks, UnlockedView};
 pub use transport_config::user_transport_config;
 
@@ -142,6 +146,7 @@ pub use transport_config::user_transport_config;
 /// answers `--help` and `--version`.
 #[derive(Debug, Clone, clap::Parser)]
 #[command(name = "rekindled", version, about = "The Rekindle backend host")]
+#[command(long_version = rekindle_ipc::build_identity::LONG_VERSION)]
 pub struct HostArgs {}
 
 /// Log to `<log_dir>/rekindled.log` (daily rotation) through the identifier
@@ -199,10 +204,7 @@ pub(crate) fn held_reviews_of(
     ctx.require_owner().map_or_else(
         |_| Vec::new(),
         |identity| {
-            let owner = IntentOwner {
-                conn: None,
-                identity,
-            };
+            let owner = IntentOwner::host(identity);
             ctx.intents
                 .held_reviews(&owner, ctx.clock.now_ms())
                 .into_iter()

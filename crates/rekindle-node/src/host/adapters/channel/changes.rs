@@ -13,6 +13,8 @@ use rekindle_channel::send::BodyPosition;
 use rekindle_channel::ChannelMessagingDeps;
 use rekindle_codec::community::channel_record::{ChannelDelete, ChannelEdit, ChannelRecordEntry};
 use rekindle_db::repo::messages::channel_changes::{self as change_rows, StoredEdit};
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::message::{ChannelPost, PostEntry};
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
@@ -38,9 +40,17 @@ pub(crate) enum MessageChange {
 pub(crate) struct ChangeSource<'a> {
     pub community_id: &'a str,
     pub channel_id: &'a str,
-    /// The entry's stream seq in the author's channel outbox (`M`/4).
-    pub stream_seq: u64,
+    /// The entry's place in the author's stream (`M`/4).
+    pub stream_place: StreamPlace,
+    /// When the author made the change.
+    pub time: HybridTime,
     pub author: &'a PseudonymKey,
+}
+
+impl ChangeSource<'_> {
+    fn time_secs(&self) -> u64 {
+        self.time.wall_ms / 1000
+    }
 }
 
 impl HostChannel {
@@ -74,7 +84,7 @@ impl HostChannel {
         self.gov
             .own_outbox(community_id)
             .map_err(ChannelError::Adapter)?;
-        let now = self.now_secs();
+        let time = self.stamp(community_id);
         let target = message_id.to_owned();
         let nonce = hex::encode(rekindle_utils::random::id_bytes_16_from(
             &*rekindle_governance_runtime::deps::GovernanceRuntimeDeps::rng(&self.gov),
@@ -84,7 +94,6 @@ impl HostChannel {
                 PostEntry::Edit {
                     target: target.clone(),
                     body: body.clone(),
-                    edited_at: now,
                 },
                 body.clone(),
                 format!("edit:{target}:{nonce}"),
@@ -92,7 +101,6 @@ impl HostChannel {
             MessageChange::Delete => (
                 PostEntry::Delete {
                     target: target.clone(),
-                    deleted_at: now,
                 },
                 String::new(),
                 format!("delete:{target}:{nonce}"),
@@ -103,51 +111,41 @@ impl HostChannel {
             community: community_id.to_owned(),
             channel: channel_id.to_owned(),
             message: row,
+            time,
             entry: queued,
         };
-        // The change's place, and so its seq (E1), is its stream seq (D22).
-        let seq = self.queue_change_impl(&post).await?;
+        // Changes are ordered by their place in our stream (E1, D22).
+        let stream_place = self.commit_entry(post).await?;
         let entry = match change {
             MessageChange::Edit { .. } => ChannelRecordEntry::Edit(ChannelEdit {
                 message_id: target,
                 ciphertext: Vec::new(),
                 mek_generation: 0,
-                edited_at: now,
-                lamport_ts: seq,
             }),
-            MessageChange::Delete => ChannelRecordEntry::Delete(ChannelDelete {
-                message_id: target,
-                deleted_at: now,
-                lamport_ts: seq,
-            }),
+            MessageChange::Delete => {
+                ChannelRecordEntry::Delete(ChannelDelete { message_id: target })
+            }
         };
         let author = PseudonymKey::from_hex_lossy(&me);
         let source = ChangeSource {
             community_id,
             channel_id,
-            stream_seq: seq,
+            stream_place,
+            time,
             author: &author,
         };
         self.store_change(&db, &owner, source, &entry, &body, false)
             .await
     }
 
-    /// Apply each edit and delete among `entries`, all by `source.author`, to
-    /// the messages we hold: deletes first (a delete wins over any edit),
-    /// then edits in the author's seq order, each judged by E1–E3 and an
-    /// edit's new body by the D26 gate. Every change a row takes is
-    /// published; a refused or repeated one changes nothing.
-    pub(crate) async fn apply_changes(
-        &self,
-        source: ChangeSource<'_>,
-        entries: &[ChannelRecordEntry],
-    ) {
-        let mut ordered: Vec<ChannelRecordEntry> =
-            (entries.iter()).filter(|e| is_change(e)).cloned().collect();
-        if ordered.is_empty() || self.refuse_removed(source.community_id).is_err() {
+    /// Apply the edit or delete `entry`, read at `source`, to the message it
+    /// names: judged by E1–E3, and an edit's new body by the D26 gate. A
+    /// change a row takes is published; a refused or repeated one changes
+    /// nothing.
+    pub(crate) async fn apply_changes(&self, source: ChangeSource<'_>, entry: &ChannelRecordEntry) {
+        if self.refuse_removed(source.community_id).is_err() {
             return;
         }
-        ordered.sort_by_key(change_order);
         let Ok((owner, db)) = self.owner_and_db() else {
             return;
         };
@@ -158,10 +156,8 @@ impl HostChannel {
                 return;
             }
         };
-        for entry in &ordered {
-            if let Err(error) = self.apply_change(&db, &owner, &inputs, source, entry).await {
-                tracing::debug!(%error, "message change not applied");
-            }
+        if let Err(error) = self.apply_change(&db, &owner, &inputs, source, entry).await {
+            tracing::debug!(%error, "message change not applied");
         }
     }
 
@@ -175,7 +171,10 @@ impl HostChannel {
     ) -> Result<(), ChannelError> {
         let author = hex::encode(source.author.0);
         let (message_id, kind) = match entry {
-            ChannelRecordEntry::Edit(e) => (&e.message_id, ChangeKind::Edit { seq: e.lamport_ts }),
+            ChannelRecordEntry::Edit(e) => {
+                let place = source.stream_place;
+                (&e.message_id, ChangeKind::Edit { place })
+            }
             ChannelRecordEntry::Delete(d) => (&d.message_id, ChangeKind::Delete),
             _ => return Ok(()),
         };
@@ -198,14 +197,14 @@ impl HostChannel {
                     channel_id: source.channel_id,
                     sender_pseudonym: &author,
                     body: &body,
-                    timestamp_ms: edit.edited_at.saturating_mul(1000),
+                    timestamp_ms: source.time.wall_ms,
                     held_before_secs: None,
                     backfill: false,
                     slot: None,
                 };
                 let blurred = match self.verdict(inputs, &gated) {
                     Verdict::Drop(reason) => {
-                        return Err(ChannelError::Adapter(format!("edit dropped: {reason:?}")))
+                        return Err(ChannelError::Adapter(format!("edit dropped: {reason:?}")));
                     }
                     Verdict::Hide(_) => true,
                     Verdict::Admit | Verdict::Report(_) => false,
@@ -219,7 +218,7 @@ impl HostChannel {
     }
 
     /// An edit's new body, opened at its own position: its outbox entry's
-    /// `{anchor, channel, author, streamSeq}`.
+    /// `{anchor, channel, author, streamPlace}`.
     fn open_change_body(&self, source: ChangeSource<'_>, edit: &ChannelEdit) -> Option<String> {
         let channel = rekindle_types::id::ChannelId::from_hex(source.channel_id)?;
         let scope = self.keys().scope_for_text(source.community_id, channel);
@@ -227,7 +226,7 @@ impl HostChannel {
             anchor: source.community_id,
             channel_id: source.channel_id,
             author: &source.author.0,
-            stream_seq: source.stream_seq,
+            stream_place: source.stream_place,
         };
         let keys = self.keys();
         open_entry_body(
@@ -255,6 +254,7 @@ impl HostChannel {
         let (owner, channel) = (owner.to_owned(), source.channel_id.to_owned());
         let (author, body, entry) = (hex::encode(source.author.0), body.to_owned(), entry.clone());
         let (event_entry, event_body) = (entry.clone(), body.clone());
+        let (place, changed_at) = (source.stream_place, source.time_secs());
         let changed = db
             .call(move |conn| match &entry {
                 ChannelRecordEntry::Edit(edit) => change_rows::store_edit(
@@ -265,8 +265,8 @@ impl HostChannel {
                         message_id: &edit.message_id,
                         author: &author,
                         body: &body,
-                        edited_at: edit.edited_at,
-                        seq: edit.lamport_ts,
+                        edited_at: changed_at,
+                        place,
                         blurred,
                     },
                 ),
@@ -276,7 +276,7 @@ impl HostChannel {
                     &channel,
                     &delete.message_id,
                     &author,
-                    delete.deleted_at,
+                    changed_at,
                 ),
                 _ => Ok(false),
             })
@@ -291,7 +291,7 @@ impl HostChannel {
                 community,
                 channel,
                 message_id: edit.message_id,
-                edited_at: edit.edited_at,
+                edited_at: changed_at,
                 body: Some(event_body),
             },
             ChannelRecordEntry::Delete(delete) => ChannelMessageEvent::Deleted {
@@ -325,24 +325,9 @@ impl HostChannel {
             .map_err(stored)?;
         Ok(row.map(|row| ChangeTarget {
             sender_key: row.sender_key,
-            edit_seq: row.edit_seq,
+            edit_place: row.edit_place,
             edit_count: row.edit_count,
             deleted: row.deleted,
         }))
     }
-}
-
-fn is_change(entry: &ChannelRecordEntry) -> bool {
-    matches!(
-        entry,
-        ChannelRecordEntry::Edit(_) | ChannelRecordEntry::Delete(_)
-    )
-}
-
-/// Deletes first (a delete wins over any edit), then by the author's seq.
-fn change_order(entry: &ChannelRecordEntry) -> (bool, u64) {
-    (
-        !matches!(entry, ChannelRecordEntry::Delete(_)),
-        entry.lamport(),
-    )
 }

@@ -63,8 +63,8 @@ fn add_channel(conn: &Connection, channel_id: &str) {
 fn add_message(conn: &Connection, channel_id: &str, sender: &str, ts: i64) {
     conn.execute(
         "INSERT INTO messages \
-         (owner_key, conversation_id, conversation_type, sender_key, body, automod_blurred, timestamp, is_read) \
-         VALUES ('owner_pk', ?1, 'channel', ?2, 'msg', 0, ?3, 0)",
+         (owner_key, conversation_id, conversation_type, sender_key, body, automod_blurred, timestamp) \
+         VALUES ('owner_pk', ?1, 'channel', ?2, 'msg', 0, ?3)",
         rusqlite::params![channel_id, sender, ts],
     )
     .expect("insert message");

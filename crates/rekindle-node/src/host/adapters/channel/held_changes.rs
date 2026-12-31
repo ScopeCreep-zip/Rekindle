@@ -9,6 +9,8 @@
 
 use rekindle_codec::community::channel_record::ChannelRecordEntry;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::id::PseudonymKey;
 
 use super::changes::ChangeSource;
@@ -20,7 +22,8 @@ use super::HostChannel;
 pub(crate) struct HeldChange {
     community_id: String,
     channel_id: String,
-    stream_seq: u64,
+    stream_place: StreamPlace,
+    time: HybridTime,
     author: PseudonymKey,
     entry: ChannelRecordEntry,
 }
@@ -52,7 +55,8 @@ impl HostChannel {
         let change = HeldChange {
             community_id: source.community_id.to_owned(),
             channel_id: source.channel_id.to_owned(),
-            stream_seq: source.stream_seq,
+            stream_place: source.stream_place,
+            time: source.time,
             author: source.author.clone(),
             entry: entry.clone(),
         };
@@ -77,18 +81,18 @@ impl HostChannel {
         held.sort_by_key(|c| {
             (
                 !matches!(c.entry, ChannelRecordEntry::Delete(_)),
-                c.entry.lamport(),
+                c.stream_place,
             )
         });
         for change in held {
             let source = ChangeSource {
                 community_id: &change.community_id,
                 channel_id: &change.channel_id,
-                stream_seq: change.stream_seq,
+                stream_place: change.stream_place,
+                time: change.time,
                 author: &change.author,
             };
-            self.apply_changes(source, std::slice::from_ref(&change.entry))
-                .await;
+            self.apply_changes(source, &change.entry).await;
         }
     }
 

@@ -1,46 +1,12 @@
+use rekindle_ipc::protocol::host;
 use rekindle_node::host::settings_view::{SettingsTab, SettingsTabRequest};
-use serde::Serialize;
+use rekindle_types::display::NetworkState;
+use rekindle_types::dto::{CommandError, Done};
 use tauri::{Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
 use crate::state::SharedState;
 use crate::window_labels;
 use crate::windows::{self, ChatTarget, OpenMode};
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NetworkStatus {
-    pub attachment_state: String,
-    pub is_attached: bool,
-    pub public_internet_ready: bool,
-    /// What the general-class route is doing (plan RV2).
-    pub general_route: rekindle_types::subscription_events::RouteAvailability,
-    /// What the media-class route is doing (plan C7.9c).
-    pub media_route: rekindle_types::subscription_events::RouteAvailability,
-    /// Whether the Host accepts writes now (its lifecycle's `can_write`;
-    /// plan E7.13: a community create waits for it).
-    pub can_write: bool,
-    /// The indicator's bars as shown now (plan E7.2); later changes arrive
-    /// as `NetworkEvent::Strength`.
-    pub bars: u8,
-    /// Where the own-records stage is (plan E2.5 FC3): an invite, a friend
-    /// request or a first message waits for `held`; later changes arrive
-    /// as `NetworkEvent::OwnRecordsChanged`.
-    pub own_records: rekindle_types::subscription_events::OwnRecordsPhase,
-    /// Why the stage failed, when it did.
-    pub own_records_error: Option<String>,
-    /// Why a route class is down with no new route (plan RV1), `null` when
-    /// none is: the route owner's state the Host's `StatusSnapshot.route_paused`
-    /// reads; later changes arrive as `NetworkEvent::RoutePaused` /
-    /// `RouteResumed`.
-    pub route_paused: Option<rekindle_types::subscription_events::RoutePauseCause>,
-    /// Which own route classes are down, and since when (plan RV1g): the
-    /// Host's `StatusSnapshot.own_route_down`; later changes arrive as
-    /// `NetworkEvent::OwnRouteDown` / `OwnRouteUp`.
-    pub own_route_down: rekindle_types::subscription_events::OwnRouteDownSet,
-    pub profile_dht_key: Option<String>,
-    pub friend_list_dht_key: Option<String>,
-}
 
 /// Transition from login window to buddy list after successful authentication.
 ///
@@ -136,11 +102,8 @@ pub async fn open_skin_popup(
     if windows::popup::close_if_open(&app, &window, &name) {
         return Ok(());
     }
-    let skin: rekindle_types::dto::Done<rekindle_types::dto::skin_library::SkinApplied> =
-        crate::host_call::call(
-            &state,
-            rekindle_ipc::protocol::IpcRequest::SkinGet { id: None },
-        )
+    let shown = rekindle_ipc::protocol::skin::Get { id: None };
+    let skin = crate::host_call::ask(&state, shown)
         .await
         .map_err(|e| e.to_string())?;
     let place = windows::popup_place::served_popup(&skin.value.shells, outline, name.as_str())
@@ -189,7 +152,7 @@ pub async fn open_call_window(call_id: String, app: tauri::AppHandle) -> Result<
     windows::open_call_window(&app, &call_id, OpenMode::Foreground)
 }
 
-/// Open an https link in the system browser (`IpcRequest::LinkOpen`): the
+/// Open an https link in the system browser (`host::LinkOpen`): the
 /// Host holds it for review, an `OpenExternalUrl` whose proof states that
 /// the site will see our IP address, and once committed answers the
 /// normalized URL, which this opens. This is the only way the webview opens
@@ -200,29 +163,27 @@ pub async fn open_external_url(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::state::SharedState>,
 ) -> Result<rekindle_types::dto::Done<String>, rekindle_types::dto::CommandError> {
-    let request = rekindle_ipc::protocol::IpcRequest::LinkOpen { url };
-    let done: rekindle_types::dto::Done<String> =
-        match crate::host_call::call(&state, request).await {
-            Ok(done) => done,
-            Err(rekindle_types::dto::CommandError::IntentRequired(review)) => {
-                // Its commit opens the URL (`commands::intent::intent_commit`).
-                state.pending_link_opens.lock().insert(review.intent_id);
-                return Err(rekindle_types::dto::CommandError::IntentRequired(review));
-            }
-            Err(e) => return Err(e),
-        };
-    window
-        .app_handle()
-        .opener()
-        .open_url(done.value.as_str(), None::<&str>)
-        .map_err(|e| rekindle_types::dto::CommandError::internal(e.to_string()))?;
+    let request = rekindle_ipc::protocol::host::LinkOpen { url };
+    let done = match crate::host_call::ask(&state, request).await {
+        Ok(done) => done,
+        Err(rekindle_types::dto::CommandError::IntentRequired(review)) => {
+            // Its commit opens the URL (`commands::intent::intent_commit`).
+            state
+                .held_links
+                .held(review.intent_id, crate::held_links::Asked::Link);
+            return Err(rekindle_types::dto::CommandError::IntentRequired(review));
+        }
+        Err(e) => return Err(e),
+    };
+    crate::held_links::open(window.app_handle(), &done.value)?;
     Ok(done)
 }
 
-/// Get the current Veilid network status.
+/// How the node stands on the network (`host::NetworkStatus`): a window reads
+/// it once, and each later change is an event.
 #[tauri::command]
-pub async fn get_network_status(state: State<'_, SharedState>) -> Result<NetworkStatus, String> {
-    Ok(crate::services::window_runtime::get_network_status_inner(
-        state.inner(),
-    ))
+pub async fn get_network_status(
+    state: State<'_, SharedState>,
+) -> Result<Done<NetworkState>, CommandError> {
+    crate::host_call::ask(&state, host::NetworkStatus).await
 }

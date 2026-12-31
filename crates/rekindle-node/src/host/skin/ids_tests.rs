@@ -26,18 +26,18 @@ fn only_builtin_and_pkg_shapes_parse() {
 
 #[test]
 fn validate_request_refuses_bad_shapes() {
-    let remove_builtin = IpcRequest::SkinRemove {
+    let remove_builtin = SkinRequest::Remove(skin::Remove {
         id: "builtin:symbiosis".into(),
-    };
+    });
     assert!(check(&remove_builtin).is_err());
-    assert!(check(&IpcRequest::SkinImport { bytes: Vec::new() }).is_err());
-    assert!(check(&IpcRequest::SkinSelect { id: "dev:x".into() }).is_err());
-    assert!(check(&IpcRequest::SkinSetLogin {
+    assert!(check(&SkinRequest::Import(skin::Import { bytes: Vec::new() })).is_err());
+    assert!(check(&SkinRequest::Select(skin::Select { id: "dev:x".into() })).is_err());
+    assert!(check(&SkinRequest::SetLogin(skin::SetLogin {
         id: format!("dev:{HASH}")
-    })
+    }))
     .is_err());
-    assert!(check(&IpcRequest::SkinSetLogin {
+    assert!(check(&SkinRequest::SetLogin(skin::SetLogin {
         id: "builtin:symbiosis".into()
-    })
+    }))
     .is_ok());
 }

@@ -10,7 +10,12 @@ fn keystore(dir: &TempDir) -> VaultStore {
         // Create on first use, reopen after: the tests reopen a vault.
         let path = dir.path().join("rekindle.vault");
         if path.exists() {
-            VaultStore::open(&path, "testpass").unwrap().0
+            VaultStore::open(
+                &path,
+                &rekindle_types::unlock::UnlockProof::passphrase("testpass"),
+            )
+            .unwrap()
+            .0
         } else {
             VaultStore::create(&path, "testpass").unwrap().0
         }

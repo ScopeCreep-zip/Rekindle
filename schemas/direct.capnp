@@ -64,10 +64,12 @@ struct SealedBody {
 
 struct DmContent {  # the plaintext
   contentHint @0 :ContentHint;
-  sentAtMs @1 :UInt64;
+  wallMs @1 :UInt64;                    # when it was written (`HybridTime`): what a conversation is ordered by
   payload @2 :Data;
   streamSeq @3 :UInt64;                 # the entry's seq on our outbox stream to the peer (E2.5, D22); 0 = none
   chainSeq @4 :UInt64;                  # the entry's seq on our dm chain to the peer, sealed into its hint (finding 71 refined); 0 = not on the chain
+  tick @5 :UInt32;                      # the second part of its time
+  streamEpoch @6 :UInt64;               # the epoch streamSeq was given in; a stream that begins again begins a later one
 }
 enum ContentHint { default @0; resendable @1; implicit @2; }
 
@@ -185,10 +187,12 @@ struct IdentityRotated {
 # (E2.5, D22): sent only to accepted friends, after the commit. Cumulative
 # (register 2026-10-24, Tox `buffer_start`): `through` is the highest chain
 # index the receiver applied with none missing below it (its committed
-# cursor; 0 none), and `streamSeqs` the entries held past it.
+# cursor; 0 none), and `streamSeqs` the entries held past it, all of
+# `streamEpoch`; entries of two epochs take two acks.
 struct DmAck {
   streamSeqs @0 :List(UInt64);
   through @1 :UInt64;
+  streamEpoch @2 :UInt64;
 }
 
 # 0x0100.
@@ -223,6 +227,7 @@ struct DmReaction {
 # (uniform 2-10 s) is the only timing it reveals.
 struct ReadUpTo {
   streamSeq @0 :UInt64;
+  streamEpoch @1 :UInt64;
 }
 
 # 0x0401.

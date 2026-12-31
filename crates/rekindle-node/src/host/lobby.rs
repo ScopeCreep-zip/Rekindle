@@ -1,7 +1,7 @@
 //! The Host's side of a group lobby request (plan E7.2 G6, SK2-G §5): the
 //! game and server come from what we show, never from the window.
 
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::game_server::ServerAddress;
 
 use crate::daemon::dispatch::DaemonContext;
@@ -10,13 +10,13 @@ use crate::daemon::dispatch::DaemonContext;
 ///
 /// # Errors
 /// 409 while we show no game.
-pub(crate) fn own_game(ctx: &DaemonContext) -> Result<u32, IpcResponse> {
+pub(crate) fn own_game(ctx: &DaemonContext) -> Result<u32, Refusal> {
     ctx.own_presence
         .view()
         .game
         .map(|g| g.game_id)
         .filter(|id| *id != 0)
-        .ok_or_else(|| IpcResponse::error(409, "LobbyHost: we show no game to host a lobby for"))
+        .ok_or_else(|| Refusal::new(409, "LobbyHost: we show no game to host a lobby for"))
 }
 
 /// The server a launch names: `named`, else our shown game's
@@ -27,7 +27,7 @@ pub(crate) fn own_game(ctx: &DaemonContext) -> Result<u32, IpcResponse> {
 pub(crate) fn launch_server(
     ctx: &DaemonContext,
     named: Option<&ServerAddress>,
-) -> Result<ServerAddress, IpcResponse> {
+) -> Result<ServerAddress, Refusal> {
     if let Some(server) = named {
         return Ok(server.clone());
     }
@@ -37,7 +37,7 @@ pub(crate) fn launch_server(
         .and_then(|g| g.server_address)
         .and_then(|s| ServerAddress::parse(&s).ok())
         .ok_or_else(|| {
-            IpcResponse::error(
+            Refusal::new(
                 409,
                 "LobbyLaunch: no server named and our game reports none",
             )

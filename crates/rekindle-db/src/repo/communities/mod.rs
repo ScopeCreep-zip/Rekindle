@@ -26,9 +26,6 @@ pub struct CommunityRow {
     pub onboarding_complete: bool,
     /// `None` when the community never set one.
     pub presence_policy: Option<rekindle_types::presence::PresenceSharingPolicy>,
-    /// Highest Lamport timestamp among the community's stored channel
-    /// messages: where the message clock resumes.
-    pub message_clock: u64,
     /// The remover's display name as known when our removal was first
     /// merged (plan E3.2 S9, A/B R5-2); `None` while we are a member.
     pub removed_by_name: Option<String>,
@@ -49,10 +46,6 @@ pub fn load_all(conn: &Connection, owner_key: &str) -> rusqlite::Result<Vec<Comm
          c.my_pseudonym_key, c.mek_generation, \
          c.member_registry_key, c.my_subkey_index, c.my_segment_index, \
          COALESCE(cm.onboarding_complete, 0), c.presence_policy, \
-         (SELECT COALESCE(MAX(m.lamport_ts), 0) FROM messages m \
-            JOIN channels ch ON ch.owner_key = m.owner_key AND ch.id = m.conversation_id \
-           WHERE m.owner_key = c.owner_key AND m.conversation_type = 'channel' \
-             AND ch.community_id = c.id), \
          c.removed_by_name, c.my_member_record, c.departing \
          FROM communities c \
          LEFT JOIN community_members cm \
@@ -76,10 +69,9 @@ pub fn load_all(conn: &Connection, owner_key: &str) -> rusqlite::Result<Vec<Comm
                 my_segment_index: row.get(9)?,
                 onboarding_complete: row.get::<_, i64>(10)? != 0,
                 presence_policy: crate::row::get_json_opt(row, "presence_policy")?,
-                message_clock: crate::row::get_u64(row, 12)?,
-                removed_by_name: row.get(13)?,
-                my_member_record: row.get(14)?,
-                departing: row.get::<_, i64>(15)? != 0,
+                removed_by_name: row.get(12)?,
+                my_member_record: row.get(13)?,
+                departing: row.get::<_, i64>(14)? != 0,
             })
         })?
         .collect();

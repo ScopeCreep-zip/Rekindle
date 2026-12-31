@@ -154,8 +154,9 @@ async fn gossip_core(state: &Arc<AppState>, signed: SignedEnvelope) -> IngestOut
     let kind = encoded_envelope_kind(&signed.envelope_bytes);
     let dedup_key = gossip_dedup_key(&signed);
     {
+        let now = tokio::time::Instant::now().into_std();
         let mut cache = state.dedup_cache.lock();
-        if cache.check_and_insert(community_id, &signed.sender_pseudonym, &dedup_key) {
+        if cache.check_and_insert(community_id, &signed.sender_pseudonym, &dedup_key, now) {
             tracing::debug!(kind, outcome = "duplicate", "gossip received");
             return IngestOutcome::default();
         }
@@ -197,10 +198,10 @@ async fn gossip_core(state: &Arc<AppState>, signed: SignedEnvelope) -> IngestOut
 
             if let Some(ref mut gossip) = cs.gossip {
                 if let Some(member) = gossip.online_members.get_mut(&signed.sender_pseudonym) {
-                    member.last_seen = rekindle_utils::timestamp_secs();
+                    member.last_seen = state.clock.now_secs();
                 }
                 if let Some(member) = gossip.peers.get_mut(&signed.sender_pseudonym) {
-                    member.last_seen = rekindle_utils::timestamp_secs();
+                    member.last_seen = state.clock.now_secs();
                 }
             }
         }
@@ -384,8 +385,7 @@ async fn relayed_core(state: &Arc<AppState>, signed: SignedEnvelope) -> IngestOu
         // Channel typing is the Host's (plan E3.4 S9): the frame names its
         // channel by a tag under the text key only the Host holds, and the
         // Host gates and lapses the start, through the one ingest the
-        // daemon's gossip path calls. The envelope carries no Lamport
-        // stamp; the transport's gossip dispatch passes 0 as well.
+        // daemon's gossip path calls.
         CommunityEnvelope::TypingIndicator {
             channel_tag,
             ttl_ms,
@@ -395,7 +395,6 @@ async fn relayed_core(state: &Arc<AppState>, signed: SignedEnvelope) -> IngestOu
                 host.ingest_typing(
                     &community_id,
                     &signed.sender_pseudonym,
-                    0,
                     &pseudonym_key,
                     &channel_tag,
                     ttl_ms,

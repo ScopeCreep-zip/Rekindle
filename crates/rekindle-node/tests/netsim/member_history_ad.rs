@@ -6,7 +6,8 @@
 
 use std::time::Duration;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// Two ad checks (`AD_CHECK`, 150 s: one may pass before node 1 holds the
 /// community key or the post) and the forced read at SimDht latency.
@@ -33,7 +34,7 @@ async fn a_members_history_ad_is_read_from_its_member_record() {
             .await
             .iter()
             .flat_map(|(_, ads)| ads)
-            .any(|ad| ad.channel_id == channel && ad.oldest_lamport <= ad.newest_lamport)
+            .any(|ad| ad.channel_id == channel && ad.oldest_ms <= ad.newest_ms)
     })
     .await;
     assert!(

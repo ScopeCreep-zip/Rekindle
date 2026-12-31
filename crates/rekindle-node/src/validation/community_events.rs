@@ -2,8 +2,8 @@
 //! event id, the title and description bounds of architecture §21, the
 //! channel id, and the three RSVP answers.
 
-use rekindle_ipc::protocol::ActivityRequest;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_ipc::protocol::{community::activities, ActivityRequest};
 use rekindle_types::event::{is_event_id, MAX_EVENT_DESCRIPTION_CHARS, MAX_EVENT_NAME_CHARS};
 
 use super::{community, name, opt, Checked};
@@ -11,47 +11,47 @@ use super::{community, name, opt, Checked};
 /// An event request's fields.
 pub(super) fn check(request: &ActivityRequest) -> Checked {
     match request {
-        ActivityRequest::EventList { community: key } => community(key),
-        ActivityRequest::EventAttendees {
+        ActivityRequest::EventList(activities::EventList { community: key }) => community(key),
+        ActivityRequest::EventAttendees(activities::EventAttendees {
             community: key,
             event_id,
-        }
-        | ActivityRequest::EventCancel {
+        })
+        | ActivityRequest::EventCancel(activities::EventCancel {
             community: key,
             event_id,
-        }
-        | ActivityRequest::EventDelete {
+        })
+        | ActivityRequest::EventDelete(activities::EventDelete {
             community: key,
             event_id,
-        } => {
+        }) => {
             community(key)?;
             event(event_id)
         }
-        ActivityRequest::EventCreate {
+        ActivityRequest::EventCreate(activities::EventCreate {
             community: key,
             event: new,
-        } => {
+        }) => {
             community(key)?;
             title(&new.title)?;
             description(&new.description)?;
             opt(new.channel_id.as_deref(), channel)
         }
-        ActivityRequest::EventEdit {
+        ActivityRequest::EventEdit(activities::EventEdit {
             community: key,
             event_id,
             edit,
-        } => {
+        }) => {
             community(key)?;
             event(event_id)?;
             opt(edit.title.as_deref(), title)?;
             opt(edit.description.as_deref(), description)?;
             opt(edit.channel_id.as_deref(), channel)
         }
-        ActivityRequest::EventRsvp {
+        ActivityRequest::EventRsvp(activities::EventRsvp {
             community: key,
             event_id,
             status,
-        } => {
+        }) => {
             community(key)?;
             event(event_id)?;
             if matches!(
@@ -60,7 +60,7 @@ pub(super) fn check(request: &ActivityRequest) -> Checked {
             ) {
                 Ok(())
             } else {
-                Err(IpcResponse::error(
+                Err(Refusal::new(
                     400,
                     "RSVP must be going, interested, maybe or declined",
                 ))
@@ -74,10 +74,7 @@ fn event(id: &str) -> Checked {
     if is_event_id(id) {
         Ok(())
     } else {
-        Err(IpcResponse::error(
-            400,
-            "event id must be evt_ and 32 hex digits",
-        ))
+        Err(Refusal::new(400, "event id must be evt_ and 32 hex digits"))
     }
 }
 
@@ -92,7 +89,7 @@ fn description(s: &str) -> Checked {
 
 fn chars(s: &str, max: usize, label: &str) -> Checked {
     if s.chars().count() > max {
-        Err(IpcResponse::error(
+        Err(Refusal::new(
             400,
             format!("{label} exceeds {max} characters"),
         ))
@@ -105,6 +102,6 @@ fn channel(id: &str) -> Checked {
     if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())
     } else {
-        Err(IpcResponse::error(400, "channel id must be 32 hex digits"))
+        Err(Refusal::new(400, "channel id must be 32 hex digits"))
     }
 }

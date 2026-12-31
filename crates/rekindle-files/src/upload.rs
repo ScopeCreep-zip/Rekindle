@@ -15,48 +15,16 @@
 use std::path::Path;
 
 use rekindle_crypto::group::media_key::MediaEncryptionKey;
+use rekindle_types::attachment::AttachmentRecordJson;
+use rekindle_types::message::PostEntry;
+use rekindle_types::own_post::{OwnPost, ShownPost};
 use rekindle_types::permissions;
 use uuid::Uuid;
 
 use crate::chunker::{Chunker, CHUNK_SIZE_BYTES, MAX_FILE_SIZE_BYTES};
-use crate::deps::FilesDeps;
+use crate::deps::{ChannelPost, FilesDeps};
 use crate::error::FilesError;
 use crate::manifest::validate_offer;
-
-/// JSON payload stored in `messages.attachment_json` so the local UI can
-/// render the file metadata without re-fetching the offer from the DHT.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentRecordJson {
-    pub attachment_id: String,
-    pub filename: String,
-    pub mime_type: String,
-    pub total_size: u64,
-    pub chunk_count: u32,
-    /// Set after a download completes locally; absent until then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub local_path: Option<String>,
-}
-
-impl AttachmentRecordJson {
-    /// The record of `offer`, as the uploader stores it and as every
-    /// receiver's ingest stores it from the post's embedded offer;
-    /// `local_path` is where the file sits on this device, if anywhere.
-    #[must_use]
-    pub fn from_offer(
-        offer: &rekindle_types::attachment::AttachmentOffer,
-        local_path: Option<String>,
-    ) -> Self {
-        Self {
-            attachment_id: hex::encode(offer.attachment_id),
-            filename: offer.filename.clone(),
-            mime_type: offer.mime_type.clone(),
-            total_size: offer.total_size,
-            chunk_count: offer.chunk_count,
-            local_path,
-        }
-    }
-}
 
 /// Caller-supplied inputs for [`upload_bytes_as_attachment`]. Groups the
 /// file payload + addressing + body so the core pipeline stays under the
@@ -203,8 +171,10 @@ pub async fn upload_bytes_as_attachment<D: FilesDeps>(
     let ctx = build_upload_context(deps, community_id, channel_id)?;
     // Architecture §28.7 — file uploads (and voice messages, which call
     // through here) write a ChannelMessage carrying the attachment, so
-    // the slowmode gate applies just like a plain text send.
-    deps.enforce_slowmode(community_id, channel_id, timestamp_now(deps))?;
+    // the slowmode gate applies just like a plain text send. The message is
+    // written now, however long the file takes to seal.
+    let time = deps.stamp(community_id);
+    deps.enforce_slowmode(community_id, channel_id, time.wall_ms_i64())?;
     deps.ensure_cache_open(community_id)?;
 
     // Per-file FEK (plan §1.J1): fresh AES-256 key, never reused.
@@ -254,43 +224,38 @@ pub async fn upload_bytes_as_attachment<D: FilesDeps>(
     };
     validate_offer(&offer).map_err(|e| FilesError::OfferInvalid(format!("self-check: {e}")))?;
 
-    // The carrying message is sealed when our channel_post stream drains
-    // it onto our outbox (plan E3.3 slice 7); its row is the echo.
-    let timestamp_ms = timestamp_now(deps);
-    let message_id = format!("msg_{}", random_uuid(deps).simple());
-
-    // Persist a SQLite row.
-    let owner_key = deps.owner_key()?;
     let attachment_json =
         serde_json::to_string(&AttachmentRecordJson::from_offer(&offer, local_path))
             .map_err(|e| FilesError::Db(format!("serialize attachment_json: {e}")))?;
-    let body_for_db = if flags & rekindle_types::channel::flags::VOICE_MESSAGE != 0 {
+    let body = if flags & rekindle_types::channel::flags::VOICE_MESSAGE != 0 {
         // Voice-message body is JSON metadata: persist it as-is so the local
         // SQLite read path can decode without a separate fetch.
         String::from_utf8_lossy(body_plaintext).to_string()
     } else {
         String::new()
     };
-    deps.insert_channel_message_full(crate::deps::InsertChannelMessage {
-        owner_key: &owner_key,
-        channel_id,
-        sender_key: &ctx.sender_pseudonym,
-        message_id: &message_id,
-        timestamp_ms,
-        mek_generation,
-        attachment_json: &attachment_json,
-        flags,
-        body: &body_for_db,
+    // The carrying message is sealed when our channel_post stream drains it
+    // onto our outbox (plan E3.3 slice 7).
+    deps.commit_post(OwnPost {
+        post: ChannelPost {
+            governance_cut: Vec::new(),
+            community: community_id.to_owned(),
+            channel: channel_id.to_owned(),
+            message: format!("msg_{}", random_uuid(deps).simple()),
+            time,
+            entry: PostEntry::Attachment { offer, flags },
+        },
+        shown: Some(ShownPost {
+            sender: ctx.sender_pseudonym,
+            body,
+            mek_generation: Some(mek_generation),
+            flags,
+            attachment_json: Some(attachment_json),
+            ..ShownPost::default()
+        }),
+        waits_until: None,
     })
     .await?;
-
-    crate::post::queue_attachment_post(deps, community_id, channel_id, &message_id, &offer, flags)
-        .await?;
-
-    // Architecture §28.7 — record this send for the slowmode window so
-    // the next call to enforce_slowmode (from any send path) sees the
-    // updated timestamp.
-    deps.persist_slowmode_state(community_id, channel_id, timestamp_now(deps));
 
     // No `AttachmentCached` of ours: the offer on our message says we
     // hold every chunk (`discover_sources`).
@@ -333,11 +298,6 @@ pub async fn send_voice_message_bytes<D: FilesDeps>(
         },
     )
     .await
-}
-
-/// Now, in Unix milliseconds, from the host's clock port (plan C9.2).
-fn timestamp_now<D: FilesDeps>(deps: &D) -> i64 {
-    i64::try_from(deps.clock().now_ms()).unwrap_or(i64::MAX)
 }
 
 /// A random (v4-shaped) id from the host's RNG port (plan C9.2).

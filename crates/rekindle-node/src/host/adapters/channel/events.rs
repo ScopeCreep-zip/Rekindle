@@ -4,7 +4,7 @@
 //! read on both modes; and a poll's change (`SocialEvent::PollChanged`).
 
 use rekindle_channel::deps::SentChannelMessageEcho;
-use rekindle_channel::event::ChannelEvent;
+use rekindle_types::history_place::HistoryPlace;
 use rekindle_types::key_format::pseudonym_hex;
 use rekindle_types::message::SendState;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SocialEvent, SubscriptionEvent};
@@ -15,8 +15,39 @@ use super::HostChannel;
 use crate::host::adapters::governance::community_profile::member_shown_name;
 
 impl HostChannel {
-    pub(super) fn emit_event_impl(event: &ChannelEvent) {
-        tracing::debug!(?event, "channel event");
+    /// Our queued reaction to our own frontends, as a receiver of its gossip
+    /// is told: the mesh never echoes a frame to its sender.
+    pub(super) fn publish_own_reaction(
+        &self,
+        community_id: &str,
+        channel_id: &str,
+        message_id: &str,
+        emoji: &str,
+        added: bool,
+    ) {
+        let Some(reactor_pseudonym) = self.my_pseudonym_impl(community_id) else {
+            return;
+        };
+        let (community, channel) = (community_id.to_owned(), channel_id.to_owned());
+        let (message_id, emoji) = (message_id.to_owned(), emoji.to_owned());
+        let event = if added {
+            SocialEvent::ReactionAdded {
+                community,
+                channel,
+                message_id,
+                emoji,
+                reactor_pseudonym,
+            }
+        } else {
+            SocialEvent::ReactionRemoved {
+                community,
+                channel,
+                message_id,
+                emoji,
+                reactor_pseudonym,
+            }
+        };
+        self.ctx().publish_event(SubscriptionEvent::Social(event));
     }
 
     pub(super) fn echo_impl(&self, echo: &SentChannelMessageEcho) {
@@ -26,13 +57,20 @@ impl HostChannel {
                 channel: echo.channel_id.clone(),
                 message_id: echo.message_id.clone(),
                 sender_pseudonym: echo.sender_pseudonym.clone(),
-                sequence: 0,
-                timestamp: echo.timestamp_ms,
+                place: HistoryPlace::of(
+                    echo.time,
+                    &echo.sender_pseudonym,
+                    Some(echo.stream_place),
+                    0,
+                ),
+                timestamp: echo.time.wall_ms,
                 body: Some(echo.body.clone()),
-                reply_to_message_id: None,
+                reply_to_message_id: echo.reply_to.clone(),
                 forwarded_from_author: echo.forwarded_from_author.clone(),
                 forwarded_from_name: self
                     .forward_name(&echo.community_id, echo.forwarded_from_author.as_deref()),
+                broadcast_of: (echo.broadcast_of.as_ref())
+                    .map(|reply| reply.keyed(&echo.sender_pseudonym)),
                 automod_blurred: false,
                 undecryptable: None,
             },
@@ -50,21 +88,6 @@ impl HostChannel {
             community_id,
             author,
         ))
-    }
-
-    pub(super) fn delivery_impl(
-        &self,
-        community_id: &str,
-        channel_id: &str,
-        message_id: &str,
-        landed: bool,
-    ) {
-        let state = if landed {
-            SendState::Sent
-        } else {
-            SendState::Failed
-        };
-        self.send_state_impl(community_id, channel_id, message_id, state, None);
     }
 
     /// Our post's `state` on the bus, with why it failed (`reason`, as the

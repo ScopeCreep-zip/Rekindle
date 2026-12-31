@@ -1,5 +1,5 @@
 //! The desktop's create and unlock through the Host (plan E1.1): the window's
-//! Host calls (`host_call::call`) against an Offline Host running the GUI's
+//! Host calls (`host_call::ask`) against an Offline Host running the GUI's
 //! `ShellSession` hooks.
 //!
 //! Real vaults, real SQLCipher databases and real Ed25519 keys in a temp
@@ -8,11 +8,12 @@
 use std::sync::Arc;
 
 use rekindle_db::paths::DataRoot;
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::identity;
 use rekindle_lib::host_call;
 use rekindle_lib::state::{AppState, SharedState, UserStatus};
 use rekindle_types::dto::identity::IdentityView;
 use rekindle_types::dto::CommandError;
+use rekindle_types::unlock::UnlockProof;
 
 /// A data root under `dir`, laid out like the real one, claimed by an
 /// in-process host with no node and the GUI's hooks, and the state that
@@ -21,11 +22,10 @@ async fn test_env(dir: &std::path::Path) -> (DataRoot, SharedState) {
     let root = DataRoot::under(dir);
     let state: SharedState = Arc::new(AppState::default());
     let host = rekindle_node::host::Host::start(rekindle_node::host::HostConfig {
-        root: rekindle_node::host::claim(root.clone()).unwrap(),
+        root: rekindle_node::host::claim(root.clone(), Arc::clone(&state.clock)).unwrap(),
         stores: state.host_stores(),
         transport: rekindle_node::host::TransportSource::Offline,
         serve_bus: false,
-        clock: Arc::new(rekindle_utils::SystemClock),
         rng: Arc::new(rekindle_utils::OsRandom),
         idle: Arc::new(rekindle_idle::OsIdle),
         server_query: std::sync::Arc::new(rekindle_game_detect::server_query::UdpServerQuery),
@@ -33,6 +33,7 @@ async fn test_env(dir: &std::path::Path) -> (DataRoot, SharedState) {
     })
     .await
     .unwrap();
+    state.event_router.begin_run(host.run_clock());
     state.host.set(host);
     (root, state)
 }
@@ -42,15 +43,11 @@ async fn create(
     passphrase: &str,
     name: Option<&str>,
 ) -> Result<IdentityView, CommandError> {
-    host_call::call(
-        state,
-        IpcRequest::IdentityCreate {
-            display_name: name.map(str::to_owned),
-            passphrase: passphrase.into(),
-        },
-    )
-    .await
-    .map(|done| done.value)
+    let request = identity::Create {
+        display_name: name.map(str::to_owned),
+        passphrase: passphrase.into(),
+    };
+    host_call::ask(state, request).await.map(|done| done.value)
 }
 
 async fn login(
@@ -58,19 +55,15 @@ async fn login(
     public_key: &str,
     passphrase: &str,
 ) -> Result<IdentityView, CommandError> {
-    host_call::call(
-        state,
-        IpcRequest::Unlock {
-            identity: public_key.into(),
-            passphrase: passphrase.into(),
-        },
-    )
-    .await
-    .map(|done| done.value)
+    let request = identity::Unlock {
+        identity: public_key.into(),
+        proof: UnlockProof::Passphrase(passphrase.into()),
+    };
+    host_call::ask(state, request).await.map(|done| done.value)
 }
 
 async fn logout(state: &SharedState) {
-    host_call::call::<serde_json::Value>(state, IpcRequest::Logout)
+    host_call::ask(state, identity::Logout)
         .await
         .expect("logout");
 }

@@ -1,20 +1,18 @@
 use super::*;
-use crate::send::{build_channel_message, BuildChannelMessageParams};
 
 fn sample_message_with(flags: u32, pseudos: Vec<String>, roles: Vec<String>) -> ChannelMessage {
-    build_channel_message(BuildChannelMessageParams {
-        sequence: 1,
+    ChannelMessage {
         sender_pseudonym: "sender".into(),
         ciphertext: vec![],
         mek_generation: 1,
-        timestamp_ms: 0,
-        lamport_ts: 0,
-        message_id: "msg".into(),
         reply_to: None,
-        mention_flag_bits: flags,
+        revives: None,
+        message_id: Some("msg".into()),
+        attachment: None,
+        flags,
         mentioned_pseudonyms: pseudos,
         mentioned_roles: roles,
-    })
+    }
 }
 
 #[test]

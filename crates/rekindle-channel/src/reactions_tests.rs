@@ -1,19 +1,6 @@
 use super::*;
 
 #[test]
-fn build_reaction_carries_fields_verbatim() {
-    let r = build_reaction("msg_1".into(), "👍".into(), true, 42);
-    assert_eq!(r.message_id, "msg_1");
-    assert_eq!(r.expression, "👍");
-    assert!(r.added);
-    assert_eq!(r.lamport, 42);
-
-    let r_remove = build_reaction("msg_2".into(), "❤️".into(), false, 99);
-    assert!(!r_remove.added);
-    assert_eq!(r_remove.lamport, 99);
-}
-
-#[test]
 fn build_envelope_added_branch_is_reaction_added() {
     let env = build_reaction_envelope(
         "chan".into(),

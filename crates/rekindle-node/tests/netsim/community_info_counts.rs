@@ -5,7 +5,8 @@
 
 use std::time::Duration;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn info_counts_the_merged_members_and_the_held_key() {

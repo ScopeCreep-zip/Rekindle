@@ -18,11 +18,12 @@ pub fn start_dht_keepalive(state: Arc<AppState>, community_id: String) {
         rekindle_protocol::dht::pool::keepalive::run(
             move || state_helpers::record_pool(&pool_state).ok(),
             move || {
+                let now_secs = state.clock.now_secs();
                 state
                     .communities
                     .read()
                     .get(&community_id)
-                    .map(super::record_inventory::warmable_records)
+                    .map(|cs| super::record_inventory::warmable_records(cs, now_secs))
             },
             rng,
             stop,

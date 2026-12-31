@@ -1,7 +1,6 @@
 //! A community's scheduled events and RSVPs (plan E3.1 E4): Host calls.
 
-use rekindle_ipc::protocol::ActivityRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::activities;
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::event::{EventEdit, EventInfo, EventRsvp, NewEvent};
 use tauri::State;
@@ -15,12 +14,11 @@ pub async fn create_event(
     community_id: String,
     request: NewEvent,
 ) -> Result<Done<String>, CommandError> {
-    let request =
-        IpcRequest::Community(CommunityRequest::Activities(ActivityRequest::EventCreate {
-            community: community_id,
-            event: request,
-        }));
-    host_call::call(&state, request).await
+    let request = activities::EventCreate {
+        community: community_id,
+        event: request,
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -35,7 +33,7 @@ pub async fn edit_event(
     channel_id: Option<String>,
     max_attendees: Option<u32>,
 ) -> Result<Done<()>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Activities(ActivityRequest::EventEdit {
+    let request = activities::EventEdit {
         community: community_id,
         event_id,
         edit: EventEdit {
@@ -46,8 +44,8 @@ pub async fn edit_event(
             channel_id,
             max_attendees,
         },
-    }));
-    host_call::call(&state, request).await
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -56,12 +54,11 @@ pub async fn delete_event(
     community_id: String,
     event_id: String,
 ) -> Result<Done<()>, CommandError> {
-    let request =
-        IpcRequest::Community(CommunityRequest::Activities(ActivityRequest::EventDelete {
-            community: community_id,
-            event_id,
-        }));
-    host_call::call(&state, request).await
+    let request = activities::EventDelete {
+        community: community_id,
+        event_id,
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -70,12 +67,11 @@ pub async fn cancel_event(
     community_id: String,
     event_id: String,
 ) -> Result<Done<()>, CommandError> {
-    let request =
-        IpcRequest::Community(CommunityRequest::Activities(ActivityRequest::EventCancel {
-            community: community_id,
-            event_id,
-        }));
-    host_call::call(&state, request).await
+    let request = activities::EventCancel {
+        community: community_id,
+        event_id,
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -95,12 +91,12 @@ pub async fn set_event_rsvp(
     event_id: String,
     status: String,
 ) -> Result<Done<()>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Activities(ActivityRequest::EventRsvp {
+    let request = activities::EventRsvp {
         community: community_id,
         event_id,
         status,
-    }));
-    host_call::call(&state, request).await
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -109,13 +105,11 @@ pub async fn list_event_attendees(
     community_id: String,
     event_id: String,
 ) -> Result<Done<Vec<EventRsvp>>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Activities(
-        ActivityRequest::EventAttendees {
-            community: community_id,
-            event_id,
-        },
-    ));
-    host_call::call(&state, request).await
+    let request = activities::EventAttendees {
+        community: community_id,
+        event_id,
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -123,8 +117,8 @@ pub async fn get_events(
     state: State<'_, SharedState>,
     community_id: String,
 ) -> Result<Done<Vec<EventInfo>>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Activities(ActivityRequest::EventList {
+    let request = activities::EventList {
         community: community_id,
-    }));
-    host_call::call(&state, request).await
+    };
+    host_call::ask(&state, request).await
 }

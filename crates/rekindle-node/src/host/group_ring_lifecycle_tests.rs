@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{skin, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_transport::operations::friend::ParticipantGate;
 use rekindle_types::dto::group_ring::GroupCallControl;
@@ -10,11 +10,13 @@ use super::{fixture, DirectBody, HostFriends, RingFixture, GROUP};
 
 pub(super) async fn restart(host: &super::Host, owner: [u8; 32]) {
     for request in [
-        IpcRequest::Lock,
-        IpcRequest::Unlock {
+        IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: hex::encode(owner),
-            passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-        },
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                rekindle_test_fixtures::PASSPHRASE.into(),
+            ),
+        }),
     ] {
         let response = match host.call(Caller::shell(), request).await {
             IpcResponse::IntentRequired(review) => {
@@ -239,7 +241,7 @@ async fn suppressed_legs_survive_unlock_and_keep_the_shared_deadline() {
 #[tokio::test]
 async fn authored_cancel_uses_the_restored_call_snapshot() {
     use rekindle_types::dto::skin_action::{Capability, SkinAction};
-    use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun, SkinSelection};
+    use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinPressed, SkinRun, SkinSelection};
     use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, SystemEvent};
 
     let f = fixture().await;
@@ -260,10 +262,12 @@ async fn authored_cancel_uses_the_restored_call_snapshot() {
     let unlock = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: hex::encode(owner),
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(matches!(unlock, IpcResponse::Ok { .. }));
@@ -302,24 +306,20 @@ async fn authored_cancel_uses_the_restored_call_snapshot() {
     .await
     .unwrap();
 
-    let response = host
-        .call(
-            Caller::shell(),
-            IpcRequest::RunSkinAction {
-                window,
-                node: "ChatButtonCancelCall".into(),
-                action: SkinAction::CancelVoiceChat,
-            },
-        )
-        .await;
-    let IpcResponse::Ok { data, .. } = response else {
-        panic!("the authored cancel was refused")
-    };
+    let cancel = skin::RunAction::press(
+        window,
+        "ChatButtonCancelCall".into(),
+        SkinAction::CancelVoiceChat,
+    );
+    let response = host.call(Caller::shell(), cancel.into()).await;
     assert_eq!(
-        serde_json::from_value::<SkinRun>(data).unwrap(),
-        SkinRun::Shell(ShellOp::Call(CallOp::LeaveGroup {
-            group_id,
-            call_id: id
-        })),
+        rekindle_ipc::protocol::read::<skin::RunAction>(response).ok(),
+        Some(SkinPressed::Run(SkinRun::Shell(ShellOp::Call(
+            CallOp::LeaveGroup {
+                group_id,
+                call_id: id
+            }
+        )))),
+        "the authored cancel is the shell's to run"
     );
 }

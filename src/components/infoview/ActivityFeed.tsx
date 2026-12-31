@@ -3,6 +3,7 @@ import { commands } from "../../ipc/commands";
 import type { InfoviewAction } from "../../ipc/commands/dto_infoview";
 import type { ActivityKind, ActivityListItem } from "../../ipc/commands/types";
 import { communityState } from "../../stores/community.store";
+import { errorMessage } from "../../utils/error";
 import { formatDuration, formatRelativeTime } from "../../utils/formatting";
 import { identityPinMismatchText } from "../../utils/identity_pin";
 
@@ -49,7 +50,7 @@ const ActivityFeed: Component<{ entries: ActivityListItem[]; more: InfoviewActio
       setOlder((list) => [...list, ...page]);
       setNext(page.length === PAGE ? page[page.length - 1].id : null);
     } catch (e) {
-      setError(`Activity not read: ${String(e)}`);
+      setError(`Activity not read: ${errorMessage(e)}`);
     } finally {
       setLoading(false);
     }

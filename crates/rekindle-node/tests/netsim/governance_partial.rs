@@ -11,11 +11,12 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{community::channels, ChannelRequest, CommunityRequest, IpcRequest};
 use rekindle_netsim::{Fault, Writes};
 use rekindle_types::dht_layout::member_record;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::invite_unpublished::creator_record;
 
 /// How many of `community`'s members list a channel named `name`, each.
@@ -42,15 +43,17 @@ async fn a_partially_written_op_is_readable_while_pending_and_lands_once() {
         of: Writes::Record(record.clone()),
         accepting: 2,
     });
-    let create = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate {
-        community: community.anchor.clone(),
-        name: "partial".into(),
-        kind: "text".into(),
-        category: None,
-        topic: None,
-        slowmode_seconds: 0,
-        parent_voice_channel: None,
-    }));
+    let create = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate(
+        channels::ChannelCreate {
+            community: community.anchor.clone(),
+            name: "partial".into(),
+            kind: "text".into(),
+            category: None,
+            topic: None,
+            slowmode_seconds: 0,
+            parent_voice_channel: None,
+        },
+    )));
     let answer = community.nodes[0].call(create).await;
     assert!(answer.is_ok(), "a pending op is a success: {answer:?}");
 
@@ -85,9 +88,11 @@ async fn a_partially_written_op_is_readable_while_pending_and_lands_once() {
     );
 
     community.sim.fault(Fault::Heal);
-    let list = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelList {
-        community: community.anchor.clone(),
-    }));
+    let list = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelList(
+        channels::ChannelList {
+            community: community.anchor.clone(),
+        },
+    )));
     let converged = eventually(&community.sim, Duration::from_mins(15), || async {
         listed(&community, &list, "partial").await == vec![1, 1, 1]
     })

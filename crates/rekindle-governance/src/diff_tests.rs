@@ -227,6 +227,40 @@ fn a_merged_kick_is_exactly_one_kicked() {
     );
 }
 
+/// An emoji added, renamed or removed shows in `expressions` alone.
+#[test]
+fn an_expression_change_is_exactly_one_expression() {
+    use crate::state::ExpressionState;
+    let with_emoji = |name: &str| {
+        let mut s = GovernanceState::default();
+        s.expressions.insert(
+            [6; 16],
+            ExpressionState {
+                name: name.into(),
+                kind: "emoji".into(),
+                content_hash: "h".into(),
+                attachment: None,
+                animated: false,
+                tags: Vec::new(),
+                sound_meta: None,
+                creator_pseudonym: None,
+                created_at: None,
+                available_to_peers: false,
+                stamp: stamp(1),
+            },
+        );
+        s
+    };
+    let one = GovernanceDiff {
+        expressions: vec![[6; 16]],
+        ..GovernanceDiff::default()
+    };
+    let none = GovernanceState::default();
+    assert_eq!(none.diff(&with_emoji("wave")), one);
+    assert_eq!(with_emoji("wave").diff(&with_emoji("hello")), one);
+    assert_eq!(with_emoji("wave").diff(&none), one);
+}
+
 /// A category renamed shows in `categories` alone (the channel tree's
 /// groups, which `ChannelsChanged` carries), never as a channel change.
 #[test]

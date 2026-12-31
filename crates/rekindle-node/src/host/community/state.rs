@@ -151,13 +151,6 @@ pub struct CommunityState {
     #[serde(skip)]
     pub held_threads: HashSet<rekindle_types::id::ThreadId>,
 
-    /// Lamport clock for channel and control messages (text, polls,
-    /// stage, files, video topology). Ticked on every send, merged
-    /// (drift-clamped) on every received message. Loaded at login from
-    /// `MAX(messages.lamport_ts)`.
-    #[serde(skip)]
-    pub message_clock: u64,
-
     // ── Gossip mesh fields (Phase 2) ──
     /// Gossip overlay state (peer set, online members).
     /// `None` until the presence poll loop initializes it.

@@ -1,3 +1,5 @@
+use rekindle_types::hybrid_time::HybridTime;
+
 use super::*;
 
 #[test]
@@ -22,27 +24,40 @@ fn classify_unknown_subkey_returns_none() {
 
 #[test]
 fn classify_malformed_json_returns_none() {
-    assert!(classify_remote_subkey(SUBKEY_READ_STATE, b"\xff\xff bad").is_none());
+    assert!(classify_remote_subkey(SUBKEY_ONBOARDING, b"\xff\xff bad").is_none());
 }
 
 #[test]
-fn classify_read_state_round_trips() {
-    let rs = ReadState::default();
-    let bytes = serde_json::to_vec(&rs).unwrap();
-    let Some(RemoteSubkeyDecoded::ReadState(decoded)) =
-        classify_remote_subkey(SUBKEY_READ_STATE, &bytes)
-    else {
-        panic!("expected ReadState variant");
+fn every_read_page_and_the_finished_onboardings_round_trip() {
+    let entry = ReadStateEntry {
+        conversation: rekindle_types::subscription_events::ConversationRef::dm("ann"),
+        position: rekindle_types::read_position::ReadPosition::default(),
     };
-    assert_eq!(decoded.entries.len(), 0);
-    assert_eq!(decoded.onboarding_complete.len(), 0);
+    let page = serde_json::to_vec(&[&entry]).unwrap();
+    for subkey in READ_PAGES {
+        let Some(RemoteSubkeyDecoded::ReadPage(entries)) = classify_remote_subkey(subkey, &page)
+        else {
+            panic!("subkey {subkey} is a page");
+        };
+        assert_eq!(entries, std::slice::from_ref(&entry));
+    }
+    let done = OnboardingDone {
+        communities: ["c1".to_owned()].into(),
+    };
+    let bytes = serde_json::to_vec(&done).unwrap();
+    let Some(RemoteSubkeyDecoded::Onboarding(decoded)) =
+        classify_remote_subkey(SUBKEY_ONBOARDING, &bytes)
+    else {
+        panic!("expected the finished onboardings");
+    };
+    assert_eq!(decoded, done);
 }
 
 #[test]
 fn classify_preferences_round_trips() {
     let prefs = SyncPreferences {
         theme: Some("dark".to_string()),
-        lamport: 42,
+        changed_at: HybridTime::unordered(42),
         ..Default::default()
     };
     let bytes = serde_json::to_vec(&prefs).unwrap();
@@ -51,7 +66,7 @@ fn classify_preferences_round_trips() {
     else {
         panic!("expected Preferences variant");
     };
-    assert_eq!(decoded.lamport, 42);
+    assert_eq!(decoded.changed_at, prefs.changed_at);
     assert_eq!(decoded.theme.as_deref(), Some("dark"));
 }
 

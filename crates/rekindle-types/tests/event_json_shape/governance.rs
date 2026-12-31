@@ -16,6 +16,7 @@ pub const NAMES: &[&str] = &[
     "rolesChanged",
     "segmentsChanged",
     "bansChanged",
+    "expressionsChanged",
     "inviteCreated",
     "inviteUsed",
     "inviteRevoked",
@@ -40,6 +41,7 @@ pub fn variant_name(e: &GovernanceEvent) -> &'static str {
         GovernanceEvent::RolesChanged { .. } => "rolesChanged",
         GovernanceEvent::SegmentsChanged { .. } => "segmentsChanged",
         GovernanceEvent::BansChanged { .. } => "bansChanged",
+        GovernanceEvent::ExpressionsChanged { .. } => "expressionsChanged",
         GovernanceEvent::InviteCreated { .. } => "inviteCreated",
         GovernanceEvent::InviteUsed { .. } => "inviteUsed",
         GovernanceEvent::InviteRevoked { .. } => "inviteRevoked",
@@ -211,6 +213,12 @@ fn structure() -> Vec<Sample> {
         ev(
             "bansChanged",
             GovernanceEvent::BansChanged {
+                community: community(),
+            },
+        ),
+        ev(
+            "expressionsChanged",
+            GovernanceEvent::ExpressionsChanged {
                 community: community(),
             },
         ),

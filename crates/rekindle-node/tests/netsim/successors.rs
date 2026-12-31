@@ -16,7 +16,10 @@ use rekindle_governance::op::invite_proof_bytes;
 use rekindle_governance::permissions::compute_permissions;
 use rekindle_governance_runtime::deps::GovernanceOpStore as _;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, CommunityRequest, IpcRequest, LifecycleRequest,
+    MemberRequest,
+};
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_secrets::member_record::{dflt_opaque_record_key, sign_member_record_binding};
 use rekindle_types::dht_layout::member_record;
@@ -26,7 +29,8 @@ use rekindle_types::governance::{
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::permissions::MANAGE_COMMUNITY;
 
-use crate::harness::{eventually, Community, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, SimNode};
 use crate::scenarios::{signed, vld0, ForgedLog};
 
 /// The `OpRef` and `issued_at` of the first op in node 0's store whose
@@ -144,7 +148,7 @@ async fn a_manager_successor_is_quarantined_on_every_peer() {
     // The creator grants it MANAGE_COMMUNITY over IPC.
     let members = |request| IpcRequest::Community(CommunityRequest::Members(request));
     let role = community.nodes[0]
-        .ok(members(MemberRequest::RoleCreate {
+        .ok(members(MemberRequest::RoleCreate(members::RoleCreate {
             community: anchor.clone(),
             name: "stewards".into(),
             permissions: MANAGE_COMMUNITY,
@@ -153,15 +157,15 @@ async fn a_manager_successor_is_quarantined_on_every_peer() {
             mentionable: false,
             self_assignable: false,
             exclusion_group: None,
-        }))
+        })))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
     community.nodes[0]
-        .ok(members(MemberRequest::RoleAssign {
+        .ok(members(MemberRequest::RoleAssign(members::RoleAssign {
             community: anchor.clone(),
             member_pseudonym: author.to_hex(),
             role_id,
-        }))
+        })))
         .await;
     everywhere(&community, "the test key manages the community", |s| {
         compute_permissions(&author, None, s, 0) & MANAGE_COMMUNITY != 0
@@ -234,9 +238,11 @@ fn lifecycle(request: LifecycleRequest) -> IpcRequest {
 /// The successors `node` was offered for `anchor`: the `offers` of the
 /// snapshot a window reads (lead decisions (33), (46)).
 async fn offered_to(node: &SimNode, anchor: &str) -> Vec<serde_json::Value> {
-    let request = lifecycle(LifecycleRequest::CommunitySuccessors {
-        anchor: anchor.to_owned(),
-    });
+    let request = lifecycle(LifecycleRequest::CommunitySuccessors(
+        lifecycle::CommunitySuccessors {
+            anchor: anchor.to_owned(),
+        },
+    ));
     (node.call(request).await.ok())
         .and_then(|v| v["offers"].as_array().cloned())
         .unwrap_or_default()
@@ -252,10 +258,12 @@ async fn publish(community: &Community) -> String {
 /// `None`, every member); its new anchor.
 async fn publish_continuing(community: &Community, continuing: Option<Vec<String>>) -> String {
     let created = community.nodes[0]
-        .ok(lifecycle(LifecycleRequest::CommunityPublishSuccessor {
-            anchor: community.anchor.clone(),
-            continuing,
-        }))
+        .ok(lifecycle(LifecycleRequest::CommunityPublishSuccessor(
+            lifecycle::CommunityPublishSuccessor {
+                anchor: community.anchor.clone(),
+                continuing,
+            },
+        )))
         .await;
     created["anchor"]
         .as_str()
@@ -339,14 +347,18 @@ async fn follow_joins_the_new_community_and_keeps_the_old_readable() {
     // No invite is handed over: the follower opens the one sealed to its
     // card in the successor's invites record (lead decision (34)).
     community.nodes[1]
-        .ok(lifecycle(LifecycleRequest::CommunityFollowSuccessor {
-            anchor: community.anchor.clone(),
-            new_anchor: new_anchor.clone(),
-        }))
+        .ok(lifecycle(LifecycleRequest::CommunityFollowSuccessor(
+            lifecycle::CommunityFollowSuccessor {
+                anchor: community.anchor.clone(),
+                new_anchor: new_anchor.clone(),
+            },
+        )))
         .await;
     let both = eventually(&community.sim, Duration::from_secs(120), || async {
         (community.nodes[1]
-            .call(lifecycle(LifecycleRequest::CommunityList))
+            .call(lifecycle(LifecycleRequest::CommunityList(
+                lifecycle::CommunityList,
+            )))
             .await)
             .is_ok_and(|v| {
                 let listed = v.to_string();
@@ -376,10 +388,12 @@ async fn a_member_the_publisher_left_out_has_no_sealed_invite() {
     let new_anchor = publish_continuing(&community, Some(vec![kept])).await;
     offered_to_members(&community, std::slice::from_ref(&new_anchor)).await;
     let follow = || {
-        lifecycle(LifecycleRequest::CommunityFollowSuccessor {
-            anchor: community.anchor.clone(),
-            new_anchor: new_anchor.clone(),
-        })
+        lifecycle(LifecycleRequest::CommunityFollowSuccessor(
+            lifecycle::CommunityFollowSuccessor {
+                anchor: community.anchor.clone(),
+                new_anchor: new_anchor.clone(),
+            },
+        ))
     };
     let refused = community.nodes[2].call(follow()).await;
     let why = format!(
@@ -390,7 +404,9 @@ async fn a_member_the_publisher_left_out_has_no_sealed_invite() {
     community.nodes[1].ok(follow()).await;
     let joined = eventually(&community.sim, Duration::from_secs(120), || async {
         (community.nodes[1]
-            .call(lifecycle(LifecycleRequest::CommunityList))
+            .call(lifecycle(LifecycleRequest::CommunityList(
+                lifecycle::CommunityList,
+            )))
             .await)
             .is_ok_and(|v| v.to_string().contains(&new_anchor))
     })

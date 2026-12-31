@@ -87,7 +87,7 @@ impl HostGovernance {
         if link.anchor.as_str() != new_anchor {
             return Err(fail("the sealed invite does not open the successor".into()));
         }
-        self.join(&link).await
+        self.join(&link, None).await
     }
 
     /// Our pseudonym in `anchor`.

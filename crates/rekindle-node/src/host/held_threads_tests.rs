@@ -2,8 +2,8 @@
 //! E3.1 F3h): the hold is stored (`repo::held_threads`) and the unlock
 //! loader applies it to the governance it re-merges from the op store.
 
-use rekindle_governance::fixture::stamp;
-use rekindle_governance::state::{GovernanceState, ThreadState, TimeoutState};
+use rekindle_governance::fixture::{stamp, thread_by, thread_created};
+use rekindle_governance::state::{GovernanceState, TimeoutState};
 use rekindle_governance_runtime::GovernanceRuntimeDeps;
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
@@ -52,15 +52,7 @@ async fn a_held_thread_stays_held_across_a_lock_and_unlock() {
                 position: 0,
                 parent_voice_channel_id: None,
             },
-            GovernanceEntry::ThreadCreated {
-                thread_id: THREAD,
-                parent_channel_id: channel,
-                name: "side".into(),
-                thread_type: "public".into(),
-                invited: Vec::new(),
-                forum_tag: None,
-                auto_archive_seconds: 3600,
-            },
+            thread_created(&late, THREAD, channel),
         ],
     );
     let cert = seed_governance(&host, &ann.public_key, "c1", &key, &ops).await;
@@ -82,33 +74,26 @@ async fn a_held_thread_stays_held_across_a_lock_and_unlock() {
             stamp: stamp(1),
         },
     );
-    merged.threads.insert(
-        THREAD,
-        ThreadState {
-            parent_channel_id: channel,
-            name: "side".into(),
-            thread_type: "public".into(),
-            invited: Vec::new(),
-            forum_tag: None,
-            auto_archive_seconds: 3600,
-            creator: late,
-            created: stamp(2),
-            archived: None,
-            unarchived: None,
-        },
-    );
+    merged.threads.insert(THREAD, thread_by(&late, channel));
     host.governance().set_governance_state("c1", merged);
     assert_eq!(held_and_merged(&host), (true, false), "held at receipt");
 
-    let lock = host.call(Caller::shell(), IpcRequest::Lock).await;
+    let lock = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        )
+        .await;
     assert!(matches!(lock, IpcResponse::Ok { .. }), "{lock:?}");
     let unlock = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: ann.public_key,
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(matches!(unlock, IpcResponse::Ok { .. }), "{unlock:?}");

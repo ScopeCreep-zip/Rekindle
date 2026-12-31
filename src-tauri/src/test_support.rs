@@ -43,6 +43,7 @@ impl TestHost {
         let host =
             rekindle_node::host::test_fixtures::offline_host_on(&dir, state.host_stores(), None)
                 .await;
+        state.event_router.begin_run(host.run_clock());
         state.host.set(std::sync::Arc::clone(&host));
         Self {
             _dir: dir,

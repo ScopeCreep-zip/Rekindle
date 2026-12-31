@@ -8,15 +8,18 @@ use std::time::Duration;
 
 use rekindle_db::test_support::forum_posts;
 use rekindle_ipc::protocol::{
-    ChannelRequest, CommunityRequest, IpcRequest, LifecycleRequest, RichRequest,
+    community::channels, community::lifecycle, community::rich, ChannelRequest, CommunityRequest,
+    IpcRequest, LifecycleRequest, RichRequest,
 };
 use rekindle_netsim::Fault;
 use rekindle_types::message::SendState;
 use rekindle_types::permissions::{CREATE_PUBLIC_THREADS, SEND_IN_THREADS, VIEW_CHANNELS};
+use rekindle_types::read_position::MessageRef;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SocialEvent, SubscriptionEvent};
 use serde_json::Value;
 
-use crate::harness::{eventually, Community, Events, Refused};
+use crate::community::Community;
+use crate::harness::{eventually, Events, Refused};
 
 const LIMIT: Duration = Duration::from_secs(180);
 /// Long enough for a governance change to reach the other member.
@@ -26,7 +29,7 @@ const SETTLE: Duration = Duration::from_secs(90);
 async fn forum(community: &Community) -> String {
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "ideas".into(),
                 kind: "forum".into(),
@@ -34,7 +37,7 @@ async fn forum(community: &Community) -> String {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     let id_on = |info: serde_json::Value| {
@@ -61,13 +64,13 @@ async fn post(
 ) -> Result<serde_json::Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::CreateForumPost {
+            RichRequest::CreateForumPost(rich::CreateForumPost {
                 community: community.anchor.clone(),
                 channel_id: forum.to_owned(),
                 title: title.to_owned(),
                 forum_tag: None,
                 body: format!("{title} body"),
-            },
+            }),
         )))
         .await
 }
@@ -79,11 +82,13 @@ async fn reply(
 ) -> Result<serde_json::Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadSend {
+            RichRequest::ThreadSend(rich::ThreadSend {
                 community: community.anchor.clone(),
                 thread_id: thread.to_owned(),
                 body: "a reply".into(),
-            },
+                also_to_channel: false,
+                draft: None,
+            }),
         )))
         .await
 }
@@ -91,10 +96,10 @@ async fn reply(
 async fn threads(community: &Community, i: usize, forum: &str) -> Result<Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadList {
+            RichRequest::ThreadList(rich::ThreadList {
                 community: community.anchor.clone(),
                 channel_id: forum.to_owned(),
-            },
+            }),
         )))
         .await
 }
@@ -111,17 +116,19 @@ async fn titles(community: &Community, i: usize, forum: &str) -> Vec<String> {
         .collect()
 }
 
+/// The newest messages of `thread` as node `i` reads them, oldest first.
 async fn messages(community: &Community, i: usize, thread: &str) -> Result<Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadMessages {
+            RichRequest::ThreadMessages(rich::ThreadMessages {
                 community: community.anchor.clone(),
                 thread_id: thread.to_owned(),
                 limit: 50,
-                before_timestamp: None,
-            },
+                before: None,
+            }),
         )))
         .await
+        .map(|page| page["messages"].clone())
 }
 
 /// Whether node `i` reads `body` in `thread`.
@@ -134,14 +141,17 @@ async fn reads(community: &Community, i: usize, thread: &str, body: &str) -> boo
 async fn create_thread(community: &Community, i: usize, channel: &str) -> Result<Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadCreate {
+            RichRequest::ThreadCreate(rich::ThreadCreate {
                 community: community.anchor.clone(),
                 channel_id: channel.to_owned(),
-                name: "side discussion".into(),
-                starter_message_id: "m1".into(),
+                name: Some("side discussion".into()),
+                starter: MessageRef {
+                    author: community.pseudonym(i).await,
+                    message_id: "m1".into(),
+                },
                 forum_tag: None,
                 auto_archive_seconds: None,
-            },
+            }),
         )))
         .await
 }
@@ -149,7 +159,7 @@ async fn create_thread(community: &Community, i: usize, channel: &str) -> Result
 async fn channel_denials(community: &Community, i: usize, channel: &str) -> Value {
     let views = community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     views[0]["channels"]
@@ -170,14 +180,14 @@ fn assert_permission_refusal(result: Result<Value, Refused>, reason: &str) {
 async fn deny(community: &Community, forum: &str, bea: &str, bits: u64) {
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelOverwriteSet {
+            ChannelRequest::ChannelOverwriteSet(channels::ChannelOverwriteSet {
                 community: community.anchor.clone(),
                 channel_id: forum.to_owned(),
                 target_type: "member".into(),
                 target_id: bea.to_owned(),
                 allow: 0,
                 deny: bits,
-            },
+            }),
         )))
         .await;
     tokio::time::sleep(SETTLE).await;
@@ -233,7 +243,7 @@ async fn forum_post_permissions_and_atomic_refusal() {
                         community: scope,
                         thread_id,
                         message_id,
-                        body: Some(body),
+                        body,
                         ..
                     }) if scope == &community.anchor && thread_id == &thread
                         && body == "a reply" && message_id == answer_id
@@ -330,10 +340,10 @@ async fn thread_without_replies_uses_created_at() {
         eventually(&community.sim, LIMIT, || async {
             community.nodes[1]
                 .call(IpcRequest::Community(CommunityRequest::Rich(
-                    RichRequest::ThreadListActive {
+                    RichRequest::ThreadListActive(rich::ThreadListActive {
                         community: community.anchor.clone(),
                         channel_id: forum.clone(),
-                    },
+                    }),
                 )))
                 .await
                 .is_ok_and(|list| list.as_array().is_some_and(|rows| !rows.is_empty()))
@@ -512,7 +522,6 @@ async fn forum_post_storage_fault_rolls_back_then_retry_commits_once() {
     let after = forum_posts::counts(&db, &community.anchor).await.unwrap();
     assert_eq!(after.ops, before.ops + 1);
     assert_eq!(after.head_seq, before.head_seq + 1);
-    assert_eq!(after.threads, before.threads + 1);
     assert_eq!(after.post_streams, before.post_streams + 1);
     assert_eq!(titles(&community, 0, &forum).await, ["retry me"]);
     assert_send_states(&community, &events, &thread, &created["starterMessageId"]).await;

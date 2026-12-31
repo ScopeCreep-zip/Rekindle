@@ -49,9 +49,6 @@ pub(crate) enum ChannelAdminOp {
         target_type: String,
         target_id: String,
     },
-    CategoryCreate {
-        name: String,
-    },
     CategoryDelete {
         category: CategoryId,
     },
@@ -66,8 +63,8 @@ pub(crate) enum ChannelAdminOp {
 
 type Entry = GovernanceEntry;
 
-/// A `ChannelUpdated` that changes only what `set` fills in.
-fn channel_update(channel: ChannelId, set: impl FnOnce(&mut GovernanceEntry)) -> Entry {
+/// A `ChannelUpdated` that makes `change` and no other.
+fn channel_update(channel: ChannelId, change: ChannelChange) -> Entry {
     let mut entry = GovernanceEntry::ChannelUpdated {
         channel_id: channel,
         name: None,
@@ -78,7 +75,7 @@ fn channel_update(channel: ChannelId, set: impl FnOnce(&mut GovernanceEntry)) ->
         nsfw: None,
         category_id: None,
     };
-    set(&mut entry);
+    set_channel(&mut entry, change);
     entry
 }
 
@@ -87,8 +84,7 @@ fn position(index: usize) -> u32 {
 }
 
 impl HostGovernance {
-    /// Apply `op` to `community_id`; the answer is the new category's id
-    /// for a create and `null` otherwise.
+    /// Apply `op` to `community_id`.
     ///
     /// # Errors
     /// The community is not loaded, the entry is refused (permission,
@@ -97,109 +93,34 @@ impl HostGovernance {
         &self,
         community_id: &str,
         op: ChannelAdminOp,
-    ) -> Result<serde_json::Value, GovernanceRuntimeError> {
-        let (entries, answer) = self.entries(community_id, op);
-        for entry in entries {
+    ) -> Result<(), GovernanceRuntimeError> {
+        for entry in entries(op) {
             rekindle_governance_runtime::apply::write_entry(self, community_id, entry).await?;
         }
         self.persist_governance_snapshot(community_id).await;
-        Ok(answer)
+        Ok(())
     }
 
-    fn entries(&self, community_id: &str, op: ChannelAdminOp) -> (Vec<Entry>, serde_json::Value) {
-        let null = serde_json::Value::Null;
-        match op {
-            ChannelAdminOp::Rename { channel, name } => (
-                vec![channel_update(channel, move |e| {
-                    set_channel(e, ChannelChange::Name(name));
-                })],
-                null,
-            ),
-            ChannelAdminOp::Move { channel, category } => (
-                vec![channel_update(channel, move |e| {
-                    set_channel(e, ChannelChange::Category(category));
-                })],
-                null,
-            ),
-            ChannelAdminOp::Reorder { channels } => (
-                channels
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, channel)| {
-                        channel_update(channel, move |e| {
-                            set_channel(e, ChannelChange::Position(position(i)));
-                        })
-                    })
-                    .collect(),
-                null,
-            ),
-            ChannelAdminOp::SetTopic { channel, topic } => (
-                vec![channel_update(channel, move |e| {
-                    set_channel(e, ChannelChange::Topic(topic));
-                })],
-                null,
-            ),
-            ChannelAdminOp::SetForumTags { channel, tags } => (
-                vec![channel_update(channel, move |e| {
-                    set_channel(e, ChannelChange::ForumTags(tags));
-                })],
-                null,
-            ),
-            ChannelAdminOp::SetSlowmode { channel, seconds } => (
-                vec![channel_update(channel, move |e| {
-                    set_channel(e, ChannelChange::Slowmode(seconds));
-                })],
-                null,
-            ),
-            ChannelAdminOp::OverwriteSet {
-                channel,
-                target_type,
-                target_id,
-                allow,
-                deny,
-            } => (
-                vec![overwrite(channel, target_type, target_id, allow, deny)],
-                null,
-            ),
-            // A zero overwrite is the merge's "none" (`compute_permissions`
-            // applies nothing for it); there is no delete entry.
-            ChannelAdminOp::OverwriteDelete {
-                channel,
-                target_type,
-                target_id,
-            } => (vec![overwrite(channel, target_type, target_id, 0, 0)], null),
-            ChannelAdminOp::CategoryCreate { name } => {
-                let mut id = [0u8; 16];
-                self.rng().fill(&mut id);
-                let next = self.next_category_position(community_id);
-                let entry: Entry = GovernanceEntry::CategoryCreated {
-                    category_id: CategoryId(id),
-                    name,
-                    position: next,
-                };
-                (
-                    vec![entry],
-                    serde_json::json!({ "categoryId": hex::encode(id) }),
-                )
-            }
-            ChannelAdminOp::CategoryDelete { category } => {
-                let entry: Entry = GovernanceEntry::CategoryArchived {
-                    category_id: category,
-                };
-                (vec![entry], null)
-            }
-            ChannelAdminOp::CategoryRename { category, name } => {
-                (vec![category_update(category, Some(name), None)], null)
-            }
-            ChannelAdminOp::CategoryReorder { categories } => (
-                categories
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, category)| category_update(category, None, Some(position(i))))
-                    .collect(),
-                null,
-            ),
-        }
+    /// Create the category `name`, after every live one.
+    ///
+    /// # Errors
+    /// As [`Self::channel_admin`].
+    pub(crate) async fn create_category(
+        &self,
+        community_id: &str,
+        name: String,
+    ) -> Result<CategoryId, GovernanceRuntimeError> {
+        let mut id = [0u8; 16];
+        self.rng().fill(&mut id);
+        let category_id = CategoryId(id);
+        let entry = GovernanceEntry::CategoryCreated {
+            category_id,
+            name,
+            position: self.next_category_position(community_id),
+        };
+        rekindle_governance_runtime::apply::write_entry(self, community_id, entry).await?;
+        self.persist_governance_snapshot(community_id).await;
+        Ok(category_id)
     }
 
     /// After every live category, as a new channel goes after every channel.
@@ -211,6 +132,53 @@ impl HostGovernance {
                 .max()
                 .map_or(0, |max| max.saturating_add(1))
         })
+    }
+}
+
+/// The governance entries `op` is.
+fn entries(op: ChannelAdminOp) -> Vec<Entry> {
+    match op {
+        ChannelAdminOp::Rename { channel, name } => {
+            vec![channel_update(channel, ChannelChange::Name(name))]
+        }
+        ChannelAdminOp::Move { channel, category } => {
+            vec![channel_update(channel, ChannelChange::Category(category))]
+        }
+        ChannelAdminOp::Reorder { channels } => (channels.into_iter().enumerate())
+            .map(|(i, channel)| channel_update(channel, ChannelChange::Position(position(i))))
+            .collect(),
+        ChannelAdminOp::SetTopic { channel, topic } => {
+            vec![channel_update(channel, ChannelChange::Topic(topic))]
+        }
+        ChannelAdminOp::SetForumTags { channel, tags } => {
+            vec![channel_update(channel, ChannelChange::ForumTags(tags))]
+        }
+        ChannelAdminOp::SetSlowmode { channel, seconds } => {
+            vec![channel_update(channel, ChannelChange::Slowmode(seconds))]
+        }
+        ChannelAdminOp::OverwriteSet {
+            channel,
+            target_type,
+            target_id,
+            allow,
+            deny,
+        } => vec![overwrite(channel, target_type, target_id, allow, deny)],
+        // A zero overwrite is the merge's "none" (`compute_permissions`
+        // applies nothing for it); there is no delete entry.
+        ChannelAdminOp::OverwriteDelete {
+            channel,
+            target_type,
+            target_id,
+        } => vec![overwrite(channel, target_type, target_id, 0, 0)],
+        ChannelAdminOp::CategoryDelete { category } => vec![GovernanceEntry::CategoryArchived {
+            category_id: category,
+        }],
+        ChannelAdminOp::CategoryRename { category, name } => {
+            vec![category_update(category, Some(name), None)]
+        }
+        ChannelAdminOp::CategoryReorder { categories } => (categories.into_iter().enumerate())
+            .map(|(i, category)| category_update(category, None, Some(position(i))))
+            .collect(),
     }
 }
 

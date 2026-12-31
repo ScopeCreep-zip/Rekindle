@@ -19,14 +19,11 @@ use rekindle_transport::payload::dht_types::ChannelMessage;
 
 fn sample() -> ChannelMessage {
     ChannelMessage {
-        sequence: 1,
         sender_pseudonym: "ab12".into(),
         ciphertext: vec![1, 2, 3],
         mek_generation: 4,
-        timestamp: 5,
         reply_to: None,
         revives: None,
-        lamport_ts: 6,
         message_id: None,
         attachment: None,
         flags: 0,
@@ -44,9 +41,9 @@ fn transport_and_protocol_share_one_definition() {
     let read: rekindle_codec::community::channel_record::ChannelMessage =
         serde_json::from_slice(&written)
             .expect("the desktop track must parse daemon-written bytes");
-    assert_eq!(read.sequence, 1);
+    assert_eq!(read.sender_pseudonym, "ab12");
     assert_eq!(read.ciphertext, vec![1, 2, 3]);
-    assert_eq!(read.lamport_ts, 6);
+    assert_eq!(read.mek_generation, 4);
 }
 
 /// `ciphertext` is base64, not a byte array. This is the exact field

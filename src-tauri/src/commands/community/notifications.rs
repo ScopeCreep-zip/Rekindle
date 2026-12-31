@@ -1,5 +1,4 @@
-use rekindle_ipc::protocol::AuditRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::audit;
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -33,15 +32,13 @@ pub async fn set_community_default_notification_level(
     state: State<'_, SharedState>,
     community_id: String,
     level: String,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Audit(
-            AuditRequest::NotificationDefaultSet {
-                community: community_id,
-                level,
-            },
-        )),
+        audit::NotificationDefaultSet {
+            community: community_id,
+            level,
+        },
     )
     .await
 }
@@ -52,13 +49,11 @@ pub async fn get_community_default_notification_level(
     state: State<'_, SharedState>,
     community_id: String,
 ) -> Result<Done<Option<String>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Audit(
-            AuditRequest::NotificationDefaultGet {
-                community: community_id,
-            },
-        )),
+        audit::NotificationDefaultGet {
+            community: community_id,
+        },
     )
     .await
 }

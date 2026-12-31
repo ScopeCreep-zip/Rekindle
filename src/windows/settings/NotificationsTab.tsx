@@ -4,6 +4,7 @@ import FormField from "../../components/common/FormField";
 import SettingsSelect, { type SettingsSelectOption } from "../../components/common/SettingsSelect";
 import { commands } from "../../ipc/commands";
 import type { NotificationContent, QuietHoursSettings } from "../../ipc/commands/types";
+import { nodeNowMs } from "../../ipc/node_time";
 import { settingsState } from "../../stores/settings.store";
 
 /** What an OS notification shows of a message. */
@@ -290,7 +291,7 @@ const NotificationsTab: Component = () => {
               <>
                 {" "}
                 Current local time:{" "}
-                {new Date().toLocaleTimeString(undefined, {
+                {new Date(nodeNowMs()).toLocaleTimeString(undefined, {
                   hour: "2-digit",
                   minute: "2-digit",
                   timeZone: loaded().timezone,

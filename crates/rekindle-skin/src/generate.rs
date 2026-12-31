@@ -125,49 +125,27 @@ pub fn tokens_ts() -> String {
     out
 }
 
-/// The opaline token each TUI role reads, from the registry id.
-const TUI_TOKENS: &[(&str, &str)] = &[
-    ("text.primary", "text.primary"),
-    ("text.secondary", "text.secondary"),
-    ("text.muted", "text.status"),
-    ("text.dim", "text.dim"),
-    ("bg.base", "bg.dark"),
-    ("bg.panel", "bg.panel"),
-    ("bg.code", "bg.panel"),
-    ("bg.highlight", "bg.tertiary"),
-    ("bg.elevated", "bg.secondary"),
-    ("bg.active", "bg.tertiary"),
-    ("bg.selection", "bg.tertiary"),
-    ("accent.primary", "accent.text"),
-    ("accent.secondary", "link"),
-    ("accent.tertiary", "text.clan"),
-    ("accent.deep", "accent.fill"),
-    ("success", "success.text"),
+/// The colours a terminal theme states, each from the registry id it
+/// reads. The terminal client solves every other colour from these and
+/// refuses a set that breaks one of its contrast floors.
+pub const TUI_TOKENS: &[(&str, &str)] = &[
+    ("ground", "bg.dark"),
+    ("body", "text.primary"),
+    // Readable on every text ground and apart from the body text on the
+    // high-contrast bases, where `text.secondary` is the body colour.
+    ("muted", "text.disabled"),
+    ("accent", "accent.text"),
+    ("attention", "mention.self"),
+    ("own", "text.dim"),
     ("error", "danger.text"),
     ("warning", "status.away-text"),
-    ("info", "status.ingame-text"),
-    ("border.focused", "focus-outline"),
-    ("border.unfocused", "control-border"),
-    ("mode.active", "accent.text"),
-    ("mode.inactive", "text.status"),
-    ("mode.hover", "link"),
+    ("success", "success.text"),
+    ("line", "control-border"),
+    ("link", "link"),
 ];
 
-const TUI_STYLES: &str = "[styles]\n\
-keyword = { fg = \"accent.primary\", bold = true }\n\
-dimmed = { fg = \"text.dim\" }\n\
-muted = { fg = \"text.muted\" }\n\
-selected = { fg = \"accent.secondary\", bg = \"bg.highlight\" }\n\
-active_selected = { fg = \"accent.primary\", bg = \"bg.active\", bold = true }\n\
-focused_border = { fg = \"border.focused\" }\n\
-unfocused_border = { fg = \"border.unfocused\" }\n\
-success_style = { fg = \"success\" }\n\
-error_style = { fg = \"error\" }\n\
-warning_style = { fg = \"warning\" }\n\
-info_style = { fg = \"info\" }\n";
-
 /// The registry id the TUI's translucent colours are composited over: the
-/// window background (`bg.base`'s source).
+/// window background (`ground`'s source).
 const TUI_BACKDROP: &str = "bg.dark";
 
 /// `top` over the opaque `under` (source-over, rounded to the nearest).
@@ -212,23 +190,39 @@ pub fn tui_colours(
         .collect()
 }
 
-/// An opaline theme (`load_from_str`) of the registry's colours on `base`
-/// (`Dark` or `Light`), for the TUI.
+/// Whose ground a terminal theme draws on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TuiGround {
+    /// The theme's own.
+    Stated,
+    /// The terminal's: the ground and the body text are left to it, and the
+    /// stated colours stand in wherever a colour is computed.
+    Terminal,
+}
+
+/// A terminal theme file of the registry's colours on `base`.
 #[must_use]
-pub fn tui_palette(base: Base) -> String {
-    let (name, variant) = match base {
-        Base::Light | Base::HcLight => ("Rekindle Light", "light"),
-        Base::Dark | Base::HcDark => ("Rekindle Dark", "dark"),
+pub fn tui_palette(base: Base, ground: TuiGround) -> String {
+    let (name, variant) = match (ground, base) {
+        (TuiGround::Terminal, _) => ("Terminal", "dark"),
+        (TuiGround::Stated, Base::Light) => ("Rekindle Light", "light"),
+        (TuiGround::Stated, Base::Dark) => ("Rekindle Dark", "dark"),
+        (TuiGround::Stated, Base::HcLight) => ("Rekindle High Contrast Light", "light"),
+        (TuiGround::Stated, Base::HcDark) => ("Rekindle High Contrast Dark", "dark"),
     };
     let mut out = format!(
-        "# {HEADER}\n\n[meta]\nname = \"{name}\"\nauthor = \"Rekindle\"\nvariant = \"{variant}\"\nversion = \"1\"\ndescription = \"The skin registry's {variant} defaults\"\n\n[tokens]\n"
+        "# {HEADER}\n\n[meta]\nname = \"{name}\"\nauthor = \"Rekindle\"\nvariant = \"{variant}\"\nversion = \"1\"\n\n[tokens]\n"
     );
     for c in tui_colours(&defaults(base)) {
         let [r, g, b] = c.rgb;
-        let _ = writeln!(out, "\"{}\" = \"#{r:02x}{g:02x}{b:02x}\"", c.role);
+        let terminals =
+            ground == TuiGround::Terminal && matches!(c.role.as_str(), "ground" | "body");
+        if terminals {
+            let _ = writeln!(out, "{} = \"terminal(#{r:02x}{g:02x}{b:02x})\"", c.role);
+        } else {
+            let _ = writeln!(out, "{} = \"#{r:02x}{g:02x}{b:02x}\"", c.role);
+        }
     }
-    out.push('\n');
-    out.push_str(TUI_STYLES);
     out
 }
 

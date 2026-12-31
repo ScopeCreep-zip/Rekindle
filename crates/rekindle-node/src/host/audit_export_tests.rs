@@ -4,7 +4,7 @@
 //! the passphrase; then it writes the entries after `since` to the path the
 //! frontend picked and answers the path and the entry count.
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{host, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::dto::audit::{AuditEntryView, AuditExported};
 use rekindle_types::intent::{IntentClass, IntentProof};
@@ -12,10 +12,10 @@ use rekindle_types::intent::{IntentClass, IntentProof};
 use super::{create_ann, offline_host};
 
 fn export(path: &std::path::Path) -> IpcRequest {
-    IpcRequest::AuditExport {
+    IpcRequest::from(host::AuditExport {
         since: 0,
         path: path.to_str().expect("a UTF-8 temp path").to_owned(),
-    }
+    })
 }
 
 #[tokio::test]
@@ -110,10 +110,10 @@ async fn audit_export_refuses_a_relative_path() {
     let refused = host
         .call(
             Caller::shell(),
-            IpcRequest::AuditExport {
+            IpcRequest::from(host::AuditExport {
                 since: 0,
                 path: "audit.json".into(),
-            },
+            }),
         )
         .await;
     assert!(

@@ -3,6 +3,8 @@ use crate::deps::OutboxItem;
 use rekindle_codec::community::channel_record::{
     ChannelPollClose, ChannelPollCounted, ChannelPollCreate, ChannelPollVote, ChannelRecordEntry,
 };
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::id::PseudonymKey;
 
 const NONCE: [u8; 16] = [7; 16];
@@ -24,7 +26,6 @@ fn create(author: u8, seq: u64, at: u64, question: &str) -> OutboxItem {
             answers: vec!["A".into(), "B".into()],
             multi_select: false,
             expires_at: None,
-            lamport: seq,
         }),
     )
 }
@@ -37,8 +38,14 @@ fn item(author: u8, seq: u64, at: u64, entry: ChannelRecordEntry) -> OutboxItem 
     OutboxItem {
         admission: None,
         author: PseudonymKey([author; 32]),
-        stream_seq: seq,
-        committed_at: at,
+        stream_place: StreamPlace {
+            epoch: Epoch::restored(1),
+            seq,
+        },
+        time: HybridTime {
+            wall_ms: at,
+            tick: 0,
+        },
         entry,
     }
 }
@@ -51,15 +58,17 @@ fn vote(voter: u8, seq: u64, at: u64, answer: u8) -> OutboxItem {
         ChannelRecordEntry::PollVote(ChannelPollVote {
             poll_id: poll(),
             selected_answers: vec![answer],
-            lamport: seq,
         }),
     )
 }
 
-fn counted(voter: u8, stream_seq: u64) -> ChannelPollCounted {
+fn counted(voter: u8, seq: u64) -> ChannelPollCounted {
     ChannelPollCounted {
         voter: hex::encode([voter; 32]),
-        stream_seq,
+        stream_place: StreamPlace {
+            epoch: Epoch::restored(1),
+            seq,
+        },
     }
 }
 
@@ -79,7 +88,6 @@ fn the_latest_vote_before_the_authors_close_counts() {
             350,
             ChannelRecordEntry::PollClose(ChannelPollClose {
                 poll_id: poll(),
-                lamport: 1,
                 close_id: [1; 16],
                 part: 0,
                 parts: 1,
@@ -93,7 +101,6 @@ fn the_latest_vote_before_the_authors_close_counts() {
             400,
             ChannelRecordEntry::PollClose(ChannelPollClose {
                 poll_id: poll(),
-                lamport: 2,
                 close_id: [2; 16],
                 part: 0,
                 parts: 1,

@@ -1,6 +1,6 @@
 //! The port ledger (plan E1, recipe step 6): every Tauri command in
 //! `invoke.rs` is in exactly one table. `HOST_CALLS` reach the Host through
-//! `HostApi` (`host_call::call`); `SHELL_LOCAL` is the shell's own (windows,
+//! `HostApi` (`host_call::ask`); `SHELL_LOCAL` is the shell's own (windows,
 //! the tray, OS dialogs, the OS opener and launcher, deep-link reception,
 //! autostart, the event subscription); `PENDING_PORT` (in `pending`) names
 //! the step that moves each remaining command onto the Host. F1 requires
@@ -29,13 +29,18 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("logout", HostCall::Request("Logout")),
     ("list_identities", HostCall::Request("IdentityList")),
     ("delete_identity", HostCall::Request("IdentityDelete")),
+    ("unlock_by_factor", HostCall::Request("Unlock")),
+    ("list_factors", HostCall::Request("FactorList")),
+    ("enrol_ssh_key", HostCall::Request("FactorEnrol")),
+    ("revoke_ssh_key", HostCall::Request("FactorRevoke")),
+    ("enrol_keyring", HostCall::Request("FactorEnrol")),
+    ("revoke_keyring", HostCall::Request("FactorRevoke")),
+    ("forget_keyring", HostCall::Request("FactorQuery")),
     ("audit_verify", HostCall::Request("AuditVerify")),
     ("audit_export", HostCall::Request("AuditExport")),
     ("lifecycle_current", HostCall::Request("Status")),
-    (
-        "send_channel_message",
-        HostCall::Request("ChannelMessageSend"),
-    ),
+    ("get_network_status", HostCall::Request("NetworkStatus")),
+    ("send_channel_message", HostCall::Request("ChannelSend")),
     (
         "edit_channel_message",
         HostCall::Request("ChannelMessageEdit"),
@@ -73,10 +78,6 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("get_poll_results", HostCall::Request("PollResults")),
     ("vote_poll", HostCall::Request("PollVote")),
     ("get_channel_messages", HostCall::Request("ChannelMessages")),
-    (
-        "get_older_channel_messages",
-        HostCall::Request("ChannelMessagesBefore"),
-    ),
     ("intent_commit", HostCall::Request("IntentCommit")),
     ("intent_cancel", HostCall::Request("IntentCancel")),
     ("undo", HostCall::Request("Undo")),
@@ -256,10 +257,10 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("group_dm_typing", HostCall::Request("GroupDmTyping")),
     ("group_dm_list", HostCall::Request("GroupDmList")),
     ("group_dm_messages", HostCall::Request("GroupDmMessages")),
-    ("group_dm_mark_read", HostCall::Request("GroupDmMarkRead")),
     ("send_typing", HostCall::Request("DmTyping")),
     ("get_message_history", HostCall::Request("DmHistory")),
-    ("mark_read", HostCall::Request("DmMarkRead")),
+    ("mark_read", HostCall::Request("MarkRead")),
+    ("mark_unread", HostCall::Request("MarkUnread")),
     (
         "add_friend_from_code",
         HostCall::Request("FriendAddFromCode"),
@@ -278,12 +279,11 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("add_game_server", HostCall::Request("GameServerAdd")),
     ("remove_game_server", HostCall::Request("GameServerRemove")),
     ("get_game_servers", HostCall::Request("GameServerList")),
-    ("mark_channel_read", HostCall::Request("ChannelMarkRead")),
     (
         "set_members_on_screen",
         HostCall::Request("MembersOnScreen"),
     ),
-    ("get_unread_counts", HostCall::Request("UnreadCounts")),
+    ("get_unread_counts", HostCall::Request("UnreadList")),
     ("get_audit_log", HostCall::Request("AuditLog")),
     (
         "get_community_default_notification_level",

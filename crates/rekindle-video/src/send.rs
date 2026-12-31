@@ -152,7 +152,7 @@ fn emit_initial_topology<D: VideoDeps>(
     channel_id: &str,
     stream_id: [u8; 16],
 ) -> Result<(), VideoError> {
-    let lamport = deps.increment_lamport(community_id)?;
+    let time = deps.stamp(community_id)?;
     let envelope = CommunityEnvelope::control(ControlPayload::TopologyChange {
         channel_id: channel_id.to_string(),
         stream_id,
@@ -161,7 +161,7 @@ fn emit_initial_topology<D: VideoDeps>(
         // relay's pseudonym goes here and senders adjust their dispatch.
         relay_host_pseudonym: None,
         reason: "initial".to_string(),
-        lamport,
+        time,
     });
     deps.send_to_channel(community_id, channel_id, &envelope)
 }

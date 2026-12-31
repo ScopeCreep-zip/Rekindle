@@ -239,8 +239,28 @@ pub enum ShellOp {
     Quit,
 }
 
-/// The answer to `RunSkinAction` when the action is not a request (a
-/// request's answer is that request's own).
+/// The answer to `RunSkinAction`, whichever of the two an action is. A
+/// window never tells them apart by the shape of a value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "kind",
+    content = "arg"
+)]
+pub enum SkinPressed {
+    /// The action is the pressing window's shell's to run.
+    Run(SkinRun),
+    /// The action is a feature: the Host ran the request named `request`,
+    /// and `value` is that request's own answer. It is the same after a
+    /// review of that request was committed.
+    Requested {
+        request: String,
+        value: serde_json::Value,
+    },
+}
+
+/// What the window's shell does for an action that is not a feature.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     rename_all = "camelCase",

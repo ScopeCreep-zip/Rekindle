@@ -10,6 +10,16 @@ fn prefix_cuts_on_characters() {
 }
 
 #[test]
+fn an_excerpt_is_one_line_and_blank_lines_take_none_of_it() {
+    assert_eq!(
+        excerpt("\n  hé \n\n\n wörld ", 8).as_deref(),
+        Some("hé wörld")
+    );
+    assert_eq!(excerpt("héllo wörld", 6).as_deref(), Some("héllo…"));
+    assert_eq!(excerpt(" \n\t\n", 6), None);
+}
+
+#[test]
 fn abbreviate_keeps_head_and_tail() {
     assert_eq!(abbreviate("0123456789abcdef", 4, 2), "0123…ef");
     assert_eq!(abbreviate("short", 4, 2), "short");

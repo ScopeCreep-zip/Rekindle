@@ -1,28 +1,70 @@
-//! The vault header `{vault}.hdr` (plan D1): the Argon2id parameters and
-//! salt a passphrase is stretched with, readable before the vault itself
-//! (they are needed to derive its key). 128 bytes, plaintext: neither the
-//! parameters nor the salts are secret, only unique per vault.
+//! The vault header `{vault}.hdr`: one keyslot for each factor that opens the
+//! vault, readable before the vault itself.
 //!
-//! Layout (little-endian): `b"RKVH"`, version `2`, 3 zero bytes,
-//! `m_cost` KiB, `t_cost`, `p_cost`, output length (4 × u32), the 32-byte
-//! salt, the 32-byte duress salt, the 32-byte duress tag, 8 zero bytes.
+//! The vault's master key is random. The passphrase and every factor enrolled
+//! beside it ([`FactorId`]) is a recipient of it, as in age: it has an X25519
+//! key pair of its own, and the master key is sealed to the public half. What
+//! the factor itself protects is only its lock, the private half sealed under
+//! a key made from the passphrase or from the factor's secret.
 //!
-//! Version 2 (plan E7.1, quick wipe) adds the duress pair
-//! ([`crate::duress`]). An unarmed header holds random bytes in both, so a
-//! header does not show whether a duress passphrase exists. A version-1
-//! header is refused: vaults reset with the schema (pre-release, no
-//! legacy path).
-
-use std::path::{Path, PathBuf};
+//! So the master key can be replaced for every factor without asking any of
+//! them for anything, which is what taking one away needs: whoever kept an
+//! older header can still open the master key that header sealed, and that
+//! key must stop opening the data ([`crate::VaultStore::revoke_factor`]). LUKS
+//! needs every remaining passphrase for the same step.
+//!
+//! A seal is HPKE in Auth mode, from the vault's own sealing key. Its public
+//! half is inside every lock, so only something that has been inside the
+//! vault can seal a master key a factor accepts. Nothing here is secret: a
+//! lock opens only with its factor, and an SSH key is named by a salted hash,
+//! so a header does not say whose key it is.
+//!
+//! Layout (little-endian): `b"RKVH"`, version `5`, the number of factors
+//! beside the passphrase (u8), whether the master key is being replaced (u8),
+//! a zero byte, `m_cost` KiB, `t_cost`, `p_cost`, output length (4 × u32), the
+//! 32-byte salt, the 32-byte duress salt, the 32-byte duress tag, the
+//! generation (u64), the passphrase's keyslot, each factor's 33-byte name and
+//! keyslot, the wrap of the master key being replaced if there is one, the
+//! 32-byte MAC, the 32-byte checksum. A name is its kind, `0` for an SSH key
+//! and `1` for the keyring, then the SSH key's id or zeros. A keyslot is its
+//! 92-byte lock, its 32-byte public key and the 80-byte seal.
+//!
+//! The checksum tells a damaged file from a wrong passphrase. The MAC, keyed by
+//! the master key, finds a header changed behind our back, and binds the
+//! replaced master key to the one that replaces it. An old header put back
+//! whole passes both, so the vault remembers the generation it last saw
+//! ([`crate::VaultStore`]).
+//!
+//! An unarmed header holds random bytes in the duress pair ([`crate::duress`]),
+//! so it does not show whether a duress passphrase exists. A header of an
+//! earlier version is refused: vaults reset with the schema.
 
 use rand::RngCore;
+use rekindle_secrets::locked::LockedBox;
+use rekindle_types::domains;
+use rekindle_types::unlock::FactorId;
+use zeroize::Zeroizing;
 
 use crate::error::VaultError;
 
+mod file;
+mod keyslot;
+
+pub use file::{header_path, read};
+pub(crate) use file::{rewrite, write_new};
+use keyslot::{Keyslot, Wrap, KEYSLOT_LEN, WRAP_LEN};
+
 const MAGIC: &[u8; 4] = b"RKVH";
-const HEADER_VERSION: u8 = 2;
-/// The header's size on disk.
-pub const VAULT_HEADER_LEN: usize = 128;
+const HEADER_VERSION: u8 = 5;
+const MASTER_LEN: usize = 32;
+/// A factor's name: its kind, then the SSH key's id or zeros.
+const NAME_LEN: usize = 33;
+/// Everything before the first factor.
+const FIXED_LEN: usize = 128 + KEYSLOT_LEN;
+/// The MAC and the checksum.
+const TRAILER_LEN: usize = 64;
+/// The most factors one vault takes beside its passphrase.
+pub const MAX_FACTORS: usize = 16;
 
 #[cfg(test)]
 thread_local! {
@@ -31,210 +73,475 @@ thread_local! {
     pub(crate) static STRETCHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// Argon2id parameters for a new vault: RFC 9106 §4's second recommended
-/// option (64 MiB, 3 passes, 4 lanes), with a 64-byte master output.
-pub const DEFAULT_M_COST_KIB: u32 = 65_536;
-pub const DEFAULT_T_COST: u32 = 3;
-pub const DEFAULT_P_COST: u32 = 4;
-pub const MASTER_LEN: u32 = 64;
-
-/// A vault's KDF parameters and salt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VaultHeader {
+/// How a passphrase is stretched with Argon2id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stretch {
     pub m_cost_kib: u32,
     pub t_cost: u32,
     pub p_cost: u32,
     pub output_len: u32,
-    pub salt: [u8; 32],
-    /// The salt of the duress derivation (random while unarmed).
-    pub duress_salt: [u8; 32],
-    /// `Argon2id(duress passphrase, duress_salt, these params)[..32]`, or
-    /// random bytes while unarmed.
-    pub duress_tag: [u8; 32],
 }
 
-impl VaultHeader {
-    /// The header for a new vault: default parameters, a fresh salt.
-    #[must_use]
-    pub fn fresh() -> Self {
-        let mut salt = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut salt);
-        let mut header = Self {
-            m_cost_kib: DEFAULT_M_COST_KIB,
-            t_cost: DEFAULT_T_COST,
-            p_cost: DEFAULT_P_COST,
-            output_len: MASTER_LEN,
-            salt,
-            duress_salt: [0u8; 32],
-            duress_tag: [0u8; 32],
-        };
-        header.randomize_duress();
-        header
+impl Default for Stretch {
+    /// RFC 9106 §4's second recommended option (64 MiB, 3 passes, 4 lanes),
+    /// with 64 bytes of output.
+    fn default() -> Self {
+        Self {
+            m_cost_kib: 65_536,
+            t_cost: 3,
+            p_cost: 4,
+            output_len: 64,
+        }
     }
+}
 
-    /// Fill the duress pair with random bytes: the unarmed state.
-    pub fn randomize_duress(&mut self) {
-        rand::rngs::OsRng.fill_bytes(&mut self.duress_salt);
-        rand::rngs::OsRng.fill_bytes(&mut self.duress_tag);
-    }
-
-    /// The Argon2id parameters this header names.
+impl Stretch {
+    /// `Argon2id(passphrase, salt)`, `output_len` bytes.
     ///
     /// # Errors
     /// Parameters `argon2` refuses (a corrupt header).
-    pub fn params(&self) -> Result<argon2::Params, VaultError> {
-        argon2::Params::new(
+    pub fn run(self, passphrase: &str, salt: &[u8; 32]) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        let kdf = |e: argon2::Error| VaultError::Kdf(e.to_string());
+        let params = argon2::Params::new(
             self.m_cost_kib,
             self.t_cost,
             self.p_cost,
             Some(self.output_len as usize),
         )
-        .map_err(|e| VaultError::Kdf(e.to_string()))
-    }
-
-    /// `Argon2id(passphrase, salt, these params)`, `output_len` bytes: the
-    /// vault master under [`Self::salt`], the duress tag's source under
-    /// [`Self::duress_salt`].
-    ///
-    /// # Errors
-    /// Parameters `argon2` refuses (a corrupt header).
-    pub fn stretch(
-        &self,
-        passphrase: &str,
-        salt: &[u8; 32],
-    ) -> Result<zeroize::Zeroizing<Vec<u8>>, VaultError> {
-        let argon = argon2::Argon2::new(
-            argon2::Algorithm::Argon2id,
-            argon2::Version::V0x13,
-            self.params()?,
-        );
-        let mut out = zeroize::Zeroizing::new(vec![0u8; self.output_len as usize]);
+        .map_err(kdf)?;
+        let argon =
+            argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
+        let mut out = Zeroizing::new(vec![0u8; self.output_len as usize]);
         #[cfg(test)]
         STRETCHES.with(|n| n.set(n.get() + 1));
         argon
             .hash_password_into(passphrase.as_bytes(), salt, &mut out)
-            .map_err(|e| VaultError::Kdf(e.to_string()))?;
+            .map_err(kdf)?;
         Ok(out)
+    }
+}
+
+/// A factor that opens the vault beside its passphrase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FactorSlot {
+    id: FactorId,
+    slot: Keyslot,
+}
+
+/// What the header calls the factor `id`. It names the factor's keyslot too.
+fn name_of(id: &FactorId) -> [u8; NAME_LEN] {
+    let mut name = [0u8; NAME_LEN];
+    match id {
+        FactorId::SshKey(key) => name[1..].copy_from_slice(key),
+        FactorId::Keyring => name[0] = 1,
+    }
+    name
+}
+
+fn named(name: [u8; NAME_LEN]) -> Result<FactorId, VaultError> {
+    match name {
+        [0, key @ ..] => Ok(FactorId::SshKey(key)),
+        name if name == name_of(&FactorId::Keyring) => Ok(FactorId::Keyring),
+        _ => Err(VaultError::Damaged),
+    }
+}
+
+/// A vault's factors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultHeader {
+    pub stretch: Stretch,
+    pub salt: [u8; 32],
+    /// The salt of the duress derivation (random while unarmed).
+    pub(crate) duress_salt: [u8; 32],
+    /// `Argon2id(duress passphrase, duress_salt)[..32]`, or random bytes
+    /// while unarmed.
+    pub(crate) duress_tag: [u8; 32],
+    /// One higher with every change.
+    generation: u64,
+    passphrase: Keyslot,
+    factors: Vec<FactorSlot>,
+    /// The master key before this one, while data may still be under it.
+    previous: Option<Wrap>,
+    mac: [u8; 32],
+}
+
+/// A new vault's header and the two keys made with it.
+pub(crate) struct Created {
+    pub(crate) header: VaultHeader,
+    pub(crate) master: LockedBox<32>,
+    /// The sealing key: kept inside the vault, and what every later seal of a
+    /// master key is made with.
+    pub(crate) sealing: Zeroizing<[u8; 32]>,
+}
+
+impl VaultHeader {
+    /// The header of a new vault, opened by `passphrase`. The one place that
+    /// makes a sealing key.
+    ///
+    /// # Errors
+    /// The KDF, the AEAD or HPKE failed.
+    pub(crate) fn create(passphrase: &str) -> Result<Created, VaultError> {
+        let master = new_master();
+        let mut sealing = Zeroizing::new([0u8; 32]);
+        rand::rngs::OsRng.fill_bytes(&mut *sealing);
+        let mut salt = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut salt);
+        let stretch = Stretch::default();
+        let key = passphrase_key(stretch, &salt, passphrase)?;
+        let mut header = Self {
+            stretch,
+            salt,
+            duress_salt: [0u8; 32],
+            duress_tag: [0u8; 32],
+            generation: 0,
+            passphrase: Keyslot::new(&key, PASSPHRASE_AAD, &sealing, master.expose())?,
+            factors: Vec::new(),
+            previous: None,
+            mac: [0u8; 32],
+        };
+        header.randomize_duress();
+        header.reseal(&master);
+        Ok(Created {
+            header,
+            master,
+            sealing,
+        })
+    }
+
+    /// Fill the duress pair with random bytes: the unarmed state.
+    pub(crate) fn randomize_duress(&mut self) {
+        rand::rngs::OsRng.fill_bytes(&mut self.duress_salt);
+        rand::rngs::OsRng.fill_bytes(&mut self.duress_tag);
     }
 
     #[must_use]
-    pub fn encode(&self) -> [u8; VAULT_HEADER_LEN] {
-        let mut out = [0u8; VAULT_HEADER_LEN];
-        out[..4].copy_from_slice(MAGIC);
-        out[4] = HEADER_VERSION;
-        out[8..12].copy_from_slice(&self.m_cost_kib.to_le_bytes());
-        out[12..16].copy_from_slice(&self.t_cost.to_le_bytes());
-        out[16..20].copy_from_slice(&self.p_cost.to_le_bytes());
-        out[20..24].copy_from_slice(&self.output_len.to_le_bytes());
-        out[24..56].copy_from_slice(&self.salt);
-        out[56..88].copy_from_slice(&self.duress_salt);
-        out[88..120].copy_from_slice(&self.duress_tag);
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The factors that open the vault beside its passphrase, in the order
+    /// they were enrolled.
+    pub fn factors(&self) -> impl Iterator<Item = FactorId> + '_ {
+        self.factors.iter().map(|factor| factor.id)
+    }
+
+    /// What an SSH key signs to open this vault. It begins with its label, so
+    /// it can be nothing else a key is asked to sign.
+    #[must_use]
+    pub fn challenge(&self) -> Vec<u8> {
+        let label = domains::VAULT_SSH_CHALLENGE;
+        [label.as_bytes(), &blake3::derive_key(label, &self.salt)].concat()
+    }
+
+    /// The master key, by the passphrase.
+    ///
+    /// # Errors
+    /// [`VaultError::WrongPassphrase`], or [`VaultError::Tampered`].
+    pub(crate) fn open_with_passphrase(
+        &self,
+        passphrase: &str,
+    ) -> Result<LockedBox<32>, VaultError> {
+        let key = passphrase_key(self.stretch, &self.salt, passphrase)?;
+        self.checked(self.passphrase.open(&key, PASSPHRASE_AAD)?)
+    }
+
+    /// The master key, by the secret of the factor `id`.
+    ///
+    /// # Errors
+    /// [`VaultError::NoSuchFactor`], [`VaultError::WrongPassphrase`] for
+    /// another secret, or [`VaultError::Tampered`].
+    pub(crate) fn open_with_factor(
+        &self,
+        id: &FactorId,
+        secret: &[u8],
+    ) -> Result<LockedBox<32>, VaultError> {
+        let factor = self
+            .factors
+            .iter()
+            .find(|factor| factor.id == *id)
+            .ok_or(VaultError::NoSuchFactor)?;
+        let key = self.factor_key(id, secret);
+        self.checked(factor.slot.open(&key, &name_of(id))?)
+    }
+
+    /// Let the factor `id` open the vault too. Enrolled again, it replaces
+    /// itself.
+    ///
+    /// # Errors
+    /// [`VaultError::TooManyFactors`], or the AEAD or HPKE failed.
+    pub(crate) fn add_factor(
+        &mut self,
+        id: FactorId,
+        secret: &[u8],
+        master: &LockedBox<32>,
+        sealing: &[u8; 32],
+    ) -> Result<(), VaultError> {
+        let slot = Keyslot::new(
+            &self.factor_key(&id, secret),
+            &name_of(&id),
+            sealing,
+            master.expose(),
+        )?;
+        self.factors.retain(|factor| factor.id != id);
+        if self.factors.len() >= MAX_FACTORS {
+            return Err(VaultError::TooManyFactors);
+        }
+        self.factors.push(FactorSlot { id, slot });
+        self.reseal(master);
+        Ok(())
+    }
+
+    /// The header that replaces this one when the factor `gone` is taken
+    /// away, and its new master key.
+    ///
+    /// Every other factor receives the new master key; none of them is asked
+    /// for anything. The header carries the old master key, sealed under the
+    /// new one, until [`Self::settle`]: a change that was interrupted is
+    /// finished with it. Written to disk, this header is the whole change
+    /// committed, as the one metadata write that begins a LUKS2 re-encryption.
+    ///
+    /// # Errors
+    /// [`VaultError::NoSuchFactor`], [`VaultError::Unfinished`] while an
+    /// earlier replacement has not settled, or the AEAD or HPKE failed.
+    pub(crate) fn renewed(
+        &self,
+        gone: &FactorId,
+        master: &LockedBox<32>,
+        sealing: &[u8; 32],
+    ) -> Result<(Self, LockedBox<32>), VaultError> {
+        if self.previous.is_some() {
+            return Err(VaultError::Unfinished);
+        }
+        let mut header = self.clone();
+        header.factors.retain(|factor| factor.id != *gone);
+        if header.factors.len() == self.factors.len() {
+            return Err(VaultError::NoSuchFactor);
+        }
+        let new = new_master();
+        header
+            .passphrase
+            .seal(PASSPHRASE_AAD, sealing, new.expose())?;
+        for FactorSlot { id, slot } in &mut header.factors {
+            slot.seal(&name_of(id), sealing, new.expose())?;
+        }
+        header.previous = Some(Wrap::seal(
+            &previous_key(&new),
+            PREVIOUS_AAD,
+            master.expose(),
+        )?);
+        header.reseal(&new);
+        Ok((header, new))
+    }
+
+    /// Whether the master key is being replaced.
+    #[must_use]
+    pub(crate) fn is_unfinished(&self) -> bool {
+        self.previous.is_some()
+    }
+
+    /// The master key before this one, while data may still be under it.
+    ///
+    /// # Errors
+    /// [`VaultError::Damaged`] when it does not open under `master`.
+    pub(crate) fn previous(
+        &self,
+        master: &LockedBox<32>,
+    ) -> Result<Option<LockedBox<32>>, VaultError> {
+        self.previous
+            .as_ref()
+            .map(|wrap| wrap.open(&previous_key(master), PREVIOUS_AAD))
+            .transpose()
+    }
+
+    /// Drop the master key before this one: no data is under it any more.
+    pub(crate) fn settle(&mut self, master: &LockedBox<32>) {
+        self.previous = None;
+        self.reseal(master);
+    }
+
+    /// This header with the passphrase as the only factor: what an export
+    /// carries, since a factor is trusted on the device it was enrolled on.
+    #[must_use]
+    pub(crate) fn passphrase_only(mut self, master: &LockedBox<32>) -> Self {
+        self.factors.clear();
+        self.reseal(master);
+        self
+    }
+
+    /// Authenticate the header after a change.
+    pub(crate) fn reseal(&mut self, master: &LockedBox<32>) {
+        self.generation += 1;
+        self.mac = self.mac_under(master);
+    }
+
+    fn checked(&self, master: LockedBox<32>) -> Result<LockedBox<32>, VaultError> {
+        // `blake3::Hash` compares in constant time.
+        if blake3::Hash::from(self.mac) == blake3::Hash::from(self.mac_under(&master)) {
+            Ok(master)
+        } else {
+            Err(VaultError::Tampered)
+        }
+    }
+
+    fn mac_under(&self, master: &LockedBox<32>) -> [u8; 32] {
+        let key = Zeroizing::new(blake3::derive_key(
+            domains::VAULT_HEADER_MAC_KEY,
+            master.expose(),
+        ));
+        blake3::keyed_hash(&key, &self.body()).into()
+    }
+
+    fn factor_key(&self, id: &FactorId, secret: &[u8]) -> Zeroizing<[u8; 32]> {
+        let mut hasher = blake3::Hasher::new_derive_key(domains::VAULT_FACTOR_WRAP_KEY);
+        hasher.update(&self.salt);
+        hasher.update(&name_of(id));
+        hasher.update(secret);
+        Zeroizing::new(hasher.finalize().into())
+    }
+
+    /// Everything the MAC covers.
+    fn body(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(
+            FIXED_LEN + self.factors.len() * (NAME_LEN + KEYSLOT_LEN) + WRAP_LEN + TRAILER_LEN,
+        );
+        out.extend_from_slice(MAGIC);
+        // `MAX_FACTORS` fits a byte.
+        let count = u8::try_from(self.factors.len()).unwrap_or(u8::MAX);
+        let previous = u8::from(self.previous.is_some());
+        out.extend_from_slice(&[HEADER_VERSION, count, previous, 0]);
+        for number in [
+            self.stretch.m_cost_kib,
+            self.stretch.t_cost,
+            self.stretch.p_cost,
+            self.stretch.output_len,
+        ] {
+            out.extend_from_slice(&number.to_le_bytes());
+        }
+        out.extend_from_slice(&self.salt);
+        out.extend_from_slice(&self.duress_salt);
+        out.extend_from_slice(&self.duress_tag);
+        out.extend_from_slice(&self.generation.to_le_bytes());
+        write_keyslot(&mut out, &self.passphrase);
+        for factor in &self.factors {
+            out.extend_from_slice(&name_of(&factor.id));
+            write_keyslot(&mut out, &factor.slot);
+        }
+        if let Some(previous) = &self.previous {
+            out.extend_from_slice(&previous.0);
+        }
+        out
+    }
+
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = self.body();
+        out.extend_from_slice(&self.mac);
+        let checksum = blake3::hash(&out);
+        out.extend_from_slice(checksum.as_bytes());
         out
     }
 
     /// Parse a header.
     ///
     /// # Errors
-    /// Wrong length, magic or version.
+    /// [`VaultError::Schema`] when it is no header of this version, and
+    /// [`VaultError::Damaged`] when it is one whose bytes changed.
     pub fn decode(bytes: &[u8]) -> Result<Self, VaultError> {
-        if bytes.len() != VAULT_HEADER_LEN || &bytes[..4] != MAGIC || bytes[4] != HEADER_VERSION {
+        if bytes.get(..4) != Some(MAGIC) || bytes.get(4) != Some(&HEADER_VERSION) {
             return Err(VaultError::Schema("not a Rekindle vault header".into()));
         }
-        let u32_at = |i: usize| {
-            let mut b = [0u8; 4];
-            b.copy_from_slice(&bytes[i..i + 4]);
-            u32::from_le_bytes(b)
+        let (content, checksum) = bytes.split_last_chunk::<32>().ok_or(VaultError::Damaged)?;
+        if blake3::hash(content) != blake3::Hash::from(*checksum) {
+            return Err(VaultError::Damaged);
+        }
+        let mut fields = Fields(content.get(5..).ok_or(VaultError::Damaged)?);
+        let [count, previous @ (0 | 1), 0] = fields.take()? else {
+            return Err(VaultError::Damaged);
         };
-        let bytes32 = |i: usize| {
-            let mut b = [0u8; 32];
-            b.copy_from_slice(&bytes[i..i + 32]);
-            b
+        let header = Self {
+            stretch: Stretch {
+                m_cost_kib: u32::from_le_bytes(fields.take()?),
+                t_cost: u32::from_le_bytes(fields.take()?),
+                p_cost: u32::from_le_bytes(fields.take()?),
+                output_len: u32::from_le_bytes(fields.take()?),
+            },
+            salt: fields.take()?,
+            duress_salt: fields.take()?,
+            duress_tag: fields.take()?,
+            generation: u64::from_le_bytes(fields.take()?),
+            passphrase: fields.keyslot()?,
+            factors: (0..count)
+                .map(|_| {
+                    Ok(FactorSlot {
+                        id: named(fields.take()?)?,
+                        slot: fields.keyslot()?,
+                    })
+                })
+                .collect::<Result<_, VaultError>>()?,
+            previous: match previous {
+                0 => None,
+                _ => Some(Wrap(fields.take()?)),
+            },
+            mac: fields.take()?,
         };
-        Ok(Self {
-            m_cost_kib: u32_at(8),
-            t_cost: u32_at(12),
-            p_cost: u32_at(16),
-            output_len: u32_at(20),
-            salt: bytes32(24),
-            duress_salt: bytes32(56),
-            duress_tag: bytes32(88),
+        if fields.0.is_empty() && header.factors.len() <= MAX_FACTORS {
+            Ok(header)
+        } else {
+            Err(VaultError::Damaged)
+        }
+    }
+}
+
+fn write_keyslot(out: &mut Vec<u8>, slot: &Keyslot) {
+    out.extend_from_slice(&slot.lock);
+    out.extend_from_slice(&slot.public);
+    out.extend_from_slice(&slot.sealed);
+}
+
+/// What is left to read of a header.
+struct Fields<'a>(&'a [u8]);
+
+impl Fields<'_> {
+    fn take<const N: usize>(&mut self) -> Result<[u8; N], VaultError> {
+        let (field, rest) = self.0.split_first_chunk::<N>().ok_or(VaultError::Damaged)?;
+        self.0 = rest;
+        Ok(*field)
+    }
+
+    fn keyslot(&mut self) -> Result<Keyslot, VaultError> {
+        Ok(Keyslot {
+            lock: self.take()?,
+            public: self.take()?,
+            sealed: self.take()?,
         })
     }
 }
 
-/// `{vault}.hdr`.
-#[must_use]
-pub fn header_path(vault_path: &Path) -> PathBuf {
-    let mut p = vault_path.as_os_str().to_owned();
-    p.push(".hdr");
-    PathBuf::from(p)
+const PASSPHRASE_AAD: &[u8] = b"passphrase";
+const PREVIOUS_AAD: &[u8] = b"previous";
+
+fn new_master() -> LockedBox<MASTER_LEN> {
+    LockedBox::new_with(|buf| rand::rngs::OsRng.fill_bytes(buf))
 }
 
-/// Read a vault's header.
-///
-/// # Errors
-/// [`VaultError::HeaderMissing`] when there is none; I/O or a malformed header.
-pub fn read(vault_path: &Path) -> Result<VaultHeader, VaultError> {
-    let path = header_path(vault_path);
-    match std::fs::read(&path) {
-        Ok(bytes) => VaultHeader::decode(&bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(VaultError::HeaderMissing),
-        Err(e) => Err(e.into()),
-    }
+/// What the master key before `master` is sealed under.
+fn previous_key(master: &LockedBox<32>) -> Zeroizing<[u8; 32]> {
+    Zeroizing::new(blake3::derive_key(
+        domains::VAULT_PREVIOUS_WRAP_KEY,
+        master.expose(),
+    ))
 }
 
-/// Write a new vault's header, owner-only. Refuses to replace one.
-///
-/// # Errors
-/// [`VaultError::AlreadyExists`] or I/O.
-pub fn write_new(vault_path: &Path, header: &VaultHeader) -> Result<(), VaultError> {
-    write_file(&header_path(vault_path), header)
-}
-
-/// Write `header` to a new owner-only file at `path`, synced.
-fn write_file(path: &Path, header: &VaultHeader) -> Result<(), VaultError> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path).map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => VaultError::AlreadyExists,
-        _ => e.into(),
-    })?;
-    file.write_all(&header.encode())?;
-    file.sync_all()?;
-    Ok(())
-}
-
-/// Replace an existing vault's header atomically: `{vault}.hdr.new`,
-/// synced, renamed over it, the directory synced (plan E7.1, arming and
-/// disarming the duress passphrase).
-///
-/// # Errors
-/// [`VaultError::HeaderMissing`] when there is none to replace; I/O.
-pub fn rewrite(vault_path: &Path, header: &VaultHeader) -> Result<(), VaultError> {
-    let path = header_path(vault_path);
-    if !path.exists() {
-        return Err(VaultError::HeaderMissing);
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".new");
-    let tmp = PathBuf::from(tmp);
-    match std::fs::remove_file(&tmp) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
-    write_file(&tmp, header)?;
-    std::fs::rename(&tmp, &path)?;
-    if let Some(dir) = path.parent() {
-        std::fs::File::open(dir)?.sync_all()?;
-    }
-    Ok(())
+fn passphrase_key(
+    stretch: Stretch,
+    salt: &[u8; 32],
+    passphrase: &str,
+) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+    let stretched = stretch.run(passphrase, salt)?;
+    Ok(Zeroizing::new(blake3::derive_key(
+        domains::VAULT_PASSPHRASE_WRAP_KEY,
+        &stretched,
+    )))
 }
 
 #[cfg(test)]

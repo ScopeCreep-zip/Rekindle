@@ -1,0 +1,27 @@
+# Where tmux differs from the default keys: Ctrl+B is the prefix, and what
+# follows it is what tmux has there. Tabs are its windows.
+
+[keys.any]
+"ctrl-b" = "menu"
+
+[keys.menu]
+"%" = "split-right"
+"\"" = "split-down"
+"left" = "focus-left"
+"down" = "focus-down"
+"up" = "focus-up"
+"right" = "focus-right"
+"ctrl-left" = "resize-left"
+"ctrl-down" = "resize-down"
+"ctrl-up" = "resize-up"
+"ctrl-right" = "resize-right"
+"o" = "focus-next"
+";" = "focus-last"
+"{" = "swap-left"
+"}" = "swap-right"
+"!" = "columns"
+"&" = "close-tab"
+# 1 to 9 go to the tab of that number, as with `base-index 1`.
+"0" = "home-tab"
+"$" = "rename-session"
+"B" = "toggle-sidebar"

@@ -69,10 +69,11 @@ impl OwnRecord<'_> {
     }
 }
 
-/// What our first beat says, and our first route (plan E3.4 S6: the
-/// first card says no name; the identity's name is never written to a
-/// community).
+/// What our first card, beat and route say (plan E3.4 S6: the identity's
+/// name is never written to a community).
 pub struct OwnProfile {
+    /// The name we chose to go by there; `None` = unset.
+    pub display_name: Option<String>,
     pub status: SessionStatus,
     /// Our beat's `seq`: the next of `communities.beat_seq`, persisted
     /// before the write (`GovernanceRuntimeDeps::next_beat_seq`).

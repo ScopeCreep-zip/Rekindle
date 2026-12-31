@@ -24,6 +24,7 @@ mod system;
 mod transfer;
 mod typing;
 mod voice;
+mod workspace;
 
 pub use call::{CallEvent, CallParticipant, DirectCallInfo};
 pub use channel::{ChannelMessageEvent, ConversationContext};
@@ -43,12 +44,15 @@ pub use social::SocialEvent;
 pub use stream::{Cursor, Sequenced, StopReason, StreamFrame};
 pub use system::SystemEvent;
 pub use transfer::TransferEvent;
-pub use typing::{TypingContext, TypingEvent};
+pub use typing::TypingEvent;
 pub use voice::{
     JoinHandshake, LinkMeasurement, VoiceEvent, VoiceMediaReady, VoiceParticipant, VoiceScope,
 };
+pub use workspace::{ConversationRef, WorkspaceEvent};
 
 use serde::{Deserialize, Serialize};
+
+use crate::attention::Unread;
 
 /// Top-level subscription event. Every signal the subscription manager
 /// emits is one of these. Consumers receive them via
@@ -92,8 +96,10 @@ pub enum SubscriptionEvent {
     System(SystemEvent),
     /// File transfers (plan E7.2 G12): state changes and finished downloads.
     Transfer(TransferEvent),
-    /// Unread count changed for a specific context.
-    UnreadChanged { context: UnreadContext, count: u32 },
+    /// What is unread in one place now: every count, not what was added.
+    UnreadChanged(UnreadIn),
+    /// Sessions and drafts, shared by every frontend of the identity.
+    Workspace(WorkspaceEvent),
     /// The backend began an action that needs the user's review (plan
     /// D3.3): any connection of the identity renders it and commits it.
     /// `hold_id` is the publication id of a review the backend holds
@@ -108,15 +114,31 @@ pub enum SubscriptionEvent {
     /// handed to a window on subscribe and resume, and published live
     /// when a backend hold is replaced. It replaces the set the window held.
     HeldReviews(Vec<crate::intent::HeldReview>),
+    /// The person answered the review held as `hold_id`: every other client
+    /// of theirs drops it, and an automation that asked learns how it ended.
+    IntentSettled {
+        hold_id: crate::intent::IntentId,
+        outcome: crate::intent::IntentOutcome,
+    },
 }
 
-/// Context for unread count changes.
+/// What unread counts belong to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub enum UnreadContext {
-    Channel { community: String, channel: String },
-    Dm { peer_key: String },
+    Conversation(ConversationRef),
+    /// Requests waiting for an answer. Each asks for us in person, so it
+    /// counts as direct.
     FriendRequests,
+}
+
+/// What is unread in one place now, as `UnreadList` answers it and
+/// [`SubscriptionEvent::UnreadChanged`] tells it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreadIn {
+    pub context: UnreadContext,
+    pub unread: Unread,
 }
 
 // ── Subscription filtering ─────────────────────────────────────────────
@@ -142,15 +164,17 @@ pub enum EventCategory {
     System,
     Transfer,
     UnreadChanged,
+    Workspace,
     Intent,
     /// A window's held-review snapshot (never journaled, so no filter
     /// ever matches it on a stream).
     HeldReviews,
+    IntentSettled,
 }
 
 impl EventCategory {
     /// Every category, for subscribers that want all of them.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::ChannelMessage,
         Self::Typing,
         Self::Presence,
@@ -167,8 +191,10 @@ impl EventCategory {
         Self::System,
         Self::Transfer,
         Self::UnreadChanged,
+        Self::Workspace,
         Self::Intent,
         Self::HeldReviews,
+        Self::IntentSettled,
     ];
 }
 
@@ -192,137 +218,10 @@ impl SubscriptionEvent {
             Self::System(_) => EventCategory::System,
             Self::Transfer(_) => EventCategory::Transfer,
             Self::UnreadChanged { .. } => EventCategory::UnreadChanged,
+            Self::Workspace(_) => EventCategory::Workspace,
             Self::IntentPending { .. } => EventCategory::Intent,
             Self::HeldReviews(_) => EventCategory::HeldReviews,
-        }
-    }
-
-    /// Extract the community anchor key from this event, if it has one.
-    /// Returns None for global events (friend, network, unread).
-    pub fn community(&self) -> Option<&str> {
-        match self {
-            Self::ChannelMessage(e) => match e {
-                ChannelMessageEvent::New { community, .. }
-                | ChannelMessageEvent::Edited { community, .. }
-                | ChannelMessageEvent::Deleted { community, .. }
-                | ChannelMessageEvent::ChannelSendStatus { community, .. }
-                | ChannelMessageEvent::PostAdmissionChanged { community, .. }
-                | ChannelMessageEvent::ChannelHistoryGap { community, .. }
-                | ChannelMessageEvent::ChannelHistoryGapClosed { community, .. }
-                | ChannelMessageEvent::AttachmentDownloaded { community, .. }
-                | ChannelMessageEvent::ExpressionAssetReady { community, .. } => Some(community),
-                // Direct-conversation events belong to a peer, not a
-                // community.
-                ChannelMessageEvent::DirectMessageReceived { .. }
-                | ChannelMessageEvent::DirectMessageSent { .. }
-                | ChannelMessageEvent::DmSendStatus { .. }
-                | ChannelMessageEvent::DmHistoryGap { .. }
-                | ChannelMessageEvent::DisappearingTimerChanged { .. }
-                | ChannelMessageEvent::MessagesExpired { .. }
-                | ChannelMessageEvent::ConversationFocusRequested { .. } => None,
-            },
-            Self::Typing(e) => match e {
-                TypingEvent::Started { context, .. } | TypingEvent::Stopped { context, .. } => {
-                    match context {
-                        TypingContext::Channel { community, .. } => Some(community),
-                        TypingContext::Dm { .. } | TypingContext::GroupDm { .. } => None,
-                    }
-                }
-            },
-            Self::Presence(e) => match e {
-                PresenceEvent::CommunityMemberChanged { community, .. } => Some(community),
-                // Neither is community-scoped: a DM peer's presence and
-                // our own belong to the device, not to one community.
-                PresenceEvent::FriendChanged { .. }
-                | PresenceEvent::SelfChanged { .. }
-                | PresenceEvent::SelfProfileChanged { .. } => None,
-            },
-            Self::Membership(e) => match e {
-                // Device-scoped: it passes every community filter.
-                MembershipEvent::Forgotten { .. } => None,
-                MembershipEvent::JoinRequested { community, .. }
-                | MembershipEvent::Joined { community, .. }
-                | MembershipEvent::SelfJoined { community, .. }
-                | MembershipEvent::JoinWithdrawn { community, .. }
-                | MembershipEvent::MemberCardChanged { community, .. }
-                | MembershipEvent::Left { community, .. }
-                | MembershipEvent::Removed { community, .. }
-                | MembershipEvent::Kicked { community, .. }
-                | MembershipEvent::Banned { community, .. }
-                | MembershipEvent::Unbanned { community, .. }
-                | MembershipEvent::TimedOut { community, .. }
-                | MembershipEvent::TimeoutRemoved { community, .. }
-                | MembershipEvent::TimeoutStatusChanged { community, .. }
-                | MembershipEvent::RolesChanged { community, .. }
-                | MembershipEvent::OnboardingCompleted { community, .. }
-                | MembershipEvent::OnboardingAnswersSubmitted { community, .. }
-                | MembershipEvent::MembersRefreshed { community }
-                | MembershipEvent::MemberDiscovered { community, .. }
-                | MembershipEvent::JoinProgress { community, .. } => Some(community),
-            },
-            Self::Crypto(e) => match e {
-                CryptoEvent::MekRotated { community, .. }
-                | CryptoEvent::MekRequested { community, .. }
-                | CryptoEvent::MekTransferred { community, .. } => Some(community),
-                // Our prekey record is the identity's, not a community's.
-                CryptoEvent::PrekeyRecordPublished { .. } => None,
-            },
-            // `None` for a DM call and for device changes, both of
-            // which belong to no community.
-            Self::Voice(e) => e.community(),
-            Self::Governance(e) => Some(e.community()),
-            Self::Social(e) => Some(match e {
-                SocialEvent::ReactionAdded { community, .. }
-                | SocialEvent::ReactionRemoved { community, .. }
-                | SocialEvent::MessagePinned { community, .. }
-                | SocialEvent::MessageUnpinned { community, .. }
-                | SocialEvent::PollChanged { community, .. }
-                | SocialEvent::ThreadCreated { community, .. }
-                | SocialEvent::ThreadMessagePosted { community, .. }
-                | SocialEvent::ThreadArchiveChanged { community, .. }
-                | SocialEvent::EventCreated { community, .. }
-                | SocialEvent::EventUpdated { community, .. }
-                | SocialEvent::EventDeleted { community, .. }
-                | SocialEvent::EventRsvpChanged { community, .. }
-                | SocialEvent::EventReminder { community, .. }
-                | SocialEvent::GameServerAdded { community, .. }
-                | SocialEvent::GameServerRemoved { community, .. } => community,
-            }),
-            Self::System(e) => match e {
-                SystemEvent::RaidDetected { community, .. }
-                | SystemEvent::AutoModAlert { community, .. }
-                | SystemEvent::BootstrapRequested { community, .. }
-                | SystemEvent::BootstrapReceived { community } => Some(community),
-                // Audit chain breakage is a local-device event, not community-scoped.
-                SystemEvent::AuditChainBroken { .. }
-                | SystemEvent::SkinChanged { .. }
-                | SystemEvent::SkinTrialChanged { .. }
-                | SystemEvent::SkinApplyFailed { .. }
-                | SystemEvent::QuickWipeChanged { .. }
-                | SystemEvent::ActivityAppended { .. }
-                | SystemEvent::Infoview(_)
-                | SystemEvent::FavouriteServerAdded { .. }
-                | SystemEvent::ServersViewChanged { .. }
-                | SystemEvent::SkinSignals { .. }
-                | SystemEvent::SkinShell { .. } => None,
-            },
-            // Not community-scoped: a friend event, a network state
-            // change and an unread bump all belong to the device, not
-            // to one community.
-            // A notification names its community inside the payload
-            // where it has one, but the family as a whole is
-            // device-scoped — a call and an app update belong to
-            // no community.
-            // A call belongs to its participants, not to a community.
-            Self::Call(_)
-            | Self::Network(_)
-            | Self::Transfer(_)
-            | Self::Notification(_)
-            | Self::UnreadChanged { .. }
-            | Self::IntentPending { .. }
-            | Self::HeldReviews(_)
-            | Self::Friend(_)
-            | Self::GroupDm(_) => None,
+            Self::IntentSettled { .. } => EventCategory::IntentSettled,
         }
     }
 }
@@ -401,14 +300,12 @@ impl SubscriptionFilter {
 
         // Community scope check
         if let Some(ref scope) = self.community_scope {
-            // `if let` rather than `match`: only the Some arm acts.
-            // Global events (friend, network, unread) have no community
-            // and pass every community filter.
-            if let Some(community) = event.community() {
-                if community != scope {
-                    return false;
-                }
-            }
+            // An event of no community, such as a friend's, passes every
+            // community filter.
+            return event
+                .scope()
+                .community()
+                .is_none_or(|community| community == scope);
         }
 
         true

@@ -23,7 +23,6 @@ fn a_forget_reaches_every_community_filter() {
         posting_disabled_reason: None,
     });
     assert_eq!(event.scope(), EventScope::Device);
-    assert_eq!(event.community(), None);
     let other = SubscriptionFilter {
         categories: Some(vec![crate::subscription_events::EventCategory::Membership]),
         community_scope: Some("other".into()),

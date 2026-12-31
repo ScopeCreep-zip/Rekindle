@@ -8,13 +8,16 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::lifecycle, ChannelRequest, LifecycleRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::member_record;
 use rekindle_types::subscription_events::{GovernanceEvent, OpPublicationState, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, Events, PASSPHRASE};
 use crate::invite_unpublished::creator_record;
 
 const LIMIT: Duration = Duration::from_secs(240);
@@ -40,15 +43,17 @@ async fn settle() {
 }
 
 fn channel_create(community: &Community) -> IpcRequest {
-    IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate {
-        community: community.anchor.clone(),
-        name: "pending".into(),
-        kind: "text".into(),
-        category: None,
-        topic: None,
-        slowmode_seconds: 0,
-        parent_voice_channel: None,
-    }))
+    IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate(
+        channels::ChannelCreate {
+            community: community.anchor.clone(),
+            name: "pending".into(),
+            kind: "text".into(),
+            category: None,
+            topic: None,
+            slowmode_seconds: 0,
+            parent_voice_channel: None,
+        },
+    )))
 }
 
 /// A queued op is pending, pending again after a lock and unlock (its row
@@ -69,13 +74,15 @@ async fn a_queued_op_is_pending_again_at_unlock_and_landed_once_it_lands() {
     assert_eq!(pending.len(), 1, "one op is pending: {pending:?}");
 
     let key = creator.public_key.clone().expect("an identity");
-    creator.ok(IpcRequest::Lock).await;
+    creator
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let after = creator.events().await;
     creator
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let again = eventually(&community.sim, LIMIT, || async {
         published(&after, &|s| *s == OpPublicationState::Pending).contains(&pending[0])
@@ -110,20 +117,22 @@ async fn an_invite_whose_command_died_mid_wait_is_revoked_once_it_lands() {
     });
     let events = creator.events().await;
     let create = creator.call(IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::InviteCreate {
+        LifecycleRequest::InviteCreate(lifecycle::InviteCreate {
             community: community.anchor.clone(),
             max_uses: 1,
             expires_seconds: None,
-        },
+        }),
     )));
     let died = tokio::time::timeout(Duration::from_secs(20), create).await;
     assert!(died.is_err(), "the command was still waiting: {died:?}");
 
     community.sim.fault(Fault::Heal);
     let list = || {
-        IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList {
-            community: community.anchor.clone(),
-        }))
+        IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList(
+            lifecycle::InviteList {
+                community: community.anchor.clone(),
+            },
+        )))
     };
     // The `InviteCreated` lands, then the revoke written behind it.
     let revoked = eventually(&community.sim, LIMIT, || async {
@@ -161,7 +170,10 @@ async fn concurrent_joins_mint_one_member_joined() {
     let joiner = &community.nodes[1];
     let events = joiner.events().await;
     let join = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityJoin { invite: link },
+        LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+            invite: link,
+            display_name: None,
+        }),
     ));
     let (first, second) = tokio::join!(joiner.call(join.clone()), joiner.call(join));
     let (first, second) = (first.expect("joined"), second.expect("joined"));

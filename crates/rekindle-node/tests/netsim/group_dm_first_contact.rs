@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::{group_dm, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_types::message::SendState;
 use rekindle_types::subscription_events::{GroupDmEvent, SubscriptionEvent};
@@ -28,16 +28,13 @@ pub(crate) async fn invited(sim: &Netsim, nodes: &mut [SimNode]) -> String {
     }
     befriend(sim, &nodes[1], &nodes[0]).await;
     befriend(sim, &nodes[2], &nodes[0]).await;
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(
             eventually(sim, LIMIT, || async {
@@ -52,9 +49,9 @@ pub(crate) async fn invited(sim: &Netsim, nodes: &mut [SimNode]) -> String {
 }
 
 async fn accept(node: &SimNode, gid: &str) {
-    node.ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+    node.ask(group_dm::Accept {
         group_id: gid.to_string(),
-    }))
+    })
     .await;
 }
 
@@ -137,14 +134,16 @@ async fn group_member_first_contact_lands_after_unlock() {
         node: 2,
         hangs: true,
     });
-    nodes[2].ok(IpcRequest::Lock).await;
+    nodes[2]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     accept(&nodes[1], &gid).await;
     unsettled_while_calls_hang(&sim, &nodes).await;
     nodes[2]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key(&nodes[2]),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     accept(&nodes[2], &gid).await;
     talk_and_settle(&sim, &nodes, &gid).await;

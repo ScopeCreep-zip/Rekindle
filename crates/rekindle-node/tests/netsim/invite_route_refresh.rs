@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use rekindle_netsim::Fault;
 
-use crate::harness::Community;
+use crate::community::Community;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_join_reaches_its_inviter_after_the_inviters_route_was_replaced() {

@@ -7,7 +7,7 @@
 //! at its chain seq, assigned to the channel whose tag it carries under its
 //! generation ([`rekindle_channel::outbox_seal::stream_of_tag`]), and its
 //! post goes through the one ingest path (D26), its body opened at
-//! `{anchor, channel, author, streamSeq}`. An entry we cannot verify or
+//! `{anchor, channel, author, streamPlace}`. An entry we cannot verify or
 //! link, or whose body no key we hold opens, still advances the cursor:
 //! the chain covers ciphertext. An entry that awaits its key or signed
 //! governance cut is held ([`Held::Pending`]) and the cursor stays. Key
@@ -46,14 +46,15 @@ use rekindle_channel::ChannelMessagingDeps as _;
 use rekindle_codec::community::channel_record::{
     ChannelMessage, ChannelPollClose, ChannelPollCreate, ChannelPollVote, ChannelRecordEntry,
 };
-use rekindle_codec::member_record::{decode_outbox_entry, links_to, ChainPosition};
+use rekindle_codec::member_record::{decode_outbox_entry, ChainPosition};
 use rekindle_records::chain::ChainEntry;
 use rekindle_sync::stream::{Diffed, Held};
 use rekindle_types::dht_layout::member_record::OUTBOX;
-use rekindle_types::id::PseudonymKey;
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::{HybridTime, ReceivedTime, TimeScope};
+use rekindle_types::id::{ChannelId, PseudonymKey};
 
-use crate::host::adapters::governance::slot_heads::outbox_head_digest;
-
+use super::departed_posts::{at_head, AtHead};
 use super::ingest::{Ingested, ReceivedAt, ReceivedPost};
 use super::received::OutboxHead;
 use super::HostChannel;
@@ -173,6 +174,9 @@ impl HostChannel {
         if known_head > 0 {
             self.close_outbox_gap(community_id, author, known_head)
                 .await;
+            // The chain reaches the departure's head, so it now shows
+            // whether the head keeps what we stored while it did not.
+            self.drop_posts_past_departure(community_id, author).await;
         }
         applied
     }
@@ -237,23 +241,7 @@ impl HostChannel {
             .and_then(|heads| heads.get(member_record).cloned())
             .unwrap_or_default();
         for (seq, digest) in heads.into_iter().rev() {
-            let wanted = u64::from(seq);
-            // A head the closest replicas have not caught up to is read
-            // from the replicas that hold it (D23 gap read).
-            let read = rekindle_records::chain::read_log_reaching(
-                port,
-                member_record,
-                OUTBOX,
-                wanted.saturating_sub(1),
-                wanted,
-            )
-            .await;
-            let at_head =
-                (read.ok()).and_then(|read| read.entries.into_iter().find(|e| e.seq == wanted));
-            let reproduced = at_head.is_some_and(|entry| {
-                outbox_head_digest(member_record, seq, &entry.ciphertext) == digest
-            });
-            if reproduced {
+            if at_head(port, member_record, seq, digest).await == AtHead::Named {
                 return Standing::Departed(Some(OutboxHead {
                     member_record: member_record.to_owned(),
                     seq,
@@ -318,6 +306,13 @@ impl HostChannel {
             }
         };
         self.check_link(read, entry.seq, &decoded);
+        // The signature holds, so this is a reading of the author's clock.
+        let time = (self.ctx().clock)
+            .observe(
+                &TimeScope::Community(community_id.to_owned()),
+                ReceivedTime::of_verified(decoded.time),
+            )
+            .time();
         let tag = (decoded.generation, &decoded.channel_tag);
         let stream = || self.post_stream_of_tag(community_id, tag.0, tag.1);
         let (channel_id, parent) = match stream() {
@@ -350,18 +345,34 @@ impl HostChannel {
             return Ok(Held::Stored);
         }
         let author_hex = hex::encode(author);
-        let (message, forwarded_from_author) = match decoded.entry {
-            ChannelRecordEntry::Message(m) => (m, None),
+        let (message, forwarded_from_author, broadcast_of) = match decoded.entry {
+            ChannelRecordEntry::Message(m) => (m, None, None),
+            ChannelRecordEntry::Broadcast(b) => {
+                // Only the author's word: one that names no reply by its form
+                // is an ordinary post.
+                let named = ChannelId::from_hex(&b.reply.thread_id).is_some()
+                    && rekindle_channel::is_thread_reply_id(&b.reply.message_id);
+                let message = ChannelMessage {
+                    sender_pseudonym: author_hex.clone(),
+                    ciphertext: b.ciphertext,
+                    mek_generation: b.mek_generation,
+                    reply_to: None,
+                    revives: None,
+                    message_id: Some(b.message_id),
+                    attachment: None,
+                    flags: 0,
+                    mentioned_pseudonyms: Vec::new(),
+                    mentioned_roles: Vec::new(),
+                };
+                (message, None, named.then_some(b.reply))
+            }
             ChannelRecordEntry::Forward(f) => (
                 ChannelMessage {
-                    sequence: f.sequence,
                     sender_pseudonym: f.sender_pseudonym,
                     ciphertext: f.content_snapshot,
                     mek_generation: f.mek_generation,
-                    timestamp: f.timestamp,
                     reply_to: None,
                     revives: None,
-                    lamport_ts: f.lamport_ts,
                     message_id: f.message_id,
                     attachment: None,
                     flags: 0,
@@ -369,9 +380,11 @@ impl HostChannel {
                     mentioned_roles: Vec::new(),
                 },
                 Some(f.original_author),
+                None,
             ),
             change @ (ChannelRecordEntry::Edit(_) | ChannelRecordEntry::Delete(_)) => {
-                self.apply_outbox_change(read, entry, &channel_id, decoded.stream_seq, &change)
+                let place = (decoded.stream_place, time);
+                self.apply_outbox_change(read, entry, &channel_id, place, &change)
                     .await;
                 return Ok(Held::Stored);
             }
@@ -410,12 +423,15 @@ impl HostChannel {
             community_id: community_id.to_owned(),
             channel_id: channel_id.clone(),
             at: ReceivedAt::Outbox {
-                stream_seq: decoded.stream_seq,
+                stream_place: decoded.stream_place,
                 departure_head: read.departure_head.clone(),
+                member_record: read.member_record.to_owned(),
+                chain_seq: entry.seq,
             },
-            sequence: decoded.stream_seq,
+            time,
             message,
             forwarded_from_author,
+            broadcast_of,
         };
         let author = PseudonymKey(*author);
         let Some(state) = self.governance_state(community_id) else {
@@ -426,6 +442,13 @@ impl HostChannel {
             || (read.departed && read.departure_head.is_none())
             || !self.we_may_view(&state, community_id, viewed_channel)
         {
+            tracing::debug!(
+                community_id,
+                channel_id,
+                seq = entry.seq,
+                departed = read.departed,
+                "outbox post of an author we keep nothing from: passed"
+            );
             self.discard_post_admission(&post, read.member_record)
                 .await?;
             return Ok(Held::Stored);
@@ -452,6 +475,15 @@ impl HostChannel {
             return Ok(Held::Stored);
         }
         let ingested = self.ingest_authorized(post.clone(), read.backfill).await?;
+        tracing::debug!(
+            community_id,
+            channel_id,
+            seq = entry.seq,
+            departed = read.departed,
+            kept_by_head = read.departure_head.is_some(),
+            stored = matches!(ingested, Ingested::Stored { .. }),
+            "outbox post judged"
+        );
         match ingested {
             // The gate judged the author departed while this read took it
             // as a member: its departure merged after the standing was
@@ -497,42 +529,6 @@ impl HostChannel {
         Ok(Held::Stored)
     }
 
-    /// A broken `prev` link is recorded as an anomaly (plan E3.3
-    /// "Per-author chain"): logged and written to the audit chain; the
-    /// entry is still applied, as its signature at its seq holds.
-    fn check_link(
-        &self,
-        read: &OutboxRead<'_>,
-        seq: u64,
-        decoded: &rekindle_codec::member_record::OutboxEntry,
-    ) {
-        let Before::Known(before) = read.before else {
-            return;
-        };
-        if links_to(decoded, before) {
-            return;
-        }
-        let author = hex::encode(read.author);
-        tracing::warn!(community_id = read.community_id, %author, member_record = read.member_record, seq, "channel outbox chain broken: the entry does not link to the one before it");
-        let (Ok(owner), Ok(db)) = (self.ctx().require_owner(), self.ctx().db.current()) else {
-            return;
-        };
-        crate::host::audit::append(
-            &self.ctx().audit_chain,
-            &db,
-            &self.ctx().vault,
-            &owner,
-            rekindle_audit::AuditKind::ChainBroken,
-            serde_json::json!({
-                "community_id": read.community_id,
-                "author": author,
-                "member_record": read.member_record,
-                "seq": seq,
-            }),
-            self.ctx().clock.now_ms_i64(),
-        );
-    }
-
     /// Apply an edit or delete read at chain seq `entry.seq` of the
     /// author's outbox to the post it names (rules E1–E3, the edit's body
     /// through D26). A departed author's change is kept only at or below
@@ -542,7 +538,7 @@ impl HostChannel {
         read: &OutboxRead<'_>,
         entry: &ChainEntry,
         channel_id: &str,
-        stream_seq: u64,
+        (stream_place, time): (StreamPlace, HybridTime),
         change: &ChannelRecordEntry,
     ) {
         if read.departed && read.departure_head.is_none() {
@@ -557,11 +553,11 @@ impl HostChannel {
         let source = super::changes::ChangeSource {
             community_id: read.community_id,
             channel_id,
-            stream_seq,
+            stream_place,
+            time,
             author: &author,
         };
-        self.apply_changes(source, std::slice::from_ref(change))
-            .await;
+        self.apply_changes(source, change).await;
     }
 }
 mod sink;

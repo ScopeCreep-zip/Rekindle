@@ -1,6 +1,7 @@
 import { startRing, stopActiveRing } from "../../actions/calls_ring";
 import { subscribeChatEvents, type UnlistenFn } from "../../ipc/channels";
 import { commands } from "../../ipc/commands";
+import { nodeNowMs } from "../../ipc/node_time";
 import { type CallEntry, callsState, setCallsState } from "../../stores/calls.store";
 import { setNotificationState } from "../../stores/notification.store";
 import { settingsState } from "../../stores/settings.store";
@@ -22,7 +23,7 @@ function pushMissedCallNotification(
       type: "missed_call",
       title: outgoing ? "Call not answered" : "Missed call",
       body: `${displayName} (${kind})`,
-      timestamp: Date.now(),
+      timestamp: nodeNowMs(),
       read: false,
       callId,
       peerKey,
@@ -86,7 +87,7 @@ export function subscribeCallEvents({
         displayName: peerDisplayName,
         kind: kind as "audio" | "video",
         expiresAtMs,
-        startedAtMs: Date.now(),
+        startedAtMs: nodeNowMs(),
         status: "calling",
       };
       setCallsState("outgoingCall", seed);
@@ -128,7 +129,7 @@ export function subscribeCallEvents({
         participants,
         groupId,
         accepted: [],
-        startedAtMs: Date.now(),
+        startedAtMs: nodeNowMs(),
         expiresAtMs,
       });
       if (settingsState.ringtoneEnabled) {
@@ -156,7 +157,7 @@ export function subscribeCallEvents({
             participants,
             groupId,
             accepted: [],
-            startedAtMs: Date.now(),
+            startedAtMs: nodeNowMs(),
             expiresAtMs,
           },
         ]);
@@ -174,7 +175,7 @@ export function subscribeCallEvents({
         displayName,
         kind: kind as "audio" | "video",
         expiresAtMs,
-        startedAtMs: Date.now(),
+        startedAtMs: nodeNowMs(),
       };
       // Queue if multiple offers race in — IncomingCallModal shows
       // the head of the list.

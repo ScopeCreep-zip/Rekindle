@@ -9,38 +9,77 @@ license.workspace = true
 [lints]
 workspace = true
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "rekindle-tui"
 path = "src/main.rs"
 
 [dependencies]
+accesskit = "0.25.2"
 anyhow = { workspace = true }
-# The status line shows outage instants in local clock time (plan RV1g).
 arboard = { version = "3", default-features = false, features = [ "wayland-data-control" ] }
+base64 = "0.23.1"
+# Message times and outage instants are shown in local clock time.
 chrono = { version = "0.4", features = [ "clock" ], default-features = false }
 clap = { version = "=4.6.6", features = [ "derive", "std", "help", "usage", "error-context" ] }
 color-eyre = "0.6"
 crossterm = { version = "0.29", features = [ "event-stream" ] }
+# Names of emoji, for completing `:name` as it is written.
+emojis = "0.9.1"
 futures-util = { version = "0.3.34", default-features = false, features = [ "std" ] }
-opaline = { version = "0.4", features = [ "ratatui", "builtin-themes", "gradients" ] }
+hex = { workspace = true }
+nucleo = "0.5"
+# Its built-in themes, and no adapter. Its `ratatui` adapter converts at a
+# process-wide colour depth; `tokens/depth.rs` converts at the depth of the
+# theme in hand.
+opaline = { version = "0.5.1", default-features = false, features = [ "builtin-themes" ] }
+parking_lot = { workspace = true }
+# No default features: no HTML renderer and no command-line parser is linked.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = [ "crossterm" ] }
-ratatui-textarea = { version = "0.9", default-features = false, features = [ "crossterm", "search" ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The proof of a resume report (`term/report.rs`).
+sha2 = "0.11.0"
+# Grammars only, on the Rust regex engine: no theme, no HTML, no C library.
+# Called from `content/code.rs` alone.
+syntect = { version = "5.3.0", default-features = false, features = [ "default-syntaxes", "regex-fancy" ] }
+# The key and event types of `input/`. `terminput-crossterm` must name the
+# crossterm version above in its feature.
+terminput = "0.5.16"
+terminput-crossterm = { version = "0.4.12", default-features = false, features = [ "crossterm_0_29" ] }
+thiserror = { workspace = true }
 tokio = { workspace = true }
-tokio-util = "0.7.19"
+toml = "=1.2.2"
 tracing = { workspace = true }
+unicode-segmentation = "1.13"
+unicode-width = "0.2"
 zeroize = { version = "1.9.0", features = [ "serde" ] }
 
 # A frontend links the bus client and the shared types — never the node.
 rekindle-client = { path = "../rekindle-client" }
+# The one limited decoder: a picture in a message is decoded by it alone.
+rekindle-image = { path = "../rekindle-image" }
 rekindle-ipc = { path = "../rekindle-ipc" }
 rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "log-scrub" ] }
+rekindle-workspace = { path = "../rekindle-workspace" }
 
 [dev-dependencies]
-# The reducer tests serve a bus on a temporary socket (app/events_tests.rs).
-# The journal a test serves its bus from (app/events_tests.rs).
-rekindle-events = { path = "../rekindle-events" }
+proptest = "1"
+# The driver runs the client over a real Host in this process. Tests only: no
+# frontend links the node.
+rekindle-node = { path = "../rekindle-node", features = [ "test-fixtures" ] }
+rekindle-test-fixtures = { path = "../rekindle-test-fixtures" }
 tempfile = "3"
-uuid = { version = "1", features = [ "v7" ] }
+tokio = { workspace = true, features = [ "test-util" ] }
+
+[target.'cfg(unix)'.dependencies]
+# Its default executor, async-io, which its zbus runs on under either
+# feature. The adapter works on a thread of its own; its `tokio` feature
+# builds a second runtime there and never uses this client's.
+accesskit_unix = "0.24.2"
+# `event` supplies bounded terminal reads; `process` names the resume signal.
+rustix = { version = "1", default-features = false, features = [ "std", "event", "process" ] }

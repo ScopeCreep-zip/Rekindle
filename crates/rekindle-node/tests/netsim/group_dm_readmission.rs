@@ -5,7 +5,7 @@
 //! first (defect 83).
 
 use rekindle_dm::Roster;
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_transport::operations::group_dm::parse_group_id;
 
@@ -25,16 +25,13 @@ pub(crate) async fn one_room(seed: u64) -> (Netsim, Vec<SimNode>, String) {
     }
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "one room".to_owned(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "one room".to_owned(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }
@@ -46,9 +43,7 @@ pub(crate) async fn one_room(seed: u64) -> (Netsim, Vec<SimNode>, String) {
 /// accepts, and Bea and Cat (and Ann and Cat) read each other both ways.
 async fn departs_then_returns(kind: Departure, sim: &Netsim, nodes: &[SimNode], gid: &str) {
     let cat = key(&nodes[2]);
-    nodes[2]
-        .ok(IpcRequest::GroupDm(kind.request(gid.to_owned())))
-        .await;
+    nodes[2].ok(kind.request(gid.to_owned())).await;
     withdrawn(sim, nodes, gid).await;
     invite(&nodes[0], gid, &cat).await;
     assert!(eventually(sim, LIMIT, || pending(&nodes[2], gid)).await);
@@ -75,10 +70,10 @@ async fn a_member_who_left_the_only_shared_room_returns_and_both_read() {
 }
 
 pub(crate) async fn invite(node: &SimNode, gid: &str, member: &str) {
-    node.ok(IpcRequest::GroupDm(GroupDmRequest::Invite {
+    node.ask(group_dm::Invite {
         group_id: gid.to_owned(),
         members: vec![member.to_owned()],
-    }))
+    })
     .await;
 }
 
@@ -102,9 +97,7 @@ pub(crate) async fn read_both_ways(sim: &Netsim, a: &SimNode, b: &SimNode, gid: 
 async fn a_declined_member_invited_again_reads_and_is_read_both_ways() {
     let (sim, nodes, gid) = setup(Departure::Decline).await;
     let cat = key(&nodes[2]);
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Decline.request(gid.clone())).await;
     withdrawn(&sim, &nodes, &gid).await;
     invite(&nodes[0], &gid, &cat).await;
     assert!(eventually(&sim, LIMIT, || pending(&nodes[2], &gid)).await);
@@ -127,7 +120,7 @@ async fn a_grow_before_the_decline_re_admits_and_both_read() {
         b: vec![2],
     });
     nodes[2]
-        .call_held(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
+        .call_held(Departure::Decline.request(gid.clone()))
         .await
         .expect("the decline commits while Bea is unreachable");
     assert!(
@@ -213,16 +206,13 @@ async fn a_creator_re_admitting_a_member_who_never_left_restores_reading() {
     for i in 1..4 {
         befriend(&sim, &nodes[i], &nodes[0]).await;
     }
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "one room".to_owned(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "one room".to_owned(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..3] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
         accept(node, &gid).await;
@@ -391,16 +381,13 @@ async fn a_returning_member_whose_departure_init_was_consumed_starts_fresh() {
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
     let (bea, cat) = (key(&nodes[1]), key(&nodes[2]));
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "one room".to_owned(),
-                members: vec![bea.clone(), cat.clone()],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "one room".to_owned(),
+            members: vec![bea.clone(), cat.clone()],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }
@@ -414,9 +401,7 @@ async fn a_returning_member_whose_departure_init_was_consumed_starts_fresh() {
         (false, false),
         "nothing of Bea's reached Cat"
     );
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Decline.request(gid.clone())).await;
     assert!(
         eventually(&sim, LIMIT * 4, || async {
             !roster_has(&nodes[1], &gid, &cat).await
@@ -459,16 +444,13 @@ async fn a_member_who_never_returns_leaves_no_session_behind() {
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
     let (bea, cat) = (key(&nodes[1]), key(&nodes[2]));
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "one room".to_owned(),
-                members: vec![bea.clone(), cat.clone()],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group id");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "one room".to_owned(),
+            members: vec![bea.clone(), cat.clone()],
+            origin_peer: None,
+        })
+        .await;
     for node in &nodes[1..] {
         assert!(eventually(&sim, LIMIT, || pending(node, &gid)).await);
     }
@@ -495,9 +477,7 @@ async fn a_member_who_never_returns_leaves_no_session_behind() {
                 .map(|m| m.membership_generation)
         })
         .expect("Cat's generation");
-    nodes[2]
-        .ok(IpcRequest::GroupDm(Departure::Decline.request(gid.clone())))
-        .await;
+    nodes[2].ok(Departure::Decline.request(gid.clone())).await;
     assert!(
         eventually(&sim, LIMIT * 4, || async {
             !roster_has(&nodes[1], &gid, &cat).await

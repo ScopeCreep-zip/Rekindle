@@ -36,19 +36,35 @@ fn seed(conn: &Connection) {
         },
     )
     .unwrap();
-    conn.execute(
-        "INSERT INTO messages (owner_key, conversation_id, conversation_type, sender_key, body, \
-         timestamp, message_id, send_state) VALUES (?1, 'ch1', 'channel', 'p', 'hi', 1, 'm1', 'queued')",
-        [OWNER],
-    )
-    .unwrap();
+}
+
+/// The newest `limit` messages with Bob before `before`.
+fn with_bob(conn: &Connection, limit: u32, before: Option<&HistoryPlace>) -> Vec<DmRow> {
+    let bob = ConversationContext::Dm {
+        peer_key: "bob".into(),
+    };
+    direct_history(conn, OWNER, &bob, limit, before).unwrap()
+}
+
+/// Mark `writer`'s gap through `seq` in `conversation` (a DM or a group) at
+/// `ms`.
+fn gap(
+    conn: &Connection,
+    conversation: &ConversationContext,
+    writer: &str,
+    seq: u64,
+    ms: u64,
+) -> rusqlite::Result<HistoryPlace> {
+    let at = (conversation.id(), conversation.kind());
+    let placed = (&TimeScope::from(conversation), HybridTime::unordered(ms));
+    history_gap::insert(conn, OWNER, at, writer, seq, placed)
 }
 
 /// A message `body` with client id `id`.
 fn dm<'a>(
     peer: &'a str,
     sender: &'a str,
-    ts: i64,
+    ts: u64,
     (body, id): (&'a str, &'a str),
     reply_to: Option<&'a str>,
 ) -> NewDm<'a> {
@@ -60,11 +76,10 @@ fn dm<'a>(
         expire_at: None,
         sender_key: sender,
         body,
-        timestamp: ts,
-        is_read: sender == OWNER,
+        time: HybridTime::unordered(ts),
         message_id: id,
         reply_to,
-        stream_seq: None,
+        stream_place: None,
         send_state: if sender == OWNER {
             SendState::Queued
         } else {
@@ -102,7 +117,7 @@ fn a_reply_points_at_its_parent_and_a_replayed_message_is_stored_once() {
             inserted: false
         }
     );
-    assert_eq!(dm_history(&conn, OWNER, "bob", 10, None).unwrap().len(), 3);
+    assert_eq!(with_bob(&conn, 10, None).len(), 3);
 }
 
 /// Audit D-2: messages are not deduplicated by time. Two inbound and
@@ -127,9 +142,9 @@ fn messages_in_one_millisecond_are_all_stored() {
     let theirs = insert_dm(&conn, &dm("bob", "bob", 8, ("theirs", "dup"), None)).unwrap();
     assert!(theirs.inserted);
     assert_ne!(ours.id, theirs.id);
-    let history = dm_history(&conn, OWNER, "bob", 10, None).unwrap();
+    let history = with_bob(&conn, 10, None);
     assert_eq!(history.len(), 6);
-    assert_eq!(history.iter().filter(|m| m.timestamp == 7).count(), 4);
+    assert_eq!(history.iter().filter(|m| m.time.wall_ms == 7).count(), 4);
     assert_eq!(
         history.iter().find(|m| m.id == ours.id).unwrap().body,
         "mine"
@@ -139,38 +154,84 @@ fn messages_in_one_millisecond_are_all_stored() {
 #[test]
 fn dm_history_pages_back_and_the_inbox_shows_each_conversation_once() {
     let conn = fixture::conn();
+    conn.execute(
+        "INSERT INTO friends (owner_key, public_key, added_at, friendship_state) \
+         VALUES (?1, 'bob', 0, 'accepted')",
+        [OWNER],
+    )
+    .unwrap();
     for (peer, sender, ts, text) in [
         ("bob", "bob", 1, ("m1", "id1")),
         ("bob", OWNER, 2, ("m2", "id2")),
         ("bob", "bob", 3, ("m3", "id3")),
         ("carol", "carol", 5, ("hey", "id5")),
     ] {
-        insert_dm(&conn, &dm(peer, sender, ts, text, None)).unwrap();
+        let row = NewDm {
+            stream_place: Some(StreamPlace {
+                epoch: rekindle_types::epoch::Epoch::restored(1),
+                seq: ts,
+            }),
+            ..dm(peer, sender, ts, text, None)
+        };
+        insert_dm(&conn, &row).unwrap();
     }
-    let newest: Vec<i64> = dm_history(&conn, OWNER, "bob", 2, None)
-        .unwrap()
-        .iter()
-        .map(|m| m.timestamp)
-        .collect();
-    assert_eq!(newest, [2, 3]);
-    let older = dm_history(&conn, OWNER, "bob", 2, Some(2)).unwrap();
+    let newest = with_bob(&conn, 2, None);
+    let times: Vec<u64> = newest.iter().map(|m| m.time.wall_ms).collect();
+    assert_eq!(times, [2, 3]);
+    let older = with_bob(&conn, 2, Some(&newest[0].place()));
     assert_eq!(older.len(), 1);
     assert_eq!(older[0].body, "m1");
     assert!(!older[0].is_read);
-    mark_dm_read(&conn, OWNER, "bob").unwrap();
-    assert!(dm_history(&conn, OWNER, "bob", 10, None)
-        .unwrap()
-        .iter()
-        .all(|m| m.is_read));
-    let inbox: Vec<(String, String)> = dm_inbox(&conn, OWNER, 10)
-        .unwrap()
-        .into_iter()
-        .map(|m| (m.peer_key, m.body))
-        .collect();
+    let bob = rekindle_types::subscription_events::ConversationRef::dm("bob");
+    let all = rekindle_types::read_position::Seen::Everything;
+    crate::repo::read_positions::mark_read(&conn, OWNER, &bob, &all).unwrap();
+    assert!(with_bob(&conn, 10, None).iter().all(|m| m.is_read));
+    let inbox = |peer, limit| -> Vec<(String, String)> {
+        dm_inbox(&conn, OWNER, peer, limit)
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.peer_key, m.body))
+            .collect()
+    };
     assert_eq!(
-        inbox,
+        inbox(None, 10),
         [("carol".into(), "hey".into()), ("bob".into(), "m3".into())]
     );
+    assert_eq!(inbox(Some("bob"), 1), [("bob".into(), "m3".into())]);
+}
+
+/// Pages of every size show each message once, though all of them share one
+/// millisecond and one author begins again at 1 in a later epoch.
+#[test]
+fn a_page_that_ends_inside_a_millisecond_drops_nothing() {
+    let conn = fixture::conn();
+    let numbered = [("a", 1, 1), ("b", 1, 2), ("c", 2, 1), ("d", 2, 2)];
+    for (id, epoch, seq) in numbered {
+        let row = NewDm {
+            stream_place: Some(StreamPlace {
+                epoch: rekindle_types::epoch::Epoch::restored(epoch),
+                seq,
+            }),
+            ..dm("bob", "bob", 7, (id, id), None)
+        };
+        insert_dm(&conn, &row).unwrap();
+    }
+    insert_dm(&conn, &dm("bob", "zoe", 7, ("e", "e"), None)).unwrap();
+    let whole: Vec<String> = (with_bob(&conn, 10, None).into_iter())
+        .map(|m| m.body)
+        .collect();
+    assert_eq!(whole, ["a", "b", "c", "d", "e"]);
+    for limit in 1..=5 {
+        let mut shown = Vec::new();
+        let mut before = None;
+        loop {
+            let page = with_bob(&conn, limit, before.as_ref());
+            let Some(oldest) = page.first() else { break };
+            before = Some(oldest.place());
+            shown.splice(0..0, page.into_iter().map(|m| m.body));
+        }
+        assert_eq!(shown, whole, "pages of {limit}");
+    }
 }
 
 /// D23: a history gap is a local row of the conversation, stored once
@@ -179,20 +240,16 @@ fn dm_history_pages_back_and_the_inbox_shows_each_conversation_once() {
 fn a_history_gap_is_stored_once_and_read_back_in_history() {
     let conn = fixture::conn();
     insert_dm(&conn, &dm("bob", "bob", 1, ("m1", "id1"), None)).unwrap();
-    let bob = ("bob", rekindle_types::message::ConversationType::Dm);
-    let gap = history_gap::insert(&conn, OWNER, bob, "bob", 4, 2).unwrap();
-    assert_eq!(
-        history_gap::insert(&conn, OWNER, bob, "bob", 4, 3).unwrap(),
-        gap
-    );
-    assert_ne!(
-        history_gap::insert(&conn, OWNER, bob, "bob", 9, 3).unwrap(),
-        gap
-    );
-    assert!(history_gap::insert(&conn, OWNER, bob, "bob", 0, 3).is_err());
-    let history = dm_history(&conn, OWNER, "bob", 10, None).unwrap();
+    let bob = ConversationContext::Dm {
+        peer_key: "bob".into(),
+    };
+    let first = gap(&conn, &bob, "bob", 4, 2).unwrap();
+    assert_eq!(gap(&conn, &bob, "bob", 4, 3).unwrap(), first);
+    assert_ne!(gap(&conn, &bob, "bob", 9, 3).unwrap(), first);
+    assert!(gap(&conn, &bob, "bob", 0, 3).is_err());
+    let history = with_bob(&conn, 10, None);
     assert_eq!(history.len(), 3);
-    let marker = history.iter().find(|m| m.id == gap).unwrap();
+    let marker = history.iter().find(|m| m.place() == first).unwrap();
     assert_eq!(marker.history_gap_through, Some(4));
     assert_eq!(
         (marker.sender_key.as_str(), marker.body.as_str()),
@@ -200,7 +257,7 @@ fn a_history_gap_is_stored_once_and_read_back_in_history() {
     );
     assert!(marker.is_read && marker.send_state == SendState::Delivered);
     assert_eq!(history[0].history_gap_through, None);
-    let inbox = dm_inbox(&conn, OWNER, 10).unwrap();
+    let inbox = dm_inbox(&conn, OWNER, None, 10).unwrap();
     assert_eq!(inbox.len(), 1);
     assert_eq!(inbox[0].body, "m1");
 }
@@ -218,20 +275,42 @@ fn a_channel_post_row_projects_its_settle_onto_the_post() {
         next_at: 0,
         deadline: i64::MAX,
         depends_on: None,
+        epoch: Some(rekindle_types::epoch::Epoch::restored(6)),
     };
-    let seq = super::super::outbox::enqueue_for_message(&conn, &row, "m1").unwrap();
+    let post = channel::ChannelMessageInsert {
+        owner_key: OWNER,
+        community_id: "c1",
+        channel_id: "ch1",
+        sender_key: "p",
+        body: "hi",
+        time: HybridTime::unordered(1),
+        stream_place: None,
+        mek_generation: None,
+        message_id: "m1",
+        chain: None,
+        automod_blurred: false,
+        forwarded_from_author: None,
+        broadcast_of: None,
+        flags: 0,
+        attachment_json: None,
+        send_state: SendState::Queued,
+        reply_to: None,
+        mentions_me: false,
+    };
+    let place =
+        super::super::outbox::enqueue_post(&conn, &row, Some(&post), SendState::Queued).unwrap();
     let rows = super::super::outbox::stream_rows(&conn, OWNER, "channel_post:rk:4").unwrap();
     assert_eq!(rows.len(), 1);
-    // The echo is at the row's per-stream seq (D22), as its readers
-    // store the entry.
-    let placed: (Option<i64>, i64) = conn
+    // The echo has the row's place in our stream, as its readers store it.
+    let placed: (Option<i64>, Option<i64>) = conn
         .query_row(
-            "SELECT stream_seq, lamport_ts FROM messages WHERE message_id = 'm1'",
+            "SELECT stream_epoch, stream_seq FROM messages WHERE message_id = 'm1'",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!(placed, (Some(seq), seq));
+    assert_eq!(placed, (Some(6), i64::try_from(place.seq).ok()));
+    assert_eq!(place.epoch.get(), 6);
     super::super::outbox::settle(&conn, OWNER, "m1", SendState::Sent).unwrap();
     assert_eq!(
         super::super::outbox::stream_rows(&conn, OWNER, "channel_post:rk:4")
@@ -281,17 +360,32 @@ fn a_message_names_its_conversation_and_type() {
 fn a_retired_stretch_is_held_only_when_every_stream_seq_is_stored() {
     let conn = fixture::conn();
     let group = ("g", rekindle_types::message::ConversationType::GroupDm);
-    let stored = |sender: &str, seq: i64, id: &str| {
+    let at = |epoch, seq| StreamPlace {
+        epoch: rekindle_types::epoch::Epoch::restored(epoch),
+        seq,
+    };
+    let stored = |sender: &str, seq: u64, id: &str| {
         let mut row = dm("g", sender, seq, ("hi", id), None);
         row.conversation_type = group.1;
-        row.stream_seq = Some(seq);
+        row.stream_place = Some(at(1, seq));
         insert_dm(&conn, &row).unwrap();
     };
     stored("ann", 3, "a3");
     stored("ann", 4, "a4");
     stored("bea", 5, "b5");
-    history_gap::insert(&conn, OWNER, group, "ann", 5, 1).unwrap();
-    let held = |after, next| history_gap::stretch_held(&conn, OWNER, group, "ann", (after, next));
+    let conversation = ConversationContext::GroupDm {
+        group_id: "g".into(),
+    };
+    gap(&conn, &conversation, "ann", 5, 1).unwrap();
+    let held_from =
+        |after, next| history_gap::stretch_held(&conn, OWNER, group, "ann", (after, next));
+    let held = |after, next| held_from(Some(at(1, after)), at(1, next));
+    assert!(!held_from(None, at(1, 5)).unwrap(), "1 and 2 are missing");
+    assert!(held_from(None, at(2, 1)).unwrap(), "a stream's first");
+    assert!(
+        !held_from(Some(at(1, 4)), at(2, 5)).unwrap(),
+        "nothing says where the first epoch ended"
+    );
     assert!(held(2, 5).unwrap(), "3 and 4 are stored");
     assert!(held(4, 5).unwrap(), "nothing between");
     assert!(!held(1, 5).unwrap(), "2 is missing");

@@ -6,7 +6,9 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::origin::CREATE_DEADLINE;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_records::port::RouteClass;
 use rekindle_types::dht_layout::{prekeys, profile};
@@ -18,12 +20,12 @@ const REATTACH: Duration = Duration::from_secs(120);
 
 fn create(name: &str) -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityCreate {
+        LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
             name: name.into(),
             description: String::new(),
             approval_required: false,
             co_creators: Vec::new(),
-        },
+        }),
     ))
 }
 
@@ -31,7 +33,7 @@ fn create(name: &str) -> IpcRequest {
 async fn community_count(node: &SimNode) -> usize {
     let views = node
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     views.as_array().map_or(0, Vec::len)
@@ -121,7 +123,9 @@ async fn first_governance_publication_finishes_while_a_later_prekey_slot_is_stal
     });
     let node = &mut nodes[0];
     node.unlock_new_identity("Prekey owner").await;
-    let identity = node.ok(IpcRequest::IdentityShow).await;
+    let identity = node
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Show))
+        .await;
     let profile_key = identity["profileDhtKey"].as_str().expect("profile key");
     assert!(
         eventually(&sim, CREATE_DEADLINE, || async {
@@ -250,7 +254,7 @@ async fn community_create_recovers_from_first_card_offline_and_a_peer_joins() {
     assert!(held
         .iter()
         .any(|line| line.contains(&member) && line.contains("subkey=0")));
-    let mut community = crate::harness::Community {
+    let mut community = crate::community::Community {
         sim,
         nodes,
         anchor,
@@ -306,7 +310,7 @@ async fn community_create_offline_through_deadline_discards_local_genesis() {
     assert_eq!(community_count(node).await, 0, "Host has no community");
     let listed = node
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityList,
+            LifecycleRequest::CommunityList(lifecycle::CommunityList),
         )))
         .await;
     assert_eq!(

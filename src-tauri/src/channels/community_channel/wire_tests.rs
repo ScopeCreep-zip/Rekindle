@@ -182,7 +182,6 @@ fn video_topology_change_wire() {
         stream_id: "s1".into(),
         relay_host_pseudonym: None,
         reason: "initial".into(),
-        lamport: 7,
     });
     assert_eq!(
         serde_json::to_value(&ev).unwrap(),
@@ -194,8 +193,7 @@ fn video_topology_change_wire() {
                 "channelId": "ch1",
                 "streamId": "s1",
                 "relayHostPseudonym": null,
-                "reason": "initial",
-                "lamport": 7
+                "reason": "initial"
             }
         })
     );

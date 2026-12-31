@@ -5,24 +5,19 @@
 //! and, from its first message, its own record. Every reader takes them
 //! from the record (the history merge, `get_poll_results`, the thread page).
 
-use rekindle_channel::deps::ThreadInfoSnapshot;
 use rekindle_channel::error::ChannelError;
-use rekindle_channel::ChannelMessagingDeps;
+use rekindle_channel::{ChannelMessagingDeps, NewThread, NewThreadReply};
+use rekindle_db::repo::history_epochs;
+use rekindle_db::repo::messages::channel_admission;
+use rekindle_types::draft::SentDraft;
 use rekindle_types::dto::channel_message::ChannelMessageView;
 use rekindle_types::dto::community_capability::ChannelCapability;
+use rekindle_types::history_place::{HistoryCursor, HistoryPage};
 use rekindle_types::permissions;
-use rekindle_types::thread::{thread_reply_key, ThreadInfo, ThreadReplyOutcome};
+use rekindle_types::subscription_events::ConversationRef;
+use rekindle_types::thread::{thread_reply_key, ChannelCopy, ThreadInfo, ThreadReplyOutcome};
 
 use super::HostChannel;
-
-/// A thread to open.
-pub(crate) struct NewThread<'a> {
-    pub channel_id: &'a str,
-    pub name: &'a str,
-    pub starter_message_id: &'a str,
-    pub forum_tag: Option<String>,
-    pub auto_archive_seconds: Option<u64>,
-}
 
 /// A poll to attach to our message.
 pub(crate) struct NewPoll<'a> {
@@ -34,58 +29,31 @@ pub(crate) struct NewPoll<'a> {
     pub duration_seconds: Option<u64>,
 }
 
-pub(crate) fn thread_info(snapshot: ThreadInfoSnapshot) -> ThreadInfo {
-    ThreadInfo {
-        id: snapshot.id,
-        channel_id: snapshot.channel_id,
-        name: snapshot.name,
-        starter_message_id: snapshot.starter_message_id,
-        creator_pseudonym: snapshot.creator_pseudonym,
-        forum_tag: snapshot.forum_tag,
-        created_at: snapshot.created_at,
-        archived: snapshot.archived,
-        auto_archive_seconds: snapshot.auto_archive_seconds,
-        last_message_at: snapshot.last_message_at,
-        message_count: snapshot.message_count,
-    }
-}
-
-pub(crate) fn thread_snapshot(info: ThreadInfo) -> ThreadInfoSnapshot {
-    ThreadInfoSnapshot {
-        id: info.id,
-        channel_id: info.channel_id,
-        name: info.name,
-        starter_message_id: info.starter_message_id,
-        creator_pseudonym: info.creator_pseudonym,
-        forum_tag: info.forum_tag,
-        created_at: info.created_at,
-        archived: info.archived,
-        auto_archive_seconds: info.auto_archive_seconds,
-        last_message_at: info.last_message_at,
-        message_count: info.message_count,
-    }
-}
-
 pub(super) fn message_view(view: rekindle_channel::ThreadMessageView) -> ChannelMessageView {
+    let place = view.place();
     let server_message_id = view
         .server_message_id
         .map(|message_id| thread_reply_key(&view.sender_pseudonym, &message_id));
     ChannelMessageView {
         admission: view.admission,
         id: 0,
+        place,
         sender_id: view.sender_pseudonym,
         body: view.body,
         decryption_failed: view.decryption_failed,
         undecryptable: None,
         automod_blurred: false,
-        timestamp: i64::try_from(view.timestamp_ms).unwrap_or(i64::MAX),
+        timestamp: view.time.wall_ms_i64(),
         is_own: view.is_own,
         server_message_id,
+        // A reply stays with its thread; it answers no single message in it.
+        reply_to_id: None,
         reactions: None,
         pinned: None,
         poll: None,
         forwarded_from_author: None,
         forwarded_from_name: None,
+        broadcast_of: None,
         attachment: None,
         flags: 0,
         send_state: view.send_state,
@@ -98,9 +66,16 @@ pub(super) fn message_view(view: rekindle_channel::ThreadMessageView) -> Channel
 
 impl HostChannel {
     /// The parent channel of `thread_id`.
-    fn thread_parent(&self, community_id: &str, thread_id: &str) -> Result<String, ChannelError> {
+    ///
+    /// # Errors
+    /// The merged governance of `community_id` holds no such thread.
+    pub(crate) fn thread_parent(
+        &self,
+        community_id: &str,
+        thread_id: &str,
+    ) -> Result<String, ChannelError> {
         self.thread_state(community_id, thread_id)
-            .map(|thread| thread.parent_channel_id_hex)
+            .map(|thread| thread.parent_channel_id.to_hex())
             .ok_or_else(|| ChannelError::InvalidId("thread not found".to_owned()))
     }
 
@@ -131,15 +106,24 @@ impl HostChannel {
         added: bool,
     ) -> Result<(), ChannelError> {
         self.require(community_id, channel_id, permissions::SEND_MESSAGES)?;
-        rekindle_channel::persist_reaction(self, community_id, channel_id, message_id, emoji, added)
-            .await
+        rekindle_channel::persist_reaction(
+            self,
+            community_id,
+            channel_id,
+            message_id,
+            emoji,
+            added,
+        )
+        .await?;
+        self.publish_own_reaction(community_id, channel_id, message_id, emoji, added);
+        Ok(())
     }
 
     /// Open a thread; its id. The governance merge refuses a thread type
     /// we may not create.
     ///
     /// # Errors
-    /// Refused by governance, or the entry or our row failed.
+    /// Refused by governance, or the entry failed.
     pub(crate) async fn create_thread(
         &self,
         community_id: &str,
@@ -150,16 +134,7 @@ impl HostChannel {
             thread.channel_id,
             ChannelCapability::CreatePublicThreads,
         )?;
-        rekindle_channel::create_thread(
-            self,
-            community_id,
-            thread.channel_id,
-            thread.name,
-            thread.starter_message_id,
-            thread.forum_tag,
-            thread.auto_archive_seconds,
-        )
-        .await
+        rekindle_channel::create_thread(self, community_id, thread).await
     }
 
     /// Archive `thread_id`.
@@ -201,15 +176,15 @@ impl HostChannel {
         active_only: bool,
     ) -> Result<Vec<ThreadInfo>, ChannelError> {
         self.require(community_id, channel_id, permissions::VIEW_CHANNELS)?;
-        let threads = if active_only {
-            rekindle_channel::list_active_threads(self, community_id, channel_id).await?
+        if active_only {
+            rekindle_channel::list_active_threads(self, community_id, channel_id).await
         } else {
-            rekindle_channel::list_threads(self, community_id, channel_id).await?
-        };
-        Ok(threads.into_iter().map(thread_info).collect())
+            rekindle_channel::list_threads(self, community_id, channel_id).await
+        }
     }
 
-    /// A page of `thread_id`'s messages.
+    /// The latest `limit` messages of `thread_id`, only those that stand
+    /// before `before` when given, oldest first.
     ///
     /// # Errors
     /// We may not view the parent channel, or the record read failed.
@@ -218,60 +193,79 @@ impl HostChannel {
         community_id: &str,
         thread_id: &str,
         limit: u32,
-        before_timestamp: Option<u64>,
-    ) -> Result<Vec<ChannelMessageView>, ChannelError> {
+        before: Option<HistoryCursor>,
+    ) -> Result<HistoryPage<ChannelMessageView>, ChannelError> {
         let channel = self.thread_parent(community_id, thread_id)?;
         self.require(community_id, &channel, permissions::VIEW_CHANNELS)?;
+        let (owner, db) = self.owner_and_db()?;
+        let community = community_id.to_owned();
+        let thread = thread_id.to_owned();
+        let limit = limit.min(200);
+        let read = db
+            .call(move |conn| {
+                let Some(open) = history_epochs::open(conn, &owner, before)? else {
+                    return Ok(None);
+                };
+                let placeholders = channel_admission::page(
+                    conn,
+                    &owner,
+                    &community,
+                    &thread,
+                    open.before.as_ref(),
+                    limit,
+                )?;
+                Ok(Some((open, placeholders)))
+            })
+            .await
+            .map_err(|e| ChannelError::Adapter(format!("store: {e}")))?;
+        let Some((open, placeholders)) = read else {
+            return Ok(HistoryPage::Reset);
+        };
         let views = rekindle_channel::load_thread_messages(
             self,
             community_id,
             thread_id,
             limit,
-            before_timestamp,
+            open.before.as_ref(),
         )
         .await?;
-        let (owner, db) = self.owner_and_db()?;
-        let community = community_id.to_owned();
-        let thread = thread_id.to_owned();
-        let before = before_timestamp
-            .map(|value| i64::try_from(value.saturating_mul(1000)).unwrap_or(i64::MAX));
-        let limit = limit.min(200);
-        let placeholders = db
-            .call(move |conn| {
-                rekindle_db::repo::messages::channel_admission::page(
-                    conn, &owner, &community, &thread, before, limit,
-                )
-            })
-            .await
-            .map_err(|e| ChannelError::Adapter(format!("store: {e}")))?;
-        Ok(super::history::with_placeholders(
-            views.into_iter().map(message_view).collect(),
-            placeholders,
-            true,
-            limit,
-        ))
+        let messages = views.into_iter().map(message_view).collect();
+        Ok(HistoryPage::Messages {
+            epoch: open.epoch,
+            messages: super::history::with_placeholders(messages, placeholders, true, limit),
+        })
     }
 
-    /// Post `body` to `thread_id`; our own frontends get the reply as a
-    /// receiver does (plan E7.13 M76), since the mesh never echoes it.
+    /// Post `reply`, typed as the thread's draft at revision `draft` when
+    /// given; our own frontends get the reply as a receiver does (plan E7.13
+    /// M76), since the mesh never echoes it.
     ///
     /// # Errors
     /// We may not send in the parent channel's threads (`SEND_IN_THREADS`,
-    /// Discord's model), or the queue failed; a mesh failure after the
-    /// queue still answers `Queued`.
+    /// Discord's model), or not in the channel when that was asked for too:
+    /// then neither is sent. Or the commit failed; a mesh failure after it
+    /// still answers `Queued`.
     pub(crate) async fn send_thread_message(
         &self,
         community_id: &str,
-        thread_id: &str,
-        body: &str,
+        reply: NewThreadReply<'_>,
+        draft: Option<u64>,
     ) -> Result<ThreadReplyOutcome, ChannelError> {
+        let (thread_id, body) = (reply.thread_id, reply.body);
         let channel = self.thread_parent(community_id, thread_id)?;
         self.require_thread_capability(community_id, &channel, ChannelCapability::SendInThreads)?;
-        let sent =
-            rekindle_channel::send_thread_message(self, community_id, thread_id, body).await?;
+        self.refuse_removed(community_id)?;
+        let conversation = ConversationRef::thread(community_id, thread_id);
+        let draft = SentDraft::at(draft, conversation, body, None);
+        let (sent, copy) =
+            rekindle_channel::send_thread_message(self, community_id, reply, draft).await?;
         let outcome = ThreadReplyOutcome {
             message_id: thread_reply_key(&sent.sender_pseudonym, &sent.message_id),
             send_state: sent.send_state,
+            channel_copy: copy.map(|copy| ChannelCopy {
+                message_id: copy.message_id,
+                send_state: copy.state,
+            }),
         };
         self.publish_own_reply(community_id, thread_id, body, sent)
             .await;

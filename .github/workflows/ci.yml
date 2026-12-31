@@ -100,7 +100,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: cargo clippy (desktop, webdriver-test)
-        run: cargo clippy -p rekindle-desktop --all-targets --features webdriver-test -- -D warnings
+        run: cargo clippy -p rekindle-desktop -p tauri-plugin-wdio-webdriver --all-targets --features webdriver-test -- -D warnings
 
   test:
     name: Rust workspace tests
@@ -115,6 +115,11 @@ jobs:
 
       - name: cargo test (including netsim)
         run: cargo test --workspace --no-fail-fast
+
+      # The driver is empty without its feature, so the run above holds none
+      # of its tests (its request guard's among them).
+      - name: cargo test (webdriver driver)
+        run: cargo test -p tauri-plugin-wdio-webdriver --features webdriver-test --no-fail-fast
 
   # ────────────────────────────────────────────────────────────────
   # No UI test job. The UI is tested only in the real desktop app

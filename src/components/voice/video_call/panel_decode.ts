@@ -6,6 +6,7 @@
 import type { Codec } from "../../../ipc/commands";
 import { commands } from "../../../ipc/commands";
 import { videoSessionConfigFor } from "../../../stores/video.store";
+import { errorMessage } from "../../../utils/error";
 import {
   DEBUG_VIDEO_LATENCY,
   decodeBase64ToBytes,
@@ -125,7 +126,6 @@ export function createDecodePipeline(ctx: PanelCtx): DecodePipeline {
         );
       }
     } catch (e) {
-      const errorMessage = e instanceof Error ? e.message : String(e);
       r.ready = false;
       if (ctx.props.mode === "community") {
         void commands.reportVideoDecoderStatus(
@@ -133,7 +133,7 @@ export function createDecodePipeline(ctx: PanelCtx): DecodePipeline {
           r.senderPseudonym,
           r.streamId,
           false,
-          errorMessage
+          errorMessage(e)
         );
       }
     }

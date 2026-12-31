@@ -34,6 +34,7 @@ use crate::manifest::validate_offer;
 use crate::verify::{verify_chunk, verify_merkle_root};
 use rekindle_types::attachment::{AttachmentBitmap, AttachmentOffer};
 use rekindle_types::message::PostEntry;
+use rekindle_types::own_post::OwnPost;
 
 /// An attachment whose chunks are all in the local cache, with the key
 /// that decrypts them.
@@ -139,12 +140,13 @@ pub async fn fetch_attachment_to_cache<D: FilesDeps>(
         community: community_id.to_owned(),
         channel: channel_id.to_owned(),
         message: format!("cached-{}", Uuid::new_v4()),
+        time: deps.stamp(community_id),
         entry: PostEntry::Cached {
             attachment_id,
             chunk_count,
         },
     };
-    deps.queue_post(&possession).await?;
+    deps.commit_post(OwnPost::entry(possession)).await?;
 
     Ok(FetchedAttachment { offer, fek })
 }

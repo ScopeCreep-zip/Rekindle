@@ -1,7 +1,7 @@
 //! Readable CLI arguments become typed per-community settings requests.
 
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, SettingsRequest};
+use rekindle_ipc::protocol::{community::settings, CommunityRequest, IpcRequest, SettingsRequest};
 use rekindle_types::dto::community_profile::ProfileField;
 
 use crate::{cli::ProfileArgs, helpers, output::format, output::OutputMode};
@@ -21,10 +21,10 @@ pub(super) async fn set_name(
     settings(
         client,
         mode,
-        SettingsRequest::CommunitySetDisplayName {
+        SettingsRequest::CommunitySetDisplayName(settings::CommunitySetDisplayName {
             community: community.to_owned(),
             display_name,
-        },
+        }),
     )
     .await
 }
@@ -37,10 +37,10 @@ pub(super) async fn update(
     settings(
         client,
         mode,
-        SettingsRequest::CommunityUpdateProfile {
+        SettingsRequest::CommunityUpdateProfile(settings::CommunityUpdateProfile {
             community: args.community.clone(),
             patch: args.patch()?,
-        },
+        }),
     )
     .await
 }

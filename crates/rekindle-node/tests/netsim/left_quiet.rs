@@ -7,9 +7,11 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 
-use crate::harness::Community;
+use crate::community::Community;
 
 /// The leaver's gossip sends for the community so far.
 fn sends(community: &Community) -> Vec<String> {
@@ -31,9 +33,9 @@ async fn a_member_that_left_sends_nothing_for_the_community() {
     );
     community.nodes[1]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("the leave commits");

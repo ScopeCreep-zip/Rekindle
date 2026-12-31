@@ -4,7 +4,7 @@
 //! they held and is read back as `FriendGameTotalsGet`.
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmTypeId, FriendAccept};
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{game, preferences, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_transport::operations::direct::{receive, replay_unprocessed};
 use rekindle_transport::operations::dm::frame;
@@ -16,12 +16,16 @@ use super::adapters::friends::HostFriends;
 use super::direct_tests::{ann, pending, text};
 use super::prekey_tests::own_bundle;
 use super::receive_tests::accepted;
+use super::test_fixtures::ask;
 use super::Host;
 
 /// `request` through the shell's gate, its review acknowledged; the
 /// answer and the review's class.
-pub(super) async fn run(host: &Host, request: IpcRequest) -> (IpcResponse, Option<IntentClass>) {
-    match host.call(Caller::shell(), request).await {
+pub(super) async fn run(
+    host: &Host,
+    request: impl Into<IpcRequest>,
+) -> (IpcResponse, Option<IntentClass>) {
+    match host.call(Caller::shell(), request.into()).await {
         IpcResponse::IntentRequired(review) => {
             let commit = IpcRequest::IntentCommit {
                 intent_id: review.intent_id,
@@ -164,7 +168,7 @@ async fn turning_sharing_on_sends_to_every_friend_who_reads_them_back() {
     open_session(&host, owner, &cy_host, cy).await;
     played(&host, owner).await;
 
-    let (answer, class) = run(&host, IpcRequest::SetShareGameTotals { enabled: true }).await;
+    let (answer, class) = run(&host, preferences::SetShareGameTotals { enabled: true }).await;
     assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
     assert_eq!(class, Some(IntentClass::TrustChanging));
     let rows = totals_rows(&host, owner).await;
@@ -182,19 +186,12 @@ async fn turning_sharing_on_sends_to_every_friend_who_reads_them_back() {
         .find(|r| r.stream.ends_with(&hex::encode(bob)))
         .unwrap();
     receive(&HostFriends::of(&bob_host.ctx), &datagram(to_bob)).await;
-    let read = bob_host
-        .call(
-            Caller::shell(),
-            IpcRequest::FriendGameTotalsGet {
-                public_key: hex::encode(owner),
-            },
-        )
-        .await;
-    let IpcResponse::Ok { data, .. } = read else {
-        panic!("{read:?}");
+    let public_key = hex::encode(owner);
+    let read = ask(&bob_host, game::FriendTotalsGet { public_key }).await;
+    let [total] = read.as_slice() else {
+        panic!("one game: {read:?}");
     };
-    assert_eq!(data[0]["gameId"], 4181);
-    assert_eq!(data[0]["gameName"], "Counter-Strike 2");
-    assert_eq!(data[0]["totalSecs"], 60);
-    assert_eq!(data.as_array().unwrap().len(), 1);
+    assert_eq!(total.game_id, 4181);
+    assert_eq!(total.game_name, "Counter-Strike 2");
+    assert_eq!(total.total_secs, 60);
 }

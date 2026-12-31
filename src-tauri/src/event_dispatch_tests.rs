@@ -3,6 +3,9 @@
 use std::collections::BTreeMap;
 
 use rekindle_types::dto::skin_library::SkinApplyFailure;
+use rekindle_types::epoch::{Epoch, StreamPlace};
+use rekindle_types::history_place::HistoryPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::subscription_events::{
     CallEvent, ChannelMessageEvent, MembershipEvent, NotificationEvent, PresenceEvent,
     PresenceSnapshot, SubscriptionEvent, SystemEvent, VoiceEvent, VoiceScope,
@@ -19,6 +22,15 @@ const GROUP: &str = "3f1a9c0b7e2d4f6a8b1c3e5d7f9a0b2c";
 
 fn sub(e: SubscriptionEvent) -> Audience {
     WebviewEvent::Subscription(e).audience()
+}
+
+/// The first message of `author`'s stream.
+fn place(author: &str) -> HistoryPlace {
+    let first = StreamPlace {
+        epoch: Epoch::restored(1),
+        seq: 1,
+    };
+    HistoryPlace::of(HybridTime::unordered(7), author, Some(first), 0)
 }
 
 /// Our forget reaches the buddy list and every community window, not only
@@ -68,6 +80,7 @@ fn a_direct_message_reaches_its_chat_window_only() {
         ChannelMessageEvent::DmHistoryGap {
             peer_key: PK.into(),
             through_seq: 7,
+            place: place(PK),
         },
     ));
     assert!(gap.includes("chat-3f1a9c0b7e2d4f6a"));
@@ -79,6 +92,7 @@ fn a_direct_message_reaches_its_chat_window_only() {
             reply_to_id: None,
             message: Box::new(rekindle_types::dto::dm::DmMessage {
                 id: 1,
+                place: place("me"),
                 message_id: Some("01900000-0000-7000-8000-000000000002".into()),
                 sender_id: "me".into(),
                 body: "hi".into(),
@@ -104,6 +118,7 @@ fn group_dms_reach_their_group_chat_window() {
     let a = sub(SubscriptionEvent::ChannelMessage(
         ChannelMessageEvent::DirectMessageReceived {
             peer_key: PK.into(),
+            place: place(PK),
             timestamp: 1,
             sender_name: None,
             body: None,
@@ -125,6 +140,7 @@ fn group_dms_reach_their_group_chat_window() {
             reply_to_id: None,
             message: Box::new(rekindle_types::dto::dm::DmMessage {
                 id: 1,
+                place: place("me"),
                 message_id: Some("01900000-0000-7000-8000-000000000003".into()),
                 sender_id: "me".into(),
                 body: "hi".into(),
@@ -408,12 +424,13 @@ fn a_stored_post_reaches_the_community_window_as_new() {
             channel: GROUP.into(),
             message_id: CALL.into(),
             sender_pseudonym: PK.into(),
-            sequence: 1,
+            place: place(PK),
             timestamp: 7,
             body: Some("hello".into()),
             reply_to_message_id: None,
             forwarded_from_author: None,
             forwarded_from_name: None,
+            broadcast_of: None,
             automod_blurred: false,
             undecryptable: None,
         },
@@ -425,6 +442,11 @@ fn a_stored_post_reaches_the_community_window_as_new() {
     assert_eq!(post["channel"], GROUP);
     assert_eq!(post["messageId"], CALL);
     assert_eq!(post["senderPseudonym"], PK);
+    assert_eq!(
+        post["place"]["streamPlace"],
+        serde_json::json!({ "epoch": 1, "seq": 1 }),
+        "the window puts the post where its history will list it"
+    );
     assert_eq!(post["body"], "hello");
     assert!(
         post["forwardedFromAuthor"].is_null(),

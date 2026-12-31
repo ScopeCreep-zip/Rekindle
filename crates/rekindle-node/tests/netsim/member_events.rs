@@ -15,11 +15,13 @@ use rekindle_types::dto::community_profile::{CommunityProfilePatch, ProfileField
 use std::time::Duration;
 
 use rekindle_ipc::protocol::{
-    CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest, SettingsRequest,
+    community::lifecycle, community::members, community::settings, CommunityRequest, IpcRequest,
+    LifecycleRequest, MemberRequest, SettingsRequest,
 };
 use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, Events, PASSPHRASE};
 use crate::moderation::listed;
 
 /// Why the creator kicks the member.
@@ -57,11 +59,11 @@ async fn a_kick_is_one_kicked_with_its_reason_on_every_member() {
     let cid_events = community.nodes[2].events().await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: Some(REASON.into()),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -92,9 +94,9 @@ async fn a_leave_is_one_left_on_the_leaver_and_every_member() {
     let cid_events = community.nodes[2].events().await;
     community.nodes[1]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("the leave commits");
@@ -187,7 +189,7 @@ fn settings(request: SettingsRequest) -> IpcRequest {
 async fn my_names(community: &Community, i: usize) -> (String, Option<String>) {
     let views = community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     let view = (views.as_array().expect("views").iter())
@@ -221,13 +223,15 @@ async fn no_card_carries_the_identity_name() {
     community.join(1).await;
     let (ann, bea) = (community.pseudonym(0).await, community.pseudonym(1).await);
     community.nodes[1]
-        .ok(settings(SettingsRequest::CommunityUpdateProfile {
-            community: community.anchor.clone(),
-            patch: CommunityProfilePatch {
-                custom_status: ProfileField::Set("afk".into()),
-                ..CommunityProfilePatch::default()
+        .ok(settings(SettingsRequest::CommunityUpdateProfile(
+            settings::CommunityUpdateProfile {
+                community: community.anchor.clone(),
+                patch: CommunityProfilePatch {
+                    custom_status: ProfileField::Set("afk".into()),
+                    ..CommunityProfilePatch::default()
+                },
             },
-        }))
+        )))
         .await;
     let status_seen = |e: &SubscriptionEvent| {
         matches!(e, SubscriptionEvent::Membership(MembershipEvent::MemberCardChanged {
@@ -264,14 +268,16 @@ async fn a_set_name_round_trips_through_the_card() {
     community.join(1).await;
     let bea = community.pseudonym(1).await;
     let set = |name: &str| {
-        settings(SettingsRequest::CommunitySetDisplayName {
-            community: community.anchor.clone(),
-            display_name: if name.is_empty() {
-                ProfileField::Clear
-            } else {
-                ProfileField::Set(name.into())
+        settings(SettingsRequest::CommunitySetDisplayName(
+            settings::CommunitySetDisplayName {
+                community: community.anchor.clone(),
+                display_name: if name.is_empty() {
+                    ProfileField::Clear
+                } else {
+                    ProfileField::Set(name.into())
+                },
             },
-        })
+        ))
     };
     community.nodes[1].ok(set("Bea")).await;
     assert_eq!(
@@ -308,6 +314,41 @@ async fn a_set_name_round_trips_through_the_card() {
     );
 }
 
+/// A name chosen at the join is on our first card: no card of ours without
+/// it reaches the other member, and a later write of the card keeps it.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_name_chosen_at_the_join_is_on_the_first_card() {
+    let mut community = Community::create(2, 725).await;
+    let ann_events = community.nodes[0].events().await;
+    let link = community.invite().await;
+    community.join_as(1, link, Some("Bea")).await;
+    let bea = community.pseudonym(1).await;
+    let carded = |name: String| {
+        let bea = bea.clone();
+        move |e: &SubscriptionEvent| {
+            matches!(e, SubscriptionEvent::Membership(MembershipEvent::MemberCardChanged {
+                pseudonym, display_name, ..
+            }) if *pseudonym == bea && *display_name == name)
+        }
+    };
+    assert!(
+        eventually(&community.sim, Duration::from_secs(180), || async {
+            ann_events.any(carded("Bea".into()))
+        })
+        .await,
+        "the name reaches the creator"
+    );
+    assert!(!ann_events.any(carded(short(&bea))), "no card came unnamed");
+    community.nodes[1]
+        .ok(profile_update(&community, None, Some("afk")))
+        .await;
+    assert_eq!(
+        my_names(&community, 1).await,
+        ("Bea".to_owned(), Some("Bea".to_owned())),
+        "a status written later keeps the name"
+    );
+}
+
 /// A profile update of `bio` and `custom_status` alone (every other field
 /// kept).
 fn profile_update(
@@ -315,25 +356,27 @@ fn profile_update(
     bio: Option<&str>,
     custom_status: Option<&str>,
 ) -> IpcRequest {
-    settings(SettingsRequest::CommunityUpdateProfile {
-        community: community.anchor.clone(),
-        patch: CommunityProfilePatch {
-            bio: bio.map_or(ProfileField::Unchanged, |value| {
-                ProfileField::Set(value.to_owned())
-            }),
-            custom_status: custom_status.map_or(ProfileField::Unchanged, |value| {
-                ProfileField::Set(value.to_owned())
-            }),
-            ..CommunityProfilePatch::default()
+    settings(SettingsRequest::CommunityUpdateProfile(
+        settings::CommunityUpdateProfile {
+            community: community.anchor.clone(),
+            patch: CommunityProfilePatch {
+                bio: bio.map_or(ProfileField::Unchanged, |value| {
+                    ProfileField::Set(value.to_owned())
+                }),
+                custom_status: custom_status.map_or(ProfileField::Unchanged, |value| {
+                    ProfileField::Set(value.to_owned())
+                }),
+                ..CommunityProfilePatch::default()
+            },
         },
-    })
+    ))
 }
 
 /// Read our profile as a newly opened community window sees it.
 async fn my_profile(community: &Community, i: usize) -> [Option<String>; 4] {
     let views = community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     let view = (views.as_array().expect("views").iter())
@@ -353,23 +396,27 @@ async fn our_card_survives_a_restart() {
     let mut community = Community::create(2, 724).await;
     community.join(1).await;
     community.nodes[1]
-        .ok(settings(SettingsRequest::CommunitySetDisplayName {
-            community: community.anchor.clone(),
-            display_name: ProfileField::Set("Bea".into()),
-        }))
+        .ok(settings(SettingsRequest::CommunitySetDisplayName(
+            settings::CommunitySetDisplayName {
+                community: community.anchor.clone(),
+                display_name: ProfileField::Set("Bea".into()),
+            },
+        )))
         .await;
     let avatar = "a".repeat(64);
     let banner = "b".repeat(64);
     community.nodes[1]
-        .ok(settings(SettingsRequest::CommunityUpdateProfile {
-            community: community.anchor.clone(),
-            patch: CommunityProfilePatch {
-                bio: ProfileField::Set("hi".into()),
-                avatar_ref: ProfileField::Set(avatar.clone()),
-                banner_ref: ProfileField::Set(banner.clone()),
-                ..CommunityProfilePatch::default()
+        .ok(settings(SettingsRequest::CommunityUpdateProfile(
+            settings::CommunityUpdateProfile {
+                community: community.anchor.clone(),
+                patch: CommunityProfilePatch {
+                    bio: ProfileField::Set("hi".into()),
+                    avatar_ref: ProfileField::Set(avatar.clone()),
+                    banner_ref: ProfileField::Set(banner.clone()),
+                    ..CommunityProfilePatch::default()
+                },
             },
-        }))
+        )))
         .await;
     community.nodes[1]
         .ok(profile_update(&community, None, Some("afk")))
@@ -394,10 +441,10 @@ async fn our_card_survives_a_restart() {
         .await;
     community.nodes.insert(1, restarted);
     community.nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     assert_eq!(
         my_names(&community, 1).await,
@@ -405,13 +452,15 @@ async fn our_card_survives_a_restart() {
     );
     assert_eq!(my_profile(&community, 1).await, expected, "after a restart");
     community.nodes[1]
-        .ok(settings(SettingsRequest::CommunityUpdateProfile {
-            community: community.anchor.clone(),
-            patch: CommunityProfilePatch {
-                banner_ref: ProfileField::Clear,
-                ..CommunityProfilePatch::default()
+        .ok(settings(SettingsRequest::CommunityUpdateProfile(
+            settings::CommunityUpdateProfile {
+                community: community.anchor.clone(),
+                patch: CommunityProfilePatch {
+                    banner_ref: ProfileField::Clear,
+                    ..CommunityProfilePatch::default()
+                },
             },
-        }))
+        )))
         .await;
     expected[3] = None;
     assert_eq!(my_profile(&community, 1).await, expected, "banner cleared");

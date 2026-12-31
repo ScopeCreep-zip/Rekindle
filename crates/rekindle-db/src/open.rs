@@ -293,7 +293,17 @@ pub const SCHEMA: &str = include_str!("../schema/001_init.sql");
 /// 179: locally suppressed outgoing group ring legs.
 /// 180: group ring replay claims track successful presentation.
 /// 181: local group ring legs reference shared call metadata.
-pub const SCHEMA_VERSION: i64 = 181;
+/// 182: `time_floors`, the newest time given out or seen in each community, DM and group, and the
+/// last epoch begun there; `history_epochs`; `messages.tick`, the received `messages.stream_seq` of
+/// a channel, and no `messages.lamport_ts`; the epoch beside every stream number, and
+/// `messages.edit_epoch`; `read_positions` and `read_runs` in place of `read_markers` and
+/// `messages.is_read`; `thread_messages.mentions_me`; `workspaces`, `drafts`, `followed_threads`.
+/// 183: `messages.chain_record` and `chain_seq`, the member record and chain seq of the outbox
+/// entry a received channel post was read from, so the posts past a departure's head are found
+/// locally when the departure merges.
+/// 184: `followed_threads.followed`, whose name is no SQL keyword.
+/// 185: vault header version 5, whose keyslots name the kind of their factor.
+pub const SCHEMA_VERSION: i64 = 185;
 
 /// Opening the database failed.
 #[derive(Debug, thiserror::Error)]
@@ -310,6 +320,9 @@ pub enum DbError {
     /// The identity database was written for another schema version.
     #[error("the database is at schema version {found}, not {expected}", expected = SCHEMA_VERSION)]
     VersionMismatch { found: i64 },
+    /// The database's connection is closed.
+    #[error("the database is closed: {0}")]
+    Closed(String),
     /// A file operation on the database failed.
     #[error("database file: {0}")]
     Io(std::io::Error),
@@ -336,21 +349,7 @@ fn sqlite(context: &'static str) -> impl FnOnce(rusqlite::Error) -> DbError {
 /// [`DbError::WrongKey`] when `key` does not decrypt it,
 /// [`DbError::VersionMismatch`], or the SQLite step that failed.
 pub fn open(path: &Path, key: &[u8; 32]) -> Result<Db, DbError> {
-    rekindle_asql::init_sqlite();
-    let conn = Connection::open(path).map_err(sqlite("open database"))?;
-    conn.pragma_update(None, "key", format!("x'{}'", hex_lower(key)))
-        .map_err(sqlite("key database"))?;
-    let tables: i64 = conn
-        .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
-        .map_err(|e| match e.sqlite_error_code() {
-            Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::OutOfMemory) => {
-                DbError::WrongKey
-            }
-            _ => DbError::Sqlite {
-                context: "verify key",
-                source: e,
-            },
-        })?;
+    let (conn, tables) = keyed(path, key)?;
     conn.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; \
          PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA checkpoint_fullfsync=ON; \
@@ -376,14 +375,71 @@ pub fn open(path: &Path, key: &[u8; 32]) -> Result<Db, DbError> {
     Ok(Db::from(rekindle_asql::Connection::from(conn)))
 }
 
-fn hex_lower(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-            let _ = write!(out, "{b:02x}");
-            out
-        })
+/// A connection to the database at `path` under `key`, read once, and how
+/// many tables it has.
+fn keyed(path: &Path, key: &[u8; 32]) -> Result<(Connection, i64), DbError> {
+    rekindle_asql::init_sqlite();
+    let conn = Connection::open(path).map_err(sqlite("open database"))?;
+    conn.pragma_update(None, "key", raw_key(key))
+        .map_err(sqlite("key database"))?;
+    let tables: i64 = conn
+        .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
+        .map_err(|e| match e.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::OutOfMemory) => {
+                DbError::WrongKey
+            }
+            _ => DbError::Sqlite {
+                context: "verify key",
+                source: e,
+            },
+        })?;
+    Ok((conn, tables))
+}
+
+/// [`open`] a database that may still be under `previous`, because the key it
+/// hangs on was being replaced when the process last stopped: the new key is
+/// tried first, then the old one, and under the old one the database is
+/// encrypted again before it is used.
+///
+/// # Errors
+/// As [`open`]; [`DbError::WrongKey`] when neither key opens it.
+pub fn open_rekeying(
+    path: &Path,
+    key: &[u8; 32],
+    previous: Option<&[u8; 32]>,
+) -> Result<Db, DbError> {
+    match (open(path, key), previous) {
+        (Err(DbError::WrongKey), Some(previous)) => {
+            let (conn, _) = keyed(path, previous)?;
+            encrypt_pages(&conn, key).map_err(sqlite("encrypt database again"))?;
+            drop(conn);
+            open(path, key)
+        }
+        (opened, _) => opened,
+    }
+}
+
+/// Encrypt every page behind `conn` under `to`, and leave no frame under the
+/// old key in the WAL. Whether it worked is known only once another
+/// connection has read the file under `to`: SQLCipher goes over to the new
+/// key without looking at what its commit answered (`sqlite3_rekey_v2`).
+pub(crate) fn encrypt_pages(conn: &Connection, to: &[u8; 32]) -> rusqlite::Result<()> {
+    conn.pragma_update(None, "rekey", raw_key(to))?;
+    crate::erase::truncate_wal(conn);
+    Ok(())
+}
+
+/// Whether the database at `path` reads under `key`.
+///
+/// # Errors
+/// [`DbError::WrongKey`], or the SQLite step that failed.
+pub(crate) fn reads_under(path: &Path, key: &[u8; 32]) -> Result<(), DbError> {
+    keyed(path, key).map(drop)
+}
+
+/// A raw key, as SQLCipher's `key` and `rekey` pragmas take it.
+fn raw_key(key: &[u8; 32]) -> String {
+    format!("x'{}'", hex::encode(key))
 }
 
 #[cfg(test)]

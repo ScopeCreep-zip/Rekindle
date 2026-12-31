@@ -6,7 +6,9 @@
 use std::collections::HashSet;
 
 use rekindle_governance::fixture::stamp;
-use rekindle_governance::state::{CategoryState, ChannelState, GovernanceState, RoleState};
+use rekindle_governance::state::{
+    CategoryState, ChannelState, ExpressionState, GovernanceState, RoleState,
+};
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
 use rekindle_types::id::{CategoryId, ChannelId, PseudonymKey, RoleId};
 use rekindle_types::subscription_events::{
@@ -53,6 +55,7 @@ fn role(name: &str) -> RoleState {
 struct Counts {
     channels: usize,
     roles: usize,
+    expressions: usize,
     role_set_events: Vec<(String, Vec<String>)>,
 }
 
@@ -78,6 +81,9 @@ async fn merge_counts(prev: GovernanceState, next: GovernanceState) -> Counts {
             }
             SubscriptionEvent::Governance(GovernanceEvent::RolesChanged { .. }) => {
                 counts.roles += 1;
+            }
+            SubscriptionEvent::Governance(GovernanceEvent::ExpressionsChanged { .. }) => {
+                counts.expressions += 1;
             }
             SubscriptionEvent::Membership(MembershipEvent::RolesChanged {
                 pseudonym,
@@ -131,6 +137,34 @@ async fn a_category_edit_publishes_one_channels_changed() {
         merge_counts(category("Text"), category("Voice")).await,
         one_channels_event()
     );
+}
+
+#[tokio::test]
+async fn an_emoji_added_and_removed_each_publish_one_expressions_changed() {
+    let mut with_emoji = GovernanceState::default();
+    with_emoji.expressions.insert(
+        [6; 16],
+        ExpressionState {
+            name: "wave".into(),
+            kind: "emoji".into(),
+            content_hash: "h".into(),
+            attachment: None,
+            animated: false,
+            tags: Vec::new(),
+            sound_meta: None,
+            creator_pseudonym: None,
+            created_at: None,
+            available_to_peers: false,
+            stamp: stamp(1),
+        },
+    );
+    let once = Counts {
+        expressions: 1,
+        ..Counts::default()
+    };
+    let none = GovernanceState::default;
+    assert_eq!(merge_counts(none(), with_emoji.clone()).await, once);
+    assert_eq!(merge_counts(with_emoji, none()).await, once);
 }
 
 #[tokio::test]

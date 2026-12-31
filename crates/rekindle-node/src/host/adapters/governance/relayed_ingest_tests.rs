@@ -45,7 +45,7 @@ fn meter(host: &crate::host::Host) {
     let sub = rekindle_transport::SubscriptionManager::new(
         Arc::clone(&host.ctx.session),
         scope.child("subscriptions"),
-        Arc::clone(&host.ctx.clock),
+        host.ctx.wall_clock(),
     );
     (sub.meshes().write()).insert(
         "c1".into(),
@@ -55,7 +55,7 @@ fn meter(host: &crate::host::Host) {
 }
 
 fn admits_bob(host: &crate::host::Host) -> bool {
-    (host.ctx.subscriptions.read().as_ref()).is_some_and(|sub| sub.admit("c1", &bob().to_hex(), 0))
+    (host.ctx.subscriptions.read().as_ref()).is_some_and(|sub| sub.admit("c1", &bob().to_hex()))
 }
 
 fn reaction_by(reactor: &str) -> ControlPayload {
@@ -86,7 +86,7 @@ async fn a_members_reaction_is_published_by_the_host() {
     let (_dir, host) = host_with_bob(false).await;
     let mut events = host.ctx.journal.subscribe(None);
     let sender = bob().to_hex();
-    (host.governance()).ingest_reaction("c1", &sender, 0, &reaction_by(&sender));
+    (host.governance()).ingest_reaction("c1", &sender, &reaction_by(&sender));
     assert_eq!(reactions_published(&mut events).await, 1);
 }
 
@@ -96,7 +96,7 @@ async fn a_departed_members_reaction_publishes_nothing() {
     let (_dir, host) = host_with_bob(true).await;
     let mut events = host.ctx.journal.subscribe(None);
     let sender = bob().to_hex();
-    (host.governance()).ingest_reaction("c1", &sender, 0, &reaction_by(&sender));
+    (host.governance()).ingest_reaction("c1", &sender, &reaction_by(&sender));
     assert_eq!(reactions_published(&mut events).await, 0);
 }
 
@@ -108,7 +108,7 @@ async fn a_reaction_over_the_meter_publishes_nothing() {
     while admits_bob(&host) {}
     let mut events = host.ctx.journal.subscribe(None);
     let sender = bob().to_hex();
-    (host.governance()).ingest_reaction("c1", &sender, 0, &reaction_by(&sender));
+    (host.governance()).ingest_reaction("c1", &sender, &reaction_by(&sender));
     assert_eq!(reactions_published(&mut events).await, 0);
 }
 

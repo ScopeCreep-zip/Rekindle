@@ -21,6 +21,17 @@ async fn the_clock_follows_the_paused_runtime_and_its_skew() {
     assert_eq!(clock.now_ms(), SIM_EPOCH_MS + 90_000 - 3_600_000);
 }
 
+/// A Host's database runs on a thread of its own, outside the runtime, where
+/// tokio's clock is the real one. A read there is still the simulated time.
+#[tokio::test(start_paused = true)]
+async fn a_read_on_a_thread_outside_the_runtime_is_the_simulated_time() {
+    let clock = std::sync::Arc::new(SimClock::new(tokio::time::Instant::now()));
+    tokio::time::advance(std::time::Duration::from_secs(90)).await;
+    let on_thread = std::sync::Arc::clone(&clock);
+    let read = std::thread::spawn(move || on_thread.now_ms());
+    assert_eq!(read.join().expect("the read"), SIM_EPOCH_MS + 90_000);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_sleeping_clock_stands_still_then_jumps_across_the_sleep() {
     let clock = SimClock::new(tokio::time::Instant::now());

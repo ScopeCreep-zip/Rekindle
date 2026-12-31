@@ -7,7 +7,6 @@ use rekindle_codec::community::envelope::{CommunityEnvelope, ControlPayload};
 
 use crate::services::community::video;
 use crate::state::SharedState;
-use crate::state_helpers;
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -145,14 +144,13 @@ pub fn notify_video_topology_change_inner(
     reason: String,
 ) -> Result<(), String> {
     let stream_id = decode_stream_id(stream_id_hex)?;
-    let lamport =
-        state_helpers::next_message_lamport(state, community_id).map_err(|e| e.to_string())?;
+    let host = (state.host.current()).ok_or_else(|| "host not started".to_string())?;
     let envelope = CommunityEnvelope::control(ControlPayload::TopologyChange {
         channel_id: channel_id.to_string(),
         stream_id,
         relay_host_pseudonym,
         reason,
-        lamport,
+        time: host.stamp_in(community_id),
     });
     crate::services::voice_adapter::media_egress::send_video_envelope(
         state,

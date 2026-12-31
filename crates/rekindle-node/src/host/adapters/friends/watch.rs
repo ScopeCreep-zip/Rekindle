@@ -37,7 +37,7 @@ pub(crate) fn watch_friends(ctx: &DaemonContext, scope: &Arc<rekindle_lifecycle:
             host.rewatch().await;
             inbox_watch::rewatch_pending(&host).await;
             inbox_watch::rewatch_open_requests(&host).await;
-            rendezvous_watch::sync(&host, true).await;
+            rendezvous_watch::sync(&host).await;
         })
         .await;
     });

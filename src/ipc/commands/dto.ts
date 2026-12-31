@@ -218,7 +218,6 @@ export interface GossipDiagnostics {
   gossipPeerCount: number;
   onlineMemberCount: number;
   knownMemberCount: number;
-  messageClock: number;
   hasRouteBlob: boolean;
   myPseudonymKey: string | null;
   mySubkeyIndex: number | null;
@@ -284,6 +283,7 @@ export type Fact =
   | { creatorsLeave: { creators: string[] } }
   | { successorLinked: { signer: string } }
   | { transferLinksMissing: { creators: string[] } }
+  | { askedByAgent: { name: string } }
   | { fingerprint: { fingerprint: string } }
   | { safetyNumber: { safetyNumber: string } }
   | { safetyNumberChanged: { oldSafetyNumber: string; newSafetyNumber: string } }
@@ -582,6 +582,9 @@ export interface CommunityProfilePatch {
 export interface ThreadReplyOutcome {
   messageId: string;
   sendState: SendState;
+  /** The copy in the channel, queued with the reply; absent when none was asked
+   *  for. */
+  channelCopy?: { messageId: string; sendState: SendState };
 }
 
 /** `create_forum_post`'s answer (`rekindle_types::thread::ForumPostCreated`): the

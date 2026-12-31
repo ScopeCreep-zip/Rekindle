@@ -1,9 +1,11 @@
 import { reconcile } from "solid-js/store";
 import { commands, type GroupDmView } from "../ipc/commands";
+import { newestOf } from "../ipc/commands/dto_history";
 import { disappearingState } from "../stores/disappearing.store";
 import { groupDmState, setGroupDmState } from "../stores/group-dm.store";
 import { afterDraftReports, sendDraftReport } from "../utils/draft_reports";
 import { errorMessage } from "../utils/error";
+import { mergeRead } from "../utils/message_merge";
 import { transformDmMessage } from "../utils/transformers";
 import { awaitsExpiry } from "./disappearing.actions";
 
@@ -59,53 +61,28 @@ export function handleOpenGroupChat(groupId: string): void {
   void commands.openGroupChatWindow(groupId);
 }
 
-/** Load the group's newest `limit` stored messages. */
+/** Load the group's newest `limit` stored messages (timer notices are stored
+ *  rows too, plan E7.1). */
 export async function handleLoadGroupMessages(groupId: string, limit: number): Promise<void> {
-  if (await loadGroupRows(groupId, limit)) handleGroupDisplayed(groupId);
-}
-
-/** Read the stored rows (timer notices are stored rows too, plan E7.1). */
-async function loadGroupRows(groupId: string, limit: number): Promise<boolean> {
   try {
-    const rows = await commands.groupDmMessages(groupId, limit);
+    const page = newestOf(await commands.groupDmMessages(groupId, limit));
     const held = groupDmState.conversations[groupId];
-    const mapped = rows.map(transformDmMessage);
-    // Rows that arrived live after the history was read stay, as in a 1:1
-    // conversation (chat.actions.ts handleLoadHistory, peer finding F-echo):
-    // not in the snapshot and newer than its newest row.
-    const newest = mapped.reduce((t, m) => Math.max(t, m.timestamp), 0);
-    const stored = new Set(mapped.map((m) => m.serverMessageId).filter(Boolean));
-    const live = (held?.messages ?? []).filter(
-      (m) => m.serverMessageId && !stored.has(m.serverMessageId) && m.timestamp > newest
-    );
     setGroupDmState("conversations", groupId, {
-      messages: [...mapped, ...live],
+      messages: mergeRead(held?.messages ?? [], page.messages.map(transformDmMessage)),
       typing: held?.typing ?? {},
     });
-    return true;
   } catch (e) {
     console.error("group_dm_messages failed", e);
-    return false;
   }
 }
 
-/** Once the frame with the group's messages is painted in a focused
- *  window, the Host starts their disappearing timers (plan E7.1), as a
- *  DM's start at `mark_read`; their expiry is then read from the rows. */
-export function handleGroupDisplayed(groupId: string): void {
-  requestAnimationFrame(() => {
-    if (!document.hasFocus()) return;
-    commands
-      .groupDmMarkRead(groupId)
-      .then(() => {
-        const messages = groupDmState.conversations[groupId]?.messages ?? [];
-        if (awaitsExpiry(messages, disappearingState.timers[groupId]))
-          void loadGroupRows(groupId, Math.max(50, messages.length));
-      })
-      .catch((e) => {
-        console.error("group_dm_mark_read failed", e);
-      });
-  });
+/** The Host has recorded what this window showed, and started the
+ *  disappearing timers of it (plan E7.1): their expiry is read from the
+ *  stored rows. */
+export function handleGroupMessagesRead(groupId: string): void {
+  const messages = groupDmState.conversations[groupId]?.messages ?? [];
+  if (awaitsExpiry(messages, disappearingState.timers[groupId]))
+    void handleLoadGroupMessages(groupId, Math.max(50, messages.length));
 }
 
 /** Send `body` to the group; once the Host commits its row, the stored
@@ -136,25 +113,4 @@ export function handleGroupDraftChanged(groupId: string, body: string): void {
   void sendDraftReport(`group:${groupId}`, () =>
     commands.groupDmTyping(groupId, body.trim().length > 0)
   );
-}
-
-function failedClientId(groupId: string, messageId: number): string | undefined {
-  const m = groupDmState.conversations[groupId]?.messages.find((x) => x.id === messageId);
-  return m?.status === "failed" ? m.serverMessageId : undefined;
-}
-
-/** Retry our failed group message (`OutboxRetry` takes any outbox row's
- *  client id); its state arrives as `sendStatus`. */
-export async function handleRetryGroupSend(groupId: string, messageId: number): Promise<void> {
-  const clientId = failedClientId(groupId, messageId);
-  if (!clientId) return;
-  await commands.outboxRetry(clientId).catch((e) => console.error("Retry failed:", e));
-}
-
-/** Discard our failed group message (`OutboxDiscard`, reviewed by the
- *  Host): it stays failed and leaves the group's stream. */
-export async function handleDiscardGroupSend(groupId: string, messageId: number): Promise<void> {
-  const clientId = failedClientId(groupId, messageId);
-  if (!clientId) return;
-  await commands.outboxDiscard(clientId).catch((e) => console.error("Discard failed:", e));
 }

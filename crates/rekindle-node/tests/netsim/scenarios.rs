@@ -11,7 +11,9 @@ use rekindle_codec::governance_op::{encode_op, op_unsigned_bytes};
 use rekindle_governance::op::{invite_proof_bytes, op_hash, op_signing_bytes};
 use rekindle_governance_runtime::deps::GovernanceOpStore as _;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
-use rekindle_ipc::protocol::{ChannelMessageRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::members, community::messages, ChannelMessageRequest, MemberRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_secrets::ed25519_dalek::{Signer, SigningKey};
 use rekindle_secrets::member_record::{dflt_opaque_record_key, sign_member_record_binding};
@@ -21,7 +23,8 @@ use rekindle_types::governance::{GovernanceEntry, GovernanceOp, InviteProof, OpH
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::permissions::{ADMINISTRATOR, KICK_MEMBERS};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::moderation::listed;
 
 /// `bytes` as a `VLD0:` key text, as Veilid prints a public or opaque key.
@@ -235,7 +238,7 @@ impl ForgedLog {
 pub(crate) async fn seat_moderator(community: &Community, i: usize) {
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: "mod".into(),
                 permissions: KICK_MEMBERS,
@@ -244,17 +247,17 @@ pub(crate) async fn seat_moderator(community: &Community, i: usize) {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleAssign {
+            MemberRequest::RoleAssign(members::RoleAssign {
                 community: community.anchor.clone(),
                 member_pseudonym: community.pseudonym(i).await,
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -287,11 +290,11 @@ async fn a_removal_concurrent_with_the_removers_own_is_void_everywhere() {
 
     let kick = |by: usize, target: &str| {
         community.nodes[by].call(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: target.to_string(),
                 reason: None,
-            },
+            }),
         )))
     };
     let (by_ann, by_bea) = tokio::join!(kick(0, &bea), kick(1, &cal));
@@ -328,7 +331,7 @@ async fn concurrent_rotations_converge_on_one_generation() {
     let bea = community.pseudonym(1).await;
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: "admin".into(),
                 permissions: ADMINISTRATOR,
@@ -337,17 +340,17 @@ async fn concurrent_rotations_converge_on_one_generation() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleAssign {
+            MemberRequest::RoleAssign(members::RoleAssign {
                 community: community.anchor.clone(),
                 member_pseudonym: bea,
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -361,10 +364,10 @@ async fn concurrent_rotations_converge_on_one_generation() {
 
     let rotate = |by: usize| {
         community.nodes[by].call(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::MekRotate {
+            ChannelMessageRequest::MekRotate(messages::MekRotate {
                 community: community.anchor.clone(),
                 channel: general.clone(),
-            },
+            }),
         )))
     };
     let (a, b) = tokio::join!(rotate(0), rotate(1));
@@ -376,9 +379,9 @@ async fn concurrent_rotations_converge_on_one_generation() {
         for node in &community.nodes {
             out.push(
                 node.ok(IpcRequest::Community(CommunityRequest::Messages(
-                    ChannelMessageRequest::MekList {
+                    ChannelMessageRequest::MekList(messages::MekList {
                         community: community.anchor.clone(),
-                    },
+                    }),
                 )))
                 .await
                 .to_string(),
@@ -414,9 +417,9 @@ async fn an_outsider_cannot_inject_a_community_key() {
     let community = Community::of(2, 44).await;
     let before = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::MekList {
+            ChannelMessageRequest::MekList(messages::MekList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     let victim = PseudonymKey::from_hex_lossy(&community.pseudonym(0).await);
@@ -458,9 +461,9 @@ async fn an_outsider_cannot_inject_a_community_key() {
 
     let after = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::MekList {
+            ChannelMessageRequest::MekList(messages::MekList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     assert_eq!(after, before, "the forged key is refused");

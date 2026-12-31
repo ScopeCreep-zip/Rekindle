@@ -139,7 +139,11 @@ pub(crate) async fn startup(
     config: &NodeConfig,
     callback: veilid_core::UpdateCallback,
 ) -> Result<VeilidAPI, ProtocolError> {
-    info!(namespace = %config.app_namespace, "starting rekindle node");
+    info!(
+        namespace = %config.app_namespace,
+        private_network = config.veilid.private_network.is_some(),
+        "starting rekindle node"
+    );
     let api = start_detached(config, callback, VeilidRouteAllocator::release_id).await?;
     api.attach()
         .await

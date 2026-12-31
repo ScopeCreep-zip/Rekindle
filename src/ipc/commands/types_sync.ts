@@ -1,6 +1,8 @@
 // Sync / pairing / video / analytics / search / DM DTOs for the Tauri
 // command layer. Re-exported by ../commands.ts. Used by commands/sync.ts.
 
+import type { HybridTime } from "./dto_history";
+
 export type VideoTrackLabel = "camera" | "screen" | (string & {});
 
 export type VideoTopologyReason =
@@ -129,7 +131,6 @@ interface SyncCommunityRef {
 
 export interface SyncManifest {
   communities: SyncCommunityRef[];
-  lamport: number;
 }
 
 export interface SyncPreferences {
@@ -138,7 +139,8 @@ export interface SyncPreferences {
   language?: string;
   quietHoursStart?: string;
   quietHoursEnd?: string;
-  lamport: number;
+  /** When they were last changed. The node sets it as it writes them. */
+  readonly changedAt: HybridTime;
 }
 
 interface DeviceListEntry {
@@ -151,7 +153,6 @@ interface DeviceListEntry {
 
 export interface DeviceList {
   devices: DeviceListEntry[];
-  lamport: number;
 }
 
 interface DailySample {

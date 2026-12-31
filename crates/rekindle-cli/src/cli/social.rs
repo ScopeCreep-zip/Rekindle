@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use clap::Subcommand;
+use rekindle_types::history_place::HistoryCursor;
 
 /// Friend management subcommands.
 #[derive(Subcommand)]
@@ -207,17 +208,18 @@ pub enum DmCmd {
         file: Option<PathBuf>,
     },
 
-    /// Show recent DMs grouped by friend.
+    /// Show the latest message with each friend, newest first.
     Inbox {
-        /// Filter to one friend.
+        /// Only this friend: display name, nickname or public key.
         #[arg(long, short = 'f')]
         friend: Option<String>,
-        /// Max messages per thread.
+        /// Max friends.
         #[arg(long, default_value = "50")]
-        limit: usize,
-        /// Messages since timestamp (ISO 8601 or epoch ms).
-        #[arg(long)]
-        since: Option<String>,
+        limit: u32,
+        /// Only what was written at this time or later: a day, a time (ISO
+        /// 8601) or epoch ms.
+        #[arg(long, value_parser = crate::history_page::parse_since)]
+        since: Option<u64>,
     },
 
     /// Live-stream incoming DMs.
@@ -235,9 +237,9 @@ pub enum DmCmd {
         /// Max messages.
         #[arg(long, default_value = "50")]
         limit: u32,
-        /// Only messages sent before this time (epoch ms).
-        #[arg(long)]
-        before: Option<i64>,
+        /// Read the page before one already read: its `older` value.
+        #[arg(long, value_parser = crate::history_page::parse_cursor)]
+        before: Option<HistoryCursor>,
     },
 
     /// Mark everything from a friend read.

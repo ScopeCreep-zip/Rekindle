@@ -4,8 +4,8 @@
 //! Lifted out of `community_deps.rs` so the trait impl file stays
 //! focused on the per-method dispatch. Two operations:
 //!
-//! - `compute_history_ranges` — `MIN/MAX(lamport_ts) GROUP BY
-//!   conversation_id` to advertise the Shared Locker history.
+//! - `compute_history_ranges` — the span of what we hold in each channel,
+//!   to advertise the Shared Locker history.
 //! - `upsert_discovered_member_rows` — atomic batch upsert of
 //!   discovered registry members + delete of banned members.
 
@@ -26,61 +26,14 @@ pub(super) async fn compute_history_ranges(
         return Vec::new();
     };
     let cid = community_id.to_string();
-    let rows: Result<Vec<(String, u64, u64)>, tokio_rusqlite::Error> = pool
-        .call(move |conn| {
-            let mut stmt = conn.prepare(
-                "SELECT conversation_id, MIN(lamport_ts), MAX(lamport_ts) \
-                 FROM messages \
-                 WHERE owner_key = ?1 \
-                   AND conversation_id IN (SELECT id FROM channels WHERE owner_key = ?1 AND community_id = ?2) \
-                   AND conversation_type = 'channel' AND lamport_ts > 0 \
-                 GROUP BY conversation_id",
-            )?;
-            let rows = stmt
-                .query_map(rusqlite::params![owner_key, cid], |row| {
-                    let channel_id_str: String = row.get(0)?;
-                    let oldest: u64 = row.get(1)?;
-                    let newest: u64 = row.get(2)?;
-                    Ok((channel_id_str, oldest, newest))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(rows)
-        })
-        .await;
-    match rows {
-        Ok(rows) => rows
-            .into_iter()
-            .map(|(channel_id_str, oldest, newest)| {
-                let bytes = decode_channel_id_bytes(&channel_id_str);
-                rekindle_types::presence::HistoryRange {
-                    channel_id: rekindle_types::id::ChannelId(bytes),
-                    oldest_lamport: oldest,
-                    newest_lamport: newest,
-                }
-            })
-            .collect(),
-        Err(error) => {
-            tracing::trace!(
-                community = %community_id,
-                %error,
-                "failed to compute history ranges — will advertise empty",
-            );
-            Vec::new()
-        }
-    }
-}
-
-fn decode_channel_id_bytes(channel_id_str: &str) -> [u8; 16] {
-    hex::decode(channel_id_str)
-        .ok()
-        .and_then(|b| <[u8; 16]>::try_from(b.as_slice()).ok())
-        .unwrap_or_else(|| {
-            let mut buf = [0u8; 16];
-            let src = channel_id_str.as_bytes();
-            let len = src.len().min(16);
-            buf[..len].copy_from_slice(&src[..len]);
-            buf
-        })
+    pool.call(move |conn| {
+        rekindle_db::repo::messages::channel::history_ranges(conn, &owner_key, &cid)
+    })
+    .await
+    .unwrap_or_else(|error| {
+        tracing::trace!(%error, "failed to compute history ranges — will advertise empty");
+        Vec::new()
+    })
 }
 
 pub(super) fn upsert_discovered_member_rows(

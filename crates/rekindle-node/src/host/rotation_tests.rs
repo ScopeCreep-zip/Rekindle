@@ -2,7 +2,7 @@
 //! R1): held for review, moved only when accepted, and only to the key the
 //! review named (finding 79 review, M2).
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_transport::operations::direct::replay_unprocessed;
 use rekindle_transport::operations::friend::FriendHost;
@@ -24,15 +24,15 @@ fn answer(
         hex::encode(new.public_key_bytes()),
     );
     if accept {
-        IpcRequest::IdentityRotationAccept {
+        IpcRequest::from(friend::RotationAccept {
             public_key,
             new_key,
-        }
+        })
     } else {
-        IpcRequest::IdentityRotationDecline {
+        IpcRequest::from(friend::RotationDecline {
             public_key,
             new_key,
-        }
+        })
     }
 }
 

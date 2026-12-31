@@ -15,6 +15,7 @@ import { commands } from "../../../ipc/commands";
 import { Channel } from "../../../ipc/invoke";
 import { setDmPeerDecodeCodecs, videoSessionConfigFor } from "../../../stores/video.store";
 import { setVoiceState, voiceState } from "../../../stores/voice.store";
+import { errorMessage } from "../../../utils/error";
 import { type RemoteStream, releaseRemoteStream } from "./codec_utils";
 import { createCaptureController } from "./panel_capture";
 import type { PanelCtx, Ref } from "./panel_ctx";
@@ -399,7 +400,7 @@ export function useVideoCallPanel(props: VideoCallPanelProps) {
       cameraSending = true;
       void sender.start("camera", stream).catch((e) => {
         cameraSending = false;
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = errorMessage(e);
         setError(`Camera send failed: ${msg}`);
       });
     } else if (!shouldSend && cameraSending) {
@@ -415,7 +416,7 @@ export function useVideoCallPanel(props: VideoCallPanelProps) {
       screenSending = true;
       void sender.start("screen", stream).catch((e) => {
         screenSending = false;
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = errorMessage(e);
         setError(`Screen share send failed: ${msg}`);
       });
     } else if (!shouldSend && screenSending) {

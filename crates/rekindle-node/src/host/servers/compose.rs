@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rekindle_db::repo::{favourite_servers, recent_servers};
 use rekindle_governance_runtime::GovernanceRuntimeError;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::dto::servers::{
     Joinability, ServerCategory, ServerCategoryKind as Kind, ServerCommunity, ServerFriend,
     ServerInfo, ServerJoin, ServerRefusal, ServerRow, ServerVerdict, ServersView,
@@ -108,7 +108,7 @@ fn category(kind: Kind, rows: Vec<Draft>, known: &Known) -> ServerCategory {
 /// # Errors
 /// 401 without a session, 500 when the tables cannot be read, the
 /// runtime's refusal when a community's list cannot be read.
-pub(crate) async fn compose(ctx: &DaemonContext) -> Result<ServersView, IpcResponse> {
+pub(crate) async fn compose(ctx: &DaemonContext) -> Result<ServersView, Refusal> {
     let (db, owner) = (ctx.require_db()?, ctx.require_owner()?);
     let (favs, recents) = db
         .call(move |conn| {
@@ -118,7 +118,7 @@ pub(crate) async fn compose(ctx: &DaemonContext) -> Result<ServersView, IpcRespo
             ))
         })
         .await
-        .map_err(|e| IpcResponse::error(500, format!("servers not read: {e}")))?;
+        .map_err(|e| Refusal::new(500, format!("servers not read: {e}")))?;
     let favourites: Favourites = favs
         .iter()
         .map(|f| (f.game_id, f.address.clone()))
@@ -198,7 +198,7 @@ pub(crate) async fn compose(ctx: &DaemonContext) -> Result<ServersView, IpcRespo
 /// Accepted friends' servers: their presence's server (its verdict as
 /// their `GameInfoState` holds it), then their held invites, newest first.
 /// An invite from someone no longer an accepted friend is not shown.
-fn friends(ctx: &DaemonContext) -> Result<Vec<Draft>, IpcResponse> {
+fn friends(ctx: &DaemonContext) -> Result<Vec<Draft>, Refusal> {
     let invites = ctx.servers.invites();
     ctx.require_session(|s| {
         let accepted: BTreeMap<&str, ServerFriend> = s

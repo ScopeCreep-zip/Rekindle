@@ -1,5 +1,6 @@
 import { ContextMenu } from "@kobalte/core/context-menu";
 import { type Component, createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { markAllRead } from "../../actions/reading.actions";
 import type { Category, Channel, Member } from "../../stores/community.store";
 import { voiceState } from "../../stores/voice.store";
 import { rovingList } from "../../utils/roving_list";
@@ -103,6 +104,16 @@ const ChannelList: Component<ChannelListProps> = (props) => {
     return (
       <ContextMenu.Portal>
         <ContextMenu.Content class="context-menu">
+          <ContextMenu.Item
+            class="context-menu-item"
+            disabled={channel.unreadCount === 0}
+            onSelect={() =>
+              void markAllRead([{ channel: { community: props.communityId, channel: channel.id } }])
+            }
+          >
+            <SkinGlyph name="chat" class="context-menu-icon" />
+            Mark Read
+          </ContextMenu.Item>
           {/* Never-hide: listed always, disabled with the Host's reason. */}
           <ContextMenu.Item
             class="context-menu-item"

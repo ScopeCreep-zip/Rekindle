@@ -10,54 +10,40 @@
 //! - `mod.rs`       — DaemonContext, dispatch() router, shared helpers
 //! - `lifecycle.rs` — Status, Unlock, Lock, Shutdown
 //! - `identity.rs`  — IdentityCreate, Show, Export, Rotate, Destroy, Wipe
-//! - `community.rs` — CommunityCreate, Join, Leave, List, Info
-//! - `channel.rs`   — ChannelList, Create, Delete, Update, Send, History
-//! - `friends.rs`   — Friend*, Dm*, SessionReset* (over `operations::friend`/`dm`)
-//! - `governance.rs` — Role*, moderation (Kick/Ban/Unban/Timeout), invites
-//! - `keys.rs`      — Mek*
-//! - `own.rs`       — our presence, profile, game, audit log, links
-//! - `voice.rs`     — VoiceJoin, VoiceLeave
-//! - `admin.rs`     — Agent*, Policy, Subscribe, Unsubscribe, Network*
+//! - `community/`   — `CommunityRequest`: communities, their channels,
+//!   messages, members, roles, moderation, invites, settings and keys
+//! - `friends.rs`   — `FriendRequest`: friends, session resets, verification
+//! - `direct.rs`    — Dm*, group DMs, lobbies, the outbox, disappearing timers
+//! - `presence.rs`, `profile.rs`, `preferences.rs`, `games.rs` — what is
+//!   this identity's own, a domain each
+//! - `host.rs`      — `HostRequest`: the activity feed, Infoviews, the local
+//!   search, the audit log, links, the network, the agents and the policy
+//! - `voice.rs`     — our own voice session
 
-mod admin;
-mod attachments;
-mod audit;
-mod automod;
-pub(crate) mod channel;
-mod channel_admin;
-pub(crate) mod channel_message;
-mod channel_message_ops;
 pub(crate) mod community;
-mod community_profile;
 pub(crate) mod context;
-mod events;
-mod expressions;
+mod direct;
+mod drafts;
+mod factors;
+mod following;
 mod friends;
-mod game_servers;
-pub(crate) mod governance;
+mod games;
+mod group_calls;
+mod host;
 mod identity;
 mod in_flight;
-mod keys;
 mod lifecycle;
-mod local_search;
-mod member_block;
-mod onboarding;
-mod own;
-mod own_activity;
-pub(crate) mod own_favourite_servers;
-mod own_game;
-mod own_game_invite;
-mod own_game_launch;
-mod own_idle;
-mod pins;
+mod preferences;
+mod presence;
+mod profile;
 mod quick_wipe;
-mod rich_messaging;
+mod reading;
 mod router;
 pub(crate) mod shell;
 mod status;
 mod transfers;
-mod unread;
 mod voice;
+mod workspace;
 
 use std::sync::Arc;
 
@@ -68,7 +54,7 @@ use rekindle_transport::{crypto::mek::MekCache, Session, TransportNode};
 use crate::state::signing_key::SigningKeyHandle;
 use rekindle_ipc::registry::ClearanceRegistry;
 
-pub(crate) use context::{runtime_refused, state_error, transition};
+pub(crate) use context::{runtime_refused, state_error, transition, StateServes};
 pub(crate) use lifecycle::{daemon_overlays, daemon_release_communities, daemon_teardown};
 pub use router::dispatch;
 
@@ -121,6 +107,9 @@ pub struct DaemonContext {
     pub session: Arc<RwLock<Option<Session>>>,
     /// The data root: the identity registry and every identity's files.
     pub root: rekindle_db::paths::DataRoot,
+    /// The unlocked identity's sessions, as every client shares them. Empty
+    /// while locked.
+    pub(crate) workspaces: crate::host::workspace::Workspaces,
     /// Each open window's Infoview subject (plan E7.15, IV4).
     pub(crate) infoview: crate::host::infoview::OpenViews,
     /// The Servers view's held game invites (plan E7.2 G3).
@@ -177,9 +166,9 @@ pub struct DaemonContext {
     /// The host's one event journal (plan D3.2): every event a frontend
     /// observes is published here, and every subscriber reads from it.
     pub journal: std::sync::Arc<rekindle_events::SessionJournal>,
-    /// The host's wall clock (plan C9.2): every timestamp the host and its
-    /// engines write or compare. `SystemClock` in production.
-    pub clock: Arc<dyn rekindle_utils::Clock>,
+    /// The node's one time authority: every time the host and its engines
+    /// write, compare or send to a client comes from here.
+    pub clock: Arc<crate::host::time::TimeAuthority>,
     /// The host's generator for the ids, keys and jitter it and its engines
     /// mint (plan C9.2). `OsRandom` in production; AEAD nonces never come
     /// from it.
@@ -209,9 +198,6 @@ pub struct DaemonContext {
     /// The unlocked identity's chunk caches (plan E3.1 E3c,
     /// `host::adapters::files`).
     pub files: Arc<rekindle_files::FileCacheStore>,
-    /// Read markers advanced but not yet written (plan E3.1, D25: ≤ 30 s
-    /// write-behind; `host::read_markers`).
-    pub read_markers: crate::host::read_markers::PendingMarkers,
     /// Callers muted for a while (`host::adapters::calls`), cleared at the lock.
     pub call_mutes: crate::host::adapters::calls::CallMutes,
     pub(crate) group_rings: crate::host::adapters::calls::HostCalls,
@@ -311,6 +297,12 @@ pub struct DaemonContext {
 }
 
 impl DaemonContext {
+    /// The time authority as the engines read it: the wall time alone, for
+    /// deadlines and ages. It is the same one clock, never another.
+    pub fn wall_clock(&self) -> Arc<dyn rekindle_utils::Clock> {
+        self.clock.clone()
+    }
+
     /// The unlock scope, or a closed one while locked, so work spawned
     /// with no unlocked identity to own it is dropped.
     pub fn unlock_scope_or_closed(&self) -> Arc<rekindle_lifecycle::SessionScope> {
@@ -412,10 +404,7 @@ impl DaemonContext {
     }
 }
 
-/// The duress passphrase's wipe, for the host's intent gate (plan E7.1).
-pub(crate) async fn quick_wipe_on_duress(
-    ctx: &DaemonContext,
-) -> rekindle_ipc::protocol::IpcResponse {
+/// The duress passphrase's wipe, for the host's intent gate.
+pub(crate) async fn quick_wipe_on_duress(ctx: &DaemonContext) -> rekindle_ipc::protocol::Refusal {
     quick_wipe::on_duress(ctx).await
 }
-mod group_calls;

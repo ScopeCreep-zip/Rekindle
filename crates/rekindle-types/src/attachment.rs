@@ -142,6 +142,38 @@ impl AttachmentBitmap {
     }
 }
 
+/// An attachment as `messages.attachment_json` stores it, so a client can
+/// render the file without fetching the offer from the DHT again.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentRecordJson {
+    pub attachment_id: String,
+    pub filename: String,
+    pub mime_type: String,
+    pub total_size: u64,
+    pub chunk_count: u32,
+    /// Set after a download completes locally; absent until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
+}
+
+impl AttachmentRecordJson {
+    /// The record of `offer`, as the uploader stores it and as every
+    /// receiver's ingest stores it from the post's embedded offer;
+    /// `local_path` is where the file sits on this device, if anywhere.
+    #[must_use]
+    pub fn from_offer(offer: &AttachmentOffer, local_path: Option<String>) -> Self {
+        Self {
+            attachment_id: hex::encode(offer.attachment_id),
+            filename: offer.filename.clone(),
+            mime_type: offer.mime_type.clone(),
+            total_size: offer.total_size,
+            chunk_count: offer.chunk_count,
+            local_path,
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "attachment_tests.rs"]
 mod tests;

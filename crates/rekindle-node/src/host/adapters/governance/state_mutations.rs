@@ -71,6 +71,7 @@ impl HostGovernance {
         });
         let raised = raises_key_generation(prev.as_ref(), &state);
         let departed_outboxes = new_outbox_heads(prev.as_ref(), &state);
+        let rejudged = departed_authors(prev.as_ref(), &state, me.as_ref());
         let stream_created = creates_channel(prev.as_ref(), &state)
             || state.threads.keys().any(|id| {
                 prev.as_ref()
@@ -121,7 +122,7 @@ impl HostGovernance {
         if bans_changed {
             self.publish_bans_changed(community_id);
         }
-        self.publish_thread_creations(community_id, prev.as_ref(), now_secs);
+        self.publish_thread_creations(community_id, prev.as_ref());
         self.publish_thread_archive_changes(community_id, archives);
         if !permissions.is_empty() {
             self.publish_permission_transitions(community_id, permissions);
@@ -134,6 +135,7 @@ impl HostGovernance {
             self.repair_after_grace(community_id);
         }
         self.read_departed_outboxes(community_id, departed_outboxes);
+        self.rejudge_departed_posts(community_id, rejudged);
         self.reread_pending_post_cuts(community_id);
         if stream_created {
             self.spawn_outbox_reread_unmapped(community_id);
@@ -190,6 +192,31 @@ impl HostGovernance {
             async move {
                 for record in records {
                     host.read_channel_outbox(&community, &record).await;
+                }
+            },
+        );
+    }
+
+    /// Judge again what we stored of each of `authors`, departed in the
+    /// state just projected (`channel/departed_posts.rs`): a post read
+    /// from its outbox before the departure merged here was stored, and it
+    /// is dropped when it stands past the departure's head.
+    fn rejudge_departed_posts(
+        &self,
+        community_id: &str,
+        authors: Vec<rekindle_types::id::PseudonymKey>,
+    ) {
+        if authors.is_empty() {
+            return;
+        }
+        let host = self.clone();
+        let community = community_id.to_string();
+        rekindle_governance_runtime::deps::GovernanceRuntimeDeps::scope(self).spawn_or_drop(
+            "departed authors' posts judged again",
+            async move {
+                let channel = crate::host::adapters::channel::HostChannel::of_governance(&host);
+                for author in authors {
+                    channel.drop_posts_past_departure(&community, &author).await;
                 }
             },
         );
@@ -378,6 +405,28 @@ impl HostGovernance {
             }
         }
     }
+}
+
+/// The authors whose stored posts this projection judges again, in key
+/// order (the reads they start run in it, C9.2): each author but us that
+/// `state` holds departed and `prev` did not. On a community's first
+/// projection since unlock (`prev` absent) that is every departed author,
+/// so a drop a restart cut short after its merge is made then.
+fn departed_authors(
+    prev: Option<&GovernanceState>,
+    state: &GovernanceState,
+    me: Option<&rekindle_types::id::PseudonymKey>,
+) -> Vec<rekindle_types::id::PseudonymKey> {
+    (state.bans.iter())
+        .chain(state.removed.keys())
+        .chain(state.op_log_records.keys())
+        .filter(|author| state.is_departed(author) && Some(*author) != me)
+        .filter(|author| prev.is_none_or(|prev| !prev.is_departed(author)))
+        .map(|author| author.0)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .map(rekindle_types::id::PseudonymKey)
+        .collect()
 }
 
 /// The member records whose channel outbox a departure in `state` heads

@@ -4,7 +4,7 @@
 //! sealed pages (`rekindle_records::chain::append_exact`, `M`/4 =
 //! `dht_layout::member_record::OUTBOX`), never retired.
 //!
-//! An entry's `streamSeq` is frozen at creation, so a drain that committed
+//! An entry's stream place is frozen at creation, so a drain that committed
 //! and retries finds its entries on the chain's newest page and does not
 //! append them again.
 
@@ -15,6 +15,7 @@ use rekindle_records::chain::{self, ChainEntry, ChainError};
 use rekindle_records::port::RecordPort;
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::dht_layout::member_record::OUTBOX;
+use rekindle_types::epoch::StreamPlace;
 
 use crate::error::ChannelError;
 
@@ -23,9 +24,11 @@ use crate::error::ChannelError;
 pub struct PendingEntry {
     pub governance_cut: Vec<rekindle_types::governance::OpRef>,
     pub channel_tag: [u8; CHANNEL_TAG_LEN],
-    /// The per-(author, tag) counter assigned when the entry was queued.
-    pub stream_seq: u64,
+    /// The place in the stream assigned when the entry was queued.
+    pub stream_place: StreamPlace,
     pub generation: u64,
+    /// When the post was written ([`rekindle_types::message::ChannelPost`]).
+    pub time: rekindle_types::hybrid_time::HybridTime,
     pub entry: ChannelRecordEntry,
 }
 
@@ -93,7 +96,6 @@ pub fn seal_batch(
     tip: Option<&ChainTip>,
     anchor: &str,
     author: &SigningKey,
-    committed_at: u64,
     pending: &[PendingEntry],
 ) -> Result<Vec<Vec<u8>>, ChannelError> {
     let start = tip.map_or(0, |t| t.seq);
@@ -105,9 +107,9 @@ pub fn seal_batch(
             governance_cut: p.governance_cut.clone(),
             prev,
             channel_tag: p.channel_tag,
-            stream_seq: p.stream_seq,
+            stream_place: p.stream_place,
             generation: p.generation,
-            committed_at,
+            time: p.time,
             entry: p.entry.clone(),
         }
         .encode(
@@ -163,7 +165,7 @@ impl OutboxWriter<'_> {
         Ok(read.entries)
     }
 
-    /// [`Self::newest_page`], decoded: its tip and the `(tag, streamSeq)`
+    /// [`Self::newest_page`], decoded: its tip and the tag and stream place
     /// of each entry on it, with its chain seq.
     async fn newest_keys(&self) -> Result<(Option<ChainTip>, Vec<(EntryKey, u64)>), ChannelError> {
         let entries = self.newest_page().await?;
@@ -178,7 +180,7 @@ impl OutboxWriter<'_> {
             let decoded = decode_outbox_entry(&e.ciphertext, at, &public).map_err(|err| {
                 ChannelError::Encoding(format!("own outbox entry {}: {err}", e.seq))
             })?;
-            keys.push(((decoded.channel_tag, decoded.stream_seq), e.seq));
+            keys.push(((decoded.channel_tag, decoded.stream_place), e.seq));
         }
         let tip = entries.last().map(|e| ChainTip {
             seq: e.seq,
@@ -190,7 +192,7 @@ impl OutboxWriter<'_> {
     /// Append `pending` (one drain, in queue order) to our outbox chain.
     /// Entries already on the newest page (a retried drain) are reported
     /// [`OutboxCommit::Already`] and not appended again.
-    pub async fn append(&self, pending: &[PendingEntry], committed_at: u64) -> AppendReport {
+    pub async fn append(&self, pending: &[PendingEntry]) -> AppendReport {
         let (tip, on_page) = match self.newest_keys().await {
             Ok(found) => found,
             Err(error) => {
@@ -203,7 +205,7 @@ impl OutboxWriter<'_> {
         let already = |p: &PendingEntry| {
             on_page
                 .iter()
-                .find(|(key, _)| *key == (p.channel_tag, p.stream_seq))
+                .find(|(key, _)| *key == (p.channel_tag, p.stream_place))
                 .map(|(_, seq)| *seq)
         };
         let mut committed = Vec::with_capacity(pending.len());
@@ -216,9 +218,7 @@ impl OutboxWriter<'_> {
             }
         }
         let fresh = &pending[committed.len()..];
-        let error = self
-            .append_fresh(tip.as_ref(), fresh, committed_at, &mut committed)
-            .await;
+        let error = self.append_fresh(tip.as_ref(), fresh, &mut committed).await;
         AppendReport { committed, error }
     }
 
@@ -226,13 +226,12 @@ impl OutboxWriter<'_> {
         &self,
         tip: Option<&ChainTip>,
         fresh: &[PendingEntry],
-        committed_at: u64,
         committed: &mut Vec<OutboxCommit>,
     ) -> Option<ChannelError> {
         if fresh.is_empty() {
             return None;
         }
-        let sealed = match seal_batch(tip, self.anchor, self.author, committed_at, fresh) {
+        let sealed = match seal_batch(tip, self.anchor, self.author, fresh) {
             Ok(sealed) => sealed,
             Err(error) => return Some(error),
         };
@@ -257,7 +256,7 @@ impl OutboxWriter<'_> {
     }
 }
 
-type EntryKey = ([u8; CHANNEL_TAG_LEN], u64);
+type EntryKey = ([u8; CHANNEL_TAG_LEN], StreamPlace);
 
 fn storage(error: &ChainError) -> ChannelError {
     ChannelError::Storage(format!("channel outbox chain: {error}"))

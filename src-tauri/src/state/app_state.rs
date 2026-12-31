@@ -135,9 +135,9 @@ pub struct AppState {
     pub meks: Mutex<HashMap<(String, KeyScope), crate::state_helpers::LiveMek>>,
     /// `JoinHandle` for the Veilid dispatch loop.
     pub dispatch_loop_handle: RwLock<Option<tokio::task::JoinHandle<()>>>,
-    /// `LinkOpen` reviews this shell asked for: their commit opens the URL
-    /// the Host answers (`commands::intent::intent_commit`).
-    pub pending_link_opens: Mutex<HashSet<rekindle_types::intent::IntentId>>,
+    /// The reviews this shell asked for whose answer may carry a link to
+    /// open, once committed (`commands::intent::intent_commit`).
+    pub held_links: crate::held_links::HeldLinks,
     /// The open pack popups by window label, with the served placement
     /// they keep beside their launcher (`windows::popup`, plan SK2-A5).
     pub skin_popups: Mutex<HashMap<String, crate::windows::popup_place::OpenPopup>>,
@@ -233,6 +233,10 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let clock: Arc<dyn rekindle_utils::Clock> = Arc::new(rekindle_utils::SystemClock);
+        let active_calls = Arc::new(crate::services::calls_adapter::ActiveCallRegistry::new(
+            Arc::new(Mutex::new(HashMap::new())),
+            Arc::clone(&clock),
+        ));
         Self {
             voice_packet_tx: Arc::new(RwLock::new(None)),
             voice_report_tx: Arc::new(RwLock::new(None)),
@@ -276,7 +280,7 @@ impl Default for AppState {
             network_ready: tokio::sync::watch::Sender::new(false),
             meks: Mutex::new(HashMap::new()),
             dispatch_loop_handle: RwLock::new(None),
-            pending_link_opens: Mutex::new(HashSet::new()),
+            held_links: crate::held_links::HeldLinks::default(),
             skin_popups: Mutex::new(HashMap::new()),
             held_deep_link: Mutex::new(None),
             app_handle: RwLock::new(None),
@@ -292,9 +296,7 @@ impl Default for AppState {
             dm_video_reassembly: crate::services::dm::video::DmVideoReassemblyState::new(),
             notification_throttle:
                 crate::services::community::notifications::NotificationThrottle::new(),
-            active_calls: Arc::new(crate::services::calls_adapter::ActiveCallRegistry::new(
-                Arc::new(Mutex::new(HashMap::new())),
-            )),
+            active_calls,
             voice_pkt_drops: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             voice_packet_rx_staged: parking_lot::Mutex::new(None),
             group_calls: Arc::new(Mutex::new(HashMap::new())),
@@ -333,6 +335,7 @@ impl AppState {
             lifecycle: Arc::clone(&self.lifecycle),
             communities: Arc::clone(&self.communities),
             files: Arc::clone(&self.files),
+            network_strength: Some(Arc::clone(&self.network_strength)),
         }
     }
 

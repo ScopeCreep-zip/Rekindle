@@ -46,7 +46,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rekindle_types::notification::TransportNotification;
-use rekindle_utils::time::{Clock, SystemClock};
+use rekindle_utils::Clock;
 use x25519_dalek::StaticSecret;
 
 use crate::state::{CallKind, CallState, CallStatus};
@@ -282,20 +282,11 @@ pub struct CallStateMachine {
     clock: Arc<dyn Clock>,
 }
 
-impl Default for CallStateMachine {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl CallStateMachine {
+    /// A machine with no calls, dating what it records by `clock`, the
+    /// node's.
     #[must_use]
-    pub fn new() -> Self {
-        Self::with_clock(Arc::new(SystemClock))
-    }
-
-    #[must_use]
-    pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
             active: HashMap::new(),
             clock,

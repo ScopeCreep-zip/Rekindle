@@ -9,26 +9,28 @@
 
 use rekindle_governance::validate::bounds;
 use rekindle_types::channel::MAX_SLOWMODE_SECONDS;
-use rekindle_types::key_format::{
-    self, KeyFormatError, MAX_NAME_LEN, MAX_STATUS_LEN, MAX_TOPIC_LEN,
-};
+use rekindle_types::key_format::{self, KeyFormatError, MAX_NAME_LEN, MAX_TOPIC_LEN};
+use rekindle_types::unlock::{EnrolledFactor, FactorId, KEYRING_SECRET_LEN};
 
-use rekindle_ipc::noise_keys::validate_agent_name;
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse, ServersRequest};
+use rekindle_ipc::protocol::{factor, FactorRequest, IpcRequest, Refusal, VoiceRequest};
 
 /// Largest identity archive (base64) an import takes: the bus's whole
 /// application frame (`framing::MAX_APP_FRAME`, 16 MiB).
 const MAX_ARCHIVE_LEN: usize = rekindle_ipc::framing::MAX_APP_FRAME as usize;
 
+/// Largest SSH public key as text: a 16384-bit RSA key is 2764 characters
+/// of base64, and its comment comes with it.
+const MAX_SSH_KEY_LEN: usize = 4096;
+
 /// Largest page a history or inbox query returns: Discord's message-list
 /// `limit` (1-100).
 const MAX_PAGE: u32 = 100;
 
-type Checked = Result<(), IpcResponse>;
+type Checked = Result<(), Refusal>;
 
 /// Map a `key_format` rejection to the 400 the IPC caller sees.
-fn reject(label: &str, e: &KeyFormatError) -> IpcResponse {
-    IpcResponse::error(400, format!("invalid {label}: {e}"))
+fn reject(label: &str, e: &KeyFormatError) -> Refusal {
+    Refusal::new(400, format!("invalid {label}: {e}"))
 }
 
 fn public_key(s: &str, label: &str) -> Checked {
@@ -98,7 +100,7 @@ fn page(limit: u32) -> Checked {
     if (1..=MAX_PAGE).contains(&limit) {
         Ok(())
     } else {
-        Err(IpcResponse::error(
+        Err(Refusal::new(
             400,
             format!("limit must be 1-{MAX_PAGE}, got {limit}"),
         ))
@@ -111,7 +113,7 @@ fn slowmode(seconds: u32) -> Checked {
     if bounds::slowmode_ok(seconds) {
         Ok(())
     } else {
-        Err(IpcResponse::error(
+        Err(Refusal::new(
             400,
             format!("slowmode must be 0-{MAX_SLOWMODE_SECONDS} seconds, got {seconds}"),
         ))
@@ -129,36 +131,12 @@ fn proof(proof: &rekindle_types::intent::IntentProof) -> Checked {
     }
 }
 
-/// A status a user may pick: Offline is the host's teardown's alone;
-/// "Appear Offline" is Invisible, which peers cannot tell from it.
-fn presence_status(status: rekindle_types::presence::SessionStatus) -> Checked {
-    if status == rekindle_types::presence::SessionStatus::Offline {
-        return Err(IpcResponse::error_with_remediation(
-            400,
-            "offline is set by locking or logging out",
-            "pick invisible to appear offline",
-        ));
-    }
-    Ok(())
-}
-
-/// An avatar image: not empty, within the bus's frame.
-fn avatar(image: &[u8]) -> Checked {
-    if image.is_empty() || image.len() > MAX_ARCHIVE_LEN {
-        return Err(IpcResponse::error(
-            400,
-            format!("invalid avatar: 1 to {MAX_ARCHIVE_LEN} bytes"),
-        ));
-    }
-    Ok(())
-}
-
 /// Validate a channel kind string.
 fn channel_kind(kind: &str) -> Checked {
     match kind {
         "text" | "voice" | "announcement" | "forum" | "stage" | "directory" | "media"
         | "events" => Ok(()),
-        other => Err(IpcResponse::error(
+        other => Err(Refusal::new(
             400,
             format!(
                 "invalid channel kind '{other}' — expected: text, voice, announcement, \
@@ -168,191 +146,38 @@ fn channel_kind(kind: &str) -> Checked {
     }
 }
 
-fn agent_name(name: &str) -> Checked {
-    validate_agent_name(name)
-        .map_err(|e| IpcResponse::error(400, format!("invalid agent name: {e}")))
+/// A factor's secret. An SSH key's is its signature: 64 bytes for Ed25519,
+/// 2048 for a 16384-bit RSA key, the largest OpenSSH makes.
+fn factor_secret(id: &FactorId, secret: &[u8]) -> Checked {
+    let (fits, refused) = match id {
+        FactorId::SshKey(_) => (64..=2048, "invalid SSH signature"),
+        FactorId::Keyring => (
+            KEYRING_SECRET_LEN..=KEYRING_SECRET_LEN,
+            "invalid keyring secret",
+        ),
+    };
+    if fits.contains(&secret.len()) {
+        Ok(())
+    } else {
+        Err(Refusal::new(400, refused))
+    }
 }
 
-/// Each capability is one of the closed vocabulary
-/// (`AgentCapability`), declared once.
-fn capabilities(capabilities: &[String]) -> Checked {
-    let mut seen = std::collections::HashSet::new();
-    for capability in capabilities {
-        let Some(parsed) = rekindle_ipc::protocol::AgentCapability::parse(capability) else {
-            return Err(IpcResponse::error(
-                400,
-                format!("unknown capability '{capability}'"),
-            ));
-        };
-        if !seen.insert(parsed) {
-            return Err(IpcResponse::error(
-                400,
-                format!("capability '{capability}' declared twice"),
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// A new identity's display name, and a passphrase that is not empty.
-/// A new identity: a name, when given, is a valid display name (a blank one
-/// is refused, not taken for none); the passphrase is not empty.
-fn new_identity(display_name: Option<&str>, passphrase: &str) -> Checked {
-    if let Some(name) = display_name {
-        rekindle_types::presence::limits::display_name(name)
-            .map_err(|e| reject("display name", &e))?;
-    }
-    if passphrase.is_empty() {
-        return Err(IpcResponse::error(400, "invalid passphrase: empty"));
-    }
-    Ok(())
-}
-
-/// A quick-wipe arming (plan E7.1): a duress passphrase, and a panic
-/// shortcut shaped as `app_settings.panic_shortcut`'s CHECK allows
-/// (`Modifier+Key`, letters, digits and `+`, 3 to 64 characters).
-fn quick_wipe_arm(duress_passphrase: &str, shortcut: Option<&str>) -> Checked {
-    if duress_passphrase.is_empty() {
-        return Err(IpcResponse::error(400, "invalid duress passphrase: empty"));
-    }
-    if let Some(s) = shortcut {
-        let shaped = (3..=64).contains(&s.len())
-            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '+')
-            && s.split('+').count() >= 2
-            && s.split('+').all(|part| !part.is_empty());
-        if !shaped {
-            return Err(IpcResponse::error(
-                400,
-                "invalid panic shortcut: Modifier+Key, letters and digits",
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// An identity archive (base64) within the bus's frame.
-fn identity_archive(archive: &str) -> Checked {
-    if archive.is_empty() || archive.len() > MAX_ARCHIVE_LEN {
-        return Err(IpcResponse::error(
-            400,
-            format!("invalid archive: 1 to {MAX_ARCHIVE_LEN} base64 characters"),
-        ));
-    }
-    Ok(())
-}
-
-/// Our own presence, profile and links.
-fn own(request: &IpcRequest) -> Checked {
+fn factor(request: &FactorRequest) -> Checked {
     match request {
-        IpcRequest::PresenceSet { status } => presence_status(*status),
-        IpcRequest::PresenceSetMessage { message } => {
-            if message.is_empty() {
-                return Ok(());
-            }
-            text(message, MAX_STATUS_LEN, "status message")
-        }
-        IpcRequest::ProfileSetBio { bio } => rekindle_types::presence::limits::bio(bio)
-            .map(drop)
-            .map_err(|e| reject("bio", &e)),
-        IpcRequest::ProfileSetNickname { display_name } => {
-            rekindle_types::presence::limits::display_name(display_name)
-                .map(drop)
-                .map_err(|e| reject("display name", &e))
-        }
-        // The kind is a closed set; that the bytes are of it is
-        // `rekindle-image`'s check, on decode.
-        IpcRequest::ProfileSetAvatar { image, kind: _ } => avatar(image),
-        IpcRequest::SetReadReceiptsEnabled { .. }
-        | IpcRequest::SetShareGameTotals { .. }
-        | IpcRequest::SetGameDetection { .. }
-        | IpcRequest::SetAutoAway { .. }
-        | IpcRequest::SetShareCurrentGame { .. }
-        | IpcRequest::SetKeepActivityLog { .. } => Ok(()),
-        // A window label is the shell's own short name; a subject names a
-        // friend by key, a group by id, a community by anchor or name.
-        IpcRequest::InfoviewGet { subject, window } => {
-            if window.is_empty() || window.len() > crate::host::infoview::MAX_WINDOW_LABEL {
-                return Err(IpcResponse::error(400, "invalid window label"));
-            }
-            match subject {
-                rekindle_ipc::protocol::InfoviewSubject::Friend { public_key }
-                    if public_key.len() != 64
-                        || !public_key.bytes().all(|b| b.is_ascii_hexdigit()) =>
-                {
-                    Err(IpcResponse::error(400, "invalid public key"))
+        FactorRequest::Query(factor::Query { identity }) => public_key(identity, "identity"),
+        FactorRequest::Enrol(factor::Enrol { factor, secret }) => {
+            match factor {
+                EnrolledFactor::SshKey { id: _, public_key } => {
+                    text(public_key, MAX_SSH_KEY_LEN, "SSH key")?;
                 }
-                rekindle_ipc::protocol::InfoviewSubject::Community { community }
-                    if community.is_empty() || community.len() > 256 =>
-                {
-                    Err(IpcResponse::error(400, "invalid community"))
-                }
-                _ => Ok(()),
+                EnrolledFactor::Keyring => {}
             }
+            factor_secret(&factor.id(), secret)
         }
-        // A page is 1–100 entries (the feed keeps at most 500); any row id
-        // is a cursor, one no longer stored answers nothing.
-        IpcRequest::ActivityList { limit, .. } => {
-            if (1..=100).contains(limit) {
-                Ok(())
-            } else {
-                Err(IpcResponse::error(400, format!("invalid limit: {limit}")))
-            }
-        }
-        // Game id 0 is "no database entry", never a game to hide or keep a
-        // favourite server for.
-        IpcRequest::Servers(ServersRequest::FavouriteAdd { game_id, label, .. }) => {
-            if *game_id == 0 {
-                return Err(IpcResponse::error(400, "invalid game id: 0"));
-            }
-            rekindle_types::key_format::text(
-                label,
-                rekindle_types::game_server::MAX_FAVOURITE_LABEL_LEN,
-            )
-            .map(|_| ())
-            .map_err(|e| IpcResponse::error(400, format!("invalid label: {e}")))
-        }
-        IpcRequest::GameHide { game_id }
-        | IpcRequest::GameUnhide { game_id }
-        | IpcRequest::Servers(
-            ServersRequest::FavouriteRemove { game_id, .. }
-            | ServersRequest::RecentRemove { game_id, .. },
-        ) => {
-            if *game_id == 0 {
-                Err(IpcResponse::error(400, "invalid game id: 0"))
-            } else {
-                Ok(())
-            }
-        }
-        IpcRequest::AuditExport { since: _, path } => {
-            if path.is_empty() || !std::path::Path::new(path).is_absolute() {
-                return Err(IpcResponse::error(400, "expected an absolute export path"));
-            }
+        FactorRequest::List(factor::List) | FactorRequest::Revoke(factor::Revoke { factor: _ }) => {
             Ok(())
         }
-        IpcRequest::GameLaunch {
-            game_id,
-            server,
-            source,
-        } => {
-            if server.is_some() != source.names_server() {
-                return Err(IpcResponse::error(
-                    400,
-                    "an installed launch takes no server; every other source one",
-                ));
-            }
-            rekindle_game_detect::launcher::launch_target(
-                rekindle_game_detect::GameDatabase::shared(),
-                *game_id,
-                server.as_ref(),
-                rekindle_game_detect::installed::SteamLayout::CURRENT,
-            )
-            .map(drop)
-            .map_err(|e| IpcResponse::error(400, format!("cannot launch: {e}")))
-        }
-        IpcRequest::LinkOpen { url } => rekindle_link_preview::https_url(url)
-            .map(drop)
-            .map_err(|e| IpcResponse::error(400, format!("invalid link: {e}"))),
-        other => unreachable!("{} is not one of our own requests", other.name()),
     }
 }
 
@@ -361,116 +186,40 @@ fn own(request: &IpcRequest) -> Checked {
 pub fn validate_request(request: &IpcRequest) -> Checked {
     match request {
         IpcRequest::GroupCall(request) => group_calls::check(request),
-        // A passphrase is opaque: any bytes may be one (a new identity's
-        // may not be empty, below).
-        IpcRequest::Lock
-        | IpcRequest::Logout
-        | IpcRequest::IdentityList
-        | IpcRequest::IdentityExport { passphrase: _ }
-        | IpcRequest::IdentityRotate { passphrase: _ }
-        | IpcRequest::Status
-        | IpcRequest::PermissionCatalogue
-        | IpcRequest::Shutdown
-        | IpcRequest::IdentityShow
-        | IpcRequest::PrekeyStatus
-        | IpcRequest::FriendList
-        | IpcRequest::FriendRequests
-        | IpcRequest::FriendInviteCreate
-        | IpcRequest::FriendCode
-        | IpcRequest::FriendTokenRotate
-        | IpcRequest::FriendInviteList
-        | IpcRequest::FriendBlockedList
-        | IpcRequest::FriendGroupDelete { group_id: _ }
-        | IpcRequest::PresenceGet
-        | IpcRequest::GameTotalsGet
-        | IpcRequest::HiddenGamesGet
-        | IpcRequest::InstalledGamesGet
-        | IpcRequest::Servers(
-            ServersRequest::FavouritesGet | ServersRequest::View | ServersRequest::Refresh,
-        )
-        | IpcRequest::ProfileBioGet
+        IpcRequest::Identity(request) => identity::check(request),
+        IpcRequest::QuickWipe(request) => identity::quick_wipe(request),
+        // None of the node's own requests has a field.
+        IpcRequest::Node(_)
         | IpcRequest::Undo { id: _ }
-        | IpcRequest::AuditVerify
-        | IpcRequest::GamePresenceClear
-        | IpcRequest::VoiceLeave
-        | IpcRequest::NetworkStatus
-        | IpcRequest::NetworkPeers
-        | IpcRequest::PolicyReload
-        | IpcRequest::IdentityWipe
-        | IpcRequest::QuickWipeDisarm
-        | IpcRequest::QuickWipeTrigger
-        | IpcRequest::IntentListHeld
+        | IpcRequest::Voice(
+            VoiceRequest::Leave(_)
+            | VoiceRequest::Status(_)
+            | VoiceRequest::SetMuted(_)
+            | VoiceRequest::SetDeafened(_),
+        )
         | IpcRequest::IntentCancel { .. }
         // The bus server owns subscriptions; dispatch refuses them.
         | IpcRequest::Subscribe { .. }
         | IpcRequest::Unsubscribe { .. } => Ok(()),
 
-        IpcRequest::Unlock {
-            identity,
-            passphrase: _,
-        }
-        | IpcRequest::IdentityDelete { identity } => public_key(identity, "identity"),
-        IpcRequest::IdentityCreate {
-            display_name,
-            passphrase,
-        } => new_identity(display_name.as_deref(), passphrase),
-        IpcRequest::IdentityImport { archive, .. } => identity_archive(archive),
-        IpcRequest::QuickWipeArm {
-            duress_passphrase,
-            shortcut,
-        } => quick_wipe_arm(duress_passphrase, shortcut.as_deref()),
+        IpcRequest::Factor(request) => factor(request),
         IpcRequest::IntentCommit { proof: given, .. } => proof(given),
 
-        IpcRequest::FriendAddFromCode { .. }
-        | IpcRequest::FriendAccept { .. }
-        | IpcRequest::FriendBlock { .. }
-        | IpcRequest::FriendSetNickname { .. }
-        | IpcRequest::FriendGroupMove { .. }
-        | IpcRequest::FriendReject { .. }
-        | IpcRequest::FriendRemove { .. }
-        | IpcRequest::FriendCancelRequest { .. }
-        | IpcRequest::FriendRetryHandshake { .. }
-        | IpcRequest::FriendUnblock { .. }
-        | IpcRequest::SessionResetStart { .. }
-        | IpcRequest::SessionReinitiate { .. }
-        | IpcRequest::SessionResetAccept { .. }
-        | IpcRequest::IdentityRotationAccept { .. }
-        | IpcRequest::IdentityRotationDecline { .. }
-        | IpcRequest::SessionResetDecline { .. }
-        | IpcRequest::FriendAddFromInvite { .. }
-        | IpcRequest::FriendInviteCancel { .. }
-        | IpcRequest::FriendGroupCreate { .. }
-        | IpcRequest::FriendGroupRename { .. }
-        | IpcRequest::DmSend { .. }
-        | IpcRequest::DmTyping { .. }
-        | IpcRequest::DmInbox { .. }
-        | IpcRequest::DmHistory { .. }
-        | IpcRequest::DmMarkRead { .. }
-        | IpcRequest::OutboxRetry { .. }
-        | IpcRequest::OutboxDiscard { .. } => friends::check(request),
-        IpcRequest::GroupDm(GroupDmRequest::Create { .. } | GroupDmRequest::Accept {
-.. } | GroupDmRequest::Decline { .. } | GroupDmRequest::Leave { .. } |
-GroupDmRequest::Rename { .. } | GroupDmRequest::Invite { .. } |
-GroupDmRequest::Send { .. } | GroupDmRequest::Typing { .. } |
-GroupDmRequest::List | GroupDmRequest::Messages { .. } |
-GroupDmRequest::MarkRead { .. }) | IpcRequest::Lobby(_) |
-IpcRequest::DisappearingSet { .. } | IpcRequest::DisappearingGet { .. } => group_dm::check(request),
-        IpcRequest::GameInviteSend {
-            public_key: key,
-            game_id,
-            ..
-        } => {
-            if *game_id == 0 {
-                return Err(IpcResponse::error(400, "invalid game id: 0"));
-            }
-            public_key(key, "public key")
-        }
-        IpcRequest::AvatarGet { public_key: key }
-        | IpcRequest::FriendGameTotalsGet { public_key: key }
-        | IpcRequest::FriendBioGet { public_key: key }
-        | IpcRequest::IdentitySafetyNumber { peer: key }
-        | IpcRequest::IdentityMarkVerified { peer: key }
-        | IpcRequest::IdentityClearVerification { peer: key } => public_key(key, "public key"),
+        IpcRequest::Friend(request) => friends::check(request),
+        IpcRequest::Dm(request) => dm::check(request),
+        IpcRequest::Outbox(request) => outbox::check(request),
+        IpcRequest::Disappearing(request) => disappearing::check(request),
+        IpcRequest::GroupDm(request) => group_dm::check(request),
+        IpcRequest::Lobby(request) => group_dm::lobby(request),
+        IpcRequest::Reading(request) => reading::check(request),
+        IpcRequest::Following(request) => following::check(request),
+        IpcRequest::Draft(request) => drafts::check(request),
+        // Its ids and names are checked as they are decoded.
+        IpcRequest::Workspace(_) => Ok(()),
+        IpcRequest::Presence(request) => own_requests::presence(request),
+        IpcRequest::Profile(request) => own_requests::profile(request),
+        IpcRequest::Preferences(request) => own_requests::preferences(request),
+        IpcRequest::Game(request) => own_requests::game(request),
 
         #[cfg(all(feature = "webdriver-test", debug_assertions))]
         IpcRequest::WebdriverPostSkippingLocalPermission { channel, body, reply_to } => {
@@ -479,85 +228,16 @@ IpcRequest::DisappearingSet { .. } | IpcRequest::DisappearingGet { .. } => group
         #[cfg(all(feature = "webdriver-test", debug_assertions))]
         IpcRequest::WebdriverHoldGovernanceOps { community: target }
         | IpcRequest::WebdriverReleaseGovernanceOps { community: target } => community(target),
-        IpcRequest::MediaDevicesGet => Ok(()),
-        IpcRequest::SetMediaDevice { choice } => crate::host::media_devices::validate(choice),
         IpcRequest::Community(request) => community::check(request),
         IpcRequest::Transfer(request) => transfers::check(request),
-        IpcRequest::LocalSearch { scope, query } => local_search::check(scope, query),
+        IpcRequest::Servers(request) => servers::check(request),
+        IpcRequest::Host(request) => host::check(request),
+        IpcRequest::Skin(request) => crate::host::skin::check(request),
 
-        IpcRequest::PresenceSet { .. }
-        | IpcRequest::PresenceSetMessage { .. }
-        | IpcRequest::ProfileSetNickname { .. }
-        | IpcRequest::ProfileSetBio { .. }
-        | IpcRequest::SetReadReceiptsEnabled { .. }
-        | IpcRequest::SetShareGameTotals { .. }
-        | IpcRequest::SetGameDetection { .. }
-        | IpcRequest::SetAutoAway { .. }
-        | IpcRequest::SetShareCurrentGame { .. }
-        | IpcRequest::SetKeepActivityLog { .. }
-        | IpcRequest::ActivityList { .. }
-        | IpcRequest::InfoviewGet { .. }
-        | IpcRequest::GameHide { .. }
-        | IpcRequest::GameUnhide { .. }
-        | IpcRequest::Servers(
-            ServersRequest::FavouriteAdd { .. }
-            | ServersRequest::FavouriteRemove { .. }
-            | ServersRequest::RecentRemove { .. },
-        )
-        | IpcRequest::ProfileSetAvatar { .. }
-        | IpcRequest::AuditExport { .. }
-        | IpcRequest::LinkOpen { .. }
-        | IpcRequest::GameLaunch { .. } => own(request),
-        IpcRequest::SkinList
-        | IpcRequest::SkinGet { .. }
-        | IpcRequest::SkinFile { .. }
-        | IpcRequest::SkinFrames
-        | IpcRequest::SkinImport { .. }
-        | IpcRequest::SkinRemove { .. }
-        | IpcRequest::SkinSelect { .. }
-        | IpcRequest::SkinSetLogin { .. }
-        | IpcRequest::SkinKeep { .. }
-        | IpcRequest::SkinValidateDraft { .. }
-        | IpcRequest::SkinDraftStart { .. }
-        | IpcRequest::SkinExportDraft { .. }
-        | IpcRequest::SkinDraftCheck { .. }
-        | IpcRequest::SkinExportSchema { .. }
-        | IpcRequest::RunSkinAction { .. }
-        | IpcRequest::SkinSelectionSet { .. }
-        | IpcRequest::SkinApplyFailed { .. } => crate::host::skin::check(request),
-        IpcRequest::GamePresenceSet {
-            game_name,
-            game_id: _,
-            elapsed_seconds: _,
-            server_address,
-        } => {
-            name(game_name, "game")?;
-            opt(server_address.as_deref(), |a| {
-                rekindle_types::game_server::ServerAddress::parse(a)
-                    .map(drop)
-                    .map_err(|e| IpcResponse::error(400, format!("invalid server address: {e}")))
-            })
+        IpcRequest::Voice(VoiceRequest::Join(join)) => {
+            community(&join.community)?;
+            hex16(&join.channel, "voice channel id")
         }
-
-        IpcRequest::VoiceJoin {
-            community: c,
-            channel: ch,
-            muted: _,
-            deafened: _,
-        } => {
-            community(c)?;
-            hex16(ch, "voice channel id")
-        }
-
-        IpcRequest::AgentRegister {
-            name: agent,
-            agent_type: _,
-            capabilities: caps,
-        } => {
-            agent_name(agent)?;
-            capabilities(caps)
-        }
-        IpcRequest::AgentRevoke { name: agent } => agent_name(agent),
     }
 }
 
@@ -568,21 +248,31 @@ mod community_events;
 mod community_fields;
 mod community_onboarding;
 mod community_profile;
+mod disappearing;
+mod dm;
+mod drafts;
 mod expressions;
+mod following;
 mod friends;
 mod group_calls;
 mod group_dm;
+mod host;
+mod identity;
 mod local_search;
+mod outbox;
 #[cfg(test)]
 mod overwrite_target_tests;
+mod own_requests;
 mod pins;
+mod reading;
 mod rich_messaging;
+mod servers;
 #[cfg(test)]
 mod tests;
 mod transfers;
 
-/// The conversation a validated `DisappearingSet` or `DisappearingGet` names (plan E7.1): a
-/// group's 32-hex id, else a friend's key.
+/// The conversation a validated timer request names (plan E7.1): a group's
+/// 32-hex id, else a friend's key.
 #[must_use]
 pub fn conversation_kind(conversation: &str) -> rekindle_types::message::ConversationType {
     if conversation.len() == 32 {

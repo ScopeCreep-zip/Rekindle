@@ -67,7 +67,7 @@ impl HostChannel {
                 author,
                 cut,
                 parent.is_some(),
-                post.message.timestamp,
+                post.time.wall_ms,
             )
         };
         if self
@@ -138,8 +138,9 @@ impl HostChannel {
                     anchor: community,
                     channel_id: stream,
                     author: &author.0,
-                    stream_seq: post.body_at().stream_seq,
+                    stream_place: post.body_at().stream_place,
                 },
+                post.time,
                 &post.message,
                 status.map(admission_view),
                 self.my_pseudonym_impl(community).as_ref() == Some(&post.message.sender_pseudonym),
@@ -191,7 +192,7 @@ impl HostChannel {
         let stream = post.channel_id.clone();
         let sender = post.message.sender_pseudonym.clone();
         let record = record.to_owned();
-        let timestamp = i64::try_from(post.message.timestamp).unwrap_or(i64::MAX);
+        let (time, stream_place) = (post.time, post.body_at().stream_place);
         let me = self.my_pseudonym_impl(&community).unwrap_or_default();
         db.call(move |conn| {
             let post = Post {
@@ -201,7 +202,8 @@ impl HostChannel {
                 sender: &sender,
                 message: &message,
                 record: &record,
-                timestamp,
+                time,
+                stream_place,
             };
             let tx = conn.transaction()?;
             let changed = channel_admission::set(&tx, post, status)?;

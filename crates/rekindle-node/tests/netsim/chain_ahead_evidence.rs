@@ -20,10 +20,10 @@ use tokio::time::sleep;
 
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{
-    accept, befriend, holds_message, is_accepted_friend, key, request, send, watched_chain,
+    accept, befriend, delivered, holds_message, is_accepted_friend, key, request, send,
+    watched_chain,
 };
 use crate::requester_route_bounds::{republish, MARGIN};
-use crate::route_liveness::delivered;
 use crate::watch_fallback::profile_key;
 
 /// One owner evidence tick and the scenario's poll past [`HINT_WINDOW`].

@@ -7,6 +7,7 @@ import type { NativePreviewFrameMsg } from "../../../ipc/commands";
 import { commands } from "../../../ipc/commands";
 import { Channel } from "../../../ipc/invoke";
 import { videoSessionConfigFor } from "../../../stores/video.store";
+import { errorMessage } from "../../../utils/error";
 import { decodeBase64ToBytes } from "./codec_utils";
 import type { PanelCtx } from "./panel_ctx";
 
@@ -108,7 +109,7 @@ export function createCaptureController(ctx: PanelCtx): CaptureController {
             // A corrupt still just doesn't paint; the next is a fresh
             // full JPEG (intra-only, no reference chain). Surface it so a
             // persistent decode failure is visible in the terminal log.
-            const m = e instanceof Error ? e.message : String(e);
+            const m = errorMessage(e);
             void commands.reportMediaCaptureError(
               "camera-native-preview",
               `self-view createImageBitmap failed: ${m}`
@@ -131,7 +132,7 @@ export function createCaptureController(ctx: PanelCtx): CaptureController {
         );
         ctx.setCameraOn(true);
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = errorMessage(e);
         ctx.nativeStreamId = null;
         void commands.unregisterNativePreviewChannel();
         ctx.nativePreviewChannel = null;
@@ -162,7 +163,7 @@ export function createCaptureController(ctx: PanelCtx): CaptureController {
         stream = await open(savedId ?? undefined);
       } catch (first) {
         if (!savedId) throw first;
-        const firstMsg = first instanceof Error ? first.message : String(first);
+        const firstMsg = errorMessage(first);
         void commands.reportMediaCaptureError(
           "camera-saved-device",
           `saved camera unavailable (${firstMsg}) — retrying default`
@@ -203,7 +204,7 @@ export function createCaptureController(ctx: PanelCtx): CaptureController {
       // the moment a peer connects.
       ctx.setCameraOn(true);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       ctx.setError(`Camera failed: ${msg}`);
       void commands.reportMediaCaptureError("camera", msg);
       ctx.cameraStream?.getTracks().forEach((track) => {
@@ -262,7 +263,7 @@ export function createCaptureController(ctx: PanelCtx): CaptureController {
       // Capture + preview only — sender attaches via the egress effect.
       ctx.setScreenOn(true);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       ctx.setError(`Screen share failed: ${msg}`);
       void commands.reportMediaCaptureError("screen", msg);
       ctx.screenStream?.getTracks().forEach((track) => {

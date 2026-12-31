@@ -8,7 +8,7 @@
 //! to such routes arrived 8 in 48 and the group invite and a new friend's
 //! presence key were lost; ordered, 119 in 122 arrived.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::latency::SET;
 use rekindle_netsim::Fault;
 use rekindle_types::presence::SessionStatus;
@@ -42,11 +42,9 @@ async fn control_sends_cross_a_route_whose_unordered_hops_were_never_proven() {
     );
     // Rae's removal of Cy rotates her presence key; its FriendsKey goes to
     // Ann by app_call only (no durable copy).
+    nodes[0].ask(friend::Remove { public_key: cy }).await;
     nodes[0]
-        .ok(IpcRequest::FriendRemove { public_key: cy })
-        .await;
-    nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Away,
         })
         .await;

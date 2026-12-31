@@ -8,6 +8,7 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
 };
 use rand::RngCore;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::error::CryptoError;
 use rekindle_utils::random::RandomSource;
 use zeroize::ZeroizeOnDrop;
@@ -33,18 +34,20 @@ impl SlotSeed {
 }
 
 /// The channel-body AAD (plan E3.3): `domains::CHANNEL_BODY_AAD ‖
-/// u32be(len) anchor ‖ u32be(len) channel_id ‖ author ‖ stream_seq_le64`.
+/// u32be(len) anchor ‖ u32be(len) channel_id ‖ author ‖ stream_epoch_le64 ‖
+/// stream_seq_le64`.
 ///
 /// Binds a body to its community, channel (or thread), author and the
-/// author's stream position, not to a slot: a body lifted to another
-/// channel, author or position does not open. The two text fields are
+/// author's stream place, not to a slot: a body lifted to another
+/// channel, author or place does not open, nor to the same number of a
+/// stream that began again. The two text fields are
 /// length-prefixed so no two positions share bytes.
 #[derive(Debug, Clone, Copy)]
 pub struct ChannelAad<'a> {
     pub anchor: &'a str,
     pub channel_id: &'a str,
     pub author: &'a [u8; 32],
-    pub stream_seq: u64,
+    pub stream_place: StreamPlace,
 }
 
 impl ChannelAad<'_> {
@@ -53,14 +56,15 @@ impl ChannelAad<'_> {
     pub fn to_bytes(self) -> Vec<u8> {
         let domain = rekindle_types::domains::CHANNEL_BODY_AAD.as_bytes();
         let mut out =
-            Vec::with_capacity(domain.len() + 8 + self.anchor.len() + self.channel_id.len() + 40);
+            Vec::with_capacity(domain.len() + 8 + self.anchor.len() + self.channel_id.len() + 48);
         out.extend_from_slice(domain);
         for text in [self.anchor, self.channel_id] {
             out.extend_from_slice(&u32::try_from(text.len()).unwrap_or(u32::MAX).to_be_bytes());
             out.extend_from_slice(text.as_bytes());
         }
         out.extend_from_slice(self.author);
-        out.extend_from_slice(&self.stream_seq.to_le_bytes());
+        out.extend_from_slice(&self.stream_place.epoch.get().to_le_bytes());
+        out.extend_from_slice(&self.stream_place.seq.to_le_bytes());
         out
     }
 }

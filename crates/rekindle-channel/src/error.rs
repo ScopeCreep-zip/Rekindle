@@ -10,23 +10,21 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ChannelError {
-    /// The community's Lamport clock could not produce a timestamp.
-    #[error(transparent)]
-    Lamport(#[from] rekindle_types::lamport::LamportError),
-
-    #[error("community not found: {0}")]
+    /// Which community or channel an error is about is for `Debug` alone: its
+    /// message reaches the user, who is shown no record id.
+    #[error("community not found")]
     CommunityNotFound(String),
 
-    #[error("channel not found: {0}")]
+    #[error("channel not found")]
     ChannelNotFound(String),
 
     #[error("identity secret not available")]
     IdentitySecretUnavailable,
 
-    #[error("no pseudonym key for community {0}")]
+    #[error("no pseudonym key for the community")]
     PseudonymKeyMissing(String),
 
-    #[error("no MEK available for channel {channel}/community {community}")]
+    #[error("no MEK available for the channel")]
     MekMissing { community: String, channel: String },
 
     #[error("permission denied: {0}")]
@@ -37,8 +35,12 @@ pub enum ChannelError {
     #[error("you were {} this community", if *banned { "banned from" } else { "removed from" })]
     Removed { banned: bool },
 
-    #[error("slowmode active — wait {wait_ms}ms before sending again")]
+    #[error("slowmode active — wait {}s before sending again", wait_ms.div_ceil(1000))]
     SlowmodeActive { wait_ms: u64 },
+
+    /// A post to a forum channel that opens no thread.
+    #[error("forum channels accept posts only through thread creation")]
+    ForumChannel,
 
     #[error("message body exceeds max size ({size} > {max})")]
     BodyTooLarge { size: usize, max: usize },
@@ -65,6 +67,10 @@ pub enum ChannelError {
 
     #[error("storage error: {0}")]
     Storage(String),
+
+    /// The draft being sent is not the one stored any more; nothing is sent.
+    #[error("the draft changed before it was sent")]
+    StaleDraft,
 
     #[error("adapter error: {0}")]
     Adapter(String),

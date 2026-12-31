@@ -125,6 +125,7 @@ impl Work {
             next_at: now,
             deadline: self.deadline,
             depends_on: None,
+            epoch: None,
         }
     }
 }

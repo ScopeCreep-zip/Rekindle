@@ -202,8 +202,8 @@ async fn join(ctx: Arc<crate::daemon::dispatch::DaemonContext>, anchor: &str, in
         }
     };
     let governance = HostGovernance::new(ctx);
-    match Box::pin(governance.join(&link)).await {
-        Ok(_) => governance.activate_created(anchor).await,
+    match Box::pin(governance.join(&link, None)).await {
+        Ok(_) => governance.activate(anchor),
         Err(e) => tracing::warn!(community = %anchor, error = ?e, "co-creator join failed"),
     }
 }

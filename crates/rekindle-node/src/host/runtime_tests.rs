@@ -1,6 +1,6 @@
 //! The host over a temp root with no node (plan D3.1).
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{presence, IpcRequest, IpcResponse};
 
 use super::*;
 use crate::host::fixture::temp_root;
@@ -103,8 +103,10 @@ mod withdrawal;
 
 // The offline Host and its seeds live in the public test fixture (plan
 // GI3), which the desktop's relay tests call too.
-use crate::host::test_fixtures::offline_host_with;
-pub(crate) use crate::host::test_fixtures::{create_ann, offline_host, seed_registry_community};
+use crate::host::test_fixtures::{ask, offline_host_with};
+pub(crate) use crate::host::test_fixtures::{
+    create_ann, load_membership, offline_host, seed_registry_community,
+};
 
 fn status_of(response: &IpcResponse) -> Option<u32> {
     match response {
@@ -131,7 +133,12 @@ async fn a_create_unlocks_until_logout() {
         host.ctx.require_owner().ok().as_deref(),
         Some(view.public_key.as_str())
     );
-    let shown = host.call(Caller::shell(), IpcRequest::IdentityShow).await;
+    let shown = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Show),
+        )
+        .await;
     let IpcResponse::Ok { data, .. } = shown else {
         panic!("{shown:?}")
     };
@@ -140,9 +147,13 @@ async fn a_create_unlocks_until_logout() {
     let shown = shown.expect("unlocked identity");
     assert_eq!(&shown.public_key, key);
     assert_eq!(shown.fingerprint, expected, "get_identity response");
-    let unlock = || IpcRequest::Unlock {
-        identity: key.clone(),
-        passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
+    let unlock = || {
+        IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
+            identity: key.clone(),
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                rekindle_test_fixtures::PASSPHRASE.into(),
+            ),
+        })
     };
     let attached = host.call(Caller::shell(), unlock()).await;
     assert!(
@@ -151,14 +162,29 @@ async fn a_create_unlocks_until_logout() {
         "unlock response when already operational"
     );
 
-    let out = host.call(Caller::shell(), IpcRequest::Logout).await;
+    let out = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Logout),
+        )
+        .await;
     assert!(status_of(&out).is_none(), "{out:?}");
     assert_eq!(host.ctx.lifecycle.state(), DaemonState::Locked);
     assert!(host.ctx.session.read().is_none());
     assert!(host.ctx.db.current().is_err());
-    let shown = host.call(Caller::shell(), IpcRequest::IdentityShow).await;
+    let shown = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Show),
+        )
+        .await;
     assert!(matches!(shown, IpcResponse::Ok { data, .. } if data.is_null()));
-    let listed = host.call(Caller::shell(), IpcRequest::IdentityList).await;
+    let listed = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::List),
+        )
+        .await;
     assert!(
         matches!(listed, IpcResponse::Ok { data, .. }
         if data[0]["publicKey"] == *key && data[0]["fingerprint"] == expected),
@@ -177,7 +203,41 @@ async fn a_create_unlocks_until_logout() {
 async fn a_held_root_cannot_be_claimed_again() {
     let dir = tempfile::tempdir().unwrap();
     let _host = offline_host(&dir).await;
-    assert!(claim(temp_root(&dir)).is_err());
+    assert!(claimed(temp_root(&dir)).is_err());
+}
+
+fn claimed(root: DataRoot) -> anyhow::Result<ClaimedRoot> {
+    crate::host::claim(root, Arc::new(rekindle_utils::SystemClock))
+}
+
+/// Each run has a later epoch than the one before, and its frames and its
+/// first events are in it.
+#[tokio::test]
+async fn a_host_starts_in_a_later_epoch_than_its_last_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = offline_host(&dir).await;
+    let ended = first.run_clock().now().epoch;
+    first.shutdown().await.unwrap();
+    drop(first);
+    let second = offline_host(&dir).await;
+    let run = second.run_clock().now().epoch;
+    assert!(run > ended, "{run:?} after {ended:?}");
+    assert_eq!(
+        second.publish(system_alert()).epoch,
+        run,
+        "before any unlock"
+    );
+    second.shutdown().await.unwrap();
+}
+
+fn system_alert() -> rekindle_types::subscription_events::SubscriptionEvent {
+    use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
+    SubscriptionEvent::Notification(NotificationEvent::SystemAlert {
+        id: "a".into(),
+        title: "t".into(),
+        subject: None,
+        body: "b".into(),
+    })
 }
 
 /// Whether `state/` carries the platform's backup-exclusion mark.
@@ -221,11 +281,11 @@ fn state_is_excluded(root: &DataRoot) -> bool {
 async fn a_claimed_root_keeps_state_out_of_backups() {
     let dir = tempfile::tempdir().unwrap();
     let root = temp_root(&dir);
-    drop(claim(root.clone()).unwrap());
+    drop(claimed(root.clone()).unwrap());
     assert!(state_is_excluded(&root));
     // Another version's layout is reset, which empties `state/`.
     std::fs::write(root.layout_version(), "1").unwrap();
-    drop(claim(root.clone()).unwrap());
+    drop(claimed(root.clone()).unwrap());
     assert!(state_is_excluded(&root));
 }
 
@@ -385,25 +445,9 @@ async fn a_status_picked_while_detached_is_kept() {
         .transition(DaemonState::Detached)
         .unwrap();
 
-    let set = host
-        .call(
-            Caller::shell(),
-            IpcRequest::PresenceSet {
-                status: SessionStatus::Away,
-            },
-        )
-        .await;
-    assert!(
-        status_of(&set).is_none(),
-        "a detached status is taken: {set:?}"
-    );
-    let got = host.call(Caller::shell(), IpcRequest::PresenceGet).await;
-    let IpcResponse::Ok { data, .. } = got else {
-        panic!("{got:?}")
-    };
-    let view: rekindle_types::dto::presence::OwnPresenceView =
-        serde_json::from_value(data).unwrap();
-    assert_eq!(view.status, SessionStatus::Away);
+    let status = SessionStatus::Away;
+    ask(&host, presence::Set { status }).await;
+    assert_eq!(ask(&host, presence::Get).await.status, status);
 }
 
 /// A rename made while the node is detached is taken (walk 23 B12): the
@@ -419,18 +463,10 @@ async fn a_rename_while_detached_is_kept() {
         .transition(DaemonState::Detached)
         .unwrap();
 
-    let set = host
-        .call(
-            Caller::shell(),
-            IpcRequest::ProfileSetNickname {
-                display_name: "Ann Two".into(),
-            },
-        )
-        .await;
-    assert!(
-        status_of(&set).is_none(),
-        "a detached rename is taken: {set:?}"
-    );
+    let rename = rekindle_ipc::protocol::profile::SetNickname {
+        display_name: "Ann Two".into(),
+    };
+    assert_eq!(ask(&host, rename).await, "Ann Two");
     let name = (host.ctx.session.read().as_ref()).map(|s| s.identity.display_name.clone());
     assert_eq!(name.as_deref(), Some("Ann Two"));
 }

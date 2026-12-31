@@ -5,6 +5,7 @@
 //! and multi-word names cleanly without positional parsing ambiguity.
 
 use clap::Subcommand;
+use rekindle_types::history_place::HistoryCursor;
 
 /// Channel operation subcommands.
 #[derive(Subcommand)]
@@ -167,12 +168,13 @@ pub enum ChannelCmd {
         /// Maximum number of messages.
         #[arg(long, default_value = "50")]
         limit: usize,
-        /// Load messages before this message ID.
-        #[arg(long)]
-        before: Option<String>,
-        /// Messages since timestamp (ISO 8601 or epoch ms).
-        #[arg(long)]
-        since: Option<String>,
+        /// Read the page before one already read: its `older` value.
+        #[arg(long, value_parser = crate::history_page::parse_cursor)]
+        before: Option<HistoryCursor>,
+        /// Only messages written at this time or later: a day, a time (ISO
+        /// 8601) or epoch ms.
+        #[arg(long, value_parser = crate::history_page::parse_since)]
+        since: Option<u64>,
     },
 
     /// Live-stream channel messages (gossip + DHT watch).
@@ -238,7 +240,7 @@ pub enum VoiceCmd {
     /// Leave current voice session.
     Leave,
 
-    /// Show current voice session participants.
+    /// Show the voice session we are in.
     Status,
 
     /// Toggle self-mute.

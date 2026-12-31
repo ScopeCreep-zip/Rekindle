@@ -28,7 +28,8 @@ use rekindle_types::governance::{GovernanceEntry, GovernanceOp, InviteProof, OpR
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::join_refusal::JoinRefusal;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::scenarios::{signed, vld0};
 
 /// The invite-less outsider: no invite gate names a reason for a join

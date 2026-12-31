@@ -17,7 +17,7 @@ use rekindle_outbox::{
 };
 use rekindle_types::message::SendState;
 
-use super::{storage, HostOutbox, OutboxSlot, StreamSender};
+use super::{new_row::new_row, storage, HostOutbox, OutboxSlot, StreamSender};
 use crate::host::adapters::governance::HostGovernance;
 
 /// The reason a row of a community we left settles with.
@@ -138,6 +138,7 @@ impl Bootstraps {
         let (db, owner) = deps.db()?;
         let community = community.to_owned();
         let stored = row.clone();
+        let clock = Arc::clone(&deps.clock);
         let seq = db
             .call(move |conn| {
                 use rekindle_db::repo::{communities::join, outbox};
@@ -145,20 +146,8 @@ impl Bootstraps {
                 if join::confirmed(&tx, &owner, &community)? {
                     return Ok(None);
                 }
-                let seq = outbox::append(
-                    &tx,
-                    &outbox::NewRow {
-                        owner_key: &owner,
-                        stream: &stored.stream,
-                        client_id: &stored.client_id,
-                        kind: stored.kind.as_str(),
-                        payload: &stored.payload,
-                        next_at: stored.next_at,
-                        deadline: stored.deadline,
-                        depends_on: None,
-                    },
-                    None,
-                )?;
+                let new = new_row(&tx, &clock, &owner, &stored, None)?;
+                let seq = outbox::append(&tx, &new, None)?;
                 tx.commit()?;
                 Ok(Some(seq))
             })

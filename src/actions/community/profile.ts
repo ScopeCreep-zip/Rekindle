@@ -266,7 +266,7 @@ export async function handleSubmitOnboarding(
     return true;
   } catch (e) {
     console.error("Failed to submit onboarding:", e);
-    addToast(`Failed to complete onboarding: ${String(e)}`, "error");
+    addToast(`Failed to complete onboarding: ${errorMessage(e)}`, "error");
     return false;
   }
 }

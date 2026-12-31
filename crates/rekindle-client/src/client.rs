@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
-use uuid::Uuid;
 
 use rekindle_ipc::client::BusClient;
-use rekindle_ipc::message::SecurityLevel;
-use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
+use rekindle_ipc::message::{fresh_id, NodeTime, SecurityLevel};
 use rekindle_ipc::protocol::{
-    CommunityRequest, GroupCallRequest, GroupDmRequest, IpcRequest, IpcResponse,
+    friend, ChannelMessageRequest, CommunityRequest, DmRequest, FriendRequest, GroupCallRequest,
+    GroupDmRequest, IdentityRequest, IpcRequest, IpcResponse, Lane, NodeRequest, OutboxRequest,
+    PinRequest, Request,
 };
 use rekindle_ipc::IpcError;
 use rekindle_types::intent::{IntentId, IntentProof, Reversibility};
@@ -39,6 +39,20 @@ pub struct Ran {
     pub undo: Option<rekindle_types::intent::UndoOffer>,
 }
 
+impl Ran {
+    /// The answer to the `R` that ran, at once or once its review was
+    /// committed. Its type is the request's own ([`Request::Answer`]), so it
+    /// cannot be read as another.
+    ///
+    /// # Errors
+    /// [`ClientError::Protocol`] when this client and the Host were built
+    /// from different sources.
+    pub fn answer<R: Request>(self) -> Result<R::Answer, ClientError> {
+        serde_json::from_value(self.data)
+            .map_err(|_| ClientError::Protocol("an answer from Rekindle cannot be read"))
+    }
+}
+
 /// A connection to the daemon.
 pub struct DaemonClient {
     client: Arc<BusClient>,
@@ -53,22 +67,37 @@ impl DaemonClient {
     /// Connect to a running daemon.
     ///
     /// # Errors
-    /// [`ClientError::NotRunning`] when there is no socket; otherwise the
-    /// bus key or the handshake failed.
+    /// [`ClientError::NotRunning`] when nothing serves the socket; otherwise
+    /// the bus key or the handshake failed.
     pub async fn connect() -> Result<Self, ClientError> {
+        let keypair = rekindle_ipc::noise_keys::load_or_create_agent_keypair(CLIENT_KEY_NAME)
+            .await
+            .map_err(ClientError::Ipc)?;
+        Self::connect_with_keypair(&keypair).await
+    }
+
+    /// Connect with an explicitly selected automation credential, never the human key.
+    ///
+    /// # Errors
+    /// The credential does not exist, is invalid, or the connection fails.
+    pub async fn connect_agent(name: &str) -> Result<Self, ClientError> {
+        let stem = agent_key_name(name)?;
+        let keypair = rekindle_ipc::noise_keys::load_agent_keypair(&stem)
+            .await
+            .map_err(ClientError::Ipc)?;
+        Self::connect_with_keypair(&keypair).await
+    }
+
+    async fn connect_with_keypair(
+        keypair: &rekindle_ipc::noise_keys::ZeroizingKeypair,
+    ) -> Result<Self, ClientError> {
         let socket =
             rekindle_ipc::socket_path().map_err(|e| ClientError::Connect(e.to_string()))?;
         if !socket.exists() {
             return Err(ClientError::NotRunning { socket });
         }
-        // The client's persistent Noise key (plan D1): an unlock from it
-        // registers it with the identity, so it keeps its clearance across
-        // connections and reboots.
-        let keypair = rekindle_ipc::noise_keys::load_or_create_agent_keypair(CLIENT_KEY_NAME)
-            .await
-            .map_err(ClientError::Ipc)?;
         let client = BusClient::connect_with_retry(
-            Uuid::now_v7(),
+            fresh_id(),
             &socket,
             // Read at each attempt: a daemon that starts between two
             // attempts publishes a new key.
@@ -78,11 +107,24 @@ impl DaemonClient {
             Duration::from_millis(500),
         )
         .await
-        .map_err(|e| match e {
-            IpcError::BuildMismatch { client, host } => ClientError::BuildMismatch { client, host },
-            other => ClientError::Connect(other.to_string()),
-        })?;
+        .map_err(|e| Self::not_connected(e, socket.clone()))?;
         Ok(Self::from_bus(client))
+    }
+
+    /// Why no connection was made to `socket`. A socket file nobody serves
+    /// is refused by the system: the daemon that made it is gone, so a
+    /// frontend may start another, which replaces the file.
+    fn not_connected(error: IpcError, socket: std::path::PathBuf) -> ClientError {
+        use std::io::ErrorKind::{ConnectionRefused, NotFound};
+        match error {
+            IpcError::BuildMismatch { client, host } => ClientError::BuildMismatch { client, host },
+            IpcError::SocketBind { source, .. }
+                if matches!(source.kind(), ConnectionRefused | NotFound) =>
+            {
+                ClientError::NotRunning { socket }
+            }
+            other => ClientError::Connect(other.to_string()),
+        }
     }
 
     /// Wrap a bus connection that already completed its handshake.
@@ -97,6 +139,20 @@ impl DaemonClient {
             client: Arc::new(client),
             event_rx: parking_lot::Mutex::new(event_rx),
         }
+    }
+
+    /// The node's time now, in epoch milliseconds; `None` until its first
+    /// answer. Every age, date and deadline a frontend shows is counted from
+    /// this, never from the frontend's own clock.
+    #[must_use]
+    pub fn now_ms(&self) -> Option<u64> {
+        self.client.now().map(|now| now.wall_ms)
+    }
+
+    /// The node's time, for who needs it after this connection ends too.
+    #[must_use]
+    pub fn node_time(&self) -> Arc<NodeTime> {
+        self.client.node_time()
     }
 
     /// Take the host's stream frames. Returns `None` after the first call.
@@ -155,6 +211,14 @@ impl DaemonClient {
     /// As [`Self::request_outcome`].
     pub async fn request_ok(&self, request: IpcRequest) -> Result<serde_json::Value, ClientError> {
         self.request_outcome(request).await.map(|ran| ran.data)
+    }
+
+    /// Send `request` and read its answer.
+    ///
+    /// # Errors
+    /// As [`Self::request_outcome`] and [`Ran::answer`].
+    pub async fn ask<R: Request>(&self, request: R) -> Result<R::Answer, ClientError> {
+        self.request_outcome(request.into()).await?.answer::<R>()
     }
 
     /// Send a request and unwrap a successful answer with how it can be
@@ -229,36 +293,43 @@ impl DaemonClient {
     }
 }
 
+/// Credential namespace reserved for automation, separate from the human client.
+///
+/// # Errors
+/// The supplied name is empty or contains characters unsuitable for a key filename.
+pub fn agent_key_name(name: &str) -> Result<String, ClientError> {
+    rekindle_ipc::noise_keys::validate_agent_name(name).map_err(ClientError::Ipc)?;
+    Ok(format!("agent-{name}"))
+}
+
 fn request_timeout(request: &IpcRequest) -> Duration {
     match request {
-        IpcRequest::IdentityCreate { .. }
-        | IpcRequest::IdentityRotate { .. }
-        | IpcRequest::IdentityExport { .. }
-        | IpcRequest::IdentityImport { .. }
-        | IpcRequest::IdentityDelete { .. }
-        | IpcRequest::IdentityWipe
-        | IpcRequest::QuickWipeArm { .. }
-        | IpcRequest::QuickWipeDisarm
-        | IpcRequest::QuickWipeTrigger
+        // Argon2id, the teardown's writes, or the whole root's files.
+        IpcRequest::Identity(
+            IdentityRequest::Create(_)
+            | IdentityRequest::Rotate(_)
+            | IdentityRequest::Export(_)
+            | IdentityRequest::Import(_)
+            | IdentityRequest::Delete(_)
+            | IdentityRequest::Logout(_)
+            | IdentityRequest::Unlock(_),
+        )
+        | IpcRequest::Node(NodeRequest::Wipe(_))
+        | IpcRequest::QuickWipe(_)
         | IpcRequest::IntentCommit { .. }
-        | IpcRequest::Logout
-        | IpcRequest::FriendAddFromCode { .. }
-        | IpcRequest::FriendAccept { .. }
-        | IpcRequest::FriendRetryHandshake { .. }
-        | IpcRequest::Unlock { .. }
-        | IpcRequest::DmSend { .. }
-        | IpcRequest::OutboxRetry { .. }
+        | IpcRequest::Friend(
+            FriendRequest::AddFromCode(friend::AddFromCode { .. })
+            | FriendRequest::Accept(friend::Accept { .. })
+            | FriendRequest::RetryHandshake(friend::RetryHandshake { .. }),
+        )
+        | IpcRequest::Dm(DmRequest::Send(_) | DmRequest::Inbox(_))
+        | IpcRequest::Outbox(OutboxRequest::Retry(_))
         | IpcRequest::GroupDm(
-            GroupDmRequest::Create { .. }
-            | GroupDmRequest::Accept { .. }
-            | GroupDmRequest::Send { .. },
+            GroupDmRequest::Create(_) | GroupDmRequest::Accept(_) | GroupDmRequest::Send(_),
         )
         | IpcRequest::GroupCall(
-            GroupCallRequest::Join { .. }
-            | GroupCallRequest::Decline { .. }
-            | GroupCallRequest::End { .. },
-        )
-        | IpcRequest::DmInbox { .. } => LONG_TIMEOUT,
+            GroupCallRequest::Join(_) | GroupCallRequest::Decline(_) | GroupCallRequest::End(_),
+        ) => LONG_TIMEOUT,
         IpcRequest::Community(request) if !community_local_read(request) => LONG_TIMEOUT,
         _ => DEFAULT_TIMEOUT,
     }
@@ -269,59 +340,16 @@ fn request_timeout(request: &IpcRequest) -> Duration {
 /// our member record, up to the Host's `NETWORK_ANSWER_DEADLINE` (plan
 /// E3.2 S6b), and a send, a fetch or an upload waits on Veilid.
 fn community_local_read(request: &CommunityRequest) -> bool {
-    use rekindle_ipc::protocol::{
-        ActivityRequest, AuditRequest, ChannelRequest, ExpressionRequest, MemberRequest,
-        PinRequest, RichRequest, SettingsRequest,
-    };
-    matches!(
-        request,
-        CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityList
-                | LifecycleRequest::CommunityViews
-                | LifecycleRequest::CommunityMembers { .. }
-                | LifecycleRequest::CommunityInfo { .. }
-                | LifecycleRequest::CommunityPendingMembers { .. }
-                | LifecycleRequest::InviteList { .. }
-        ) | CommunityRequest::Settings(
-            SettingsRequest::CommunityAvatarGet { .. }
-                | SettingsRequest::CommunityPolicyGet { .. }
-                | SettingsRequest::OnboardingConfigGet { .. }
-                | SettingsRequest::WelcomeScreenGet { .. }
-        ) | CommunityRequest::Channels(ChannelRequest::ChannelList { .. })
-            | CommunityRequest::Messages(
-                ChannelMessageRequest::ChannelTyping { .. }
-                    | ChannelMessageRequest::ChannelSetActive { .. }
-                    | ChannelMessageRequest::MekList { .. }
-            )
-            | CommunityRequest::Unread(_)
-            | CommunityRequest::Audit(
-                AuditRequest::AuditLog { .. } | AuditRequest::NotificationDefaultGet { .. }
-            )
-            | CommunityRequest::Activities(
-                ActivityRequest::EventList { .. }
-                    | ActivityRequest::EventAttendees { .. }
-                    | ActivityRequest::GameServerList { .. }
-            )
-            | CommunityRequest::Members(
-                MemberRequest::RoleList { .. }
-                    | MemberRequest::MemberBlockList { .. }
-                    | MemberRequest::BanList { .. }
-                    | MemberRequest::AutomodRules { .. }
-                    | MemberRequest::ModReportList { .. }
-            )
-            | CommunityRequest::Pins(
-                PinRequest::ChannelPins { .. }
-                    | PinRequest::AttachmentInfo { .. }
-                    | PinRequest::MessageSearch { .. }
-            )
-            | CommunityRequest::Rich(
-                RichRequest::ThreadList { .. }
-                    | RichRequest::ThreadListActive { .. }
-                    | RichRequest::ThreadMessages { .. }
-                    | RichRequest::PollResults { .. }
-            )
-            | CommunityRequest::Expressions(ExpressionRequest::Expressions { .. })
-    )
+    match request {
+        // Our own presence, which the Host keeps and sends when it is due.
+        CommunityRequest::Messages(
+            ChannelMessageRequest::ChannelTyping(_) | ChannelMessageRequest::ChannelSetActive(_),
+        ) => true,
+        // Reads that fetch what we do not hold yet.
+        CommunityRequest::Messages(ChannelMessageRequest::ChannelMessages(_))
+        | CommunityRequest::Pins(PinRequest::VoiceMessageAudio(_)) => false,
+        request => request.lane() == Lane::Query,
+    }
 }
 
 #[cfg(test)]
@@ -331,3 +359,7 @@ mod timeout_tests;
 #[cfg(test)]
 #[path = "disconnect_tests.rs"]
 mod disconnect_tests;
+
+#[cfg(all(test, unix))]
+#[path = "client_socket_tests.rs"]
+mod socket_tests;

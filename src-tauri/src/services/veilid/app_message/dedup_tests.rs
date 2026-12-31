@@ -27,7 +27,12 @@ fn leave(message_id: u8) -> SignedEnvelope {
 }
 
 fn admits(peer: &mut DedupCache, signed: &SignedEnvelope) -> bool {
-    !peer.check_and_insert(WALK_COMMUNITY, WALK, &super::gossip_dedup_key(signed))
+    !peer.check_and_insert(
+        WALK_COMMUNITY,
+        WALK,
+        &super::gossip_dedup_key(signed),
+        std::time::Instant::now(),
+    )
 }
 
 #[test]

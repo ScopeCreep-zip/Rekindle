@@ -1,4 +1,5 @@
 import { commands } from "../ipc/commands";
+import { nodeNowMs } from "../ipc/node_time";
 import { callsState, setCallsState } from "../stores/calls.store";
 import { addToast } from "../stores/toast.store";
 import { errorMessage } from "../utils/error";
@@ -29,7 +30,7 @@ export async function handleStartDmCall(
     // Backend emits ChatEvent::CallStarted; the case arm seeds
     // outgoingCall + ringback. No local state mutation here.
   } catch (e) {
-    addToast(`Call failed: ${String(e)}`, "error");
+    addToast(`Call failed: ${errorMessage(e)}`, "error");
   }
 }
 
@@ -45,7 +46,7 @@ export async function handleEndDmCall(callId: string, reason?: string): Promise<
   try {
     await commands.endDmCall(callId, reason);
   } catch (e) {
-    addToast(`Failed to end call: ${String(e)}`, "error");
+    addToast(`Failed to end call: ${errorMessage(e)}`, "error");
     // Backend may have already removed the call (race with callEnded
     // event); clear the local slot defensively so the UI doesn't get
     // stuck showing an "Active" call that's already gone server-side.
@@ -84,7 +85,7 @@ export async function handleAcceptGroupCall(callId: string): Promise<void> {
   try {
     await commands.acceptGroupCall(callId);
   } catch (e) {
-    addToast(`Failed to accept group call: ${String(e)}`, "error");
+    addToast(`Failed to accept group call: ${errorMessage(e)}`, "error");
     setCallsState("incomingGroupCalls", (p) => p.filter((c) => c.callId !== callId));
   }
 }
@@ -104,7 +105,7 @@ export async function handleEndGroupCall(callId: string, reason?: string): Promi
   try {
     await commands.endGroupCall(callId, reason);
   } catch (e) {
-    addToast(`Failed to end group call: ${String(e)}`, "error");
+    addToast(`Failed to end group call: ${errorMessage(e)}`, "error");
     if (callsState.activeGroupCall?.callId === callId) {
       setCallsState("activeGroupCall", null);
     }
@@ -123,7 +124,7 @@ export async function handleSendCallReaction(emoji: string): Promise<void> {
       id: crypto.randomUUID(),
       emoji,
       sender: "us",
-      timestampMs: Date.now(),
+      timestampMs: nodeNowMs(),
     },
   ]);
   try {
@@ -147,7 +148,7 @@ export async function handleAcceptIncomingCall(callId: string): Promise<void> {
   try {
     await commands.acceptDmCall(callId);
   } catch (e) {
-    addToast(`Failed to accept call: ${String(e)}`, "error");
+    addToast(`Failed to accept call: ${errorMessage(e)}`, "error");
     setCallsState("incomingCalls", (prev) => prev.filter((c) => c.callId !== callId));
   }
 }

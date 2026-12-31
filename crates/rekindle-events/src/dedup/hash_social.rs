@@ -76,6 +76,9 @@ pub(super) fn hash_governance(h: &mut blake3::Hasher, g: &GovernanceEvent) {
         GovernanceEvent::BansChanged { .. } => {
             h.update(b"bans");
         }
+        GovernanceEvent::ExpressionsChanged { .. } => {
+            h.update(b"expressions");
+        }
         // The full held list: each change is a new event.
         GovernanceEvent::CatchUp {
             catching_up,

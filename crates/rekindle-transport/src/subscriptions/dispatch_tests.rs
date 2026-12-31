@@ -12,6 +12,7 @@ use rekindle_codec::ingress::{gossip_datagram, DIRECT_TAG};
 use rekindle_records::port::{AppCallId, AppMessagePort, PeerTarget, PortError};
 
 use super::{dispatch_app_call, dispatch_app_message};
+use crate::broadcast::node::SeenGossip;
 use crate::gossip::DedupCache;
 use crate::handler::{InboundHandler, TransportEvent};
 use crate::payload::rpc::{CallResponse, InboundCall};
@@ -74,7 +75,6 @@ impl InboundHandler for Recorder {
         community_id: &str,
         sender_pseudonym: &str,
         _envelope: CommunityEnvelope,
-        _lamport_ts: u64,
     ) {
         self.seen.lock().push(Seen::Gossip {
             community: community_id.to_string(),
@@ -165,9 +165,13 @@ fn signed_as(message_id: [u8; 16], channel: &str, ttl: u8) -> SignedEnvelope {
     signed
 }
 
+/// A node's seen set, empty.
+fn seen() -> SeenGossip {
+    Arc::new(parking_lot::RwLock::new(DedupCache::new(64)))
+}
+
 async fn message(handler: &Arc<Recorder>, raw: &[u8]) {
-    let mut dedup = DedupCache::new(64);
-    dispatch_app_message(handler, &mut dedup, raw).await;
+    dispatch_app_message(handler, &seen(), raw).await;
 }
 
 #[tokio::test]
@@ -203,7 +207,7 @@ async fn a_gossip_datagram_is_delivered_and_forwarded() {
 #[tokio::test]
 async fn a_relayed_copy_is_suppressed_but_a_re_send_of_the_same_content_is_delivered() {
     let handler = Arc::new(Recorder::default());
-    let mut dedup = DedupCache::new(64);
+    let seen = seen();
     let first = signed_as([1u8; 16], "general", 5);
     let mut relayed = first.clone();
     relayed.ttl = 4;
@@ -211,7 +215,7 @@ async fn a_relayed_copy_is_suppressed_but_a_re_send_of_the_same_content_is_deliv
     assert_eq!(first.envelope_bytes, resent.envelope_bytes);
 
     for envelope in [&first, &relayed, &resent] {
-        dispatch_app_message(&handler, &mut dedup, &gossip_datagram(envelope).unwrap()).await;
+        dispatch_app_message(&handler, &seen, &gossip_datagram(envelope).unwrap()).await;
     }
     let gossip = Seen::Gossip {
         community: "gov-key".into(),
@@ -226,6 +230,26 @@ async fn a_relayed_copy_is_suppressed_but_a_re_send_of_the_same_content_is_deliv
             gossip,
         ]
     );
+}
+
+/// The node's seen set holds what it sent as well as what it received
+/// (libp2p gossipsub's `duplicate_cache`, iroh-gossip's `received_messages`):
+/// a broadcast we signed, relayed back by a member, is a duplicate. It
+/// reaches no handler and is not relayed again.
+#[tokio::test]
+async fn our_own_broadcast_relayed_back_reaches_no_handler() {
+    let handler = Arc::new(Recorder::default());
+    let seen = seen();
+    let ours = signed_as([3u8; 16], "general", 5);
+    // What the sender does as it signs (`rekindle_gossip::sign_and_record`).
+    let key = rekindle_codec::dedup::message_dedup_key(&ours);
+    let now = tokio::time::Instant::now().into_std();
+    (seen.write()).check_and_insert(&ours.community_id, &ours.sender_pseudonym, &key, now);
+
+    let mut relayed = ours.clone();
+    relayed.ttl = 4;
+    dispatch_app_message(&handler, &seen, &gossip_datagram(&relayed).unwrap()).await;
+    assert_eq!(handler.seen(), []);
 }
 
 #[tokio::test]

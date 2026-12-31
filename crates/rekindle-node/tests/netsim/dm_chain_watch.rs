@@ -23,28 +23,13 @@ use rekindle_outbox::DM_FIRST_REASK;
 use rekindle_types::message::SendState;
 
 use crate::harness::{eventually, start, SimNode};
-use crate::pair::{befriend, holds_message, key, send, LIMIT};
+use crate::pair::{befriend, holds_message, key, own_is, send, LIMIT};
 
 /// A landed entry's way to the watching reader: a page append is two sets
 /// (`chain::append`), then the replica's value-change tick (1 s), the
 /// `ValueChanged` message, and the diff's `HEAD` and page reads.
 fn chain_bound() -> Duration {
     SET.max * 2 + Duration::from_secs(1) + MESSAGE.max + GET.max * 2
-}
-
-async fn own_state(node: &SimNode, peer: &str, body: &str, state: SendState) -> bool {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(rekindle_ipc::protocol::IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 100,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history
-        .iter()
-        .any(|m| m.is_own && m.body == body && m.send_state == state)
 }
 
 async fn reads(sim: &Netsim, reader: &SimNode, writer: &SimNode, body: &str) {
@@ -78,7 +63,7 @@ async fn send_with_lost_hint(sim: &Netsim, nodes: &[SimNode], body: &str) -> tok
     let sent = tokio::time::Instant::now();
     send(&nodes[1], &ann, body).await;
     assert!(
-        eventually(sim, LIMIT, || own_state(
+        eventually(sim, LIMIT, || own_is(
             &nodes[1],
             &ann,
             body,

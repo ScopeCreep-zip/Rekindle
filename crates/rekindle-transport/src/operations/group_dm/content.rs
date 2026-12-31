@@ -9,22 +9,19 @@
 //! entry landed: a group has no `DmAck` or `ReadUpTo`, so never
 //! `delivered` or `read`. Typing is a hint only, never on the chain.
 
-use std::time::Duration;
-
 use rekindle_codec::capnp_codec::direct::{
-    DirectBody, DmContent, DmText, DmTypeId, GroupContent, GroupId, StreamRecord, Typing,
+    DirectBody, DmContent, DmTypeId, GroupContent, GroupId, StreamRecord,
 };
 use rekindle_dm::{GroupState, Outbound};
-use rekindle_events::typing::{Input, Lapse};
-use rekindle_types::subscription_events::{GroupDmEvent, SubscriptionEvent, TypingContext};
+use rekindle_types::epoch::StreamPlace;
+use rekindle_types::hybrid_time::HybridTime;
+use rekindle_types::subscription_events::{GroupDmEvent, SubscriptionEvent};
 
 use super::{friend_error, parse_group_id, send_pairwise};
-use crate::operations::dm::outbox::{self as dm_outbox, Attempt, OutgoingDm};
+use crate::operations::dm::outbox::{self as dm_outbox, Attempt};
 use crate::operations::dm::stream as dm_stream;
-use crate::operations::dm::{
-    client_id_text, hint_for, mint_client_id, parse_client_id, send_to_peer,
-};
-use crate::operations::friend::{state, FriendError, FriendHost};
+use crate::operations::dm::{commit, frame, hint_for, send_to_peer, NewText};
+use crate::operations::friend::{FriendError, FriendHost};
 
 /// The outbox stream of a group (`group_dm:<group_id>`), also the
 /// `chain_entries` name of our chain in it.
@@ -34,18 +31,18 @@ pub fn stream_name(group_id: &str) -> String {
 }
 
 /// The sealed plaintext of a group entry: the kind's typeId (big-endian)
-/// and the [`DmContent`] carrying its body and the author's clock.
+/// and the [`DmContent`] carrying its body and when it was written.
 pub fn inner(
     body: &DirectBody,
-    sent_at_ms: u64,
-    stream_seq: u64,
+    time: HybridTime,
+    stream_place: Option<StreamPlace>,
 ) -> Result<Vec<u8>, rekindle_codec::CodecError> {
     let type_id = body.type_id();
     let content = DmContent {
         content_hint: hint_for(type_id),
-        sent_at_ms,
+        time,
         payload: body.encode()?,
-        stream_seq,
+        stream_place,
         chain_seq: 0,
     };
     let mut out = type_id.as_u16().to_be_bytes().to_vec();
@@ -57,12 +54,13 @@ pub fn inner(
 #[derive(Debug)]
 pub struct GroupContentInner {
     pub body: DirectBody,
-    /// The author's clock when the message was written.
-    pub sent_at_ms: u64,
-    /// The author's outbox stream seq of the group (0: typing, no row):
-    /// the one order of their messages whether the entry came as a hint or
-    /// from their chain (whose seq restarts when the chain is made again).
-    pub stream_seq: u64,
+    /// When its author wrote it, as they gave it.
+    pub time: HybridTime,
+    /// Its place in the author's outbox stream of the group (`None`: typing,
+    /// no row): the one order of their messages whether the entry came as a
+    /// hint or from their chain (whose seq restarts when the chain is made
+    /// again).
+    pub stream_place: Option<StreamPlace>,
 }
 
 /// [`inner`] read back.
@@ -77,8 +75,8 @@ pub fn parse_inner(plain: &[u8]) -> Result<GroupContentInner, String> {
     let body = DirectBody::decode(type_id, &content.payload).map_err(|e| e.to_string())?;
     Ok(GroupContentInner {
         body,
-        sent_at_ms: content.sent_at_ms,
-        stream_seq: content.stream_seq,
+        time: content.time,
+        stream_place: content.stream_place,
     })
 }
 
@@ -107,10 +105,9 @@ pub(super) async fn held(host: &dyn FriendHost, id: &GroupId) -> Result<GroupSta
         .ok_or_else(|| FriendError::NotFound(format!("no group {}", hex::encode(id))))
 }
 
-/// Commit our message `body` to `group_id` (32 hex), a reply to
-/// `reply_to` (the parent's client id) when given, with its local echo in
-/// one transaction. The parent's id rides inside the sealed `DmText`, under
-/// our sending key like the body; its client id once committed (`queued`, then the
+/// Commit our message `text` to `group_id` (32 hex) with its local echo in
+/// one transaction. The id of the message it answers rides inside the sealed
+/// `DmText`, under our sending key like the body; its client id once committed (`queued`, then the
 /// outbox's `GroupDmEvent::SendStatus`). The stored row is published once
 /// as `GroupDmEvent::MessageSent` (plan E6.11), so every window of the
 /// group shows it whatever it rendered before.
@@ -120,89 +117,36 @@ pub(super) async fn held(host: &dyn FriendHost, id: &GroupId) -> Result<GroupSta
 pub async fn send(
     host: &dyn FriendHost,
     group_id: &str,
-    body: &str,
-    reply_to: Option<&str>,
+    text: NewText<'_>,
 ) -> Result<String, FriendError> {
     // The group's gate across the membership check and the enqueue (I6,
     // finding 4 of the fourth #113 review): a leave takes the same gate
     // and fails the rows queued before it, so no post is queued after it.
     let gate = crate::operations::friend::ParticipantGate::lock(host, group_id).await;
-    held(host, &parse_group_id(group_id)?).await?;
-    let reply_to = reply_to.map(parse_client_id).transpose()?;
-    let owner = state::owner(host)?;
-    let client_id = mint_client_id(host);
-    let message_id = client_id_text(&client_id);
-    // The group's timer in force now travels with the message (plan E7.1).
-    let expire_seconds = crate::operations::dm::disappearing::timer(
-        host,
-        group_id,
-        rekindle_types::message::ConversationType::GroupDm,
-    )
-    .await;
-    let payload = dm_outbox::payload(&DirectBody::DmText(DmText {
-        client_id,
-        body: body.to_string(),
-        reply_to,
-        expire_seconds,
-    }))?;
-    let dm = OutgoingDm {
-        client_id: message_id.clone(),
-        payload,
-        sender: owner.clone(),
-        body: body.to_string(),
-        timestamp: host.clock().now_ms_i64(),
-        reply_to: reply_to.as_ref().map(client_id_text),
-        expire_seconds,
-    };
-    host.outbox()?.enqueue_group(group_id, dm).await?;
+    let id = parse_group_id(group_id)?;
+    held(host, &id).await?;
+    let message = commit(host, &super::conversation(&id), text).await?;
     drop(gate);
-    if expire_seconds > 0 {
-        crate::operations::dm::disappearing::wake(host);
-    }
-    // Sending the message ends our typing in the group.
-    host.stores()
-        .typing_out
-        .lock()
-        .end(&typing_context(group_id));
-    publish_sent(host, group_id, &owner, &message_id).await?;
-    Ok(message_id)
-}
-
-/// Publish our committed message `message_id` to `group_id` as stored
-/// (plan E6.11), after its outbox transaction committed (E2.5).
-async fn publish_sent(
-    host: &dyn FriendHost,
-    group_id: &str,
-    owner: &str,
-    message_id: &str,
-) -> Result<(), FriendError> {
-    let (o, gid, mid) = (
-        owner.to_string(),
-        group_id.to_string(),
-        message_id.to_string(),
-    );
-    let stored = state::db_call!(host, "read our group message", move |conn| {
-        rekindle_db::repo::group_dm_messages::own_group_dm(conn, &o, &gid, &mid)
-    })
-    .await?
-    .ok_or_else(|| FriendError::Failed(format!("message {message_id} not committed")))?;
+    let message_id = message
+        .message_id
+        .clone()
+        .ok_or_else(|| FriendError::Failed("our group message has no client id".into()))?;
     host.publish(SubscriptionEvent::GroupDm(GroupDmEvent::MessageSent {
         group_id: group_id.to_string(),
-        reply_to_id: stored.reply_to,
-        message: Box::new(super::view::dm_message(stored.row, owner)),
+        reply_to_id: message.reply_to_id.clone(),
+        message: Box::new(message),
     }));
-    Ok(())
+    Ok(message_id)
 }
 
 /// One attempt of `rows`, the due run of our stream to `group_id` in
 /// `stream_seq` order: each sealed under our current key, the run on our
 /// chain at once in as few pages as hold it (plan E2.B F2, shared with the
 /// dm stream: `dm::stream::append_noted`), then each hinted to every
-/// member. Each attempt carries `sent_at`, when the message was written
-/// (its echo's time; now for a row with none), so members order it by that
-/// (E2.B F3). The outcomes of a prefix of `rows`, in order: the rows after
-/// the first that stays behind (`rekindle_outbox::holds_back`) are not
-/// attempted.
+/// member. Each attempt carries when the message was written
+/// (`RowAttempt::written`), so members order it by that. The outcomes of a
+/// prefix of `rows`, in order: the rows after the first that stays behind
+/// (`rekindle_outbox::holds_back`) are not attempted.
 pub async fn attempt(
     host: &dyn FriendHost,
     group_id: &str,
@@ -280,16 +224,8 @@ async fn seal_row(
 ) -> Result<(GroupContent, Vec<u8>), Attempt> {
     let body = dm_outbox::decode_payload(row.payload)
         .map_err(|e| Attempt::Wedged(format!("payload: {e}")))?;
-    let sent_at_ms = row
-        .sent_at
-        .and_then(|t| u64::try_from(t).ok())
-        .unwrap_or_else(|| host.clock().now_ms());
-    let plain = inner(
-        &body,
-        sent_at_ms,
-        u64::try_from(row.stream_seq).unwrap_or(0),
-    )
-    .map_err(|e| dm_outbox::attempt_of(FriendError::from(e)))?;
+    let plain = inner(&body, row.time(host.clock().now_ms()), Some(row.place()?))
+        .map_err(|e| dm_outbox::attempt_of(FriendError::from(e)))?;
     let deps = host.group_dm().map_err(dm_outbox::attempt_of)?;
     let content = rekindle_dm::seal_for_send(deps.as_ref(), id, &plain)
         .await
@@ -366,6 +302,26 @@ async fn announce(
     send_pairwise(host, out, DirectBody::StreamRecord).await
 }
 
+/// Send `body` (typing) to every member of `group_id`: sealed like content
+/// and sent as a hint only, never on the chain and never stored.
+///
+/// # Errors
+/// Not a group id, or `body` could not be sealed.
+pub(crate) async fn hint_only(
+    host: &dyn FriendHost,
+    group_id: &str,
+    body: &DirectBody,
+) -> Result<(), FriendError> {
+    let id = parse_group_id(group_id)?;
+    let deps = host.group_dm()?;
+    let plain = inner(body, HybridTime::unordered(host.clock().now_ms()), None)?;
+    let content = rekindle_dm::seal_for_send(deps.as_ref(), &id, &plain)
+        .await
+        .map_err(|e| friend_error(&e))?;
+    spawn_hints(host, &id, vec![content]);
+    Ok(())
+}
+
 /// Send each of `contents` (in order) to every other member once, in one
 /// background task: only a hint that makes them diff our chain (or, for
 /// typing, the whole of it).
@@ -384,7 +340,9 @@ fn spawn_hints(host: &dyn FriendHost, id: &GroupId, contents: Vec<GroupContent>)
         let others = group.roster.others(&deps.own_identity());
         let mut answered = Vec::with_capacity(others.len());
         for to in &others {
-            match session_answered(owned.as_ref(), to).await {
+            // The hint waits for the session; the chain is authoritative
+            // (D23) and the next attempt hints again (finding GD1).
+            match frame::answered(owned.as_ref(), to).await {
                 Ok(true) => answered.push(to.clone()),
                 Ok(false) => tracing::debug!(to = %to,
                     "group hint not sent: the member has not answered our session; our chain carries it"),
@@ -400,104 +358,4 @@ fn spawn_hints(host: &dyn FriendHost, id: &GroupId, contents: Vec<GroupContent>)
             }
         }
     });
-}
-
-/// Whether a hint to `to` can open on their side (real-app finding GD1):
-/// something decrypted under our pairwise session with them. A
-/// `GroupContent` may not open a session (`DmTypeId::is_first_payload`),
-/// so on our unanswered init it rides as a bare ratchet message, which a
-/// member who refused or has not yet admitted the init (an invite they
-/// have not answered) can never open. The hint waits for the session; the
-/// chain is authoritative (D23) and the next attempt hints again.
-async fn session_answered(host: &dyn FriendHost, to: &str) -> Result<bool, FriendError> {
-    let owner = host.local_party()?.owner();
-    let peer = crate::operations::dm::frame::peer_address(to)?;
-    rekindle_db::ratchet::is_established(&host.db()?, &owner, &peer)
-        .await
-        .map_err(|e| crate::operations::dm::frame::ratchet_error(to, e))
-}
-
-fn typing_context(group_id: &str) -> TypingContext {
-    TypingContext::GroupDm {
-        group_id: group_id.to_owned(),
-    }
-}
-
-/// Our typing state to every member of `group_id`: sealed like content
-/// and sent as a hint only (never on the chain, never stored).
-async fn send_typing(
-    host: &dyn FriendHost,
-    group_id: &str,
-    typing: bool,
-) -> Result<(), FriendError> {
-    let id = parse_group_id(group_id)?;
-    let deps = host.group_dm()?;
-    let plain = inner(
-        &DirectBody::Typing(Typing { typing }),
-        host.clock().now_ms(),
-        0,
-    )?;
-    let content = rekindle_dm::seal_for_send(deps.as_ref(), &id, &plain)
-        .await
-        .map_err(|e| friend_error(&e))?;
-    spawn_hints(host, &id, vec![content]);
-    Ok(())
-}
-
-/// The window's draft in `group_id` changed: `typing` is whether it holds
-/// text. The session is E2.3's (`typing_out`): a start, a refresh every
-/// `TYPING_REFRESH_MS` of input, and the stop on a cleared draft or idle.
-///
-/// # Errors
-/// Not a group we hold, or the start or stop could not be sealed.
-pub async fn report_draft(
-    host: &dyn FriendHost,
-    group_id: &str,
-    typing: bool,
-) -> Result<(), FriendError> {
-    let ctx = typing_context(group_id);
-    if !typing {
-        let ended = host.stores().typing_out.lock().end(&ctx);
-        return if ended {
-            send_typing(host, group_id, false).await
-        } else {
-            Ok(())
-        };
-    }
-    let now = host.clock().now_ms();
-    let input = host.stores().typing_out.lock().input(ctx, now);
-    match input {
-        Input::Started => {
-            watch_idle(host, group_id);
-            send_typing(host, group_id, true).await
-        }
-        Input::Refresh => send_typing(host, group_id, true).await,
-        Input::Quiet => Ok(()),
-    }
-}
-
-/// Send the stop once the group's session goes idle.
-fn watch_idle(host: &dyn FriendHost, group_id: &str) {
-    let (owned, group) = (host.owned(), group_id.to_string());
-    host.scope()
-        .spawn_or_drop("group typing idle stop", async move {
-            let ctx = typing_context(&group);
-            loop {
-                let now = owned.clock().now_ms();
-                let lapse = owned.stores().typing_out.lock().idle(&ctx, now);
-                match lapse {
-                    Lapse::Pending(deadline) => {
-                        tokio::time::sleep(Duration::from_millis(deadline.saturating_sub(now)))
-                            .await;
-                    }
-                    Lapse::Ended => {
-                        if let Err(e) = send_typing(owned.as_ref(), &group, false).await {
-                            tracing::debug!(group = %group, error = %e, "typing stop not sent");
-                        }
-                        return;
-                    }
-                    Lapse::Gone => return,
-                }
-            }
-        });
 }

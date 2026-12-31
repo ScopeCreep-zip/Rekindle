@@ -72,6 +72,13 @@ pub fn out_of_bounds_field(entry: &GovernanceEntry) -> Option<&'static str> {
             ..
         } => welcome_screen_field(description, channels),
         GovernanceEntry::ModReport { reason, target, .. } => mod_report_field(reason, target),
+        // A thread with no title says so; one of blanks is neither.
+        GovernanceEntry::ThreadCreated {
+            name: Some(name), ..
+        } if name.trim().is_empty() => Some("name"),
+        GovernanceEntry::ThreadCreated { starter, .. } if !message_id_ok(&starter.message_id) => {
+            Some("starter")
+        }
         // A removal's reason is shown to the removed member (A/B R5-2).
         GovernanceEntry::MemberRemoved { reason, .. }
         | GovernanceEntry::BanEntry { reason, .. }
@@ -93,6 +100,12 @@ pub fn out_of_bounds_field(entry: &GovernanceEntry) -> Option<&'static str> {
 /// Whether `s` is [`key_format::text`] within `max` chars.
 fn text_ok(s: &str, max: usize) -> bool {
     key_format::text(s, max).is_ok()
+}
+
+/// Whether `id` can name a message: some [`key_format::text`] within
+/// [`key_format::MAX_NOTE_LEN`].
+fn message_id_ok(id: &str) -> bool {
+    !id.is_empty() && text_ok(id, key_format::MAX_NOTE_LEN)
 }
 
 /// Whether the optional `s` is absent or [`text_ok`].
@@ -182,9 +195,7 @@ fn mod_report_field(
         return Some("reason");
     }
     match target {
-        ModReportTarget::Message { message_id, .. }
-            if message_id.is_empty() || !text_ok(message_id, key_format::MAX_NOTE_LEN) =>
-        {
+        ModReportTarget::Message { message_id, .. } if !message_id_ok(message_id) => {
             Some("message_id")
         }
         _ => None,

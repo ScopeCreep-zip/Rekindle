@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::latency::MESSAGE;
 use rekindle_netsim::Fault;
 use rekindle_types::message::CALL_TIMEOUT_MS;
@@ -32,9 +32,7 @@ async fn an_unanswered_handshake_call_does_not_hold_a_dm_to_the_same_peer() {
         node: 1,
         per_mille: 1000,
     });
-    nodes[0]
-        .ok(IpcRequest::FriendRemove { public_key: kim })
-        .await;
+    nodes[0].ask(friend::Remove { public_key: kim }).await;
     send(&nodes[0], &key(&nodes[1]), "meanwhile").await;
     // Two message spans: well inside the handshake call's timeout.
     let bound = MESSAGE.max * 2;

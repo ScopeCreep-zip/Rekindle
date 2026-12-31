@@ -20,6 +20,7 @@
 import { localVideoCapabilities } from "../../../actions/video.actions";
 import type { Codec } from "../../../ipc/commands";
 import { commands } from "../../../ipc/commands";
+import { errorMessage } from "../../../utils/error";
 import {
   bytesToBase64,
   KEYFRAME_INTERVAL_MS,
@@ -213,7 +214,7 @@ export function createVideoSender(route: SenderRoute, onError: (msg: string) => 
         reportEncoderStatus(route, currentCodec, true, `recreated: ${reason}`);
       } catch (e) {
         fatal = true;
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = errorMessage(e);
         reportEncoderStatus(route, constraints.codec, false, `reconfigure after recreate: ${msg}`);
         onError(`Encoder unrecoverable: ${msg}`);
       }
@@ -231,7 +232,7 @@ export function createVideoSender(route: SenderRoute, onError: (msg: string) => 
         )
       );
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       reportEncoderStatus(route, constraints.codec, false, `initial configure: ${msg}`);
       onError(`Encoder configure failed: ${msg}`);
       throw e instanceof Error ? e : new Error(msg);

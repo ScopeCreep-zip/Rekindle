@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::dm;
 use rekindle_netsim::{Fault, Netsim};
 
 use crate::harness::{eventually, start};
@@ -43,12 +43,11 @@ async fn typing_arrives_once_the_failing_pool_routes_are_replaced() {
     sim.quiesce().await;
     let lost = statements(&sim, 0, 1);
     let vic = key(&nodes[1]);
-    nodes[0]
-        .ok(IpcRequest::DmTyping {
-            peer_key: vic.clone(),
-            typing: true,
-        })
-        .await;
+    let typing = |typing| dm::Typing {
+        peer_key: vic.clone(),
+        typing,
+    };
+    nodes[0].ask(typing(true)).await;
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(
         statements(&sim, 0, 1),
@@ -57,12 +56,7 @@ async fn typing_arrives_once_the_failing_pool_routes_are_replaced() {
     );
     // The idle timeout cleared the first draft. Begin another while the
     // route still fails, so the first recovery input can send a stop.
-    nodes[0]
-        .ok(IpcRequest::DmTyping {
-            peer_key: vic.clone(),
-            typing: true,
-        })
-        .await;
+    nodes[0].ask(typing(true)).await;
     sim.quiesce().await;
     assert_eq!(statements(&sim, 0, 1), lost);
     // Veilid released the failing pool routes; the pool carries traffic.
@@ -73,13 +67,8 @@ async fn typing_arrives_once_the_failing_pool_routes_are_replaced() {
         });
     }
     let before = statements(&sim, 0, 1);
-    for typing in [false, true, false] {
-        nodes[0]
-            .ok(IpcRequest::DmTyping {
-                peer_key: vic.clone(),
-                typing,
-            })
-            .await;
+    for holds_text in [false, true, false] {
+        nodes[0].ask(typing(holds_text)).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     assert!(

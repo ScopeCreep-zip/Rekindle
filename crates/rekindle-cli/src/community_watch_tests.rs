@@ -88,10 +88,13 @@ fn a_join_shows_the_key_until_the_card_names_the_member() {
 /// Events outside a community are not this watch's.
 #[test]
 fn other_events_are_not_shown() {
-    let event = SubscriptionEvent::UnreadChanged {
+    let event = SubscriptionEvent::UnreadChanged(rekindle_types::subscription_events::UnreadIn {
         context: rekindle_types::subscription_events::UnreadContext::FriendRequests,
-        count: 1,
-    };
+        unread: rekindle_types::attention::Unread {
+            direct: 1,
+            ..Default::default()
+        },
+    });
     assert!(render(&event).is_none());
 }
 

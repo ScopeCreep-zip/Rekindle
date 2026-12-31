@@ -8,10 +8,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::channel_message::ChannelMessageView;
+use crate::history_place::HistoryPlace;
 
-/// The DM or group DM an event is about (plan E7.1's `context`), shaped
-/// as `TypingContext`'s two conversation arms. A community channel's
-/// timer is its `ChannelUpdated` governance op, not this.
+/// A DM or a group DM: the conversations that are not a community's. What
+/// they share (sending, storing, history, timers) takes one of these, so
+/// neither kind has a path of its own. A community channel's timer is its
+/// `ChannelUpdated` governance op, not this.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ConversationContext {
@@ -45,6 +47,15 @@ impl ConversationContext {
             Self::GroupDm { group_id } => group_id,
         }
     }
+
+    /// Which of the two it is, as its messages are stored.
+    #[must_use]
+    pub fn kind(&self) -> crate::message::ConversationType {
+        match self {
+            Self::Dm { .. } => crate::message::ConversationType::Dm,
+            Self::GroupDm { .. } => crate::message::ConversationType::GroupDm,
+        }
+    }
 }
 
 /// Channel message lifecycle events.
@@ -62,7 +73,8 @@ pub enum ChannelMessageEvent {
         channel: String,
         message_id: String,
         sender_pseudonym: String,
-        sequence: u64,
+        /// Where it stands in the channel, as its history lists it.
+        place: HistoryPlace,
         timestamp: u64,
         /// Decrypted plaintext body. None if MEK unavailable at emission time.
         body: Option<String>,
@@ -78,6 +90,8 @@ pub enum ChannelMessageEvent {
         /// the verified card's else the short fingerprint), never the raw
         /// key. `None` when the post is not a forward.
         forwarded_from_name: Option<String>,
+        /// The sender's thread reply that the post shows in the channel too.
+        broadcast_of: Option<crate::thread::ThreadReplyRef>,
         /// The D26 gate hid the post (an automod `BlurContent` match): it is
         /// stored with `automod_blurred` and every frontend renders it
         /// blurred.
@@ -132,6 +146,8 @@ pub enum ChannelMessageEvent {
         sender_pseudonym: String,
         /// The author's chain seq the gap reaches.
         through_seq: u64,
+        /// Where the stored gap row stands in the channel.
+        place: HistoryPlace,
     },
     /// A read reached the author's outbox head (plan E3.3, D23): the gap
     /// rows of `sender_pseudonym` through `through_seq` were removed in every
@@ -182,6 +198,8 @@ pub enum ChannelMessageEvent {
     /// Signal session layer before reaching SubscriptionManager.
     DirectMessageReceived {
         peer_key: String,
+        /// Where it stands in the conversation, as its history lists it.
+        place: HistoryPlace,
         timestamp: u64,
         /// Peer's display name if known from friend list.
         sender_name: Option<String>,
@@ -259,6 +277,8 @@ pub enum ChannelMessageEvent {
         peer_key: String,
         /// The last sequence of the peer's stream that is lost.
         through_seq: u64,
+        /// Where the stored gap row stands in the conversation.
+        place: HistoryPlace,
     },
 
     /// The disappearing-message timer of a DM or group DM changed (plan
@@ -275,6 +295,8 @@ pub enum ChannelMessageEvent {
         client_id: String,
         /// When it was set (ms), the notice row's timestamp.
         timestamp: i64,
+        /// Where the notice row stands in the conversation.
+        place: HistoryPlace,
     },
 
     /// Messages of a DM or group DM reached their `expire_at` and were

@@ -16,7 +16,12 @@ workspace = true
 # tauri-plugin-wdio-webdriver. Debug builds only (`lib.rs` compile_error!);
 # never a default (`cargo xtask check-webdriver-release`).
 # It also turns on rekindle-node's real-app test hooks.
-webdriver-test = [ "dep:axum", "dep:tauri-plugin-wdio-webdriver", "rekindle-node/webdriver-test" ]
+webdriver-test = [
+    "dep:axum",
+    "dep:tauri-plugin-wdio-webdriver",
+    "tauri-plugin-wdio-webdriver?/webdriver-test",
+    "rekindle-node/webdriver-test",
+]
 
 [lib]
 name = "rekindle_lib"
@@ -62,6 +67,8 @@ rekindle-video-capture = { path = "../crates/rekindle-video-capture" }
 rekindle-crypto = { path = "../crates/rekindle-crypto" }
 rekindle-node = { path = "../crates/rekindle-node" }
 rekindle-outbox = { path = "../crates/rekindle-outbox" }
+# The user's SSH agent and keyring, shared with the terminal clients.
+rekindle-client = { path = "../crates/rekindle-client" }
 # `HostApi`, `Caller` (plan E1.1): every GUI request reaches the Host through them.
 rekindle-game-detect = { path = "../crates/rekindle-game-detect" }
 rekindle-idle = { path = "../crates/rekindle-idle" }
@@ -86,7 +93,7 @@ notify-rust = "=4.18.2"
 # The panic shortcut on a Wayland session (plan E7.1, `portal_shortcuts.rs`):
 # the GlobalShortcuts portal over the session bus. The same zbus 5 notify-rust
 # already brings in; no new crate.
-zbus = "=5.19.0"
+zbus = "=5.19.2"
 # tauri-plugin-window-state removed — causes infinite windowDidMove loop on macOS
 # with prevent_exit(), see tauri#11489
 
@@ -127,7 +134,7 @@ zeroize = "1.9.0"
 # pairing flow. SVG output keeps the frontend dep-free (it just
 # `innerHTML`s the string into a <div>), per "all business logic in
 # Rust" CLAUDE.md guidance.
-qrcode = { version = "0.14", default-features = false, features = [ "svg" ] }
+qrcode = { version = "0.15", default-features = false, features = [ "svg" ] }
 # Architecture §17.2 quiet hours — IANA timezone database for DST-aware
 # local-time computation. The previous schema stored a static UTC
 # offset which silently broke twice a year; chrono-tz resolves the
@@ -167,6 +174,10 @@ webkit2gtk = { version = "3.1.0", features = [ "v2_4" ] }
 gtk = "0.19.0"
 # Typed GTK3 Wayland window for the framed-window CSD announcement.
 gdkwayland = "=0.19.0"
+# Whether the tray's library can be loaded (`tray.rs`), asked the way
+# libappindicator-sys loads it: that crate panics when it cannot. The same
+# libloading 0.9 it uses; already locked, no new crate.
+libloading = "0.9"
 
 [target.'cfg(windows)'.dependencies]
 # Shaped windows (plan SK0 S3, `windows/shape/win32_region.rs`): SetWindowRgn,

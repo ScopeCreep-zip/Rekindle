@@ -2,118 +2,92 @@
 //! `IpcRequest::Lobby`. One member hosts a lobby for the game it shows, the
 //! other members join or leave it, and the host launches it on a server or
 //! closes it; every member folds the same `Lobby*` frames, so all of them
-//! show the same lobby. Every leaf keeps its own name, as `ServersRequest`'s
-//! do: the variants are short (`LobbyRequest::Host`) but each is renamed on
-//! the wire, in `name()` and so in every registry (`COMMAND_TABLE`, the
-//! shell's command map) to its leaf name, which is unique across
-//! `IpcRequest`.
+//! show the same lobby.
+//!
+//! Each request is a type here, with its answer, its name, its lane and who
+//! may send it stated once, beside it ([`Request`](super::Request)).
 
-use serde::{Deserialize, Serialize};
-
+use rekindle_types::dto::group_lobby::LobbyView;
 use rekindle_types::game_server::ServerAddress;
 
-use crate::message::SecurityLevel;
-use crate::protocol::{AgentCapability, Lane};
+use super::request::{domain, request};
+use super::AgentCapability::{ImHistory, ImWrite};
 
-/// A group DM's game-lobby request.
-#[derive(Clone, Serialize, Deserialize)]
-pub enum LobbyRequest {
-    /// Open a game lobby in `group_id` for the game we show now (plan E7.2
-    /// G6): refused when we show no game, when the group already shows an
-    /// open lobby, or when it is not a group we hold. Every other member is told
-    /// through the group's chain and shows it with Join enabled. Reversed by
-    /// `LobbyClose` (`ReversibleByInverse`).
-    #[serde(rename = "LobbyHost")]
+request! {
+    /// Open a game lobby in `group_id` for the game we show now: refused
+    /// when we show no game, when the group already shows an open lobby, or
+    /// when it is not a group we hold. Every other member is told through
+    /// the group's chain and shows it with Join enabled. Reversed by
+    /// [`Close`].
+    #[derive(Debug)]
     Host { group_id: String },
-    /// Join `lobby_id` (32 hex), another member's open lobby in
-    /// `group_id`: refused for our own lobby, a lobby already launched or
-    /// closed, or one we are already in. Reversed by `LobbyLeave`.
-    #[serde(rename = "LobbyJoin")]
+    "LobbyHost", Write, Authenticated, Some(ImWrite) => ()
+}
+
+request! {
+    /// Join `lobby_id` (32 hex), another member's open lobby in `group_id`:
+    /// refused for our own lobby, a lobby already launched or closed, or
+    /// one we are already in. Reversed by [`Leave`].
+    #[derive(Debug)]
     Join { group_id: String, lobby_id: String },
+    "LobbyJoin", Write, Authenticated, Some(ImWrite) => ()
+}
+
+request! {
     /// Leave `lobby_id`, a lobby we joined and do not host; the host closes
-    /// its own lobby instead (`LobbyClose`).
-    #[serde(rename = "LobbyLeave")]
+    /// its own lobby instead ([`Close`]).
+    #[derive(Debug)]
     Leave { group_id: String, lobby_id: String },
+    "LobbyLeave", Write, Authenticated, Some(ImWrite) => ()
+}
+
+request! {
     /// Close `lobby_id`, a lobby we host and have not closed: every member
     /// shows it closed, and no one can join it again.
-    #[serde(rename = "LobbyClose")]
+    #[derive(Debug)]
     Close { group_id: String, lobby_id: String },
+    "LobbyClose", Write, Authenticated, Some(ImWrite) => ()
+}
+
+request! {
     /// Launch `lobby_id`, a lobby we host with at least one member, on
     /// `server` (`None`: the server our shown game reports, refused when it
     /// reports none). TrustChanging (`LaunchGameLobby`): every member is
     /// sent the address, so the review names it before anything leaves us.
-    #[serde(rename = "LobbyLaunch")]
-    Launch {
-        group_id: String,
-        lobby_id: String,
-        server: Option<ServerAddress>,
-    },
-    /// The lobby `group_id` shows now (`null` when none), with the Host's
+    Launch { group_id: String, lobby_id: String, server: Option<ServerAddress> },
+    "LobbyLaunch", Write, Authenticated, Some(ImWrite) => ()
+}
+
+/// A server address is a peer's network location: only whether one was
+/// named.
+impl std::fmt::Debug for Launch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Launch")
+            .field("group_id", &self.group_id)
+            .field("lobby_id", &self.lobby_id)
+            .field("server_named", &self.server.is_some())
+            .finish()
+    }
+}
+
+request! {
+    /// The lobby `group_id` shows now (`None` when none), with the Host's
     /// Join, Leave, Launch and Close verdicts for us; composed only from
     /// what we hold.
-    #[serde(rename = "LobbyGet")]
+    #[derive(Debug)]
     Get { group_id: String },
+    "LobbyGet", Query, Authenticated, Some(ImHistory) => Option<LobbyView>
 }
 
-impl LobbyRequest {
-    /// The variant name, without its fields.
-    #[must_use]
-    pub fn name(&self) -> &'static str {
-        self.class().0
-    }
-
-    pub(crate) fn class(&self) -> (&'static str, Lane, SecurityLevel) {
-        use Lane::{Query, Write};
-        use SecurityLevel::Authenticated;
-        match self {
-            Self::Host { .. } => ("LobbyHost", Write, Authenticated),
-            Self::Join { .. } => ("LobbyJoin", Write, Authenticated),
-            Self::Leave { .. } => ("LobbyLeave", Write, Authenticated),
-            Self::Close { .. } => ("LobbyClose", Write, Authenticated),
-            Self::Launch { .. } => ("LobbyLaunch", Write, Authenticated),
-            Self::Get { .. } => ("LobbyGet", Query, Authenticated),
-        }
-    }
-
-    /// The lobby is read as the group's history is, and written as its
-    /// messages are.
-    #[must_use]
-    pub fn agent_capability(&self) -> AgentCapability {
-        match self {
-            Self::Get { .. } => AgentCapability::ImHistory,
-            Self::Host { .. }
-            | Self::Join { .. }
-            | Self::Leave { .. }
-            | Self::Close { .. }
-            | Self::Launch { .. } => AgentCapability::ImWrite,
-        }
-    }
-}
-
-impl std::fmt::Debug for LobbyRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut d = f.debug_struct(self.name());
-        match self {
-            Self::Host { group_id } | Self::Get { group_id } => {
-                d.field("group_id", group_id);
-            }
-            Self::Join { group_id, lobby_id }
-            | Self::Leave { group_id, lobby_id }
-            | Self::Close { group_id, lobby_id } => {
-                d.field("group_id", group_id).field("lobby_id", lobby_id);
-            }
-            // A server address is a peer's network location: only whether
-            // one was named is logged.
-            Self::Launch {
-                group_id,
-                lobby_id,
-                server,
-            } => {
-                d.field("group_id", group_id)
-                    .field("lobby_id", lobby_id)
-                    .field("server_named", &server.is_some());
-            }
-        }
-        d.finish()
+domain! {
+    /// A lobby request. The order is the wire: a request is added at the
+    /// end.
+    LobbyRequest in Lobby {
+        Host,
+        Join,
+        Leave,
+        Close,
+        Launch,
+        Get,
     }
 }

@@ -213,6 +213,18 @@ pub(super) fn hash_voice(h: &mut blake3::Hasher, v: &VoiceEvent, now_ms: u64) {
             h.update(b"|");
             h.update(&[u8::from(*speaking)]);
         }
+        VoiceEvent::LevelChanged {
+            pseudonym, level, ..
+        } => {
+            // The engine tells only changes, so a level that comes back is
+            // news each time.
+            h.update(b"level|");
+            h.update(pseudonym.as_bytes());
+            h.update(b"|");
+            h.update(&[*level]);
+            h.update(b"|");
+            h.update(&now_ms.to_le_bytes());
+        }
         VoiceEvent::DeviceChanged {
             device_type,
             device_name,

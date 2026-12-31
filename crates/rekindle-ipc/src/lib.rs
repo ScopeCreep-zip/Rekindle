@@ -16,6 +16,7 @@
 //! - `transport` — UCred extraction, socket path resolution [RC-6][RC-18]
 //! - `message` — `Message<T>` envelope, wire versioning, security levels [RC-16]
 //! - `protocol` — `IpcRequest`/`IpcResponse`/`BusPayload` enums
+//! - `api` — The same requests by name, with JSON fields, for scripts
 //! - `noise_keys` — Key generation, persistence, tamper detection [RC-4][RC-16]
 //! - `registry` — `ClearanceRegistry`: pubkey → identity mapping [RC-14]
 //!
@@ -42,6 +43,8 @@
 #[cfg(all(feature = "webdriver-test", not(debug_assertions)))]
 compile_error!("the webdriver-test feature is for debug builds only");
 
+pub mod api;
+pub mod build_identity;
 pub mod client;
 pub mod error;
 pub mod event_router;
@@ -74,7 +77,9 @@ pub use error::{IpcError, Result};
 pub use framing::{decode_frame, encode_frame, MAX_APP_FRAME, MAX_NOISE_MESSAGE};
 pub use host_api::{Caller, ConnId, HostApi};
 pub use media_channel::{media_channel, MediaReceiver, MediaSender};
-pub use message::{AgentType, Message, MessageContext, SecurityLevel, Timestamp, WIRE_VERSION};
+pub use message::{
+    AgentType, Message, MessageContext, NodeClock, NodeTime, SecurityLevel, Timestamp, WIRE_VERSION,
+};
 pub use noise::NoiseTransport;
 pub use noise_keys::{generate_keypair, ZeroizingKeypair, NOISE_PARAMS};
 pub use protocol::{BusPayload, CommunityRequest, IpcRequest, IpcResponse, SubscriptionFilter};

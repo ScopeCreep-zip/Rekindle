@@ -15,10 +15,20 @@ impl DaemonHandler {
         community_id: &str,
         sender_pseudonym: &str,
         envelope: CommunityEnvelope,
-        lamport_ts: u64,
     ) {
         debug!(community = community_id, sender = %sender_pseudonym, "handler: on_gossip");
         if !self.takes_traffic(community_id, sender_pseudonym) {
+            return;
+        }
+        // A frame that names us as its author did not come from us: ours
+        // are recorded as seen when signed and never reach here. One whose
+        // id has left that set, or that someone replays, is dropped, as
+        // libp2p gossipsub rejects a self-origin message a peer forwards.
+        if self.is_own(community_id, sender_pseudonym) {
+            debug!(
+                community = community_id,
+                "own gossip frame dropped at ingest"
+            );
             return;
         }
 
@@ -65,7 +75,6 @@ impl DaemonHandler {
                 crate::host::adapters::governance::HostGovernance::new(ctx).ingest_typing(
                     community_id,
                     sender_pseudonym,
-                    lamport_ts,
                     pseudonym_key,
                     &channel_tag,
                     ttl_ms,
@@ -85,7 +94,6 @@ impl DaemonHandler {
                 crate::host::adapters::governance::HostGovernance::new(ctx).ingest_reaction(
                     community_id,
                     sender_pseudonym,
-                    lamport_ts,
                     payload,
                 );
             }
@@ -220,7 +228,7 @@ impl DaemonHandler {
             ) = envelope.as_control()
             {
                 if let Some(ctx) = self.host.get().and_then(std::sync::Weak::upgrade) {
-                    if sub_mgr.admit(community_id, sender_pseudonym, lamport_ts) {
+                    if sub_mgr.admit(community_id, sender_pseudonym) {
                         let host = crate::host::adapters::governance::HostGovernance::new(ctx);
                         if let Some(event) =
                             host.named_voice_event(community_id, sender_pseudonym, payload)
@@ -230,7 +238,7 @@ impl DaemonHandler {
                     }
                 }
             } else {
-                sub_mgr.on_gossip(community_id, sender_pseudonym, envelope, lamport_ts);
+                sub_mgr.on_gossip(community_id, sender_pseudonym, envelope);
             }
         }
     }
@@ -241,6 +249,14 @@ impl DaemonHandler {
         let author = rekindle_types::id::PseudonymKey::from_hex_lossy(author);
         (self.host.get().and_then(std::sync::Weak::upgrade))
             .is_none_or(|ctx| ctx.communities.takes_traffic_from(community_id, &author))
+    }
+
+    /// Whether `author` is our own pseudonym in the community.
+    pub(super) fn is_own(&self, community_id: &str, author: &str) -> bool {
+        (self.host.get().and_then(std::sync::Weak::upgrade)).is_some_and(|ctx| {
+            let own = ctx.my_pseudonym(community_id);
+            !own.is_empty() && own.eq_ignore_ascii_case(author)
+        })
     }
 
     /// Whether we relay `author`'s gossip for the community one hop

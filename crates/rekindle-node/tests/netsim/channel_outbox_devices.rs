@@ -11,12 +11,17 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::messages, ChannelMessageRequest, ChannelRequest,
+    CommunityRequest, IpcRequest,
+};
 use rekindle_types::dht_layout::member_record::OUTBOX;
 use rekindle_types::id::PseudonymKey;
 
+use crate::channel_history::messages;
+use crate::community::Community;
 use crate::devices::{device_status, enrol, unlock};
-use crate::harness::{eventually, Community};
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(180);
 /// Device A, `p`'s first device.
@@ -28,12 +33,13 @@ const B: usize = 2;
 async fn post_in(community: &Community, i: usize, channel: &str, body: &str) {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelSend {
+            ChannelMessageRequest::ChannelSend(messages::ChannelSend {
                 community: community.anchor.clone(),
                 channel: channel.into(),
                 body: body.into(),
                 reply_to: None,
-            },
+                draft: None,
+            }),
         )))
         .await;
 }
@@ -44,13 +50,14 @@ async fn holds_in(community: &Community, i: usize, channel_id: &str, body: &str)
     eventually(&community.sim, LIMIT, || async {
         community.nodes[i]
             .call(IpcRequest::Community(CommunityRequest::Messages(
-                ChannelMessageRequest::ChannelMessages {
+                ChannelMessageRequest::ChannelMessages(messages::ChannelMessages {
                     channel: channel_id.to_owned(),
                     limit: 100,
-                },
+                    before: None,
+                }),
             )))
             .await
-            .is_ok_and(|page| (page.as_array().into_iter().flatten()).any(|m| m["body"] == body))
+            .is_ok_and(|page| messages(&page).iter().any(|m| m["body"] == body))
     })
     .await
 }
@@ -83,7 +90,7 @@ async fn a_second_device_reads_and_extends_the_outbox_it_shares() {
     // a separate defect (179), not what this test asserts.
     let den = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "den".into(),
                 kind: "text".into(),
@@ -91,7 +98,7 @@ async fn a_second_device_reads_and_extends_the_outbox_it_shares() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await["id"]
         .as_str()
@@ -101,9 +108,9 @@ async fn a_second_device_reads_and_extends_the_outbox_it_shares() {
         eventually(&community.sim, LIMIT, || async {
             community.nodes[A]
                 .call(IpcRequest::Community(CommunityRequest::Channels(
-                    ChannelRequest::ChannelList {
+                    ChannelRequest::ChannelList(channels::ChannelList {
                         community: community.anchor.clone(),
-                    },
+                    }),
                 )))
                 .await
                 .is_ok_and(|l| (l.as_array().into_iter().flatten()).any(|c| c["id"] == den))
@@ -120,8 +127,12 @@ async fn a_second_device_reads_and_extends_the_outbox_it_shares() {
     // B: A's data root and record store restored on node 2 without the
     // device vault; A posts once more before B starts, so B's copy of the
     // outbox head is one post behind the network's.
-    community.nodes[B].ok(IpcRequest::Lock).await;
-    community.nodes[A].ok(IpcRequest::Lock).await;
+    community.nodes[B]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    community.nodes[A]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[A]);
     unlock(&community, A).await;
     let restored_head = community

@@ -1,6 +1,7 @@
 import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import SkinCredits from "../../components/settings/SkinCredits";
 import SkinTrialPrompt from "../../components/settings/SkinTrialPrompt";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import { ICON_KEY } from "../../icons";
 import {
   type SkinApplyFailed,
@@ -10,18 +11,8 @@ import {
 } from "../../ipc/channels";
 import { commands } from "../../ipc/commands";
 import type { SkinEntry, SkinLibrary, SkinTrial } from "../../ipc/commands/dto";
-import { isCommandError } from "../../ipc/commands/dto";
-
-/** A Host refusal as the line the tab shows. */
-function refusal(e: unknown): string | null {
-  if (isCommandError(e)) {
-    if (e.type === "failed") return e.data.message;
-    // The user cancelled the review: nothing to show.
-    if (e.type === "cancelled") return null;
-  }
-  if (e instanceof Error) return e.message;
-  return String(e);
-}
+import { isCancelled } from "../../ipc/commands/dto";
+import { errorMessage } from "../../utils/error";
 
 /** Why a window could not show a skin, as one sentence (plan SK2-T1). */
 function failureText(f: SkinApplyFailed, name: string): string {
@@ -46,7 +37,7 @@ function failureText(f: SkinApplyFailed, name: string): string {
 const AppearanceTab: Component = () => {
   const [library, setLibrary] = createSignal<SkinLibrary | null>(null);
   const [trial, setTrial] = createSignal<SkinTrial | null>(null);
-  const [now, setNow] = createSignal(Date.now());
+  const now = useNodeNow(() => trial() !== null, 250);
   const [error, setError] = createSignal<string | null>(null);
   /** The newest window's report that a skin could not be applied. */
   const [failed, setFailed] = createSignal<SkinApplyFailed | null>(null);
@@ -75,7 +66,8 @@ const AppearanceTab: Component = () => {
           : await commands.listSkins();
       if (mine === latest) apply(lib);
     } catch (e) {
-      if (mine === latest) setError(refusal(e));
+      // A cancelled review is the user's choice: nothing to show.
+      if (mine === latest) setError(isCancelled(e) ? null : errorMessage(e));
     }
   }
 
@@ -83,7 +75,6 @@ const AppearanceTab: Component = () => {
 
   onMount(() => {
     refresh();
-    const ticker = window.setInterval(() => setNow(Date.now()), 250);
     const trialSub = subscribeSkinTrial((t) => {
       setTrial(t);
       if (t === null) refresh();
@@ -96,7 +87,6 @@ const AppearanceTab: Component = () => {
       if (f.reverted) refresh();
     });
     onCleanup(() => {
-      window.clearInterval(ticker);
       void trialSub.then((unlisten) => unlisten());
       void skinSub.then((unlisten) => unlisten());
       void failedSub.then((unlisten) => unlisten());

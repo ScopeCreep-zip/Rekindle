@@ -1,24 +1,31 @@
 use super::*;
-use crate::VaultStore;
+use crate::{header, VaultStore};
+use rekindle_types::unlock::UnlockProof;
 
-fn vault(dir: &tempfile::TempDir) -> std::path::PathBuf {
+fn vault(dir: &tempfile::TempDir) -> (std::path::PathBuf, VaultStore) {
     let path = dir.path().join("a.vault");
-    drop(VaultStore::create(&path, "real").unwrap());
-    path
+    let (vault, _) = VaultStore::create(&path, "real").unwrap();
+    (path, vault)
+}
+
+fn arm(vault: &VaultStore) {
+    let pair = DuressPair::armed("duress", Stretch::default()).unwrap();
+    vault.set_duress(&pair).unwrap();
+}
+
+fn open(path: &std::path::Path, passphrase: &str) -> Result<(), VaultError> {
+    VaultStore::open(path, &UnlockProof::passphrase(passphrase)).map(drop)
 }
 
 #[test]
 fn an_armed_duress_passphrase_opens_nothing_and_says_duress() {
     let dir = tempfile::TempDir::new().unwrap();
-    let path = vault(&dir);
-    arm(&path, "duress").unwrap();
+    let (path, vault) = vault(&dir);
+    arm(&vault);
+    assert!(matches!(open(&path, "duress"), Err(VaultError::Duress)));
+    assert!(open(&path, "real").is_ok());
     assert!(matches!(
-        VaultStore::open(&path, "duress"),
-        Err(VaultError::Duress)
-    ));
-    assert!(VaultStore::open(&path, "real").is_ok());
-    assert!(matches!(
-        VaultStore::open(&path, "other"),
+        open(&path, "other"),
         Err(VaultError::WrongPassphrase)
     ));
 }
@@ -26,20 +33,21 @@ fn an_armed_duress_passphrase_opens_nothing_and_says_duress() {
 #[test]
 fn disarming_forgets_it_and_the_header_stays_the_same_size() {
     let dir = tempfile::TempDir::new().unwrap();
-    let path = vault(&dir);
-    let before = header::read(&path).unwrap();
-    arm(&path, "duress").unwrap();
+    let (path, vault) = vault(&dir);
+    let size = || std::fs::metadata(header::header_path(&path)).unwrap().len();
+    let (before, unarmed_size) = (header::read(&path).unwrap(), size());
+    arm(&vault);
     let armed = header::read(&path).unwrap();
     assert_eq!(armed.salt, before.salt, "the real salt is kept");
     assert_ne!(armed.duress_salt, before.duress_salt);
-    disarm(&path).unwrap();
+    assert_eq!(size(), unarmed_size);
+    vault.set_duress(&DuressPair::unarmed()).unwrap();
     assert!(matches!(
-        VaultStore::open(&path, "duress"),
+        open(&path, "duress"),
         Err(VaultError::WrongPassphrase)
     ));
-    let on_disk = std::fs::read(header::header_path(&path)).unwrap();
-    assert_eq!(on_disk.len(), header::VAULT_HEADER_LEN);
-    assert!(VaultStore::open(&path, "real").is_ok());
+    assert_eq!(size(), unarmed_size);
+    assert!(open(&path, "real").is_ok());
 }
 
 /// Timing parity (plan E7.1; research cross-check 2026-11-19 §6): the
@@ -50,13 +58,13 @@ fn disarming_forgets_it_and_the_header_stays_the_same_size() {
 fn every_open_runs_both_derivations_armed_or_not() {
     let stretches = |path: &std::path::Path, pass: &str| {
         header::STRETCHES.with(|n| n.set(0));
-        let _ = VaultStore::open(path, pass);
+        let _ = open(path, pass);
         header::STRETCHES.with(std::cell::Cell::get)
     };
     let dir = tempfile::TempDir::new().unwrap();
-    let path = vault(&dir);
+    let (path, vault) = vault(&dir);
     let unarmed = [stretches(&path, "real"), stretches(&path, "other")];
-    arm(&path, "duress").unwrap();
+    arm(&vault);
     let armed = [
         stretches(&path, "duress"),
         stretches(&path, "real"),

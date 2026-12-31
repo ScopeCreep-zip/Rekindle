@@ -520,6 +520,9 @@
 .message-forwarded-icon	text	var(--color-xfire-accent-text)	--color-xfire-bg-chat	1.0	false
 .message-forwarded-icon	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
 .message-forwarded-icon	text	var(--color-xfire-accent-text)	--color-xfire-bg-panel	1.0	false
+.message-from-thread	text	var(--color-xfire-accent-text)	--color-xfire-bg-chat	1.0	false
+.message-from-thread	text	var(--color-xfire-accent-text)	--color-xfire-bg-dark	1.0	false
+.message-from-thread	text	var(--color-xfire-accent-text)	--color-xfire-bg-panel	1.0	false
 .message-held	text	var(--color-xfire-text-secondary)	--color-xfire-bg-chat	1.0	false
 .message-held	text	var(--color-xfire-text-secondary)	--color-xfire-bg-dark	1.0	false
 .message-held	text	var(--color-xfire-text-secondary)	--color-xfire-bg-panel	1.0	false
@@ -906,6 +909,7 @@
 .thread-list-item-meta	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	0.7	false
 .thread-list-item-name	text	var(--color-xfire-text)	--color-xfire-bg-dark	0.7	false
 .thread-list-section	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
+.thread-panel-also	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .thread-panel-archive-btn	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false
 .thread-panel-archive-btn:hover	text	var(--color-xfire-text)	--color-xfire-overlay 8% over --color-xfire-bg-dark	1.0	false
 .thread-panel-archived	text	var(--color-xfire-text-dim)	--color-xfire-bg-dark	1.0	false

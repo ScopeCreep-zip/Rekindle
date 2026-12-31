@@ -11,8 +11,8 @@
 //! not compile until it has a scope.
 
 use super::{
-    ChannelMessageEvent, CryptoEvent, FriendEvent, MembershipEvent, PresenceEvent, SocialEvent,
-    SubscriptionEvent, SystemEvent, TypingContext, TypingEvent, UnreadContext, VoiceScope,
+    ChannelMessageEvent, ConversationRef, CryptoEvent, FriendEvent, MembershipEvent, PresenceEvent,
+    SocialEvent, SubscriptionEvent, SystemEvent, UnreadContext, VoiceScope,
 };
 
 /// The context an event belongs to.
@@ -37,6 +37,15 @@ pub enum EventScope {
 }
 
 impl EventScope {
+    /// The community this is about, joined or being joined.
+    #[must_use]
+    pub fn community(&self) -> Option<&str> {
+        match self {
+            Self::Community(community) | Self::CommunityJoin(community) => Some(community),
+            Self::Device | Self::Peer(_) | Self::Conversation(_) | Self::Call(_) => None,
+        }
+    }
+
     /// A direct conversation: a 1:1 DM is keyed by its peer, anything else
     /// by its record.
     fn direct(peer_key: &str, conversation_id: &str) -> Self {
@@ -44,6 +53,15 @@ impl EventScope {
             Self::Peer(peer_key.to_owned())
         } else {
             Self::Conversation(conversation_id.to_owned())
+        }
+    }
+
+    fn conversation(conversation: &ConversationRef) -> Self {
+        match conversation {
+            ConversationRef::Channel { community, .. }
+            | ConversationRef::Thread { community, .. } => Self::Community(community.clone()),
+            ConversationRef::Dm { peer_key } => Self::Peer(peer_key.clone()),
+            ConversationRef::GroupDm { group_id } => Self::Conversation(group_id.clone()),
         }
     }
 
@@ -61,15 +79,7 @@ impl SubscriptionEvent {
     pub fn scope(&self) -> EventScope {
         match self {
             Self::ChannelMessage(e) => channel_message_scope(e),
-            Self::Typing(
-                TypingEvent::Started { context, .. } | TypingEvent::Stopped { context, .. },
-            ) => match context {
-                TypingContext::Channel { community, .. } => {
-                    EventScope::Community(community.clone())
-                }
-                TypingContext::Dm { peer_key } => EventScope::Peer(peer_key.clone()),
-                TypingContext::GroupDm { group_id } => EventScope::Conversation(group_id.clone()),
-            },
+            Self::Typing(e) => EventScope::conversation(e.context()),
             Self::Presence(e) => match e {
                 PresenceEvent::CommunityMemberChanged { community, .. } => {
                     EventScope::Community(community.clone())
@@ -137,11 +147,15 @@ impl SubscriptionEvent {
             // device's job: one OS toast, one inbox, whatever the source.
             // A review is the identity's, whichever window or client acts.
             // A transfer is the device's: its file is on this machine.
+            // Every frontend shows the sessions, and a draft follows the user
+            // to whichever of them they type in next.
             Self::Notification(_)
             | Self::Network(_)
             | Self::IntentPending { .. }
             | Self::HeldReviews(_)
-            | Self::Transfer(_) => EventScope::Device,
+            | Self::IntentSettled { .. }
+            | Self::Transfer(_)
+            | Self::Workspace(_) => EventScope::Device,
             Self::System(e) => match e {
                 SystemEvent::RaidDetected { community, .. }
                 | SystemEvent::AutoModAlert { community, .. }
@@ -161,11 +175,8 @@ impl SubscriptionEvent {
                 | SystemEvent::SkinSignals { .. }
                 | SystemEvent::SkinShell { .. } => EventScope::Device,
             },
-            Self::UnreadChanged { context, .. } => match context {
-                UnreadContext::Channel { community, .. } => {
-                    EventScope::Community(community.clone())
-                }
-                UnreadContext::Dm { peer_key } => EventScope::Peer(peer_key.clone()),
+            Self::UnreadChanged(count) => match &count.context {
+                UnreadContext::Conversation(conversation) => EventScope::conversation(conversation),
                 UnreadContext::FriendRequests => EventScope::Device,
             },
         }
@@ -198,14 +209,9 @@ fn channel_message_scope(e: &ChannelMessageEvent) -> EventScope {
         } => EventScope::Peer(conversation_id.clone()),
         ChannelMessageEvent::DmHistoryGap { peer_key, .. } => EventScope::Peer(peer_key.clone()),
         ChannelMessageEvent::DisappearingTimerChanged { context, .. }
-        | ChannelMessageEvent::MessagesExpired { context, .. } => match context {
-            super::channel::ConversationContext::GroupDm { group_id } => {
-                EventScope::Conversation(group_id.clone())
-            }
-            super::channel::ConversationContext::Dm { peer_key } => {
-                EventScope::Peer(peer_key.clone())
-            }
-        },
+        | ChannelMessageEvent::MessagesExpired { context, .. } => {
+            EventScope::conversation(&context.into())
+        }
         // Bringing a conversation forward is the device's decision.
         ChannelMessageEvent::ConversationFocusRequested { .. } => EventScope::Device,
     }

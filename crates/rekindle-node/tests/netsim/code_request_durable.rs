@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::{Fault, Netsim};
 use rekindle_records::port::{RecordSchema, RouteClass};
 use rekindle_route::liveness::{HINT_WINDOW, REPORT_ROTATE_AGE};
@@ -36,8 +36,7 @@ fn requested(event: &FriendEvent) -> Option<&str> {
 /// `owner`'s friend code, and the code slot its Host issued once its
 /// profile was held.
 async fn issue(sim: &Netsim, owner: &SimNode) -> (FriendCodeView, String) {
-    let code: FriendCodeView =
-        serde_json::from_value(owner.ok(IpcRequest::FriendCode).await).expect("the code");
+    let code: FriendCodeView = owner.ask(friend::Code).await;
     (code, only_slot(sim, owner.index).await)
 }
 
@@ -58,7 +57,7 @@ async fn only_slot(sim: &Netsim, node: usize) -> String {
 
 async fn add(requester: &SimNode, code: &FriendCodeView) {
     requester
-        .ok(IpcRequest::FriendAddFromCode {
+        .ask(friend::AddFromCode {
             code: code.url.clone(),
             message: "hi".to_string(),
         })
@@ -238,10 +237,10 @@ async fn a_restart_does_not_refill_the_roll_budget() {
             .unwrap_or_else(|| panic!("roll {n} is within the budget"));
     }
     let ann = nodes.remove(1).restart(&sim, Duration::from_secs(30)).await;
-    ann.ok(IpcRequest::Unlock {
+    ann.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: key(&ann),
-        passphrase: crate::harness::PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(crate::harness::PASSPHRASE.into()),
+    }))
     .await;
     let slot = only_slot(&sim, 1).await;
     assert!(
@@ -269,12 +268,11 @@ async fn a_block_moves_the_profile_and_publishes_a_fresh_slot_on_it() {
     }
     let (before, slot) = issue(&sim, &nodes[1]).await;
     nodes[1]
-        .ok(IpcRequest::FriendBlock {
+        .ask(friend::Block {
             public_key: key(&nodes[0]),
         })
         .await;
-    let after: FriendCodeView =
-        serde_json::from_value(nodes[1].ok(IpcRequest::FriendCode).await).expect("the code");
+    let after: FriendCodeView = nodes[1].ask(friend::Code).await;
     assert_ne!(
         after.profile_key, before.profile_key,
         "the block moved the profile"
@@ -294,6 +292,68 @@ async fn a_block_moves_the_profile_and_publishes_a_fresh_slot_on_it() {
         )
         .expect("the new profile publishes its code slot");
     assert_eq!(published.data, fresh.as_bytes(), "naming the fresh slot");
+}
+
+/// A lock ends the record pool every inbox was held on, and the node runs
+/// on. The unlock holds the same inboxes again: Ann's acceptance, whose
+/// every direct copy is lost, reaches Rae by her request's reply inbox.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_acceptance_lands_in_the_reply_inbox_after_a_lock_and_an_unlock() {
+    let (sim, mut nodes) = start(2, 91).await;
+    for (node, name) in nodes.iter_mut().zip(["Rae", "Ann"]) {
+        node.unlock_new_identity(name).await;
+    }
+    let (rae, ann) = (key(&nodes[0]), key(&nodes[1]));
+    // Rae's own code slot, and the reply inbox of her request.
+    issue(&sim, &nodes[0]).await;
+    let (code, _) = issue(&sim, &nodes[1]).await;
+    add(&nodes[0], &code).await;
+    assert!(eventually(&sim, LIMIT, || has_request_from(&nodes[1], &rae)).await);
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            inboxes_watched_by(&sim, 0).len() == 2
+        })
+        .await,
+        "Rae watches her code's slot and her request's reply inbox"
+    );
+    let before = inboxes_watched_by(&sim, 0);
+
+    nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            inboxes_watched_by(&sim, 0).is_empty()
+        })
+        .await,
+        "the lock ended every watch"
+    );
+    nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
+            identity: rae.clone(),
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                crate::harness::PASSPHRASE.into(),
+            ),
+        }))
+        .await;
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            inboxes_watched_by(&sim, 0) == before
+        })
+        .await,
+        "the unlock watches both again, not {:?}",
+        inboxes_watched_by(&sim, 0)
+    );
+
+    sim.fault(Fault::CallHangs {
+        node: 0,
+        hangs: true,
+    });
+    accept(&nodes[1], &nodes[0]).await;
+    assert!(
+        eventually(&sim, LIMIT, || is_accepted_friend(&nodes[0], &ann)).await,
+        "Rae read Ann's acceptance from her reply inbox"
+    );
 }
 
 /// The request-inbox-shaped records (one owner subkey, one one-time

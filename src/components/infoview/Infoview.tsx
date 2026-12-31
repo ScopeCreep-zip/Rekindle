@@ -19,6 +19,7 @@ import type {
 } from "../../ipc/commands/dto_infoview";
 import type { FriendInfo } from "../../ipc/commands/types";
 import { addToast } from "../../stores/toast.store";
+import { errorMessage } from "../../utils/error";
 import { formatDuration } from "../../utils/formatting";
 import { notJoinableText } from "../../utils/joinable_text";
 import ActivityFeed from "./ActivityFeed";
@@ -39,7 +40,7 @@ const Infoview: Component<{ subject: InfoviewRequest }> = (props) => {
     commands
       .getInfoview(props.subject)
       .then(setView)
-      .catch((e) => setError(`Infoview not read: ${String(e)}`));
+      .catch((e) => setError(`Infoview not read: ${errorMessage(e)}`));
   });
   onCleanup(() => unlisten?.());
   return (
@@ -58,7 +59,7 @@ const Infoview: Component<{ subject: InfoviewRequest }> = (props) => {
  *  Activity section itself; `joinServer` launches through the Host's review
  *  with the source the Host stated for the row. */
 function run(action: InfoviewAction): void {
-  const failed = (e: unknown) => addToast(String(e), "error");
+  const failed = (e: unknown) => addToast(errorMessage(e), "error");
   switch (action.type) {
     case "openCommunity":
       commands.openCommunityWindow(action.community).catch(failed);

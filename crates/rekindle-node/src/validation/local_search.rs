@@ -2,7 +2,7 @@
 //! search's cap, and a conversation named by a friend's key or a group
 //! DM's 16-byte id.
 
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::dto::local_search::LocalSearchScope;
 
 use super::pins::MAX_SEARCH_QUERY_LEN;
@@ -10,7 +10,7 @@ use super::{hex16, public_key, Checked};
 
 pub(super) fn check(scope: &LocalSearchScope, query: &str) -> Checked {
     if query.len() > MAX_SEARCH_QUERY_LEN {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!("a search query is at most {MAX_SEARCH_QUERY_LEN} bytes"),
         ));

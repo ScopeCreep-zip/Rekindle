@@ -1,6 +1,7 @@
 //! Group DM subcommands (plan E2.6).
 
 use clap::Subcommand;
+use rekindle_types::history_place::HistoryCursor;
 
 /// Group DMs: 3-8 members, no governance.
 #[derive(Subcommand)]
@@ -72,9 +73,9 @@ pub enum GroupDmCmd {
         /// Max messages.
         #[arg(long, default_value = "50")]
         limit: u32,
-        /// Only messages sent before this time (epoch ms).
-        #[arg(long)]
-        before: Option<i64>,
+        /// Read the page before one already read: its `older` value.
+        #[arg(long, value_parser = crate::history_page::parse_cursor)]
+        before: Option<HistoryCursor>,
     },
 }
 

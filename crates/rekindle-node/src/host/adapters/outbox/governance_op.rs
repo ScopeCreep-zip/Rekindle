@@ -221,7 +221,7 @@ impl GovernanceOps {
             let first = match tokio::time::timeout(within, first).await {
                 Ok(Ok(first)) => first,
                 Ok(Err(_)) => {
-                    return Err("the outbox stopped before the op's first attempt".to_owned())
+                    return Err("the outbox stopped before the op's first attempt".to_owned());
                 }
                 Err(_) => Err(format!("no first attempt within {within:?}")),
             };
@@ -353,19 +353,20 @@ impl GovernanceOps {
     }
 
     /// Store the thread's op and its starter in one transaction, along
-    /// with the local signed-op store, head, and thread metadata.
+    /// with the local signed-op store and head. The starter's place in the
+    /// thread's stream.
     pub(crate) async fn queue_forum_thread(
         &self,
         op: rekindle_governance_runtime::op_log::HeldOp,
         post: rekindle_types::message::ChannelPost,
-        thread: rekindle_types::thread::ThreadInfo,
-    ) -> Result<(), String> {
+    ) -> Result<rekindle_types::epoch::StreamPlace, String> {
         let (entry, hash) = row(&post.community, &op.author_record, &op.encoded)?;
         let thread_op = self.outbox.new_row(entry);
         let starter = super::channel_post::post_entry(&post, Deadline::Horizon)
             .map_err(|error| error.to_string())?;
         let starter = self.outbox.new_row(starter);
-        self.outbox
+        let places = self
+            .outbox
             .deps()
             .insert_all(
                 vec![(thread_op, None), (starter, Some(hash))],
@@ -376,14 +377,13 @@ impl GovernanceOps {
                         &post.community,
                         &op,
                         true,
-                    )?;
-                    rekindle_db::repo::threads::upsert(tx, owner, &post.community, &thread)
+                    )
                 },
             )
             .await
             .map_err(|error| error.to_string())?;
         self.outbox.wake();
-        Ok(())
+        super::placed(places.last().copied().flatten()).map_err(|error| error.to_string())
     }
 
     /// Notify subscribers after a rebuild refused the starter's thread op.

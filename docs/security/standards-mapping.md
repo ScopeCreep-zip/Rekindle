@@ -59,7 +59,7 @@ DASVS (below) covers the desktop-specific concerns ASVS does not.
 | V9 | Certificate / key validation | **Met** | Ed25519 envelope signatures verified before processing. [`../architecture/communities.md`](../architecture/communities.md) §4. |
 | V10 — Malicious Code | Dependency vetting | **Partial** | `cargo-deny` (advisories, bans, licenses, sources) in CI; `cargo-vet` config in [`/supply-chain/`](../../supply-chain/). [`supply-chain-policy.md`](supply-chain-policy.md). |
 | V10 | Build provenance | **Open** | Reproducible-build CI verification deferred to post-1.0. [`reproducible-builds.md`](reproducible-builds.md). |
-| V11 — Business Logic | Replay prevention | **Met** | Veilid sequence numbers per subkey + Lamport ordering + dedup cache. |
+| V11 — Business Logic | Replay prevention | **Met** | Veilid sequence numbers per subkey, a signed place in each author's stream that is taken once, and a dedup cache. |
 | V11 | Rate limiting | **Met** | Per-sender gossip rate limit (10 msg/s default token bucket); per-IPC-connection rate limit (100 req/s). |
 | V14 — Configuration | Secure defaults | **Met** | E2E encryption is on, no plaintext fallback, no telemetry. [`privacy-properties.md`](privacy-properties.md). |
 | V14 | Configuration in source control | **Met** | `tauri.conf.json`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `flake.nix` all checked in. |

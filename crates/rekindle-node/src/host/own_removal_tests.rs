@@ -81,26 +81,20 @@ async fn removed_host(dir: &tempfile::TempDir) -> (Arc<crate::host::Host>, Pseud
     let host = offline_host(dir).await;
     let owner = create_ann(&host).await.public_key;
     seed_registry_community(&host, &owner).await;
-    super::onboarding_bounds::load_membership(&host);
+    super::load_membership(&host);
     let (me, bea) = (set_our_pseudonym(&host), PseudonymKey([7; 32]));
     HostGovernance::new(Arc::clone(&host.ctx))
         .set_governance_state("c1", removing(me, bea.clone(), false));
     (host, bea)
 }
 
-pub(super) fn data(answer: rekindle_ipc::IpcResponse) -> serde_json::Value {
-    match answer {
-        rekindle_ipc::IpcResponse::Ok { data, .. } => data,
-        other => panic!("not an answer: {other:?}"),
-    }
-}
-
 /// R3-5: every community read the frontends render (the window's views,
 /// the list, the info) names our removal and its author.
 #[tokio::test]
 async fn views_list_and_info_carry_our_removal() {
-    use crate::daemon::dispatch::community::{handle_info, handle_list};
-    use crate::daemon::DaemonState;
+    use crate::daemon::dispatch::community::Communities;
+    use rekindle_ipc::protocol::community::lifecycle::{CommunityInfo, CommunityList};
+    use rekindle_ipc::protocol::Handle as _;
     let dir = tempfile::tempdir().unwrap();
     let (host, bea) = removed_host(&dir).await;
     let views = HostGovernance::new(Arc::clone(&host.ctx))
@@ -113,10 +107,16 @@ async fn views_list_and_info_carry_our_removal() {
     assert_eq!(removed.by, Some(bea.to_hex()));
     assert!(!removed.banned);
 
-    let list = data(handle_list(&host.ctx, DaemonState::Operational));
-    assert_eq!(list[0]["removed"]["by"], serde_json::json!(bea.to_hex()));
-    let info = data(handle_info(&host.ctx, DaemonState::Operational, "c1").await);
-    assert_eq!(info["removed"]["by"], serde_json::json!(bea.to_hex()));
+    let community = Communities::of(&host.ctx);
+    let list = community.handle(CommunityList).await.unwrap();
+    let info = CommunityInfo {
+        anchor: "c1".into(),
+    };
+    let info = community.handle(info).await.unwrap();
+    for removed in [&list[0].removed, &info.removed] {
+        let removed = removed.as_ref().expect("the read carries the removal");
+        assert_eq!(removed.by, Some(bea.to_hex()));
+    }
     host.shutdown().await.unwrap();
 }
 
@@ -129,22 +129,20 @@ async fn forget_deletes_only_a_community_we_were_removed_from() {
     let host = offline_host(&dir).await;
     let owner = create_ann(&host).await.public_key;
     seed_registry_community(&host, &owner).await;
-    super::onboarding_bounds::load_membership(&host);
+    super::load_membership(&host);
     let governance = HostGovernance::new(Arc::clone(&host.ctx));
     assert!(matches!(
         governance.forget("c1").await,
         Err(ForgetError::NotRemoved)
     ));
-    let answer = crate::daemon::dispatch::community::handle_forget(
-        &host.ctx,
-        crate::daemon::DaemonState::Operational,
-        "c1",
-    )
-    .await;
-    assert!(
-        matches!(answer, rekindle_ipc::IpcResponse::Error { code: 409, .. }),
-        "{answer:?}"
-    );
+    let forget = rekindle_ipc::protocol::community::lifecycle::CommunityForget {
+        anchor: "c1".into(),
+    };
+    let community = crate::daemon::dispatch::community::Communities::of(&host.ctx);
+    let refused = rekindle_ipc::protocol::Handle::handle(&community, forget)
+        .await
+        .expect_err("a member leaves, it does not forget");
+    assert_eq!(refused.code, 409, "{refused:?}");
 
     let me = set_our_pseudonym(&host);
     governance.set_governance_state("c1", removing(me, PseudonymKey([7; 32]), false));
@@ -163,7 +161,9 @@ async fn forget_deletes_only_a_community_we_were_removed_from() {
 /// Forget is Destructive: held for the typed community name (ADR 0019).
 #[tokio::test]
 async fn forget_is_held_by_the_destructive_gate() {
-    use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+    use rekindle_ipc::protocol::{
+        community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+    };
     use rekindle_ipc::HostApi as _;
     use rekindle_types::intent::{IntentClass, ProofRequired};
     let dir = tempfile::tempdir().unwrap();
@@ -175,9 +175,9 @@ async fn forget_is_held_by_the_destructive_gate() {
         static_key: None,
     };
     let forget = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityForget {
+        LifecycleRequest::CommunityForget(lifecycle::CommunityForget {
             anchor: "c1".into(),
-        },
+        }),
     ));
     match host.call(caller, forget).await {
         rekindle_ipc::IpcResponse::IntentRequired(review) => {
@@ -201,7 +201,7 @@ async fn a_removed_send_is_refused_with_the_removal_remediation() {
     let (host, _) = removed_host(&dir).await;
     let channel = "0c".repeat(16);
     let refused = HostChannel::new(&host.ctx)
-        .send("c1", &channel, "hello", None)
+        .send("c1", &channel, "hello", None, None)
         .await
         .unwrap_err();
     assert!(
@@ -211,18 +211,12 @@ async fn a_removed_send_is_refused_with_the_removal_remediation() {
         ),
         "{refused:?}"
     );
-    match crate::host::adapters::channel::refusal(&refused) {
-        rekindle_ipc::IpcResponse::Error {
-            code, remediation, ..
-        } => {
-            assert_eq!(code, 403);
-            let hint = remediation.expect("a removal names what to do");
-            assert!(
-                hint.contains("new invite") && !hint.contains("unlock"),
-                "{hint}"
-            );
-        }
-        other => panic!("not a refusal: {other:?}"),
-    }
+    let refusal = crate::host::adapters::channel::refusal(&refused, "channel send");
+    assert_eq!(refusal.code, 403);
+    let hint = (refusal.remediation).expect("a removal names what to do");
+    assert!(
+        hint.contains("new invite") && !hint.contains("unlock"),
+        "{hint}"
+    );
     host.shutdown().await.unwrap();
 }

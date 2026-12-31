@@ -1,0 +1,26 @@
+#!/bin/bash
+# Make this container a host of its own on the sealed network's internet.
+set -euo pipefail
+
+# Docker gives a sealed network no default route, and a node without one does
+# not take itself to be on the internet (veilid-core 0.5.8 `network_state.rs`,
+# `has_v4_default_route`). These lead nowhere.
+ip route replace default via 11.77.0.1 dev eth0 onlink
+
+# Veilid takes the IPv6 addresses of one /56 to be one place: it counts no peer
+# in its own, and builds no route through a place twice. Docker's are all in
+# one, so each container has the /56 numbered as its IPv4 address ends.
+# 3fff::/20 is for documentation (RFC 9637): nobody's, and public as Veilid
+# sees it.
+addresses=$(ip -json -4 address show dev eth0)
+ipv4=$(jq -er '.[0].addr_info[0].local' <<<"${addresses}")
+printf -v ipv6 '3fff:b:0:%02x00::1' "${ipv4##*.}"
+ip -6 address flush dev eth0 scope global
+ip -6 address add "${ipv6}/48" dev eth0 nodad
+ip -6 route replace default via 3fff:b::ffff dev eth0 onlink
+
+# The name Docker gave its address goes with it. A bootstrap record has one
+# name for all of a node's addresses. The file is a mount, so it is written
+# and not replaced.
+hosts=$(sed "s/^3fff:b::[0-9a-f]*\t/${ipv6}\t/" /etc/hosts)
+printf '%s\n' "${hosts}" >/etc/hosts

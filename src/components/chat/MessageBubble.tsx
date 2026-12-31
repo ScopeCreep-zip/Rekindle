@@ -1,5 +1,6 @@
 import { Popover } from "@kobalte/core/popover";
 import { type Component, createMemo, createSignal, Show } from "solid-js";
+import { discardSend, retrySend } from "../../actions/send.actions";
 import { commands } from "../../ipc/commands";
 import type { Message } from "../../stores/chat.store";
 import { FLAG_VOICE_MESSAGE } from "../../stores/chat.store";
@@ -30,14 +31,17 @@ interface MessageBubbleProps {
   /** A reply whose parent this window does not hold: said, never guessed. */
   replyUnavailable?: boolean;
   threadInfo?: { name: string; messageCount: number; threadId: string; archived: boolean };
-  onRetry?: (messageId: number) => void;
-  onDiscard?: (messageId: number) => void;
   onReply?: (message: Message) => void;
+  /** Mark the conversation unread from this message on. */
+  onMarkUnread?: () => void;
   onReaction?: (emoji: string) => void;
   onRemoveReaction?: (emoji: string) => void;
   onPin?: (messageId: string) => void;
   onCreateThread?: (messageId: string) => void;
   onOpenThread?: () => void;
+  /** The thread this post is a reply of, shown in the channel too. `name` is
+   *  absent while the thread is not listed here. */
+  fromThread?: { name?: string; onOpen?: () => void };
   onEdit?: (messageId: string, currentBody: string) => void;
   onDelete?: (messageId: string) => void;
   /** A moderator's removal of someone else's message (the Host's
@@ -120,18 +124,6 @@ const MessageBubble: Component<MessageBubbleProps> = (props) => {
     return `message-status message-status-${props.message.status}`;
   };
 
-  function handleRetryClick(): void {
-    if (props.onRetry && props.message.status === "failed") {
-      props.onRetry(props.message.id);
-    }
-  }
-
-  function handleDiscardClick(): void {
-    if (props.onDiscard && props.message.status === "failed") {
-      props.onDiscard(props.message.id);
-    }
-  }
-
   function handleReactionToggle(emoji: string): void {
     const reactions = props.message.reactions ?? [];
     const group = reactions.find((r) => r.emoji === emoji);
@@ -165,6 +157,7 @@ const MessageBubble: Component<MessageBubbleProps> = (props) => {
     <article
       class={`chat-message message-enter ${props.selectable ? "chat-message-selectable" : ""} ${props.selected ? "chat-message-selected" : ""}`}
       data-message-id={props.message.serverMessageId ?? undefined}
+      data-message-author={props.message.senderId}
       aria-label={ariaAnnouncement()}
     >
       <Show when={props.selectable}>
@@ -220,23 +213,21 @@ const MessageBubble: Component<MessageBubbleProps> = (props) => {
           <button
             type="button"
             class="message-retry-btn"
-            onClick={handleRetryClick}
+            onClick={() => void retrySend(props.message)}
             title="Click to retry"
             aria-label="Retry sending message"
           >
             <SkinGlyph name="refresh" />
           </button>
-          <Show when={props.onDiscard}>
-            <button
-              type="button"
-              class="message-discard-btn"
-              onClick={handleDiscardClick}
-              title="Discard"
-              aria-label="Discard failed message"
-            >
-              <SkinGlyph name="delete" />
-            </button>
-          </Show>
+          <button
+            type="button"
+            class="message-discard-btn"
+            onClick={() => void discardSend(props.message)}
+            title="Discard"
+            aria-label="Discard failed message"
+          >
+            <SkinGlyph name="delete" />
+          </button>
         </Show>
         {/* Action toolbar: the header row's last item, shown on hover or
          * keyboard focus, so it takes its own space instead of covering the
@@ -251,6 +242,17 @@ const MessageBubble: Component<MessageBubbleProps> = (props) => {
               onClick={() => props.onReply?.(props.message)}
             >
               <SkinGlyph name="reply" />
+            </button>
+          </Show>
+          <Show when={props.onMarkUnread}>
+            <button
+              type="button"
+              class="message-action-btn"
+              title="Mark unread from here"
+              aria-label="Mark unread from this message"
+              onClick={() => props.onMarkUnread?.()}
+            >
+              <SkinGlyph name="bell" />
             </button>
           </Show>
           <Show when={props.onReaction}>
@@ -369,6 +371,21 @@ const MessageBubble: Component<MessageBubbleProps> = (props) => {
           <div class="message-forwarded-header">
             <SkinGlyph name="forward" class="message-forwarded-icon" />
             Forwarded from {name()}
+          </div>
+        )}
+      </Show>
+      {/* A thread reply its author also sent to the channel (Slack). */}
+      <Show when={props.fromThread}>
+        {(thread) => (
+          <div class="message-forwarded-header">
+            <SkinGlyph name="thread" class="message-forwarded-icon" />
+            <Show when={thread().onOpen} fallback="Replied in a thread">
+              {(open) => (
+                <button type="button" class="message-from-thread" onClick={() => open()()}>
+                  Replied in {thread().name}
+                </button>
+              )}
+            </Show>
           </div>
         )}
       </Show>

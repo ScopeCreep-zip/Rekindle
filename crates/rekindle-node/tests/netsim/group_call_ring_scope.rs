@@ -134,7 +134,7 @@ async fn real_ratchet_ingress_refuses_an_authenticated_off_roster_caller() {
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn real_start_and_ingress_keep_the_selected_group_and_prefer_the_own_profile() {
     use rekindle_db::repo::group_dms;
-    use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+    use rekindle_ipc::protocol::{friend, group_calls, GroupCallRequest, IpcRequest};
     use rekindle_types::subscription_events::{CallEvent, CallParticipant, SubscriptionEvent};
 
     let (sim, nodes, primary) = held_group(15655).await;
@@ -154,7 +154,7 @@ async fn real_start_and_ingress_keep_the_selected_group_and_prefer_the_own_profi
         session.friends.get_mut(&callee).unwrap().nickname = Some(fingerprint);
     }
     nodes[1]
-        .ok(IpcRequest::FriendSetNickname {
+        .ask(friend::SetNickname {
             public_key: caller.clone(),
             nickname: Some("Caller's local alias".into()),
         })
@@ -180,11 +180,13 @@ async fn real_start_and_ingress_keep_the_selected_group_and_prefer_the_own_profi
 
     let (sending, receiving) = (nodes[0].frontend_events(), nodes[1].frontend_events());
     let call = nodes[0]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::Start {
-            group_id: selected.clone(),
-            invitees: vec![callee.clone()],
-            video: false,
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::Start(
+            group_calls::Start {
+                group_id: selected.clone(),
+                invitees: vec![callee.clone()],
+                video: false,
+            },
+        )))
         .await
         .as_str()
         .unwrap()
@@ -225,7 +227,7 @@ async fn real_start_and_ingress_keep_the_selected_group_and_prefer_the_own_profi
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn starting_on_a_conflicting_roster_cannot_ring_through_real_ingress() {
     use rekindle_db::repo::group_dms;
-    use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+    use rekindle_ipc::protocol::{group_calls, GroupCallRequest, IpcRequest};
 
     let (sim, nodes, group) = held_group(15659).await;
     let (caller, recipient) = (key(&nodes[0]), key(&nodes[1]));
@@ -247,11 +249,13 @@ async fn starting_on_a_conflicting_roster_cannot_ring_through_real_ingress() {
     let before = digest().await.unwrap();
     let events = nodes[1].frontend_events();
     let started = nodes[0]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::Start {
-            group_id: group,
-            invitees: vec![recipient.clone()],
-            video: false,
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::Start(
+            group_calls::Start {
+                group_id: group,
+                invitees: vec![recipient.clone()],
+                video: false,
+            },
+        )))
         .await;
     let id = started.as_str().unwrap();
     assert!(

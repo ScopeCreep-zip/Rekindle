@@ -4,8 +4,12 @@
 use std::collections::HashMap;
 
 use clap::Parser;
-use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{
+    community::messages, ChannelMessageRequest, CommunityRequest, IpcRequest,
+};
 use rekindle_types::dto::channel_message::ChannelMessageView;
+use rekindle_types::history_place::HistoryPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::message::SendState;
 
 use super::{change_request, history_text, outcome_line, ChannelTarget, MessageChangeOutcome};
@@ -58,7 +62,7 @@ fn edit_message_parses_to_the_guis_edit_request() {
     ]);
     assert!(matches!(
         request,
-        ChannelMessageRequest::ChannelMessageEdit { ref channel, ref message_id, ref body }
+        ChannelMessageRequest::ChannelMessageEdit(messages::ChannelMessageEdit { ref channel, ref message_id, ref body })
             if channel == "chan-id" && message_id == MSG && body == "fixed"
     ));
     assert_eq!(outcome, MessageChangeOutcome::Edited);
@@ -70,7 +74,7 @@ fn delete_message_parses_to_the_guis_delete_request() {
         request_for(&["delete-message", "-c", "Fire", "-C", "general", "-i", MSG]);
     assert!(matches!(
         request,
-        ChannelMessageRequest::ChannelMessageDelete { ref channel, ref message_id }
+        ChannelMessageRequest::ChannelMessageDelete(messages::ChannelMessageDelete { ref channel, ref message_id })
             if channel == "chan-id" && message_id == MSG
     ));
     assert_eq!(outcome, MessageChangeOutcome::DeletedForMembers);
@@ -91,7 +95,7 @@ fn remove_message_parses_to_the_moderators_admin_delete() {
     ]);
     assert!(matches!(
         request,
-        ChannelMessageRequest::ChannelMessageAdminDelete { ref community, ref channel, ref message_id, ref reason }
+        ChannelMessageRequest::ChannelMessageAdminDelete(messages::ChannelMessageAdminDelete { ref community, ref channel, ref message_id, ref reason })
             if community == "anchor-key" && channel == "chan-id" && message_id == MSG
                 && reason.as_deref() == Some("spam")
     ));
@@ -141,6 +145,7 @@ fn view(body: &str) -> ChannelMessageView {
     ChannelMessageView {
         admission: None,
         id: 1,
+        place: HistoryPlace::of(HybridTime::unordered(0), ANN_PSEUDONYM, None, 1),
         sender_id: ANN_PSEUDONYM.into(),
         body: body.into(),
         decryption_failed: false,
@@ -149,11 +154,13 @@ fn view(body: &str) -> ChannelMessageView {
         timestamp: 0,
         is_own: false,
         server_message_id: Some(MSG.into()),
+        reply_to_id: None,
         reactions: None,
         pinned: None,
         poll: None,
         forwarded_from_author: None,
         forwarded_from_name: None,
+        broadcast_of: None,
         attachment: None,
         flags: 0,
         send_state: SendState::Delivered,

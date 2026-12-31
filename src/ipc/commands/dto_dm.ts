@@ -1,4 +1,5 @@
 // Direct-message DTOs (plan E2.1, E7.1; `rekindle_types::dto::dm`).
+import type { HistoryPlace } from "./dto_history";
 import type { SendState } from "./types";
 
 /** One direct message, as a chat window shows it. */
@@ -9,6 +10,8 @@ export interface DmMessage {
   senderId: string;
   body: string;
   timestamp: number;
+  /** Where it stands in its conversation: what the window sorts by. */
+  place: HistoryPlace;
   isOwn: boolean;
   sendState: SendState;
   /** A history-gap marker row (plan E2.5, D23): the peer's entries through

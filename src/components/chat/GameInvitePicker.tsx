@@ -1,6 +1,7 @@
 import { type Component, createSignal, For, onMount, Show } from "solid-js";
 import type { FavouriteServerView } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
+import { errorMessage } from "../../utils/error";
 
 /** Invite this friend to one of our favourite servers (plan E7.2). Only
  *  the favourites the Host marks `invitable` are offered (not a hidden
@@ -13,7 +14,7 @@ const GameInvitePicker: Component<{ peerId: string; peerName: string }> = (props
     commands
       .getFavouriteServers()
       .then((all) => setFavourites(all.filter((f) => f.invitable)))
-      .catch((e) => setStatus(`Favourite servers not read: ${String(e)}`));
+      .catch((e) => setStatus(`Favourite servers not read: ${errorMessage(e)}`));
   });
 
   const send = async (fav: FavouriteServerView) => {
@@ -21,7 +22,7 @@ const GameInvitePicker: Component<{ peerId: string; peerName: string }> = (props
       await commands.sendGameInvite(props.peerId, fav.gameId, fav.address);
       setStatus(`Invited ${props.peerName} to ${fav.gameName} at ${fav.address}.`);
     } catch (e) {
-      setStatus(`Invite not sent: ${String(e)}`);
+      setStatus(`Invite not sent: ${errorMessage(e)}`);
     }
   };
 

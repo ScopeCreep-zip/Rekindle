@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use rekindle_codec::community::envelope::CommunityEnvelope;
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_secrets::media_sender_key::keyring::ChannelSenderKeys;
+use rekindle_types::hybrid_time::{HybridTime, ReceivedTime};
 
 use crate::deps::{VideoDeps, VideoEvent};
 use crate::error::VideoError;
@@ -16,7 +17,6 @@ use crate::error::VideoError;
 pub struct MockCalls {
     pub sent: Vec<CommunityEnvelope>,
     pub events: Vec<VideoEvent>,
-    pub lamport_calls: u64,
     /// `(community_id, channel_id, sender, index)` per key request.
     pub key_requests: Vec<(String, String, String, u64)>,
     /// `note_frame_completed` calls: (stream, frame_seq, recovered_via_fec).
@@ -34,7 +34,8 @@ pub struct MockDeps {
     /// receive gate.
     pub active_channel: Option<String>,
     pub calls: Mutex<MockCalls>,
-    pub next_lamport: Mutex<u64>,
+    /// The last time given out.
+    pub stamped: Mutex<HybridTime>,
 }
 
 impl MockDeps {
@@ -46,7 +47,7 @@ impl MockDeps {
             signing_key: Some(sk),
             active_channel: Some("11111111111111111111111111111111".to_string()),
             calls: Mutex::new(MockCalls::default()),
-            next_lamport: Mutex::new(0),
+            stamped: Mutex::default(),
         }
     }
 
@@ -95,11 +96,14 @@ impl VideoDeps for MockDeps {
         ));
     }
 
-    fn increment_lamport(&self, _c: &str) -> Result<u64, rekindle_types::lamport::LamportError> {
-        let mut next = self.next_lamport.lock();
-        *next += 1;
-        self.calls.lock().lamport_calls += 1;
-        Ok(*next)
+    fn stamp(&self, _c: &str) -> Result<HybridTime, VideoError> {
+        let mut stamped = self.stamped.lock();
+        *stamped = stamped.next();
+        Ok(*stamped)
+    }
+
+    fn place(&self, _c: &str, received: ReceivedTime) -> Result<HybridTime, VideoError> {
+        Ok(received.claimed())
     }
 
     fn emit_event(&self, event: VideoEvent) {

@@ -57,8 +57,9 @@ fn open_entry(key: &GroupSenderKey, writer: &str, seq: u64) -> ChainEntry {
         lobby_id: [0xab; 16],
         game_id: 4181,
     });
-    let content =
-        sender_key::seal(key, GID, writer, &inner(&body, 1_000 + seq, seq).unwrap()).unwrap();
+    let time = rekindle_types::hybrid_time::HybridTime::unordered(1_000 + seq);
+    let place = Some(super::test_fixtures::in_stream(seq));
+    let content = sender_key::seal(key, GID, writer, &inner(&body, time, place).unwrap()).unwrap();
     ChainEntry {
         seq,
         ciphertext: DirectBody::GroupContent(content).encode().unwrap(),

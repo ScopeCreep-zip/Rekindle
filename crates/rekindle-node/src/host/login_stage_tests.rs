@@ -33,7 +33,12 @@ async fn the_network_stage_runs_in_the_unlock_scope_and_stops_at_lock() {
         "the stage is a task of the unlock scope"
     );
 
-    let lock = host.call(Caller::shell(), IpcRequest::Lock).await;
+    let lock = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        )
+        .await;
     assert!(matches!(lock, IpcResponse::Ok { .. }), "{lock:?}");
     assert!(scope.is_closed(), "the lock closed the unlock scope");
     assert!(
@@ -58,7 +63,12 @@ async fn an_unlock_restores_the_stored_meks() {
     host.governance()
         .install_transferred_mek("c1", KeyScope::Community, &key);
 
-    let lock = host.call(Caller::shell(), IpcRequest::Lock).await;
+    let lock = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        )
+        .await;
     assert!(matches!(lock, IpcResponse::Ok { .. }), "{lock:?}");
     assert!(
         host.ctx
@@ -71,10 +81,12 @@ async fn an_unlock_restores_the_stored_meks() {
     let unlock = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: ann.public_key,
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(matches!(unlock, IpcResponse::Ok { .. }), "{unlock:?}");

@@ -56,7 +56,7 @@ pub(super) fn install_mek(
     );
 }
 
-/// Flip `onboarding_complete[community_id]` on the personal sync ReadState
+/// Tell our other devices that onboarding in `community_id` is finished
 /// (architecture §28.4; cross-device sync, E5.2).
 pub(super) fn push_onboarding_complete_to_sync(state: &SharedState, community_id: &str) {
     let Ok(pool) = state.db.current() else {
@@ -75,20 +75,16 @@ async fn push_onboarding_complete(
     pool: &rekindle_db::Db,
     community_id: &str,
 ) -> Result<(), String> {
-    use crate::services::cross_device_sync::{
-        open_personal_sync_record, read_read_state, write_read_state,
-    };
+    use crate::services::cross_device_sync::{open_personal_sync_record, write_document};
     let Some(handle) = open_personal_sync_record(state, pool).await else {
         return Ok(());
     };
     let master_secret = crate::state_helpers::identity_secret(state)
         .ok_or_else(|| "identity secret not available".to_string())?;
     let sync_key = rekindle_secrets::sync_key::SyncKey::from_master_secret(&master_secret[..]);
-    let mut doc = read_read_state(state, &handle, &sync_key)
-        .await
-        .unwrap_or_default();
-    doc.onboarding_complete
-        .insert(community_id.to_string(), true);
-    write_read_state(state, &handle, &sync_key, doc).await?;
+    let done = rekindle_types::cross_device_sync::OnboardingDone {
+        communities: [community_id.to_owned()].into(),
+    };
+    write_document(state, &handle, &sync_key, done).await?;
     Ok(())
 }

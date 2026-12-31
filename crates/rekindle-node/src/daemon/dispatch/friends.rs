@@ -1,266 +1,277 @@
-//! Friends, direct messages, session resets and verification on both hosts
-//! (plans E2.1, E2.3): each request runs the ported operation
-//! (`operations::{friend, dm}`) over the Host (`HostFriends`).
+//! Friends, session resets and verification on both hosts (plans E2.1,
+//! E2.3): each request runs the ported operation (`operations::friend`)
+//! over the Host (`HostFriends`), and answers with the type the request
+//! names (`rekindle_ipc::protocol::Request::Answer`).
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse, Lane, LobbyRequest};
-use rekindle_transport::operations::group_dm::lobby::LobbyStep;
-use rekindle_transport::operations::{dm, friend, friend::FriendError, group_dm};
+use rekindle_ipc::protocol::friend::{
+    Accept, AddFromCode, AddFromInvite, Block, BlockedList, CancelRequest, ClearVerification, Code,
+    GroupCreate, GroupDelete, GroupMove, GroupRename, InviteCancel, InviteCreate, InviteList, List,
+    MarkVerified, Reinitiate, Reject, Remove, Requests, ResetAccept, ResetDecline, ResetStart,
+    RetryHandshake, RotationAccept, RotationDecline, SafetyNumber, SetNickname, TokenRotate,
+    Unblock,
+};
+use rekindle_ipc::protocol::{Answer, FriendRequest, Handle, IpcResponse, Refusal};
+use rekindle_transport::operations::friend::{self as ops, FriendError};
+use rekindle_types::dto::friends::FriendGroupCreated;
 
-use super::{state_error, DaemonContext};
+use super::DaemonContext;
+use crate::daemon::dispatch::StateServes;
 use crate::daemon::DaemonState;
-use crate::host::adapters::friends::{release_reset_hold, HostFriends};
+use crate::host::adapters::friends::{holds, HostFriends};
 use crate::host::gate::Acknowledged;
 
-/// The response for a failed friend operation.
-fn failed(e: &FriendError) -> IpcResponse {
+/// Why a friend operation did not run, as every frontend is told.
+pub(super) fn refusal(e: &FriendError) -> Refusal {
     let code = match e {
         FriendError::Invalid(_) => 400,
         FriendError::NotFound(_) => 404,
         FriendError::Conflict(_) => 409,
+        FriendError::StaleDraft => rekindle_types::draft::STALE,
         FriendError::Locked => 423,
         FriendError::NotReady(_) => 503,
         FriendError::Failed(_) => 500,
     };
-    IpcResponse::error(code, e.to_string())
+    Refusal::new(code, e.to_string())
 }
 
-pub(super) fn answer<T: serde::Serialize>(result: Result<T, FriendError>) -> IpcResponse {
-    match result {
-        Ok(value) => IpcResponse::ok(&value),
-        Err(e) => failed(&e),
-    }
-}
-
-fn done(result: Result<(), FriendError>) -> IpcResponse {
-    answer(result.map(|()| serde_json::json!({ "status": "ok" })))
-}
-
-/// Route one friend, DM, session-reset or verification request (the
-/// router's arm). An action whose review was held on the peer's verified
-/// key changing acknowledges the change with its own write
-/// (`acknowledged`).
+/// Route one friend request: the router's one arm for the domain.
 pub(crate) async fn route(
     ctx: &DaemonContext,
     state: DaemonState,
-    request: IpcRequest,
+    request: FriendRequest,
     acknowledged: Acknowledged,
 ) -> IpcResponse {
-    // A query needs a queryable state; a write, an operational one.
-    if request.lane() == Lane::Query {
-        if !state.can_query() {
-            return state_error(state, "query");
-        }
-    } else if !state.can_write() {
-        return state_error(state, "write");
+    if let Err(refused) = state.serves(request.lane()) {
+        return refused.into();
     }
-    let host = HostFriends::of(ctx);
-    match request {
-        IpcRequest::FriendAddFromCode { code, message } => {
-            match rekindle_types::friend_code::FriendCode::parse(&code) {
-                Ok(code) => done(friend::add(&host, &code, &message).await),
-                Err(e) => IpcResponse::error(400, e.to_string()),
-            }
+    let friends = Friends {
+        ctx,
+        host: HostFriends::of(ctx),
+        acknowledged,
+    };
+    request.route(&friends).await
+}
+
+/// What answers every friend request.
+struct Friends<'a> {
+    ctx: &'a DaemonContext,
+    host: HostFriends,
+    /// What committing the request's review acknowledged: an accepted
+    /// session reset that was held on the peer's verified key changing
+    /// acknowledges the change with its own write.
+    acknowledged: Acknowledged,
+}
+
+/// `result` as a request's answer.
+pub(super) fn answered<T>(result: Result<T, FriendError>) -> Result<T, Refusal> {
+    result.map_err(|e| refusal(&e))
+}
+
+impl Handle<AddFromCode> for Friends<'_> {
+    async fn handle(&self, r: AddFromCode) -> Answer<AddFromCode> {
+        let code = rekindle_types::friend_code::FriendCode::parse(&r.code)
+            .map_err(|e| Refusal::new(400, e.to_string()))?;
+        answered(ops::add(&self.host, &code, &r.message).await)
+    }
+}
+
+impl Handle<Accept> for Friends<'_> {
+    async fn handle(&self, r: Accept) -> Answer<Accept> {
+        answered(ops::accept(&self.host, &r.public_key).await)
+    }
+}
+
+impl Handle<Reject> for Friends<'_> {
+    async fn handle(&self, r: Reject) -> Answer<Reject> {
+        answered(ops::reject(&self.host, &r.public_key).await)
+    }
+}
+
+impl Handle<Remove> for Friends<'_> {
+    async fn handle(&self, r: Remove) -> Answer<Remove> {
+        answered(ops::remove(&self.host, &r.public_key).await)
+    }
+}
+
+impl Handle<List> for Friends<'_> {
+    fn handle(&self, _: List) -> impl std::future::Future<Output = Answer<List>> + Send {
+        std::future::ready(Ok(ops::friends(&self.host)))
+    }
+}
+
+impl Handle<Requests> for Friends<'_> {
+    async fn handle(&self, _: Requests) -> Answer<Requests> {
+        answered(ops::pending(&self.host).await)
+    }
+}
+
+impl Handle<CancelRequest> for Friends<'_> {
+    async fn handle(&self, r: CancelRequest) -> Answer<CancelRequest> {
+        answered(ops::cancel(&self.host, &r.public_key).await)
+    }
+}
+
+impl Handle<RetryHandshake> for Friends<'_> {
+    async fn handle(&self, r: RetryHandshake) -> Answer<RetryHandshake> {
+        let host = &self.host;
+        answered(
+            rekindle_transport::operations::prekeys::retry_first_contact(host, &r.public_key).await,
+        )
+    }
+}
+
+impl Handle<AddFromInvite> for Friends<'_> {
+    async fn handle(&self, r: AddFromInvite) -> Answer<AddFromInvite> {
+        answered(ops::from_invite(&self.host, &r.invite).await)
+    }
+}
+
+impl Handle<InviteCreate> for Friends<'_> {
+    async fn handle(&self, _: InviteCreate) -> Answer<InviteCreate> {
+        answered(ops::create_invite(&self.host).await)
+    }
+}
+
+impl Handle<InviteList> for Friends<'_> {
+    async fn handle(&self, _: InviteList) -> Answer<InviteList> {
+        answered(ops::invites(&self.host).await)
+    }
+}
+
+impl Handle<InviteCancel> for Friends<'_> {
+    async fn handle(&self, r: InviteCancel) -> Answer<InviteCancel> {
+        answered(ops::cancel_invite(&self.host, &r.invite_id).await)
+    }
+}
+
+impl Handle<Code> for Friends<'_> {
+    async fn handle(&self, _: Code) -> Answer<Code> {
+        answered(ops::code::own(&self.host).await)
+    }
+}
+
+impl Handle<TokenRotate> for Friends<'_> {
+    async fn handle(&self, _: TokenRotate) -> Answer<TokenRotate> {
+        answered(ops::code::rotate_token(&self.host).await)
+    }
+}
+
+impl Handle<Block> for Friends<'_> {
+    async fn handle(&self, r: Block) -> Answer<Block> {
+        answered(ops::block(&self.host, &r.public_key).await)
+    }
+}
+
+impl Handle<Unblock> for Friends<'_> {
+    async fn handle(&self, r: Unblock) -> Answer<Unblock> {
+        answered(ops::unblock(&self.host, &r.public_key).await)
+    }
+}
+
+impl Handle<BlockedList> for Friends<'_> {
+    async fn handle(&self, _: BlockedList) -> Answer<BlockedList> {
+        answered(ops::blocked(&self.host).await)
+    }
+}
+
+impl Handle<SetNickname> for Friends<'_> {
+    async fn handle(&self, r: SetNickname) -> Answer<SetNickname> {
+        answered(ops::set_nickname(&self.host, &r.public_key, r.nickname.as_deref()).await)
+    }
+}
+
+impl Handle<GroupCreate> for Friends<'_> {
+    async fn handle(&self, r: GroupCreate) -> Answer<GroupCreate> {
+        answered(ops::create_group(&self.host, &r.name).await)
+            .map(|group_id| FriendGroupCreated { group_id })
+    }
+}
+
+impl Handle<GroupRename> for Friends<'_> {
+    async fn handle(&self, r: GroupRename) -> Answer<GroupRename> {
+        answered(ops::rename_group(&self.host, r.group_id, &r.name).await)
+    }
+}
+
+impl Handle<GroupMove> for Friends<'_> {
+    async fn handle(&self, r: GroupMove) -> Answer<GroupMove> {
+        answered(ops::move_to_group(&self.host, &r.public_key, r.group_id).await)
+    }
+}
+
+impl Handle<GroupDelete> for Friends<'_> {
+    async fn handle(&self, r: GroupDelete) -> Answer<GroupDelete> {
+        answered(ops::delete_group(&self.host, r.group_id).await)
+    }
+}
+
+impl Handle<ResetStart> for Friends<'_> {
+    async fn handle(&self, r: ResetStart) -> Answer<ResetStart> {
+        answered(ops::session_reset::start(&self.host, &r.public_key).await)
+    }
+}
+
+/// A re-initiation the backend held (ruling Q1) is the same reset, run
+/// only on the user's commit.
+impl Handle<Reinitiate> for Friends<'_> {
+    async fn handle(&self, r: Reinitiate) -> Answer<Reinitiate> {
+        answered(ops::session_reset::start(&self.host, &r.public_key).await)
+    }
+}
+
+impl Handle<ResetAccept> for Friends<'_> {
+    async fn handle(&self, r: ResetAccept) -> Answer<ResetAccept> {
+        let key_change = self.acknowledged.key_change;
+        let accepted = ops::session_reset::accept(&self.host, &r.public_key, key_change).await;
+        if accepted.is_ok() {
+            holds::release_reset(self.ctx, &r.public_key);
         }
-        IpcRequest::FriendAccept { public_key } => done(friend::accept(&host, &public_key).await),
-        IpcRequest::FriendReject { public_key } => done(friend::reject(&host, &public_key).await),
-        IpcRequest::FriendRemove { public_key } => done(friend::remove(&host, &public_key).await),
-        IpcRequest::FriendCancelRequest { public_key } => {
-            done(friend::cancel(&host, &public_key).await)
-        }
-        IpcRequest::FriendRetryHandshake { public_key } => done(
-            rekindle_transport::operations::prekeys::retry_first_contact(&host, &public_key).await,
-        ),
-        IpcRequest::FriendList => IpcResponse::ok(&friend::friends(&host)),
-        IpcRequest::FriendRequests => answer(friend::pending(&host).await),
-        IpcRequest::FriendAddFromInvite { invite } => {
-            done(friend::from_invite(&host, &invite).await)
-        }
-        IpcRequest::FriendInviteCreate => answer(friend::create_invite(&host).await),
-        IpcRequest::FriendCode => answer(friend::code::own(&host).await),
-        IpcRequest::FriendTokenRotate => answer(friend::code::rotate_token(&host).await),
-        IpcRequest::FriendInviteList => answer(friend::invites(&host).await),
-        IpcRequest::FriendInviteCancel { invite_id } => {
-            done(friend::cancel_invite(&host, &invite_id).await)
-        }
-        IpcRequest::FriendBlock { public_key } => done(friend::block(&host, &public_key).await),
-        IpcRequest::FriendUnblock { public_key } => done(friend::unblock(&host, &public_key).await),
-        IpcRequest::FriendBlockedList => answer(friend::blocked(&host).await),
-        IpcRequest::FriendSetNickname {
-            public_key,
-            nickname,
-        } => done(friend::set_nickname(&host, &public_key, nickname.as_deref()).await),
-        IpcRequest::FriendGroupCreate { name } => answer(
-            friend::create_group(&host, &name)
-                .await
-                .map(|group_id| serde_json::json!({ "groupId": group_id })),
-        ),
-        IpcRequest::FriendGroupRename { group_id, name } => {
-            done(friend::rename_group(&host, group_id, &name).await)
-        }
-        IpcRequest::FriendGroupMove {
-            public_key,
-            group_id,
-        } => done(friend::move_to_group(&host, &public_key, group_id).await),
-        IpcRequest::FriendGroupDelete { group_id } => {
-            done(friend::delete_group(&host, group_id).await)
-        }
-        // A re-initiation the backend held (ruling Q1) is the same reset,
-        // run only on the user's commit.
-        IpcRequest::SessionResetStart { public_key }
-        | IpcRequest::SessionReinitiate { public_key } => {
-            done(friend::session_reset::start(&host, &public_key).await)
-        }
-        IpcRequest::SessionResetAccept { public_key } => {
-            let accepted =
-                friend::session_reset::accept(&host, &public_key, acknowledged.key_change).await;
-            if accepted.is_ok() {
-                release_reset_hold(ctx, &public_key);
-            }
-            done(accepted)
-        }
-        IpcRequest::SessionResetDecline { public_key } => {
-            // The request is answered whether or not the decline reaches them.
-            let declined = friend::session_reset::decline(&host, &public_key).await;
-            release_reset_hold(ctx, &public_key);
-            done(declined)
-        }
-        IpcRequest::IdentityRotationAccept {
-            public_key,
-            new_key,
-        } => done(friend::identity_rotation::accept(&host, &public_key, &new_key).await),
-        IpcRequest::IdentityRotationDecline {
-            public_key,
-            new_key,
-        } => done(friend::identity_rotation::decline(
-            &host,
-            &public_key,
-            &new_key,
-        )),
-        IpcRequest::IdentitySafetyNumber { peer } => {
-            answer(friend::verification::view(&host, &peer).await)
-        }
-        IpcRequest::IdentityMarkVerified { peer } => {
-            done(friend::verification::mark_verified(&host, &peer).await)
-        }
-        IpcRequest::IdentityClearVerification { peer } => {
-            done(friend::verification::clear_verification(&host, &peer).await)
-        }
-        IpcRequest::DmSend {
-            peer_key,
-            body,
-            reply_to,
-        } => answer(
-            dm::send_dm(
-                &host,
-                &peer_key,
-                &body,
-                reply_to.as_deref(),
-                acknowledged.key_change,
-            )
-            .await,
-        ),
-        IpcRequest::DmTyping { peer_key, typing } => {
-            done(dm::report_draft(&host, &peer_key, typing).await)
-        }
-        IpcRequest::DmInbox { limit } => answer(dm::inbox(&host, limit).await),
-        IpcRequest::DmHistory {
-            peer_key,
-            limit,
-            before,
-        } => answer(dm::history(&host, &peer_key, limit, before).await),
-        IpcRequest::DmMarkRead {
-            peer_key,
-            rendered_through,
-        } => done(dm::mark_read(&host, &peer_key, rendered_through.as_deref()).await),
-        IpcRequest::OutboxRetry { client_id } => {
-            done(dm::retry_send(&host, &client_id, acknowledged.key_change).await)
-        }
-        IpcRequest::OutboxDiscard { client_id } => done(dm::discard_send(&host, &client_id).await),
-        IpcRequest::GroupDm(GroupDmRequest::Create {
-            name,
-            members,
-            origin_peer,
-        }) => answer(group_dm::create_from(&host, &name, &members, origin_peer.as_deref()).await),
-        IpcRequest::GroupDm(GroupDmRequest::Accept { group_id }) => {
-            done(group_dm::accept(&host, &group_id).await)
-        }
-        IpcRequest::GroupDm(GroupDmRequest::Decline { group_id }) => {
-            done(group_dm::decline(&host, &group_id).await)
-        }
-        IpcRequest::GroupDm(GroupDmRequest::Leave { group_id }) => {
-            done(group_dm::leave(&host, &group_id).await)
-        }
-        IpcRequest::GroupDm(GroupDmRequest::Invite { group_id, members }) => {
-            done(group_dm::invite(&host, &group_id, &members).await)
-        }
-        IpcRequest::Lobby(LobbyRequest::Host { group_id }) => {
-            match crate::host::lobby::own_game(ctx) {
-                Ok(game_id) => done(group_dm::lobby::open(&host, &group_id, game_id).await),
-                Err(refused) => refused,
-            }
-        }
-        IpcRequest::Lobby(LobbyRequest::Join { group_id, lobby_id }) => {
-            done(group_dm::lobby::act(&host, &group_id, &lobby_id, LobbyStep::Join).await)
-        }
-        IpcRequest::Lobby(LobbyRequest::Leave { group_id, lobby_id }) => {
-            done(group_dm::lobby::act(&host, &group_id, &lobby_id, LobbyStep::Leave).await)
-        }
-        IpcRequest::Lobby(LobbyRequest::Close { group_id, lobby_id }) => {
-            done(group_dm::lobby::act(&host, &group_id, &lobby_id, LobbyStep::Close).await)
-        }
-        IpcRequest::Lobby(LobbyRequest::Launch {
-            group_id,
-            lobby_id,
-            server,
-        }) => match crate::host::lobby::launch_server(ctx, server.as_ref()) {
-            Ok(server) => done(
-                group_dm::lobby::act(&host, &group_id, &lobby_id, LobbyStep::Launch(server)).await,
-            ),
-            Err(refused) => refused,
-        },
-        IpcRequest::Lobby(LobbyRequest::Get { group_id }) => {
-            answer(group_dm::lobby::get(&host, &group_id).await)
-        }
-        IpcRequest::GroupDm(GroupDmRequest::Rename { group_id, name }) => {
-            done(group_dm::rename(&host, &group_id, &name).await)
-        }
-        IpcRequest::DisappearingSet {
-            conversation,
-            seconds,
-        } => {
-            let kind = crate::validation::conversation_kind(&conversation);
-            done(dm::disappearing::set(&host, &conversation, kind, seconds).await)
-        }
-        IpcRequest::DisappearingGet { conversation } => {
-            let kind = crate::validation::conversation_kind(&conversation);
-            answer(dm::disappearing::current(&host, &conversation, kind).await)
-        }
-        IpcRequest::GroupDm(GroupDmRequest::Send {
-            group_id,
-            body,
-            reply_to,
-        }) => answer(
-            group_dm::send_reviewed(
-                &host,
-                &group_id,
-                &body,
-                reply_to.as_deref(),
-                acknowledged.key_change,
-            )
-            .await,
-        ),
-        IpcRequest::GroupDm(GroupDmRequest::Typing { group_id, typing }) => {
-            done(group_dm::report_draft(&host, &group_id, typing).await)
-        }
-        IpcRequest::GroupDm(GroupDmRequest::List) => answer(group_dm::list(&host).await),
-        IpcRequest::GroupDm(GroupDmRequest::Messages {
-            group_id,
-            limit,
-            before,
-        }) => answer(group_dm::messages(&host, &group_id, limit, before).await),
-        IpcRequest::GroupDm(GroupDmRequest::MarkRead { group_id }) => {
-            done(group_dm::mark_read(&host, &group_id).await)
-        }
-        other => unreachable!("{} is not a friend or DM request", other.name()),
+        answered(accepted)
+    }
+}
+
+impl Handle<ResetDecline> for Friends<'_> {
+    async fn handle(&self, r: ResetDecline) -> Answer<ResetDecline> {
+        // The request is answered whether or not the decline reaches them.
+        let declined = ops::session_reset::decline(&self.host, &r.public_key).await;
+        holds::release_reset(self.ctx, &r.public_key);
+        answered(declined)
+    }
+}
+
+impl Handle<RotationAccept> for Friends<'_> {
+    async fn handle(&self, r: RotationAccept) -> Answer<RotationAccept> {
+        answered(ops::identity_rotation::accept(&self.host, &r.public_key, &r.new_key).await)
+    }
+}
+
+impl Handle<RotationDecline> for Friends<'_> {
+    fn handle(
+        &self,
+        r: RotationDecline,
+    ) -> impl std::future::Future<Output = Answer<RotationDecline>> + Send {
+        std::future::ready(answered(ops::identity_rotation::decline(
+            &self.host,
+            &r.public_key,
+            &r.new_key,
+        )))
+    }
+}
+
+impl Handle<SafetyNumber> for Friends<'_> {
+    async fn handle(&self, r: SafetyNumber) -> Answer<SafetyNumber> {
+        answered(ops::verification::view(&self.host, &r.peer).await)
+    }
+}
+
+impl Handle<MarkVerified> for Friends<'_> {
+    async fn handle(&self, r: MarkVerified) -> Answer<MarkVerified> {
+        answered(ops::verification::mark_verified(&self.host, &r.peer).await)
+    }
+}
+
+impl Handle<ClearVerification> for Friends<'_> {
+    async fn handle(&self, r: ClearVerification) -> Answer<ClearVerification> {
+        answered(ops::verification::clear_verification(&self.host, &r.peer).await)
     }
 }

@@ -15,7 +15,8 @@ use std::time::Duration;
 use rekindle_netsim::Fault;
 use rekindle_records::port::RouteClass;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const REBUILD: &str = "ring member's frontier changed";
 

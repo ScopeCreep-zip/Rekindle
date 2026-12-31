@@ -2,20 +2,26 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::{Fault, Records, Writes, RELEASES_PEER_ROUTE};
 use rekindle_records::port::{OpenIntent, RouteClass};
 use rekindle_types::dht_layout::join_inbox::{OPENED, OWNER_SUBKEY, OWNER_SUBKEY_COUNT};
 use rekindle_types::invite::JoinInboxCapability;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(180);
 
 async fn join(community: &Community, node: usize, invite: String) {
     community.nodes[node]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite,
+                display_name: None,
+            }),
         )))
         .await;
 }
@@ -23,9 +29,9 @@ async fn join(community: &Community, node: usize, invite: String) {
 async fn lists_joiner(community: &Community, pseudonym: &str) -> bool {
     let response = community.nodes[0]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityMembers {
+            LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     response
@@ -75,7 +81,9 @@ async fn bootstrap_rows(community: &Community, node: usize) -> usize {
 async fn join_inbox_nobody_online() {
     let mut community = Community::create(4, 7930).await;
     let link = community.invite().await;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::DropFrom {
         node: 1,
         per_mille: 1000,
@@ -89,14 +97,18 @@ async fn join_inbox_nobody_online() {
     let joiner = community.pseudonym(1).await;
     // The DHT row needs a delivery attempt while its writer is unlocked.
     tokio::time::sleep(Duration::from_secs(180)).await;
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
 
     crate::devices::unlock(&community, 0).await;
     assert!(
         contains(&community, &joiner).await,
         "the inviter merges with the joiner still locked"
     );
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
 
     crate::devices::unlock(&community, 1).await;
     assert!(
@@ -288,9 +300,9 @@ async fn join_inbox_jammed_preserves_live_join() {
 
     let list = || {
         community.nodes[0].ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::InviteList {
+            LifecycleRequest::InviteList(lifecycle::InviteList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
     };
     assert!(
@@ -364,7 +376,9 @@ async fn join_inbox_arm_race_uses_the_bootstrap_row() {
     let mut community = Community::create(4, 7933).await;
     let link = community.invite().await;
     let inbox = inbox_capability(&community, &link).await.record_key;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::WatchDeath {
         node: 0,
         key: inbox.clone(),
@@ -434,11 +448,11 @@ async fn join_inbox_retired_after_its_invite_is_revoked() {
     let community = Community::create(4, 7934).await;
     let invite = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::InviteCreate {
+            LifecycleRequest::InviteCreate(lifecycle::InviteCreate {
                 community: community.anchor.clone(),
                 max_uses: 2,
                 expires_seconds: None,
-            },
+            }),
         )))
         .await;
     let link = invite["url"].as_str().unwrap();
@@ -446,10 +460,10 @@ async fn join_inbox_retired_after_its_invite_is_revoked() {
     assert!(community.sim.watch_requested(0, &inbox));
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::InviteRevoke {
+            LifecycleRequest::InviteRevoke(lifecycle::InviteRevoke {
                 community: community.anchor.clone(),
                 invite_code: invite["inviteId"].as_str().unwrap().to_owned(),
-            },
+            }),
         )))
         .await;
     assert!(

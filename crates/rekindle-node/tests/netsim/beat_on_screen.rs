@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use rekindle_codec::member_record::BeatState;
 use rekindle_governance_runtime::watch_ring::RING_K;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, UnreadRequest};
+use rekindle_ipc::protocol::{community::unread, CommunityRequest, IpcRequest, UnreadRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::member_record::BEAT;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::ring_census::member_watchers;
 use crate::watch_ring::creator_record;
 
@@ -77,10 +78,10 @@ async fn a_member_on_screen_outside_the_ring_stays_live_and_expires() {
     );
     community.nodes[reader]
         .ok(IpcRequest::Community(CommunityRequest::Unread(
-            UnreadRequest::MembersOnScreen {
+            UnreadRequest::MembersOnScreen(unread::MembersOnScreen {
                 community: community.anchor.clone(),
                 members: vec![creator.clone()],
-            },
+            }),
         )))
         .await;
     assert!(

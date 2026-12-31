@@ -8,11 +8,12 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::LifecycleRequest;
+use rekindle_ipc::protocol::{community::lifecycle, LifecycleRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Refused};
+use crate::community::Community;
+use crate::harness::{eventually, Refused};
 
 const TTL: u64 = 120;
 
@@ -24,18 +25,20 @@ async fn an_invite_expires_at_its_time_and_is_then_refused() {
     let asked = tokio::time::Instant::now();
     let invite = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::InviteCreate {
+            LifecycleRequest::InviteCreate(lifecycle::InviteCreate {
                 community: community.anchor.clone(),
                 max_uses: 1,
                 expires_seconds: Some(TTL),
-            },
+            }),
         )))
         .await;
     let link = invite["url"].as_str().expect("an invite link").to_string();
     let listed = |v: &serde_json::Value| v.as_array().is_some_and(|a| !a.is_empty());
-    let list = IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList {
-        community: community.anchor.clone(),
-    }));
+    let list = IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList(
+        lifecycle::InviteList {
+            community: community.anchor.clone(),
+        },
+    )));
     assert!(
         listed(&community.nodes[0].ok(list.clone()).await),
         "listed while live"
@@ -75,9 +78,10 @@ async fn an_invite_expires_at_its_time_and_is_then_refused() {
     for phase in ["before the revocation lands", "after it is on the frontier"] {
         let joined = community.nodes[1]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityJoin {
+                LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
                     invite: link.clone(),
-                },
+                    display_name: None,
+                }),
             )))
             .await;
         assert!(

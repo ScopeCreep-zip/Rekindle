@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::message::{Message, MessageContext, SecurityLevel};
+use rekindle_types::epoch::Epoch;
+
+use super::message::{Message, MessageContext, NodeClock, SecurityLevel, Timestamp};
 use super::noise_keys::generate_keypair;
 use super::protocol::{BusPayload, IpcRequest, IpcResponse};
 use super::registry::ClearanceRegistry;
@@ -15,6 +17,23 @@ use super::server::{BusServer, DAEMON_AGENT_NAME};
 use super::{AgentType, BusClient};
 
 const WAIT: Duration = Duration::from_secs(5);
+
+/// The node's wall clock, stopped long before this machine's.
+const NODE_WALL_MS: u64 = 1_000_000;
+
+struct FixedClock;
+
+impl rekindle_utils::Clock for FixedClock {
+    fn now_ms(&self) -> u64 {
+        NODE_WALL_MS
+    }
+}
+
+const RUN: Epoch = Epoch::restored(3);
+
+fn run_clock() -> Arc<NodeClock> {
+    Arc::new(NodeClock::new(RUN, Arc::new(FixedClock)))
+}
 
 /// A running bus with a registered daemon connection.
 struct Bus {
@@ -45,6 +64,7 @@ impl Bus {
                 &sock,
                 server_kp.into_inner(),
                 Arc::new(tokio::sync::RwLock::new(registry)),
+                run_clock(),
             )
             .unwrap(),
         );
@@ -100,7 +120,11 @@ async fn only_the_daemon_can_answer_a_request() {
 
     let pending = tokio::spawn(async move {
         victim
-            .request(IpcRequest::Status, SecurityLevel::Open, WAIT)
+            .request(
+                IpcRequest::from(super::protocol::node::Status),
+                SecurityLevel::Open,
+                WAIT,
+            )
             .await
     });
     let request = bus.next_request().await;
@@ -139,10 +163,14 @@ async fn the_server_stamps_the_senders_real_name_and_key() {
 
     let mut forged = Message::new(
         &MessageContext::new(client.sender_id()),
-        BusPayload::Request(Box::new(IpcRequest::Status)),
+        BusPayload::Request(Box::new(IpcRequest::from(super::protocol::node::Status))),
         SecurityLevel::Open,
-        client.epoch(),
     );
+    forged.timestamp = Some(Timestamp {
+        epoch: Epoch::restored(u64::MAX),
+        monotonic_ms: u64::MAX,
+        wall_ms: u64::MAX,
+    });
     forged.verified_sender_name = Some(DAEMON_AGENT_NAME.to_string());
     forged.verified_sender_key = Some([9; 32]);
     forged.verified_sender_conn = Some(u64::MAX);
@@ -153,6 +181,41 @@ async fn the_server_stamps_the_senders_real_name_and_key() {
     assert_eq!(received.verified_sender_key, Some(client_pub));
     assert_ne!(received.verified_sender_conn, Some(u64::MAX));
     assert!(received.verified_sender_conn.is_some());
+    let stamped = received.timestamp.unwrap();
+    assert_eq!(stamped.wall_ms, NODE_WALL_MS);
+    assert_eq!(stamped.epoch, RUN);
+}
+
+/// The answer carries the node's time, so the client's own clock, decades
+/// away from it, plays no part.
+#[tokio::test]
+async fn a_client_takes_its_time_from_the_nodes_answer() {
+    let mut bus = Bus::start().await;
+    let (client, _) = bus.client().await;
+    assert_eq!(client.now(), None);
+    let pending = tokio::spawn(async move {
+        client
+            .request(
+                IpcRequest::from(super::protocol::node::Status),
+                SecurityLevel::Open,
+                WAIT,
+            )
+            .await
+            .unwrap();
+        client.now()
+    });
+    let request = bus.next_request().await;
+    bus.daemon
+        .respond(
+            json(&IpcResponse::ok(&"up")),
+            request.msg_id,
+            request.security_level,
+        )
+        .await
+        .unwrap();
+    let now = pending.await.unwrap().expect("the answer carried a time");
+    let limit = NODE_WALL_MS + u64::try_from(WAIT.as_millis()).unwrap();
+    assert!((NODE_WALL_MS..limit).contains(&now.wall_ms), "{now:?}");
 }
 
 #[tokio::test]
@@ -161,7 +224,11 @@ async fn a_reply_in_flight_at_shutdown_still_arrives() {
     let (client, _) = bus.client().await;
     let pending = tokio::spawn(async move {
         client
-            .request(IpcRequest::Shutdown, SecurityLevel::Open, WAIT)
+            .request(
+                IpcRequest::from(super::protocol::node::Shutdown),
+                SecurityLevel::Open,
+                WAIT,
+            )
             .await
     });
     let request = bus.next_request().await;
@@ -197,6 +264,7 @@ async fn before_the_daemon_connects_requests_get_503_not_silence() {
             &sock,
             server_kp.into_inner(),
             Arc::new(tokio::sync::RwLock::new(ClearanceRegistry::new())),
+            run_clock(),
         )
         .unwrap(),
     );
@@ -209,7 +277,11 @@ async fn before_the_daemon_connects_requests_get_503_not_silence() {
 
     let started = std::time::Instant::now();
     let response = client
-        .request(IpcRequest::Status, SecurityLevel::Open, WAIT)
+        .request(
+            IpcRequest::from(super::protocol::node::Status),
+            SecurityLevel::Open,
+            WAIT,
+        )
         .await
         .unwrap();
     assert!(
@@ -252,9 +324,8 @@ async fn only_a_recoverable_request_prefix_gets_a_correlated_error() {
 
     let frame = Message::new(
         &MessageContext::new(Uuid::now_v7()),
-        BusPayload::Request(Box::new(IpcRequest::Status)),
+        BusPayload::Request(Box::new(IpcRequest::from(super::protocol::node::Status))),
         SecurityLevel::Open,
-        bus.server.epoch(),
     );
     let mut bytes = encode_frame(&frame).unwrap();
     bytes.pop().expect("the last envelope field");
@@ -290,7 +361,11 @@ async fn malformed_response_json_fails_the_correlated_request() {
     let (client, _) = bus.client().await;
     let request = tokio::spawn(async move {
         client
-            .request(IpcRequest::Status, SecurityLevel::Open, WAIT)
+            .request(
+                IpcRequest::from(super::protocol::node::Status),
+                SecurityLevel::Open,
+                WAIT,
+            )
             .await
     });
     let received = bus.next_request().await;

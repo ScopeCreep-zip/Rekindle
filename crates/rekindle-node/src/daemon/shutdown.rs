@@ -37,6 +37,10 @@ pub enum ExitReason {
     /// The daemon's own bus subscriber could not connect, so nothing
     /// would ever be answered.
     SubscriberFailed,
+    /// The node's next epoch could not be stored (`TimeAuthority::
+    /// begin_host_epoch`): a full or read-only disk. Nothing can be published
+    /// without one, and a start refuses for the same reason until it is fixed.
+    EpochNotStored,
     /// Everything was wiped; the host removes what the node held
     /// (`host::wipe::finish`) once the transport has stopped, and the
     /// daemon restarts empty.
@@ -51,7 +55,7 @@ impl ExitReason {
         match self {
             Self::Requested => StopReason::Requested,
             Self::DataWiped => StopReason::DataWiped,
-            Self::HandlerPanic | Self::SubscriberFailed => StopReason::Fault,
+            Self::HandlerPanic | Self::SubscriberFailed | Self::EpochNotStored => StopReason::Fault,
         }
     }
 
@@ -65,6 +69,9 @@ impl ExitReason {
             // sysexits(3) EX_SOFTWARE: "An internal software error has been
             // detected". Non-zero, so systemd's `Restart=on-failure` restarts.
             Self::HandlerPanic => 70,
+            // sysexits(3) EX_IOERR: "An error occurred while doing I/O on some
+            // file."
+            Self::EpochNotStored => 74,
             // sysexits(3) EX_TEMPFAIL. The unit lists it in
             // `RestartForceExitStatus=`: systemd's `on-failure` would not
             // restart a clean exit (`systemd.service(5)`, Restart= table).

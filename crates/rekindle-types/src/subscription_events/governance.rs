@@ -107,6 +107,14 @@ pub enum GovernanceEvent {
     /// The ban list changed.
     BansChanged { community: String },
 
+    /// A custom emoji, sticker or sound was added, edited or removed, by us or
+    /// by another member. The list carries each one's picture or sound, so a
+    /// frontend reads it again rather than being sent it here.
+    /// Triggered by: the Host, from the merged governance (`table_events.rs`).
+    /// `ChannelMessageEvent::ExpressionAssetReady` follows when the bytes of
+    /// one that another member added arrive.
+    ExpressionsChanged { community: String },
+
     /// An invite was created.
     InviteCreated {
         community: String,
@@ -299,6 +307,7 @@ impl GovernanceEvent {
             | Self::RolesChanged { community, .. }
             | Self::SegmentsChanged { community, .. }
             | Self::BansChanged { community }
+            | Self::ExpressionsChanged { community }
             | Self::InviteCreated { community, .. }
             | Self::InviteUsed { community, .. }
             | Self::InviteRevoked { community, .. }

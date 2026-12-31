@@ -130,6 +130,7 @@ function governanceRowCommunity(g: GovernanceEvent): string | null {
   if ("keyStatus" in g) return g.keyStatus.community;
   if ("catchUp" in g) return g.catchUp.community;
   if ("bansChanged" in g) return g.bansChanged.community;
+  if ("expressionsChanged" in g) return g.expressionsChanged.community;
   return null;
 }
 
@@ -163,6 +164,10 @@ function applyGovernance(g: GovernanceEvent): void {
     if (communityState.communities[community]) {
       setCommunityState("communities", community, "bansRevision", (n) => (n ?? 0) + 1);
     }
+    return;
+  }
+  if ("expressionsChanged" in g) {
+    void handleLoadExpressions(g.expressionsChanged.community);
     return;
   }
   if ("rolesChanged" in g) {

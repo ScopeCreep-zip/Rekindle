@@ -3,7 +3,7 @@
 use rekindle_types::message::SendState;
 use rekindle_types::subscription_events::{GroupDmEvent, GroupDmMember, SubscriptionEvent};
 
-use crate::{pk, text, Sample};
+use crate::{pk, place, row_place, text, Sample};
 
 pub const NAMES: &[&str] = &[
     "invited",
@@ -146,6 +146,7 @@ pub fn samples() -> Vec<Sample> {
                 sender: member('b', "Bob"),
                 body: text("hello group"),
                 timestamp: 1_700_000_000_000,
+                place: place('b', 1_700_000_000_000, 5),
                 reply_to: None,
             },
         ),
@@ -156,6 +157,7 @@ pub fn samples() -> Vec<Sample> {
                 reply_to_id: None,
                 message: Box::new(rekindle_types::dto::dm::DmMessage {
                     id: 43,
+                    place: place('a', 1_700_000_000_000, 6),
                     message_id: Some(text("0192f0c4-7b3a-7c1e-9a55-1f0e2d3c4b5c")),
                     sender_id: pk('a'),
                     body: text("gg group"),
@@ -176,6 +178,7 @@ pub fn samples() -> Vec<Sample> {
                 group_id: group(),
                 member: member('b', "Bob"),
                 through_seq: 4,
+                place: row_place('b', 1_700_000_000_000, 12),
             },
         ),
     ]

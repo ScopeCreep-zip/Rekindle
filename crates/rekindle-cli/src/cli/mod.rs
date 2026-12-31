@@ -5,6 +5,8 @@
 //! No clap types exist outside this module hierarchy.
 
 mod activity;
+mod agent;
+mod api;
 mod channel;
 #[cfg(test)]
 mod command_tests;
@@ -18,6 +20,7 @@ mod network;
 mod own;
 #[cfg(test)]
 mod parse_tests;
+mod script;
 mod settings;
 mod skin;
 mod social;
@@ -25,15 +28,18 @@ mod transfer;
 
 // Re-export all types so callers use `cli::Cli`, `cli::Command`, etc.
 pub use activity::{ActivityArgs, InfoviewCmd};
+pub use agent::AgentCmd;
+pub use api::{ApiArgs, ApiCmd};
 pub use channel::{ChannelCmd, CommunityChannelCmd, OverwriteCmd, VoiceCmd};
 pub use community::{CommunityCmd, InviteCmd, ModerateCmd, RoleCmd};
 pub(crate) use community_profile::ProfileArgs;
 pub use config::{ConfigCmd, ExportCmd, ImportCmd};
 pub use group_dm::{GroupCallCmd, GroupDmCmd};
-pub use identity::{IdentityCmd, InitArgs, StatusArgs, UnlockArgs};
+pub use identity::{IdentityCmd, InitArgs, KeyringCmd, SshCmd, StatusArgs, UnlockArgs};
 pub use keys::{KeyCmd, MekCmd, PrekeyCmd};
 pub use network::{NetworkCmd, NodeCmd};
 pub use own::{AuditCmd, GameCmd, ProfileCmd};
+pub use script::ScriptArgs;
 pub use settings::{SettingsCmd, Switch};
 pub use skin::SkinCmd;
 pub use social::{
@@ -52,9 +58,14 @@ use clap::{Parser, Subcommand};
 /// interactive TUI dashboard.
 #[derive(Parser)]
 #[command(name = "rekindle", about = "Decentralized communication", version)]
+#[command(long_version = rekindle_ipc::build_identity::LONG_VERSION)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Option<Command>,
+
+    /// Use a separate automation credential; never start or replace the daemon.
+    #[arg(long, global = true)]
+    pub agent: Option<String>,
 
     /// Override config file path.
     #[arg(long, global = true)]
@@ -109,6 +120,13 @@ pub struct Cli {
 /// delegate to their own enums in submodules.
 #[derive(Subcommand)]
 pub enum Command {
+    /// Run Lua in a separate process using an explicit --agent credential.
+    Do(ScriptArgs),
+    /// Versioned JSON automation API; discovery is available offline.
+    Api(ApiArgs),
+    /// Device-local scoped automation credentials and grants.
+    #[command(subcommand)]
+    Agent(AgentCmd),
     /// First-run identity ceremony.
     Init(InitArgs),
 

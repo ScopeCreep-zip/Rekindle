@@ -8,12 +8,15 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::messages, ChannelMessageRequest, LifecycleRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse};
 use rekindle_types::intent::Escalation;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events};
+use crate::community::Community;
+use crate::harness::{eventually, Events};
 use crate::moderation::listed;
 
 const LIMIT: Duration = Duration::from_secs(180);
@@ -26,12 +29,12 @@ async fn a_forward_to_another_membership_is_held_with_both_counts() {
 
     let elsewhere = creator
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityCreate {
+            LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
                 name: "Elsewhere".into(),
                 description: String::new(),
                 approval_required: false,
                 co_creators: Vec::new(),
-            },
+            }),
         )))
         .await["anchor"]
         .as_str()
@@ -48,13 +51,13 @@ async fn a_forward_to_another_membership_is_held_with_both_counts() {
 
     let forward = || {
         IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessageForward {
+            ChannelMessageRequest::ChannelMessageForward(messages::ChannelMessageForward {
                 source_community: community.anchor.clone(),
                 source_channel: "general".into(),
                 source_message: source_message.clone(),
                 dest_community: elsewhere.clone(),
                 dest_channel: "general".into(),
-            },
+            }),
         ))
     };
     let IpcResponse::IntentRequired(review) = creator.answer(forward()).await else {
@@ -115,7 +118,7 @@ fn forward_seen(events: &Events, source: &str) -> Option<(String, String, Option
 
 /// The `field` of message `id` in member `i`'s history.
 async fn history_field(community: &Community, i: usize, id: &str, field: &str) -> Option<String> {
-    let page = community.history(i, None, 100).await.ok()?;
+    let page = community.history(i, 100).await.ok()?;
     page.iter()
         .find(|m| m["serverMessageId"] == id)
         .and_then(|m| m[field].as_str().map(str::to_owned))
@@ -145,13 +148,13 @@ async fn a_forward_is_live_with_its_original_author_for_both_members() {
     let ann = &community.nodes[0];
     let forward = || {
         IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessageForward {
+            ChannelMessageRequest::ChannelMessageForward(messages::ChannelMessageForward {
                 source_community: community.anchor.clone(),
                 source_channel: "general".into(),
                 source_message: source.clone(),
                 dest_community: community.anchor.clone(),
                 dest_channel: "general".into(),
-            },
+            }),
         ))
     };
     if let IpcResponse::IntentRequired(review) = ann.answer(forward()).await {

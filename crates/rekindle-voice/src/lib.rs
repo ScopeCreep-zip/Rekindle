@@ -31,6 +31,7 @@ pub mod device;
 pub mod election; // Phase 14 — deterministic MCU host election (pure logic).
 pub mod error;
 pub mod jitter;
+pub mod level;
 pub mod liveness; // Media-plane liveness ledger (call-transport proof-of-life).
 pub mod mcu_loop; // Phase 14 — MCU mixing for groups (>4 participants or stage channels).
 pub mod media_crypto; // RFC 9605 SFrame sealing/opening of voice frames.
@@ -44,7 +45,8 @@ pub mod receiver_report; // RFC 3550 receiver reports — the return path voice 
 pub mod replay_window;
 pub mod send_loop; // Phase 14 — capture → process → encode → transport send pipeline.
 pub mod session; // Phase 14.l — voice session orchestrator (start_session port).
-pub mod session_deps; // Phase 14 — VoiceSessionDeps trait + VoiceSessionEvent.
+mod session_deps; // The port a session calls out through; its names are re-exported below.
+mod session_event; // What a session tells whoever shows it; re-exported below.
 pub mod session_state;
 pub mod signaling; // Phase 14.k — community voice signaling handlers (VoiceSignalingDeps).
 pub mod stream_config; // cpal stream-config negotiation + format adaptation.
@@ -55,9 +57,10 @@ pub use election::{channel_target, elect_relay_host};
 pub use error::VoiceError;
 pub use liveness::{MediaLiveness, MEDIA_LIVE_WINDOW_MS};
 pub use session_deps::{
-    AudioPrefs, CallMediaKeys, MediaKeySource, VoiceIdentity, VoiceLoopScopes, VoicePeer,
-    VoiceSessionDeps, VoiceSessionEvent, VoiceSessionStartup, VoiceShutdownOpts,
+    AudioPrefs, CallMediaKeys, DepsHandle, MediaKeySource, VoiceIdentity, VoiceLoopScopes,
+    VoicePeer, VoiceSessionDeps, VoiceSessionStartup, VoiceShutdownOpts,
 };
+pub use session_event::{SendLinkStats, VoiceSessionEvent};
 pub use transport::{VoiceFrameSender, VoiceMode};
 
 use tokio::sync::mpsc;

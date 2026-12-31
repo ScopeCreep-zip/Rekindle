@@ -79,7 +79,7 @@ pub fn media_live_peers(state: &Arc<AppState>) -> std::collections::HashSet<Stri
         .map_or_else(std::collections::HashSet::new, |handle| {
             handle.media_liveness.live_within(
                 rekindle_voice::liveness::MEDIA_LIVE_WINDOW_MS,
-                rekindle_utils::timestamp_ms(),
+                state.clock.now_ms(),
             )
         })
 }

@@ -1,5 +1,6 @@
-import { type Component, createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { type Component, createMemo, createSignal, Show } from "solid-js";
 import { handleEndDmCall } from "../../actions/calls.actions";
+import { useNodeNow } from "../../hooks/useNodeNow";
 import { commands } from "../../ipc/commands";
 import type { CallEntry } from "../../stores/calls.store";
 import { friendsState } from "../../stores/friends.store";
@@ -30,18 +31,7 @@ interface ActiveCallPanelProps {
 //                        the backend's ConnectionQuality voice event)
 const ActiveCallPanel: Component<ActiveCallPanelProps> = (props) => {
   const [showDevices, setShowDevices] = createSignal(false);
-  const [now, setNow] = createSignal(Date.now());
-  let interval: ReturnType<typeof setInterval> | undefined;
-
-  createEffect(() => {
-    if (props.call) {
-      interval = setInterval(() => setNow(Date.now()), 1000);
-      onCleanup(() => {
-        if (interval) clearInterval(interval);
-        interval = undefined;
-      });
-    }
-  });
+  const now = useNodeNow(() => Boolean(props.call));
 
   const elapsedLabel = (): string => {
     const total = Math.max(0, Math.floor((now() - props.call.startedAtMs) / 1000));

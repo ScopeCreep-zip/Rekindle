@@ -283,7 +283,11 @@ pub(super) async fn send_record(
     });
     let payload = super::outbox::payload(&body)?;
     host.outbox()?
-        .enqueue_control(to, stream_record_client_id(record_key), payload)
+        .enqueue_control(
+            super::with(to),
+            stream_record_client_id(record_key),
+            payload,
+        )
         .await
         .map(|_| ())
 }
@@ -540,15 +544,17 @@ impl StreamSink for DmSink<'_> {
         // stretch held by hints is already passed and a mark past the
         // cursor retired only entries we never stored.
         let owner = state::owner(self.host).map_err(|e| SinkError(e.to_string()))?;
-        let (peer, now) = (writer.to_string(), self.host.clock().now_ms_i64());
-        state::db_call!(self.host, "store dm history gap", move |conn| {
+        let peer = writer.to_string();
+        let scope = rekindle_types::hybrid_time::TimeScope::Dm(peer.clone());
+        let time = self.host.stamp(&scope);
+        let place = state::db_call!(self.host, "store dm history gap", move |conn| {
             rekindle_db::repo::history_gap::insert(
                 conn,
                 &owner,
                 (&peer, rekindle_types::message::ConversationType::Dm),
                 &peer,
                 through,
-                now,
+                (&scope, time),
             )
         })
         .await
@@ -557,6 +563,7 @@ impl StreamSink for DmSink<'_> {
             ChannelMessageEvent::DmHistoryGap {
                 peer_key: writer.to_string(),
                 through_seq: through,
+                place,
             },
         ));
         self.advance(writer, through).await

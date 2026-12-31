@@ -166,6 +166,15 @@
     padding: 4px 8px;
   }
 
+  .thread-panel-also {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 6px;
+    font-size: 11px;
+    color: var(--color-xfire-text-dim);
+  }
+
   /* ─── Thread list panel ─── */
   .thread-list-panel {
     width: 280px;

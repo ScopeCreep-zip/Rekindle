@@ -19,7 +19,7 @@ struct FramePrefix {
     id: Uuid,
     correlation: Option<Uuid>,
     _sender: Uuid,
-    _timestamp: Timestamp,
+    _timestamp: Option<Timestamp>,
     payload: PayloadKind,
 }
 
@@ -104,7 +104,10 @@ async fn route_message(
             let is_daemon_media = matches!(msg.payload, BusPayload::Media(_))
                 && conn.verified_name.as_deref() == Some(DAEMON_AGENT_NAME);
             if !is_daemon_media {
-                let now_ms = rekindle_utils::timestamp_ms();
+                // A duration, so the wall clock being set cannot refill or
+                // starve the bucket.
+                let now_ms =
+                    u64::try_from(conn.connected_at.elapsed().as_millis()).unwrap_or(u64::MAX);
                 let last = conn
                     .last_token_refill
                     .load(std::sync::atomic::Ordering::Relaxed);
@@ -163,6 +166,9 @@ async fn route_message(
         msg.verified_sender_name = conn.and_then(|c| c.verified_name.clone());
         msg.verified_sender_key = conn.map(|c| c.static_key);
         msg.verified_sender_conn = conn.map(|_| sender_conn_id);
+        // The node's time, whatever the sender claimed: the daemon's answer
+        // carries it to the client.
+        msg.timestamp = Some(state.clock.now());
         let registry = state.registry.read().await;
         msg.security_level = conn
             .and_then(|c| registry.lookup(&c.static_key))
@@ -432,7 +438,7 @@ async fn send_direct(
         msg_id: request_id,
         sender: Uuid::nil(),
         correlation_id: Some(request_id),
-        timestamp: crate::message::Timestamp::now(state.epoch),
+        timestamp: Some(state.clock.now()),
         security_level: level,
         verified_sender_name: Some(DAEMON_AGENT_NAME.to_string()),
         verified_sender_key: None,

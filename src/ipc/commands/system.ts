@@ -19,7 +19,7 @@ import type {
 } from "./dto";
 import type { InfoviewRequest, InfoviewView } from "./dto_infoview";
 import type { RegionFit, SkinDraft, SkinDraftReport } from "./dto_skin_draft";
-import type { SkinSelection } from "./dto_skin_run";
+import type { SkinPressed, SkinSelection } from "./dto_skin_run";
 import type { SkinAction, SkinLayoutRequest, SkinLayoutSnapshot } from "./dto_skin_tree";
 import type {
   ActivityListItem,
@@ -29,7 +29,6 @@ import type {
   JoinSource,
   NetworkStatus,
   Preferences,
-  QuickWipeState,
   SettingsTab,
   SettingsTabRequest,
 } from "./types";
@@ -58,7 +57,7 @@ export const systemCommands = {
   /// `kind` declares the picture's format; the Host decodes it as that
   /// kind only (`ImageKind`).
   setAvatar: (avatarData: number[], kind: ImageKind) =>
-    hostInvoke<unknown>("set_avatar", { avatarData, kind }),
+    hostInvoke<null>("set_avatar", { avatarData, kind }),
   getAvatar: (publicKey: string) => hostInvoke<number[] | null>("get_avatar", { publicKey }),
   setStatusMessage: (message: string) =>
     hostInvoke<OwnPresenceView>("set_status_message", { message }),
@@ -107,11 +106,12 @@ export const systemCommands = {
   ) => hostInvoke<SkinDraft | null>("import_skin_region", { draft, region, fit, textBacking }),
   // The token file's JSON Schema for DTCG tools; `false` if cancelled.
   exportSkinSchema: () => hostInvoke<boolean>("export_skin_schema"),
-  // A skin node's trigger (plan SK2-A4): a feature answers its own
-  // request's value; any other a SkinRun for the window's shell.
+  // A skin node's trigger (plan SK2-A4): a run for the window's shell, or
+  // the feature request the Host ran with that request's value. The Host
+  // says which, also when the feature was reviewed first.
   // The window is the calling one, by label (lead decision 48).
   runSkinAction: (node: string, action: SkinAction) =>
-    hostInvoke<unknown>("run_skin_action", { node, action }),
+    hostInvoke<SkinPressed>("run_skin_action", { node, action }),
   setSkinSelection: (selection: SkinSelection | null) =>
     hostInvoke<void>("set_skin_selection", { selection }),
   // This window could not apply `skin` and kept the one it shows; the
@@ -164,10 +164,11 @@ export const systemCommands = {
     hostInvoke<Preferences>("set_keep_activity_log", { enabled }),
   setShareCurrentGame: (enabled: boolean) =>
     hostInvoke<Preferences>("set_share_current_game", { enabled }),
-  // The quick wipe (plan E7.1): Protected intents the Host reviews.
+  // The quick wipe: Protected intents the Host reviews. They answer
+  // nothing; the armed state comes from `subscribeQuickWipe`.
   quickWipeArm: (duressPassphrase: string, shortcut: string | null) =>
-    hostInvoke<QuickWipeState>("quick_wipe_arm", { duressPassphrase, shortcut }),
-  quickWipeDisarm: () => hostInvoke<QuickWipeState>("quick_wipe_disarm"),
+    hostInvoke<null>("quick_wipe_arm", { duressPassphrase, shortcut }),
+  quickWipeDisarm: () => hostInvoke<null>("quick_wipe_disarm"),
   setPreferences: (prefs: Preferences) => invoke<void>("set_preferences", { prefs }),
   checkForUpdates: () => invoke<boolean>("check_for_updates"),
 
@@ -203,7 +204,7 @@ export const systemCommands = {
   openProfileWindow: (publicKey: string) => invoke<void>("open_profile_window", { publicKey }),
   /// Wave 12 W12.7 — pop the active call into its own webview window.
   openCallWindow: (callId: string) => invoke<void>("open_call_window", { callId }),
-  getNetworkStatus: () => invoke<NetworkStatus>("get_network_status"),
+  getNetworkStatus: () => hostInvoke<NetworkStatus>("get_network_status"),
   /// Open an https link: the Host's review says the site will see our IP
   /// address; its commit opens the link. Resolves with the normalized URL.
   openExternalUrl: (url: string) => hostInvoke<string>("open_external_url", { url }),

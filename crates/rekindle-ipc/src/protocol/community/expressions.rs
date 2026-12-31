@@ -1,13 +1,11 @@
 //! The custom emoji and stickers (plan E3.1), carried as `CommunityRequest::Expressions`.
 
-use serde::{Deserialize, Serialize};
+use rekindle_types::dto::community::ExpressionInfo;
 
-use crate::message::SecurityLevel;
-use crate::protocol::{AgentCapability, Lane};
+use crate::protocol::request::{domain, redacted, request};
+use crate::protocol::AgentCapability;
 
-/// A custom emoji and stickers request.
-#[derive(Clone, Serialize, Deserialize)]
-pub enum ExpressionRequest {
+request! {
     /// Upload a custom emoji (`MANAGE_EXPRESSIONS`): `kind` is what the
     /// picker declared, and the picture is decoded as that kind only.
     EmojiUpload {
@@ -16,7 +14,11 @@ pub enum ExpressionRequest {
         bytes: Vec<u8>,
         kind: rekindle_types::image_kind::ImageKind,
     },
+    "EmojiUpload", Write, Authenticated, Some(AgentCapability::CommunitiesWrite)
+        => String
+}
 
+request! {
     /// Upload a custom sticker (`MANAGE_EXPRESSIONS`).
     StickerUpload {
         community: String,
@@ -25,45 +27,41 @@ pub enum ExpressionRequest {
         kind: rekindle_types::image_kind::ImageKind,
         tags: Vec<String>,
     },
+    "StickerUpload", Write, Authenticated, Some(AgentCapability::CommunitiesWrite)
+        => String
+}
 
+request! {
     /// Delete a custom expression (`MANAGE_EXPRESSIONS`).
+    #[derive(Debug)]
     ExpressionDelete {
         community: String,
         expression_id: String,
     },
-
-    /// The community's expressions, with the cached pictures inline.
-    Expressions { community: String },
+    "ExpressionDelete", Write, Authenticated, Some(AgentCapability::CommunitiesWrite)
+        => ()
 }
 
-impl ExpressionRequest {
-    /// The variant name, without its fields.
-    #[must_use]
-    pub fn name(&self) -> &'static str {
-        self.class().0
-    }
+request! {
+    /// The community's expressions, with the cached pictures inline.
+    #[derive(Debug)]
+    Expressions { community: String },
+    "Expressions", Query, Authenticated, Some(AgentCapability::CommunitiesRead)
+        => Vec<ExpressionInfo>
+}
 
-    pub(crate) fn class(&self) -> (&'static str, Lane, SecurityLevel) {
-        use Lane::{Query, Write};
-        use SecurityLevel::Authenticated;
-        match self {
-            Self::EmojiUpload { .. } => ("EmojiUpload", Write, Authenticated),
-            Self::StickerUpload { .. } => ("StickerUpload", Write, Authenticated),
-            Self::ExpressionDelete { .. } => ("ExpressionDelete", Write, Authenticated),
-            Self::Expressions { .. } => ("Expressions", Query, Authenticated),
-        }
-    }
+// An expression's name and tags are a member's own words; its picture is long.
+redacted!(
+    EmojiUpload { community, kind; name, bytes },
+    StickerUpload { community, kind; name, bytes, tags },
+);
 
-    /// The capability an `Agent`-level sender needs for this request, which every
-    /// request of this domain has.
-    #[must_use]
-    pub fn agent_capability(&self) -> AgentCapability {
-        use AgentCapability as C;
-        match self {
-            Self::Expressions { .. } => C::CommunitiesRead,
-            Self::EmojiUpload { .. }
-            | Self::StickerUpload { .. }
-            | Self::ExpressionDelete { .. } => C::CommunitiesWrite,
-        }
+domain! {
+    /// A custom emoji and stickers request.
+    ExpressionRequest in Community::Expressions {
+        EmojiUpload,
+        StickerUpload,
+        ExpressionDelete,
+        Expressions,
     }
 }

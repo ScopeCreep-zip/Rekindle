@@ -1,8 +1,9 @@
 //! Prepare a forum thread and its starter for a single durable write.
 
-use rekindle_types::id::ChannelId;
+use rekindle_types::governance::ThreadStarter;
+use rekindle_types::id::{ChannelId, PseudonymKey};
 
-use super::lifecycle::{prepare_thread, ThreadCreation};
+use super::lifecycle::{prepare_thread, NewThread, ThreadCreation};
 use super::messages::{new_reply_id, prepare_reply, PreparedThreadReply, ThreadReplyDraft};
 use super::support::hex_to_id_16;
 use crate::deps::ChannelMessagingDeps;
@@ -73,20 +74,25 @@ pub fn prepare_forum_post<D: ChannelMessagingDeps>(
 > {
     check_forum_post(deps, community_id, &post)?;
     let message_id = new_reply_id();
-    let thread = prepare_thread(
-        deps,
-        community_id,
-        post.channel_id,
-        post.title.trim(),
-        &message_id,
-        post.forum_tag,
-        None,
-    )?;
+    let author = deps
+        .my_pseudonym_hex(community_id)
+        .ok_or_else(|| ChannelError::PseudonymKeyMissing(community_id.into()))?;
+    let new = NewThread {
+        channel_id: post.channel_id,
+        name: Some(post.title.trim()),
+        starter: ThreadStarter {
+            author: PseudonymKey::from_hex_lossy(&author),
+            message_id: message_id.clone(),
+        },
+        forum_tag: post.forum_tag,
+        auto_archive_seconds: None,
+    };
+    let thread = prepare_thread(deps, community_id, new)?;
     let (starter, prepared) = prepare_reply(
         deps,
         community_id,
         ThreadReplyDraft {
-            thread_id: &thread.row.id,
+            thread_id: &thread.id,
             parent_channel: post.channel_id,
             revives: None,
             message_id,

@@ -17,7 +17,7 @@ fn peer(local_uid: u32, remote_uid: u32) -> HandshakePeer<'static> {
 fn prologue_v2_is_canonical_and_pid_free() {
     let a = build_prologue(1000, 1001, Path::new(BUS));
     assert_eq!(a, build_prologue(1001, 1000, Path::new(BUS)));
-    let mut expected = b"REKINDLE-IPC-v4".to_vec();
+    let mut expected = b"REKINDLE-IPC-v5".to_vec();
     expected.extend_from_slice(&1000u32.to_be_bytes());
     expected.extend_from_slice(&1001u32.to_be_bytes());
     expected.extend_from_slice(BUS.as_bytes());
@@ -209,8 +209,11 @@ async fn a_build_mismatch_is_a_typed_error_on_both_ends() {
         match result {
             Err(IpcError::BuildMismatch { client, host }) => {
                 assert_eq!(
-                    (client.as_str(), host.as_str()),
-                    ("client-build", "host-build")
+                    (client, host),
+                    (
+                        build_identity::current("client-build").to_string(),
+                        build_identity::current("host-build").to_string()
+                    )
                 );
             }
             Err(other) => panic!("expected BuildMismatch, got {other}"),
@@ -340,8 +343,14 @@ fn cacophony_noise_ik_transcript_matches() {
     let mut frame = [0; 256];
     let mut clear = [0; 256];
     let messages = [
-        ("4c756477696720766f6e204d69736573", "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79440b03ddc7aac5123d06a1b23b71670e32e76c28239a7ca4ac8f784de7e44c1adbfc6e83fef7352a58d9d56157400c0a737b1d171ce368229c7b752ac25b8faf4eca690f6d896f543be02c996ab2b86b76"),
-        ("4d757272617920526f746862617264", "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843d9b5a8927f0ac9655ef76833bc7e5561f42e691ac8404efd6fbd6308b6a27c"),
+        (
+            "4c756477696720766f6e204d69736573",
+            "ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79440b03ddc7aac5123d06a1b23b71670e32e76c28239a7ca4ac8f784de7e44c1adbfc6e83fef7352a58d9d56157400c0a737b1d171ce368229c7b752ac25b8faf4eca690f6d896f543be02c996ab2b86b76",
+        ),
+        (
+            "4d757272617920526f746862617264",
+            "95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f144808843d9b5a8927f0ac9655ef76833bc7e5561f42e691ac8404efd6fbd6308b6a27c",
+        ),
     ];
     for (index, (payload, expected)) in messages.into_iter().enumerate() {
         let (sender, recipient) = if index == 0 {

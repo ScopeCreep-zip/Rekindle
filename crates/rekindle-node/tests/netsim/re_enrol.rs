@@ -4,13 +4,16 @@ use std::time::Duration;
 
 use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, host, CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest,
+};
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::dht_layout::member_record::GOV_HEAD;
 use rekindle_types::intent::{HeldReview, IntentKind, IntentProof};
 use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(180);
 
@@ -62,7 +65,9 @@ async fn re_enrol_barrier_and_own_key_retired_share_one_review() {
     let raised =
         || crate::logs::logged(original.index, &["device re-enrolment review raised"]).len();
     let before = raised();
-    original.ok(IpcRequest::Lock).await;
+    original
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, original, &backup);
     let review_events = original.events().await;
     crate::devices::unlock(&community, 0).await;
@@ -138,7 +143,9 @@ async fn re_enrol_barrier_and_own_key_retired_share_one_review() {
 
 async fn rewind_creator(community: &Community) {
     tokio::time::sleep(Duration::from_secs(60)).await;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[0]);
     crate::devices::unlock(community, 0).await;
     crate::equivocation::create_role(community, 0, "after backup").await;
@@ -148,7 +155,9 @@ async fn rewind_creator(community: &Community) {
         })
         .await
     );
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[0], &backup);
     crate::devices::unlock(community, 0).await;
 }
@@ -166,7 +175,9 @@ async fn re_enrol_device_is_re_raised_at_every_unlock_until_committed() {
     assert!(review(&community, 0).is_none());
     assert_eq!(community_key(&community, 0), original_key);
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::devices::unlock(&community, 0).await;
     let next = wait_for_review(&community, 0).await;
     assert_ne!(next.hold_id, first.hold_id);
@@ -180,7 +191,9 @@ async fn re_enrol_device_is_re_raised_at_every_unlock_until_committed() {
     assert!(answer["reEnrolled"][0].get("error").is_none(), "{answer:?}");
     assert_ne!(community_key(&community, 0), original_key);
 
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::devices::unlock(&community, 0).await;
     tokio::time::sleep(LIMIT).await;
     assert!(
@@ -195,7 +208,7 @@ async fn re_enrolment_waits_for_the_users_commit() {
     let held = wait_for_review(&community, 0).await;
     let original_key = community_key(&community, 0);
     let request = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityDeviceReEnrol {},
+        LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol),
     ));
     let IpcResponse::IntentRequired(manual) = community.nodes[0].answer(request).await else {
         panic!("the CLI request must ask the user");
@@ -267,12 +280,12 @@ async fn re_enrolment_replaces_every_per_device_secret_in_every_community() {
     let contact_events = contact.events().await;
     let second = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityCreate {
+            LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
                 name: "Second community".into(),
                 description: String::new(),
                 approval_required: false,
                 co_creators: Vec::new(),
-            },
+            }),
         )))
         .await;
     let second = second["anchor"].as_str().unwrap();
@@ -286,7 +299,9 @@ async fn re_enrolment_replaces_every_per_device_secret_in_every_community() {
         card_key(&community, first).await,
         card_key(&community, second).await,
     ];
-    let prekeys = community.nodes[0].ok(IpcRequest::PrekeyStatus).await;
+    let prekeys = community.nodes[0]
+        .ok(IpcRequest::from(host::PrekeyStatus))
+        .await;
     rewind_creator(&community).await;
     let hold = wait_for_review(&community, 0).await;
     let reply = community.nodes[0]
@@ -320,7 +335,9 @@ async fn re_enrolment_replaces_every_per_device_secret_in_every_community() {
         "both communities complete their post-unlock re-enrolment"
     );
 
-    let fresh = community.nodes[0].ok(IpcRequest::PrekeyStatus).await;
+    let fresh = community.nodes[0]
+        .ok(IpcRequest::from(host::PrekeyStatus))
+        .await;
     for field in ["deviceId", "recordKey", "spkId", "pqLrId"] {
         assert!(
             !fresh[field].is_null(),
@@ -342,12 +359,16 @@ mod cloned_root;
 
 async fn solo_creator_and_restored_copy(seed: u64) -> (Community, crate::data_root::Backup) {
     let mut community = Community::create(2, seed).await;
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[0]);
     crate::devices::unlock(&community, 0).await;
     crate::equivocation::create_role(&community, 0, "after the copy").await;
 
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[1], &backup);
     let unused = community.nodes.remove(1);
     let mut copy = unused.restart(&community.sim, Duration::from_secs(1)).await;
@@ -450,14 +471,18 @@ async fn a_solo_members_original_device_learns_its_re_enrolment_from_its_own_rec
 async fn re_enrol_reopens_the_old_prekey_owner_if_cutover_stops_before_commit() {
     let mut community = restore_creator(7030).await;
     let first = wait_for_review(&community, 0).await;
-    let before = community.nodes[0].ok(IpcRequest::PrekeyStatus).await;
+    let before = community.nodes[0]
+        .ok(IpcRequest::from(host::PrekeyStatus))
+        .await;
     let old_record = before["recordKey"].as_str().expect("our prekey record");
     community.nodes[0].host.netsim_stage_prekey_cutover();
     assert_eq!(
         community.nodes[0].host.netsim_prekey_cutover_state(),
         (old_record.to_owned(), true)
     );
-    community.nodes[0].ok(IpcRequest::Lock).await;
+    community.nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let stopped = community.nodes.remove(0);
     let restarted = stopped
         .restart(&community.sim, Duration::from_secs(1))
@@ -473,7 +498,9 @@ async fn re_enrol_reopens_the_old_prekey_owner_if_cutover_stops_before_commit() 
         .await,
         "the previous owner remains live and the staged owner is discarded"
     );
-    let after = community.nodes[0].ok(IpcRequest::PrekeyStatus).await;
+    let after = community.nodes[0]
+        .ok(IpcRequest::from(host::PrekeyStatus))
+        .await;
     assert_eq!(after["recordKey"], before["recordKey"]);
     assert_eq!(after["deviceId"], before["deviceId"]);
 }

@@ -1,14 +1,16 @@
 use std::time::Duration;
 
 use rekindle_ipc::protocol::{
-    CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest, MemberRequest,
+    community::lifecycle, community::members, host, CommunityRequest, IpcRequest, IpcResponse,
+    LifecycleRequest, MemberRequest,
 };
 use rekindle_ipc::{decode_frame, encode_frame};
 use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
 use rekindle_types::permissions::PERMISSION_CATALOGUE;
 use rekindle_types::subscription_events::GovernanceEvent;
 
-use crate::harness::{eventually, start_with, Community};
+use crate::community::Community;
+use crate::harness::{eventually, start_with};
 use crate::shell_node::SimMode;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -17,7 +19,7 @@ async fn both_locked_host_modes_serve_the_types_permission_catalogue() {
         ([SimMode::Daemon, SimMode::Shell][index], None)
     })
     .await;
-    let request = encode_frame(&IpcRequest::PermissionCatalogue).unwrap();
+    let request = encode_frame(&IpcRequest::from(host::PermissionCatalogue)).unwrap();
 
     for node in nodes {
         let response = node.answer(decode_frame(&request).unwrap()).await;
@@ -49,7 +51,7 @@ async fn host_serves_owner_position_label_in_queries_and_role_events() {
     let events = node.events().await;
     let role = node
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: "Raiders".into(),
                 permissions: 0,
@@ -58,21 +60,21 @@ async fn host_serves_owner_position_label_in_queries_and_role_events() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let created = role.as_str().expect("the new role id");
 
     let views = node
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     let list = node
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleList {
+            MemberRequest::RoleList(members::RoleList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     for roles in [&views[0]["roles"], &list] {

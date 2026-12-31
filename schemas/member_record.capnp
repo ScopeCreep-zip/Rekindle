@@ -103,8 +103,8 @@ struct HistoryRanges {
 
 struct HistoryRange {
   channelId @0 :Data;          # 16 bytes
-  oldestLamport @1 :UInt64;
-  newestLamport @2 :UInt64;
+  oldestMs @1 :UInt64;
+  newestMs @2 :UInt64;
 }
 
 # ── Subkey 6: the member's routes (plan E3.2 S7c.8) ─────────────────
@@ -144,22 +144,31 @@ struct HeadAdvanced {
 # the author's chain (empty for the first), so a reader checks continuity
 # over ciphertext. `channelTag` is `HKDF(text key of generation,
 # rekindle-channel-tag-v1 ‖ channelId)[..16]`; `streamSeq` is the
-# per-(author, tag) counter frozen at creation, the body AAD position and
-# the dedup key. `sealed` is the kind's entry (a JSON `ChannelRecordEntry`)
-# whose body is sealed at `rekindle-channel-body-aad-v1 ‖ anchor ‖
-# channel_id ‖ author ‖ stream_seq_le64`. `sig` is the author pseudonym's
+# per-(author, tag) counter frozen at creation and `streamEpoch` the epoch it
+# was given in: together the body AAD position and the dedup key, so an
+# author who begins again at 1 repeats no position. `sealed` is the kind's
+# entry (a JSON `ChannelRecordEntry`) whose body is sealed at
+# `rekindle-channel-body-aad-v1 ‖ anchor ‖ channel_id ‖ author ‖
+# stream_epoch_le64 ‖ stream_seq_le64`. `sig` is the author pseudonym's
 # over `rekindle-outbox-entry-v1 ‖ anchor ‖ chain seq ‖` the entry fields
 # including its governance cut.
+#
+# `wallMs` and `tick` are the entry's hybrid time, given out by the author's
+# node when the entry was written, not when it was sent. A conversation is
+# ordered by it, then by author, then by `streamEpoch` and `streamSeq`. These
+# are the entry's only time and only number: `sealed` repeats neither.
 struct OutboxEntry {
   prev @0 :Data;
   channelTag @1 :Data;         # 16 bytes
   streamSeq @2 :UInt64;
   generation @3 :UInt64;
-  committedAt @4 :UInt64;      # ms, the author's clock at commit
-  kind @5 :OutboxEntryKind;
-  sealed @6 :Data;
-  sig @7 :Data;
-  governanceCut @8 :List(Gov.OpRef); # ordered by op hash; signed
+  wallMs @4 :UInt64;
+  tick @5 :UInt32;
+  kind @6 :OutboxEntryKind;
+  sealed @7 :Data;
+  sig @8 :Data;
+  governanceCut @9 :List(Gov.OpRef); # ordered by op hash; signed
+  streamEpoch @10 :UInt64;
 }
 
 enum OutboxEntryKind {
@@ -173,4 +182,5 @@ enum OutboxEntryKind {
   handRaise @7;
   edit @8;
   delete @9;
+  broadcast @10;               # a thread reply shown in its channel too
 }

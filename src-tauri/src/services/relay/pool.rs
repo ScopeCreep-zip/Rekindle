@@ -39,7 +39,7 @@ pub async fn add_received_offer(
     }
     let pseudonym = relay_pseudonym.to_string();
     let blob = relay_route_blob.to_vec();
-    let now = crate::db::timestamp_now();
+    let now = state.clock.now_ms_i64();
     db_call(pool, move |conn| {
         conn.execute(
             "INSERT INTO strand_relay_offers (owner_key, relay_pseudonym, relay_route_blob, received_at)

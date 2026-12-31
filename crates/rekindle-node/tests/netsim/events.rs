@@ -4,12 +4,13 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::ActivityRequest;
+use rekindle_ipc::protocol::{community::activities, ActivityRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::event::{EventInfo, EventRsvp, NewEvent};
 use rekindle_types::subscription_events::{SocialEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 
@@ -30,10 +31,10 @@ pub(crate) fn new_event(title: &str, start_time: u64) -> NewEvent {
 pub(crate) async fn create(node: &SimNode, community: &str, event: NewEvent) -> String {
     let id = node
         .ok(IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::EventCreate {
+            ActivityRequest::EventCreate(activities::EventCreate {
                 community: community.into(),
                 event,
-            },
+            }),
         )))
         .await;
     id.as_str().expect("the event's id").to_owned()
@@ -42,9 +43,9 @@ pub(crate) async fn create(node: &SimNode, community: &str, event: NewEvent) -> 
 async fn events(node: &SimNode, community: &str) -> Vec<EventInfo> {
     let listed = node
         .ok(IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::EventList {
+            ActivityRequest::EventList(activities::EventList {
                 community: community.into(),
-            },
+            }),
         )))
         .await;
     serde_json::from_value(listed).expect("an event list")
@@ -53,10 +54,10 @@ async fn events(node: &SimNode, community: &str) -> Vec<EventInfo> {
 async fn attendees(node: &SimNode, community: &str, event_id: &str) -> Vec<EventRsvp> {
     let listed = node
         .ok(IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::EventAttendees {
+            ActivityRequest::EventAttendees(activities::EventAttendees {
                 community: community.into(),
                 event_id: event_id.into(),
-            },
+            }),
         )))
         .await;
     serde_json::from_value(listed).expect("an attendee list")
@@ -85,11 +86,11 @@ async fn event_rsvp_converges() {
 
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::EventRsvp {
+            ActivityRequest::EventRsvp(activities::EventRsvp {
                 community: key.clone(),
                 event_id: id.clone(),
                 status: "going".into(),
-            },
+            }),
         )))
         .await;
     let member = community.pseudonym(1).await;

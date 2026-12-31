@@ -13,6 +13,27 @@ fn settled(o: &Outbox<Fake>) -> Vec<(String, SendState)> {
         .collect()
 }
 
+/// An ack from before our numbers began again names a number this stream has
+/// too, but not this entry: the row goes on waiting.
+#[tokio::test]
+async fn an_ack_of_another_epoch_settles_nothing() {
+    let o = outbox();
+    let at = o
+        .enqueue(entry(StreamKind::Dm, "bob", "a"), ())
+        .await
+        .unwrap();
+    o.pump().await.unwrap();
+    let earlier = StreamPlace {
+        epoch: Epoch::restored(0),
+        ..at_seq(at.stream_seq)
+    };
+    assert!(!o
+        .acknowledge(&at.stream, earlier, PeerAck::Delivered)
+        .await
+        .unwrap());
+    assert_eq!(state_of(&o, "a"), Some(SendState::Sent), "still waiting");
+}
+
 #[tokio::test]
 async fn an_ack_before_the_landing_waits_for_it() {
     let o = outbox();
@@ -22,7 +43,7 @@ async fn an_ack_before_the_landing_waits_for_it() {
         .unwrap();
     // The peer acks from the hint while the append is still in flight.
     assert!(o
-        .acknowledge(&at.stream, at.stream_seq, PeerAck::Delivered)
+        .acknowledge(&at.stream, at_seq(at.stream_seq), PeerAck::Delivered)
         .await
         .unwrap());
     assert_eq!(state_of(&o, "a"), Some(SendState::Queued), "not landed yet");
@@ -56,7 +77,7 @@ async fn a_landing_before_the_ack_settles_at_the_ack() {
     assert_eq!(state_of(&o, "a"), Some(SendState::Sent), "landed, waiting");
     assert_eq!(settled(&o).len(), 0);
     assert!(o
-        .acknowledge(&at.stream, at.stream_seq, PeerAck::Delivered)
+        .acknowledge(&at.stream, at_seq(at.stream_seq), PeerAck::Delivered)
         .await
         .unwrap());
     assert_eq!(settled(&o), [("a".to_owned(), SendState::Delivered)]);
@@ -70,7 +91,9 @@ async fn the_higher_early_ack_is_kept() {
         .await
         .unwrap();
     for ack in [PeerAck::Read, PeerAck::Delivered] {
-        o.acknowledge(&at.stream, at.stream_seq, ack).await.unwrap();
+        o.acknowledge(&at.stream, at_seq(at.stream_seq), ack)
+            .await
+            .unwrap();
     }
     o.pump().await.unwrap();
     assert_eq!(settled(&o), [("a".to_owned(), SendState::Read)]);
@@ -125,7 +148,7 @@ async fn a_read_up_to_before_the_landing_waits_for_it() {
         .enqueue(entry(StreamKind::Dm, "bob", "a"), ())
         .await
         .unwrap();
-    o.read_up_to(StreamKind::Dm, "bob", at.stream_seq)
+    o.read_up_to(StreamKind::Dm, "bob", at_seq(at.stream_seq))
         .await
         .unwrap();
     assert_eq!(

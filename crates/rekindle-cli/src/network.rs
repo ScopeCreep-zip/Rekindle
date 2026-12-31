@@ -1,6 +1,6 @@
 //! Network and status commands.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{host, IpcRequest};
 
 use crate::cli::NetworkCmd;
 use crate::helpers;
@@ -30,15 +30,50 @@ fn dir_size(path: &std::path::Path) -> u64 {
     walk(path)
 }
 
-/// Unified status command — handles compact, --doctor, and --watch.
+/// How often `status --watch` asks again.
+const WATCH_PERIOD: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `status`: once, or with `--watch` until Ctrl-C.
 pub async fn cmd_status(
+    client: &DaemonClient,
+    args: &crate::cli::StatusArgs,
+    mode: OutputMode,
+) -> anyhow::Result<()> {
+    if !args.watch {
+        return show_status(client, args, mode).await;
+    }
+    // A status for each line, for whoever reads the stream.
+    let mode = if mode.is_structured() {
+        OutputMode::Jsonl
+    } else {
+        mode
+    };
+    loop {
+        show_status(client, args, mode).await?;
+        tokio::select! {
+            biased;
+            interrupt = tokio::signal::ctrl_c() => return Ok(interrupt?),
+            () = tokio::time::sleep(WATCH_PERIOD) => {}
+        }
+        if !mode.is_structured() {
+            format::print_text("")?;
+        }
+    }
+}
+
+/// The status now: compact, or with every check (`--doctor`).
+async fn show_status(
     client: &DaemonClient,
     args: &crate::cli::StatusArgs,
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     use rekindle_types::display::{Check, StatusSnapshot};
 
-    let value = helpers::send(client, IpcRequest::Status).await?;
+    let value = helpers::send(
+        client,
+        IpcRequest::from(rekindle_ipc::protocol::node::Status),
+    )
+    .await?;
 
     if mode.is_structured() {
         return format::print_structured(&value, mode);
@@ -51,6 +86,17 @@ pub async fn cmd_status(
         // Expanded: compact status + full diagnostic checks
         print_status_compact(&snapshot, mode)?;
         format::print_text("")?;
+        format::print_kv(
+            &[
+                ("Service build", snapshot.build.to_string()),
+                (
+                    "CLI build",
+                    rekindle_ipc::build_identity::current(rekindle_ipc::message::BUILD_ID)
+                        .to_string(),
+                ),
+            ],
+            mode,
+        )?;
 
         // Append CLI-side local checks
         let mut checks = snapshot.checks;
@@ -77,7 +123,7 @@ pub async fn cmd_status(
             checks
         };
 
-        format::print_doctor_checks(&filtered, mode)?;
+        format::print_doctor_checks(&filtered, client.now_ms(), mode)?;
 
         if args.exit_code {
             use rekindle_types::display::CheckStatus;
@@ -158,6 +204,7 @@ pub fn cmd_status_offline(mode: OutputMode) -> anyhow::Result<()> {
             "daemon": "not running",
             "identities_exist": registry_exists,
             "storage": storage_info,
+            "build": rekindle_ipc::build_identity::current(rekindle_ipc::message::BUILD_ID),
         });
         return format::print_structured(&value, mode);
     }
@@ -188,7 +235,7 @@ pub async fn dispatch(
 ) -> anyhow::Result<()> {
     match cmd {
         NetworkCmd::Peers => {
-            let value = helpers::send(client, IpcRequest::NetworkPeers).await?;
+            let value = helpers::send(client, IpcRequest::from(host::NetworkPeers)).await?;
             if mode.is_structured() {
                 return format::print_structured(&value, mode);
             }
@@ -221,8 +268,8 @@ pub async fn dispatch(
             });
             table::print_table(&["Peer", "Route", "Failures", "Circuit"], &peers, mode)
         }
-        NetworkCmd::Status | NetworkCmd::Routes { .. } | NetworkCmd::Config => {
-            let value = helpers::send(client, IpcRequest::NetworkStatus).await?;
+        NetworkCmd::Status => {
+            let value = helpers::send(client, IpcRequest::from(host::NetworkStatus)).await?;
             format::print_structured(&value, mode)
         }
     }

@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::skin;
 use rekindle_skin::shape::{silhouette, Mask, SCALE_ONE};
 use rekindle_types::dto::skin::{SkinWindow, WindowLayout};
 use rekindle_types::dto::skin_library::{SkinApplied, SkinFrames};
@@ -251,13 +251,11 @@ async fn stage(
     let skin = if let Some(skin) = announced {
         skin
     } else {
-        crate::host_call::call::<SkinApplied>(state, IpcRequest::SkinGet { id: None })
+        crate::host_call::ask(state, skin::Get { id: None })
             .await?
             .value
     };
-    let frames = crate::host_call::call::<SkinFrames>(state, IpcRequest::SkinFrames)
-        .await?
-        .value;
+    let frames = crate::host_call::ask(state, skin::Frames).await?.value;
     if frames.id != skin.id || frames.tokens_href != skin.tokens_href {
         return Err(CommandError::internal(
             "Host skin frames were superseded during fetch",

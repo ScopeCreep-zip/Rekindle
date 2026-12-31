@@ -3,10 +3,10 @@
 
 [settings]
 experimental = true
-task_output = "prefix"
+task.output = "prefix"
 
 [task_config]
 includes = [
-    ".config/mise/toml/rekindle.compose.toml",
-    ".config/mise/toml/rekindle.test.toml",
+  ".config/mise/toml/rekindle.dev.toml",
+  ".config/mise/toml/rekindle.compose.toml",
 ]

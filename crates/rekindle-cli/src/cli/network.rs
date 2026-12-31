@@ -18,10 +18,10 @@ pub enum NodeCmd {
     /// Stop + start.
     Restart,
 
-    /// Re-attach after detach.
+    /// Go back onto the network after a detach.
     Attach,
 
-    /// Detach from network (keep node alive).
+    /// Leave the network and keep the node running.
     Detach,
 }
 
@@ -33,14 +33,4 @@ pub enum NetworkCmd {
 
     /// List known peers with circuit breaker state.
     Peers,
-
-    /// Show allocated/imported routes.
-    Routes {
-        /// Force route refresh now.
-        #[arg(long)]
-        refresh: bool,
-    },
-
-    /// Show resolved safety routing config.
-    Config,
 }

@@ -2,6 +2,18 @@ use super::*;
 
 use crate::host::fixture::Fixture;
 use rekindle_test_fixtures::PASSPHRASE;
+use rekindle_vault::duress::DuressPair;
+
+fn typed(passphrase: &str) -> UnlockProof {
+    UnlockProof::Passphrase(passphrase.into())
+}
+
+/// Arm "duress" on the unlocked identity.
+fn arm(f: &Fixture) {
+    let pair = DuressPair::armed("duress", rekindle_vault::header::Stretch::default()).unwrap();
+    let vault = f.vault.lock();
+    vault.as_ref().unwrap().set_duress(&pair).unwrap();
+}
 
 #[tokio::test]
 async fn create_lock_unlock_round_trips_and_lists() {
@@ -31,7 +43,7 @@ async fn create_lock_unlock_round_trips_and_lists() {
     assert!(f.db.current().is_err());
     assert!(f.vault.lock().is_none());
 
-    let again = unlock(&f.root, &f.stores(), &pk, PASSPHRASE, 2)
+    let again = unlock(&f.root, &f.stores(), &pk, &typed(PASSPHRASE), 2)
         .await
         .unwrap();
     assert_eq!(again.public_key, pk);
@@ -63,7 +75,7 @@ async fn the_device_op_key_survives_lock_and_unlock() {
     drop(made);
     lock(&f.stores()).await;
     assert!(f.device_vault.lock().is_none());
-    unlock(&f.root, &f.stores(), &pk, PASSPHRASE, 2)
+    unlock(&f.root, &f.stores(), &pk, &typed(PASSPHRASE), 2)
         .await
         .unwrap();
     let guard = f.device_vault.lock();
@@ -105,15 +117,15 @@ async fn wrong_passphrases_lock_the_identity() {
     lock(&f.stores()).await;
     for _ in 0..5 {
         assert!(matches!(
-            unlock(&f.root, &f.stores(), &pk, "wrong", 10).await,
+            unlock(&f.root, &f.stores(), &pk, &typed("wrong"), 10).await,
             Err(IdentityError::WrongPassphrase)
         ));
     }
     assert!(matches!(
-        unlock(&f.root, &f.stores(), &pk, "right", 20).await,
+        unlock(&f.root, &f.stores(), &pk, &typed("right"), 20).await,
         Err(IdentityError::Locked { .. })
     ));
-    assert!(unlock(&f.root, &f.stores(), &pk, "right", 60_010)
+    assert!(unlock(&f.root, &f.stores(), &pk, &typed("right"), 60_010)
         .await
         .is_ok());
 }
@@ -122,7 +134,7 @@ async fn wrong_passphrases_lock_the_identity() {
 async fn unknown_identities_are_not_found_and_delete_removes_everything() {
     let f = Fixture::new();
     assert!(matches!(
-        unlock(&f.root, &f.stores(), &"ab".repeat(32), "p", 1).await,
+        unlock(&f.root, &f.stores(), &"ab".repeat(32), &typed("p"), 1).await,
         Err(IdentityError::NotFound)
     ));
     let made = create(
@@ -248,7 +260,11 @@ async fn an_exported_identity_imports_on_another_root_and_unlocks() {
     ));
     // The archive carries no device secret (ADR 0022 rule 4): the imported
     // vault holds no key to the exporting device's vault.
-    let (imported, _) = VaultStore::open(&b.root.identity_vault(&pk), PASSPHRASE).unwrap();
+    let (imported, _) = VaultStore::open(
+        &b.root.identity_vault(&pk),
+        &UnlockProof::passphrase(PASSPHRASE),
+    )
+    .unwrap();
     assert_eq!(
         imported
             .get(&rekindle_vault::VaultKey::DeviceVaultSecret)
@@ -256,7 +272,7 @@ async fn an_exported_identity_imports_on_another_root_and_unlocks() {
         None
     );
     drop(imported);
-    let unlocked = unlock(&b.root, &b.stores(), &pk, PASSPHRASE, 7)
+    let unlocked = unlock(&b.root, &b.stores(), &pk, &typed(PASSPHRASE), 7)
         .await
         .unwrap();
     assert_eq!(unlocked.display_name, "Mover");
@@ -330,12 +346,12 @@ async fn a_rotated_identity_unlocks_under_its_new_key_only() {
     let secret = *next.secret_key_bytes();
     let pending = journal(secret);
     assert!(matches!(
-        rotate(&f.root, &f.stores(), &old, &pending, "wrong", 2).await,
+        rotate(&f.root, &f.stores(), &old, &pending, &typed("wrong"), 2).await,
         Err(IdentityError::WrongPassphrase)
     ));
     assert!(!f.root.identity_vault(&next.public_key_hex()).exists());
 
-    let entry = rotate(&f.root, &f.stores(), &old, &pending, PASSPHRASE, 3)
+    let entry = rotate(&f.root, &f.stores(), &old, &pending, &typed(PASSPHRASE), 3)
         .await
         .unwrap();
     assert_eq!(entry.public_key, next.public_key_hex());
@@ -347,12 +363,18 @@ async fn a_rotated_identity_unlocks_under_its_new_key_only() {
         "the old key's cache names are unreachable under the new key"
     );
     assert!(matches!(
-        unlock(&f.root, &f.stores(), &old, PASSPHRASE, 4).await,
+        unlock(&f.root, &f.stores(), &old, &typed(PASSPHRASE), 4).await,
         Err(IdentityError::NotFound)
     ));
-    let unlocked = unlock(&f.root, &f.stores(), &entry.public_key, PASSPHRASE, 5)
-        .await
-        .unwrap();
+    let unlocked = unlock(
+        &f.root,
+        &f.stores(),
+        &entry.public_key,
+        &typed(PASSPHRASE),
+        5,
+    )
+    .await
+    .unwrap();
     assert_eq!(unlocked.display_name, "Turner");
     assert_eq!(*unlocked.secret, secret);
 }
@@ -392,7 +414,7 @@ async fn a_rotation_journalled_before_a_crash_completes_at_the_next_unlock() {
     lock(&f.stores()).await;
     std::fs::write(f.root.identity_db(&next.public_key_hex()), b"torn copy").unwrap();
 
-    let unlocked = unlock(&f.root, &f.stores(), &old, PASSPHRASE, 2)
+    let unlocked = unlock(&f.root, &f.stores(), &old, &typed(PASSPHRASE), 2)
         .await
         .unwrap();
     assert_eq!(unlocked.public_key, next.public_key_hex());
@@ -465,20 +487,20 @@ async fn the_duress_passphrase_is_heard_even_when_locked_out() {
     .unwrap();
     let pk = made.public_key.clone();
     drop(made);
+    arm(&f);
     lock(&f.stores()).await;
-    rekindle_vault::duress::arm(&f.root.identity_vault(&pk), "duress").unwrap();
     for _ in 0..5 {
         assert!(matches!(
-            unlock(&f.root, &f.stores(), &pk, "wrong", 10).await,
+            unlock(&f.root, &f.stores(), &pk, &typed("wrong"), 10).await,
             Err(IdentityError::WrongPassphrase)
         ));
     }
     assert!(matches!(
-        unlock(&f.root, &f.stores(), &pk, "right", 20).await,
+        unlock(&f.root, &f.stores(), &pk, &typed("right"), 20).await,
         Err(IdentityError::Locked { .. })
     ));
     assert!(matches!(
-        unlock(&f.root, &f.stores(), &pk, "duress", 30).await,
+        unlock(&f.root, &f.stores(), &pk, &typed("duress"), 30).await,
         Err(IdentityError::Duress)
     ));
     assert!(matches!(
@@ -507,7 +529,7 @@ async fn a_rotation_keeps_the_armed_duress_passphrase_and_panic_shortcut() {
     .unwrap();
     let old = made.public_key.clone();
     drop(made);
-    rekindle_vault::duress::arm(&f.root.identity_vault(&old), "duress").unwrap();
+    arm(&f);
     let owner = old.clone();
     f.db.current()
         .unwrap()
@@ -524,7 +546,7 @@ async fn a_rotation_keeps_the_armed_duress_passphrase_and_panic_shortcut() {
     journal_rotation(&f.stores(), &journal(*next.secret_key_bytes())).unwrap();
     lock(&f.stores()).await;
 
-    let unlocked = unlock(&f.root, &f.stores(), &old, PASSPHRASE, 2)
+    let unlocked = unlock(&f.root, &f.stores(), &old, &typed(PASSPHRASE), 2)
         .await
         .unwrap();
     let new_key = unlocked.public_key.clone();

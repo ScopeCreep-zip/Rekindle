@@ -5,7 +5,10 @@
 
 use rusqlite::{params, Connection, OptionalExtension as _};
 
+use rekindle_types::hybrid_time::{HybridTime, TimeScope};
 use rekindle_types::message::ConversationType;
+use rekindle_types::read_position::Seen;
+use rekindle_types::subscription_events::ConversationContext;
 
 /// The timer on a conversation: the peer's friend row (`Dm`) or the
 /// group's row (`GroupDm`); 0 when off or not held.
@@ -32,7 +35,7 @@ pub fn timer(
 
 /// A timer change to apply ([`change_timer`]): `set_by` (`owner_key` for
 /// our own change) set the timer on
-/// `conversation` to `seconds` at `now` (ms); `notice_id` is the client id
+/// `conversation` to `seconds` at `time`; `notice_id` is the client id
 /// minted for the notice row.
 #[derive(Debug, Clone, Copy)]
 pub struct TimerChange<'a> {
@@ -41,7 +44,8 @@ pub struct TimerChange<'a> {
     pub kind: ConversationType,
     pub seconds: u32,
     pub set_by: &'a str,
-    pub now: i64,
+    /// The notice's place in the conversation, from the time authority.
+    pub time: HybridTime,
     pub notice_id: &'a str,
 }
 
@@ -53,14 +57,14 @@ pub enum TimerChanged {
     /// The timer already was that value; nothing written (Signal ignores
     /// an unchanged `expireTimer`, `DataMessageProcessor`).
     Unchanged,
-    /// The timer changed and its notice row was stored.
-    Changed,
+    /// The timer changed and its notice was stored, as `row`.
+    Changed { row: i64 },
 }
 
 /// Set the timer on a conversation and, when it changed, store the
 /// timeline notice (`messages.timer_notice_seconds`) in the same
 /// transaction. The notice carries the timer it set, as Signal's
-/// `EXPIRATION_UPDATE` row does: ours expires at `now` + timer, a received
+/// `EXPIRATION_UPDATE` row does: ours expires at `time` + timer, a received
 /// one from its first display ([`start_on_display`]); a notice turning the
 /// timer off stays.
 ///
@@ -88,33 +92,40 @@ pub fn change_timer(conn: &Connection, c: &TimerChange<'_>) -> rusqlite::Result<
         Some(_) => {
             tx.execute(write, params![owner, c.conversation, c.seconds])?;
             let ours = c.set_by == owner;
-            let expire_at = (ours && c.seconds > 0).then(|| c.now + i64::from(c.seconds) * 1000);
+            let at = super::chain_entries::sql_seq(c.time.wall_ms)?;
+            let expire_at = (ours && c.seconds > 0).then(|| at + i64::from(c.seconds) * 1000);
             tx.execute(
                 "INSERT INTO messages (owner_key, conversation_id, conversation_type, sender_key, \
-                 body, timestamp, is_read, send_state, message_id, expire_seconds, expire_at, \
-                 timer_notice_seconds) \
-                 VALUES (?1, ?2, ?3, ?4, '', ?5, 1, 'delivered', ?6, ?7, ?8, ?7)",
+                 body, timestamp, tick, send_state, message_id, expire_seconds, \
+                 expire_at, timer_notice_seconds) \
+                 VALUES (?1, ?2, ?3, ?4, '', ?5, ?9, 'delivered', ?6, ?7, ?8, ?7)",
                 params![
                     owner,
                     c.conversation,
                     c.kind.as_str(),
                     c.set_by,
-                    c.now,
+                    at,
                     c.notice_id,
                     c.seconds,
-                    expire_at
+                    expire_at,
+                    c.time.tick
                 ],
             )?;
-            TimerChanged::Changed
+            let row = tx.last_insert_rowid();
+            if let Some(conversation) = ConversationContext::of(c.conversation, c.kind) {
+                let scope = TimeScope::from(&conversation);
+                super::time_floors::raise(&tx, owner, &scope, c.time)?;
+            }
+            TimerChanged::Changed { row }
         }
     };
     tx.commit()?;
     Ok(outcome)
 }
 
-/// Start the timers of the received messages in `conversation` that have
-/// one and have not started: their first display is `now` (ms). How many
-/// started.
+/// Start the timers of the received messages among `seen` of `conversation`
+/// that have one and have not started: their first display is `now` (ms). How
+/// many started.
 ///
 /// # Errors
 /// The write failed.
@@ -122,14 +133,30 @@ pub fn start_on_display(
     conn: &Connection,
     owner_key: &str,
     conversation: &str,
+    seen: &Seen,
     now: i64,
 ) -> rusqlite::Result<usize> {
-    conn.execute(
-        "UPDATE messages SET expire_at = ?3 + expire_seconds * 1000 \
+    const START: &str = "UPDATE messages SET expire_at = ?3 + expire_seconds * 1000 \
          WHERE owner_key = ?1 AND conversation_id = ?2 AND sender_key <> ?1 \
-         AND expire_seconds > 0 AND expire_at IS NULL",
-        params![owner_key, conversation, now],
-    )
+         AND expire_seconds > 0 AND expire_at IS NULL";
+    match seen {
+        Seen::Everything => conn.execute(START, params![owner_key, conversation, now]),
+        Seen::Messages(messages) => {
+            let mut start =
+                conn.prepare_cached(&format!("{START} AND sender_key = ?4 AND message_id = ?5"))?;
+            let mut started = 0;
+            for message in messages {
+                started += start.execute(params![
+                    owner_key,
+                    conversation,
+                    now,
+                    message.author,
+                    message.message_id
+                ])?;
+            }
+            Ok(started)
+        }
+    }
 }
 
 /// The earliest `expire_at` held, ms; `None` when no timer runs.

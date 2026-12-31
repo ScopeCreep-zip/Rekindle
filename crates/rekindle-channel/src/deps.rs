@@ -17,14 +17,18 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use rekindle_codec::community::channel_record::ChannelRecordEntry;
 use rekindle_codec::community::envelope::CommunityEnvelope;
-use rekindle_governance::state::GovernanceState;
+use rekindle_governance::state::{GovernanceState, ThreadState};
 use rekindle_records::lease::{CommunityLeases, LeaseId};
 use rekindle_secrets::ed25519_dalek::SigningKey;
+use rekindle_types::draft::SentDraft;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::governance::GovernanceEntry;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::id::PseudonymKey;
+use rekindle_types::own_post::OwnPost;
+use rekindle_types::thread::ThreadReplyRef;
 
 use crate::error::ChannelError;
-use crate::event::ChannelEvent;
 
 // ---------- DTOs ----------
 
@@ -39,37 +43,20 @@ pub struct ChannelInfoSnapshot {
     pub is_forum: bool,
 }
 
-/// Outcome of a successful send — carried back to the orchestrator
-/// for adapter-side DB persistence.
-#[derive(Debug, Clone)]
-pub struct ChannelSendOutcome {
-    pub message_id: String,
-    pub sender_pseudonym_hex: String,
-    /// Empty, with no generation, for a post waiting for its key (plan
-    /// E3.2 S7l): it is sealed at its release.
-    pub ciphertext: Vec<u8>,
-    pub mek_generation: Option<u64>,
-    pub timestamp_ms: i64,
-    /// The message id of the message this one replies to, when it does.
-    pub reply_to: Option<String>,
-    /// The row's first state: `Queued` before its write, `AwaitingKey`
-    /// before its channel's key.
-    pub send_state: rekindle_types::message::SendState,
-}
-
 /// Pseudonym + signing key for the local user in a community.
 pub struct PseudonymCredentials {
     pub pseudonym: PseudonymKey,
     pub signing_key: SigningKey,
 }
 
-/// One row from the `messages` SQLite table — used by `forward_message`
-/// to copy a previously-cached body into a new channel. Only the
-/// fields the forward path actually consumes are exposed.
+/// One row from the `messages` SQLite table: a body to forward, or the
+/// message a thread is about.
 #[derive(Debug, Clone)]
 pub struct ChannelMessageRow {
     pub sender_key: String,
     pub body: String,
+    /// An automod rule hides its body here until it is revealed.
+    pub automod_blurred: bool,
     /// The message id of the stored parent this row replies to.
     pub reply_to: Option<String>,
 }
@@ -81,46 +68,13 @@ pub struct ChannelMessageRow {
 pub struct OutboxItem {
     pub admission: Option<rekindle_types::dto::channel_message::PostAdmission>,
     pub author: rekindle_types::id::PseudonymKey,
-    /// The per-(author, stream) seq, frozen at creation: an author's ops
+    /// Its place in its author's stream, frozen at creation: an author's ops
     /// are ordered by it (rules E1, R1).
-    pub stream_seq: u64,
-    /// The author's clock at commit, ms (signed with the entry).
-    pub committed_at: u64,
+    pub stream_place: StreamPlace,
+    /// When the author wrote it (signed with the entry): its place among
+    /// other authors' entries.
+    pub time: HybridTime,
     pub entry: ChannelRecordEntry,
-}
-
-/// Thread metadata snapshot — wire-shape sub-set the crate needs.
-#[derive(Debug, Clone)]
-pub struct ThreadStateSnapshot {
-    pub thread_id: String,
-    pub parent_channel_id_hex: String,
-    pub name: String,
-    pub thread_type: String,
-    pub invited: Vec<PseudonymKey>,
-    pub forum_tag: Option<String>,
-    pub auto_archive_seconds: u64,
-    pub created_lamport: u64,
-    /// The standing manual archive's op hash (hex), if archived: a reply
-    /// that names it revives the thread (plan E3.3, architecture §4.6).
-    pub archived_op: Option<String>,
-    pub creator_pseudonym_hex: String,
-}
-
-/// Thread info row carried back through the crate boundary for
-/// list_threads / persist_thread_row. Mirrors src-tauri ThreadInfoDto.
-#[derive(Debug, Clone)]
-pub struct ThreadInfoSnapshot {
-    pub id: String,
-    pub channel_id: String,
-    pub name: String,
-    pub starter_message_id: String,
-    pub creator_pseudonym: String,
-    pub forum_tag: Option<String>,
-    pub created_at: u64,
-    pub archived: bool,
-    pub auto_archive_seconds: u32,
-    pub last_message_at: u64,
-    pub message_count: u32,
 }
 
 /// Our durable local echo of a reply still waiting to be sent.
@@ -128,8 +82,8 @@ pub struct ThreadInfoSnapshot {
 pub struct PendingThreadReply {
     pub message_id: String,
     pub body: String,
-    pub sent_at_ms: u64,
-    pub stream_seq: u64,
+    pub time: HybridTime,
+    pub stream_place: StreamPlace,
     pub send_state: rekindle_types::message::SendState,
 }
 
@@ -181,11 +135,16 @@ pub struct SentChannelMessageEcho {
     pub community_id: String,
     pub message_id: String,
     pub sender_pseudonym: String,
-    pub timestamp_ms: u64,
+    pub time: HybridTime,
+    /// Its place in our stream.
+    pub stream_place: StreamPlace,
     pub body: String,
     pub channel_id: String,
-    /// The original author's pseudonym when this is a forward: the same
-    /// value [`ChannelMessagingDeps::persist_forwarded_message`] stores.
+    /// The message id of the message this one replies to, when it does.
+    pub reply_to: Option<String>,
+    /// The thread reply this post shows in its channel, when it does.
+    pub broadcast_of: Option<ThreadReplyRef>,
+    /// The original author's pseudonym when this is a forward.
     pub forwarded_from_author: Option<String>,
 }
 
@@ -193,11 +152,13 @@ pub struct SentChannelMessageEcho {
 
 #[async_trait]
 pub trait ChannelMessagingDeps: Send + Sync {
-    // ---------- Clock ----------
+    // ---------- The node's time authority ----------
 
-    /// The host's clock port in seconds (plan C9.2): message, thread,
-    /// poll and expression timestamps read it, never the wall clock, so
-    /// the netsim drives them.
+    /// The time of something written now in `community_id`: after everything
+    /// seen there. Given out once, to be stored and signed with it.
+    fn stamp(&self, community_id: &str) -> HybridTime;
+
+    /// The wall time in seconds, for deadlines and ages. It orders nothing.
     fn now_secs(&self) -> u64;
 
     // ---------- Identity / credentials ----------
@@ -234,7 +195,8 @@ pub trait ChannelMessagingDeps: Send + Sync {
         community_id: &str,
         cache: std::sync::Arc<crate::automod::AutoModCompiledCache>,
     );
-    fn thread_state(&self, community_id: &str, thread_id: &str) -> Option<ThreadStateSnapshot>;
+    /// One thread of [`governance_state`](Self::governance_state).
+    fn thread_state(&self, community_id: &str, thread_id: &str) -> Option<ThreadState>;
 
     fn member_profile(&self, community_id: &str, pseudonym_hex: &str) -> MemberMentionView;
 
@@ -244,10 +206,6 @@ pub trait ChannelMessagingDeps: Send + Sync {
     fn list_member_profiles(&self, community_id: &str) -> HashMap<String, MemberMentionView>;
     fn community_roles(&self, community_id: &str) -> Vec<RoleSnapshot>;
     fn compute_my_permissions(&self, community_id: &str) -> u64;
-
-    // ---------- Community / channel state (mutation) ----------
-
-    fn mark_last_send_at(&self, community_id: &str, channel_id: &str, now_ms: i64);
 
     // ---------- DHT ----------
 
@@ -273,24 +231,33 @@ pub trait ChannelMessagingDeps: Send + Sync {
         thread_id: &str,
     ) -> Result<Vec<PendingThreadReply>, ChannelError>;
 
-    /// Store `post`'s outbox row (a post with a row of its own is persisted
-    /// `queued`; an op on other rows, [`PostEntry::has_row`] false, has no
-    /// echo); from then on only the outbox moves the post's delivery state.
+    /// Store `posts`, each with the message it shows here, at the end of
+    /// their streams, and empty the draft they were typed as: all of it or
+    /// nothing. The one way an entry of ours is made; from then on only the
+    /// outbox moves its state. A post that shows a message counts for its
+    /// channel's slowmode. Returns each one's place in our stream.
     ///
-    /// [`PostEntry::has_row`]: rekindle_types::message::PostEntry::has_row
-    async fn queue_post(&self, post: &ChannelPost) -> Result<(), ChannelError>;
+    /// # Errors
+    /// The draft is not what is being sent any more, or the store failed.
+    /// Nothing was stored.
+    async fn commit_posts(
+        &self,
+        posts: Vec<OwnPost>,
+        draft: Option<SentDraft>,
+    ) -> Result<Vec<StreamPlace>, ChannelError>;
+
+    /// [`Self::commit_posts`] for one entry about another message.
+    ///
+    /// # Errors
+    /// The store failed.
+    async fn commit_entry(&self, post: ChannelPost) -> Result<StreamPlace, ChannelError> {
+        let places = self.commit_posts(vec![OwnPost::entry(post)], None).await?;
+        (places.into_iter().next())
+            .ok_or_else(|| ChannelError::Adapter("a stored entry has no place".into()))
+    }
 
     /// `message`'s write could not be made: its row settles `failed`.
     async fn fail_post(&self, message: &str);
-
-    /// Store `post`'s outbox row waiting for its channel's key (the post is
-    /// persisted `awaiting_key`, plan E3.2 S7l, F9-1), failing at
-    /// `deadline_ms` unless the key comes first.
-    async fn queue_waiting_post(
-        &self,
-        post: &ChannelPost,
-        deadline_ms: i64,
-    ) -> Result<(), ChannelError>;
 
     /// `community_id`'s posts waiting for their channel's key, each
     /// channel's first-composed first.
@@ -302,30 +269,6 @@ pub trait ChannelMessagingDeps: Send + Sync {
 
     // ---------- DB (channel messages) ----------
 
-    async fn persist_sent_message(
-        &self,
-        community_id: &str,
-        channel_id: &str,
-        outcome: &ChannelSendOutcome,
-        body: &str,
-    ) -> Result<(), ChannelError>;
-
-    async fn persist_forwarded_message(
-        &self,
-        community_id: &str,
-        channel_id: &str,
-        outcome: &ChannelSendOutcome,
-        body: &str,
-        original_author_pseudonym: &str,
-    ) -> Result<(), ChannelError>;
-
-    async fn persist_slowmode_state(
-        &self,
-        community_id: &str,
-        channel_id: &str,
-        now_ms: i64,
-    ) -> Result<(), ChannelError>;
-
     async fn find_channel_message_by_id(
         &self,
         channel_id: &str,
@@ -333,18 +276,6 @@ pub trait ChannelMessagingDeps: Send + Sync {
     ) -> Option<ChannelMessageRow>;
 
     // ---------- DB (threads) ----------
-
-    async fn persist_thread_row(
-        &self,
-        community_id: &str,
-        thread: &ThreadInfoSnapshot,
-    ) -> Result<(), ChannelError>;
-
-    async fn load_thread_metadata(
-        &self,
-        community_id: &str,
-        thread_id: &str,
-    ) -> Option<ThreadInfoSnapshot>;
 
     /// A merged thread's creation time from the signed governance op.
     async fn thread_created_at(
@@ -407,12 +338,9 @@ pub trait ChannelMessagingDeps: Send + Sync {
 
     // ---------- Events ----------
 
-    fn emit_event(&self, event: ChannelEvent);
     fn emit_chat_event_local(&self, echo: &SentChannelMessageEcho);
-    fn emit_delivery_succeeded(&self, community_id: &str, channel_id: &str, message_id: &str);
-    fn emit_delivery_failed(&self, community_id: &str, channel_id: &str, message_id: &str);
-    /// Our post `message_id` moved to `state` before its write: waiting
-    /// for its key, or released to its write (plan E3.2 S7l).
+    /// Our post `message_id` moved to `state`: waiting for its key, released
+    /// to its write (plan E3.2 S7l), sent or failed.
     fn emit_send_state(
         &self,
         community_id: &str,

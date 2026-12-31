@@ -46,7 +46,7 @@ impl InboundHandler for Gated {
         std::future::ready(None)
     }
 
-    async fn on_gossip(&self, _: &str, _: &str, _: CommunityEnvelope, _: u64) {}
+    async fn on_gossip(&self, _: &str, _: &str, _: CommunityEnvelope) {}
 
     async fn on_gossip_forward(&self, _envelope: &SignedEnvelope) {}
 

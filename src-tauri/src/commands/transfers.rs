@@ -3,9 +3,9 @@
 //! save dialog), Stop (pause), Open (show in folder, never execute) and
 //! Remove. Host calls (`TransferRequest`); paths never reach the webview.
 
-use rekindle_ipc::protocol::{IpcRequest, TransferRequest};
+use rekindle_ipc::protocol::transfer;
 use rekindle_types::dto::skin_run::{ShellOp, SkinRun};
-use rekindle_types::dto::transfer::{TransferReveal, TransferRow, TransferTarget};
+use rekindle_types::dto::transfer::{TransferRow, TransferTarget};
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
@@ -14,16 +14,12 @@ use crate::host_call;
 use crate::services::community_files_runtime::save_path;
 use crate::state::SharedState;
 
-fn transfer(request: TransferRequest) -> IpcRequest {
-    IpcRequest::Transfer(request)
-}
-
 /// Every transfer, newest first.
 #[tauri::command]
 pub async fn transfer_list(
     state: State<'_, SharedState>,
 ) -> Result<Done<Vec<TransferRow>>, CommandError> {
-    host_call::call(&state, transfer(TransferRequest::List)).await
+    host_call::ask(&state, transfer::List).await
 }
 
 /// Start a download: a paused or failed one resumes from its checkpoint;
@@ -37,14 +33,12 @@ pub async fn transfer_start(
     window: tauri::WebviewWindow,
     state: State<'_, SharedState>,
 ) -> Result<Done<bool>, CommandError> {
-    let start = |dest| {
-        transfer(TransferRequest::Start {
-            attachment_id: attachment_id.clone(),
-            target: target.clone(),
-            dest,
-        })
+    let start = |dest| transfer::Start {
+        attachment_id: attachment_id.clone(),
+        target: target.clone(),
+        dest,
     };
-    let first: Done<Option<SkinRun>> = host_call::call(&state, start(None)).await?;
+    let first = host_call::ask(&state, start(None)).await?;
     let Some(SkinRun::Shell(ShellOp::ChooseDownloadDest { suggested_name, .. })) = first.value
     else {
         return Ok(Done {
@@ -58,7 +52,7 @@ pub async fn transfer_start(
             undo: None,
         });
     };
-    let done: Done<Option<SkinRun>> = host_call::call(&state, start(Some(dest))).await?;
+    let done = host_call::ask(&state, start(Some(dest))).await?;
     Ok(Done {
         value: true,
         undo: done.undo,
@@ -71,7 +65,7 @@ pub async fn transfer_stop(
     attachment_id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(&state, transfer(TransferRequest::Stop { attachment_id })).await
+    host_call::ask(&state, transfer::Stop { attachment_id }).await
 }
 
 /// Show a finished download in the OS file manager. The Host answers only
@@ -83,8 +77,7 @@ pub async fn transfer_open(
     app: tauri::AppHandle,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    let reveal: Done<TransferReveal> =
-        host_call::call(&state, transfer(TransferRequest::Open { attachment_id })).await?;
+    let reveal = host_call::ask(&state, transfer::Open { attachment_id }).await?;
     app.opener()
         .reveal_item_in_dir(&reveal.value.path)
         .map_err(|e| CommandError::internal(e.to_string()))?;
@@ -102,12 +95,12 @@ pub async fn transfer_remove(
     delete_file: bool,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        transfer(TransferRequest::Remove {
+        transfer::Remove {
             attachment_id,
             delete_file,
-        }),
+        },
     )
     .await
 }

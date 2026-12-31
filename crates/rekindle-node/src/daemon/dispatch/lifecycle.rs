@@ -1,48 +1,56 @@
-//! Lifecycle dispatch handlers: Unlock, Lock and Logout, Shutdown, and the
-//! daemon-only stages of an unlock and its teardown. The pipeline itself is
-//! `host::unlock` (plan E1.1); Status is in `status.rs`.
+//! The unlock, the lock and the stop, and the daemon-only stages of an
+//! unlock and its teardown. The pipeline itself is `host::unlock`; the
+//! node's status is in `status.rs`.
 
 use std::sync::Arc;
 
 use crate::daemon::DaemonState;
 use crate::host::shell_hooks::EndReason;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_types::dto::identity::IdentityView;
+use rekindle_types::unlock::UnlockProof;
 
 use crate::daemon::shutdown::ExitReason;
 
 use super::{transition, DaemonContext};
 
-/// Handle Unlock — open `identity` (`host::identity::unlock`: its vault and
-/// database), then the unlock pipeline
-/// (`host::unlock::run`): Locked → Resuming → Operational.
-pub(crate) async fn handle_unlock(
+/// Open `identity` (`host::identity::unlock`: its vault and database), then
+/// the unlock pipeline (`host::unlock::run`): Locked → Resuming →
+/// Operational.
+///
+/// # Errors
+/// The state takes no unlock, the proof was refused, or a stage failed.
+pub(crate) async fn unlock(
     ctx: &DaemonContext,
     state: DaemonState,
     caller: &super::Caller,
     identity: &str,
-    passphrase: &str,
-) -> IpcResponse {
-    // The identity this host already holds: the passphrase proves this
-    // client, which gets the unlocking client's clearance (plan D3.1: the
-    // TUI attaches to the GUI's session this way).
+    proof: &UnlockProof,
+) -> Result<IdentityView, Refusal> {
+    // The identity this host already holds: the proof is this client's own,
+    // which gets the unlocking client's clearance (a terminal attaches to
+    // the desktop's unlock this way).
     if state == DaemonState::Operational && ctx.require_owner().is_ok_and(|owner| owner == identity)
     {
-        return attach_client(ctx, caller, identity, passphrase).await;
+        return attach_client(ctx, caller, identity, proof).await;
     }
     if !state.can_unlock() {
-        return IpcResponse::error(409, format!("cannot unlock in state '{}'", state.as_str()));
+        return Err(Refusal::new(
+            409,
+            format!("cannot unlock in state '{}'", state.as_str()),
+        ));
     }
     match crate::host::identity::unlock(
         &ctx.root,
         &ctx.identity_stores(),
         identity,
-        passphrase,
+        proof,
         ctx.clock.now_ms(),
     )
     .await
     {
         Ok(unlocked) => crate::host::unlock::run(ctx, caller, unlocked, false).await,
-        Err(e) => super::identity::identity_failure(ctx, &e).await,
+        Err(e) => Err(super::identity::failure(ctx, &e).await),
     }
 }
 
@@ -57,7 +65,7 @@ pub(crate) async fn handle_unlock(
 pub(crate) async fn daemon_overlays(
     ctx: &DaemonContext,
     unlock_scope: &Arc<rekindle_lifecycle::SessionScope>,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     let Some((transport, session)) = unlocked_memberships(ctx) else {
         return Ok(());
     };
@@ -68,7 +76,7 @@ pub(crate) async fn daemon_overlays(
     let sub_mgr = rekindle_transport::SubscriptionManager::new(
         Arc::clone(&ctx.session),
         unlock_scope.child("subscriptions"),
-        Arc::clone(&ctx.clock),
+        ctx.wall_clock(),
     );
     for membership in session.communities.values() {
         sub_mgr.setup_community(membership);
@@ -78,10 +86,7 @@ pub(crate) async fn daemon_overlays(
     let started = sub_mgr.start_maintenance_loop();
     if let Err(closed) = started {
         sub_mgr.shutdown().await;
-        return Err(IpcResponse::error(
-            500,
-            format!("unlock interrupted: {closed}"),
-        ));
+        return Err(Refusal::new(500, format!("unlock interrupted: {closed}")));
     }
     tracing::info!(
         communities = session.communities.len(),
@@ -135,7 +140,7 @@ pub(crate) async fn daemon_teardown(ctx: &DaemonContext) {
     // Our voice session ends with the unlock (the quit's `Offline` beat
     // says no channel); the next unlock starts in none.
     if let Some(session) = ctx.own_voice.leave() {
-        tracing::info!(community = %session.community_id, "voice session ended at the lock");
+        tracing::info!(community = %session.community, "voice session ended at the lock");
     }
     let subscriptions = ctx.subscriptions.write().take();
     if let Some(subscriptions) = subscriptions {
@@ -151,88 +156,79 @@ pub(crate) fn daemon_release_communities(ctx: &DaemonContext) {
     ctx.event_watch_tx.send_replace(None);
 }
 
-/// Handle Shutdown — initiate graceful daemon shutdown.
+/// Ask the node to stop. It answers before the process exits: the stop
+/// signal ends the bus subscriber, which answers every request in flight,
+/// this one included, before the bus closes. Asked again while stopping, it
+/// succeeds: the caller finds what it asked for.
 ///
-/// Responds with Ok *before* the process exits so the client gets
-/// confirmation: the shutdown signal stops the bus subscriber, which answers
-/// every request in flight — this one included — before the bus closes.
-pub(crate) fn handle_shutdown(ctx: &DaemonContext) -> IpcResponse {
+/// # Errors
+/// The lifecycle refused the transition.
+pub(crate) fn shutdown(ctx: &DaemonContext) -> Result<(), Refusal> {
     if ctx.shutdown.is_requested() {
-        return IpcResponse::ok(&serde_json::json!({ "state": "already_shutting_down" }));
+        return Ok(());
     }
-    if let Err(refused) = transition(ctx, DaemonState::ShuttingDown) {
-        return refused;
-    }
+    transition(ctx, DaemonState::ShuttingDown)?;
     ctx.shutdown.request(ExitReason::Requested);
-    IpcResponse::ok(&serde_json::json!({
-        "state": "shutting_down",
-        "message": "daemon will exit after draining connections",
-    }))
+    Ok(())
 }
 
-/// Handle Lock and Logout — release everything the unlock created
-/// (`host::unlock::teardown`) and return to Locked. Locking a locked daemon
-/// is refused, as an ssh-agent refuses `SSH_AGENTC_LOCK` while locked
-/// (draft-ietf-sshm-ssh-agent §3.7).
-pub(crate) async fn handle_lock(
+/// Lock and log out: release everything the unlock created
+/// (`host::unlock::teardown`) and return to Locked. A second client that
+/// locks finds what it asked for, so locking a locked Host succeeds. Every
+/// frontend learns the state from the lifecycle's event.
+///
+/// # Errors
+/// The lifecycle refused a transition.
+pub(crate) async fn lock(
     ctx: &DaemonContext,
     state: DaemonState,
     reason: EndReason,
-) -> IpcResponse {
-    if state == DaemonState::Locked {
-        return IpcResponse::error(409, "already locked");
+) -> Result<(), Refusal> {
+    if state != DaemonState::Locked {
+        transition(ctx, DaemonState::Locking)?;
+        crate::host::unlock::teardown(ctx, reason).await;
+        transition(ctx, DaemonState::Locked)?;
     }
-    if let Err(refused) = transition(ctx, DaemonState::Locking) {
-        return refused;
-    }
-    crate::host::unlock::teardown(ctx, reason).await;
-    if let Err(refused) = transition(ctx, DaemonState::Locked) {
-        return refused;
-    }
-    IpcResponse::ok(&serde_json::json!({ "state": "locked" }))
+    Ok(())
 }
 
-/// `Unlock` of the identity already unlocked: check the passphrase off the
+/// `Unlock` of the identity already unlocked: check the proof off the
 /// executor for every caller (a wrong one counts against the identity), and
 /// give a bus client the unlocking client's clearance.
 async fn attach_client(
     ctx: &DaemonContext,
     caller: &super::Caller,
     identity: &str,
-    passphrase: &str,
-) -> IpcResponse {
-    let (root, attempts, pk, pass, now_ms) = (
+    proof: &UnlockProof,
+) -> Result<IdentityView, Refusal> {
+    let (root, attempts, pk, proof, now_ms) = (
         ctx.root.clone(),
         std::sync::Arc::clone(&ctx.identity_attempts),
         identity.to_string(),
-        zeroize::Zeroizing::new(passphrase.to_string()),
+        proof.clone(),
         ctx.clock.now_ms(),
     );
     let verified = rekindle_lifecycle::run_blocking(move || {
-        crate::host::identity::verify_passphrase(&root, &attempts, &pk, &pass, now_ms)
+        crate::host::identity::verify(&root, &attempts, &pk, &proof, now_ms)
     })
     .await;
     match verified {
         Ok(Ok(())) => {}
-        Ok(Err(e)) => return super::identity::identity_failure(ctx, &e).await,
-        Err(e) => return IpcResponse::error(500, format!("passphrase check: {e}")),
+        Ok(Err(e)) => return Err(super::identity::failure(ctx, &e).await),
+        Err(e) => return Err(Refusal::new(500, format!("unlock check: {e}"))),
     }
-    // Only a bus caller has a key to register; the passphrase was checked
+    // Only a bus caller has a key to register; the proof was checked
     // (and counted) for every caller.
     if let Some(key) = caller.static_key {
-        if let Err(e) = crate::daemon::clients::register_unlocking_client(ctx, &key).await {
-            return IpcResponse::error(500, format!("client not registered: {e}"));
-        }
+        crate::daemon::clients::register_unlocking_client(ctx, &key)
+            .await
+            .map_err(|e| Refusal::new(500, format!("client not registered: {e}")))?;
     }
-    let view = ctx.require_session(|session| {
+    ctx.require_session(|session| {
         crate::host::identity::view(
             session.identity.public_key_hex.clone(),
             session.identity.display_name.clone(),
         )
-    });
-    match view {
-        Ok(Ok(view)) => IpcResponse::ok(&view),
-        Ok(Err(e)) => super::identity::identity_error(&e),
-        Err(e) => e,
-    }
+    })?
+    .map_err(|e| super::identity::refused(&e))
 }

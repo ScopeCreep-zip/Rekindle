@@ -1,32 +1,14 @@
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::reading;
 use rekindle_netsim::{Fault, RELEASES_PEER_ROUTE};
 use rekindle_records::port::RouteClass;
-use rekindle_types::dto::dm::DmMessage;
 use rekindle_types::message::{SendState, DM_ACK_DELAY_MAX_MS};
+use rekindle_types::read_position::{MessageRef, Seen};
+use rekindle_types::subscription_events::ConversationRef;
 
 use crate::harness::{eventually, start, SimNode};
-use crate::pair::{befriend, key, send, LIMIT};
-
-async fn message(node: &SimNode, peer: &str, body: &str) -> Option<DmMessage> {
-    let history: Vec<DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_owned(),
-            limit: 20,
-            before: None,
-        })
-        .await,
-    )
-    .expect("DM history");
-    history.into_iter().find(|row| row.body == body)
-}
-
-async fn has_state(node: &SimNode, peer: &str, body: &str, state: SendState) -> bool {
-    message(node, peer, body)
-        .await
-        .is_some_and(|row| row.is_own && row.send_state == state)
-}
+use crate::pair::{befriend, dm_history, holds_message, key, own_is, send, LIMIT};
 
 /// `node`'s receipt rows to `peer` of `kind` (`DmAck`, `ReadUpTo`) not
 /// yet sent: a row whose attempt left the device is settled and gone.
@@ -64,17 +46,19 @@ async fn befriended(seed: u64, bob_receipts: bool) -> (rekindle_netsim::Netsim, 
     }
     befriend(&sim, &nodes[0], &nodes[1]).await;
     nodes[0]
-        .ok(IpcRequest::SetReadReceiptsEnabled { enabled: true })
+        .ask(rekindle_ipc::protocol::preferences::SetReadReceiptsEnabled { enabled: true })
         .await;
     nodes[1]
-        .ok(IpcRequest::SetReadReceiptsEnabled {
-            enabled: bob_receipts,
-        })
+        .ask(
+            rekindle_ipc::protocol::preferences::SetReadReceiptsEnabled {
+                enabled: bob_receipts,
+            },
+        )
         .await;
     let bob_key = key(&nodes[1]);
     send(&nodes[0], &bob_key, "warm up").await;
     assert!(
-        eventually(&sim, LIMIT, || has_state(
+        eventually(&sim, LIMIT, || own_is(
             &nodes[0],
             &bob_key,
             "warm up",
@@ -109,19 +93,19 @@ async fn kill_alices_return_route(sim: &rekindle_netsim::Netsim, alice: &SimNode
     );
 }
 
-/// Bob marks Alice's `body` read (rendered through it).
+/// Bob's window shows the whole chat with Alice, `body` in it: he names each
+/// of her messages as seen.
 async fn mark_read(bob: &SimNode, alice_key: &str, body: &str) {
-    let rendered_through = message(bob, alice_key, body)
-        .await
-        .expect("received DM")
-        .message_id;
-    assert!(
-        rendered_through.is_some(),
-        "the rendered message has a client id"
-    );
-    bob.ok(IpcRequest::DmMarkRead {
-        peer_key: alice_key.to_owned(),
-        rendered_through,
+    let shown = dm_history(bob, alice_key).await;
+    assert!(shown.iter().any(|row| row.body == body), "{body:?} arrived");
+    let hers = shown.into_iter().filter(|row| !row.is_own);
+    let seen = hers.map(|row| MessageRef {
+        author: row.sender_id,
+        message_id: row.message_id.expect("a received DM has a client id"),
+    });
+    bob.ask(reading::MarkRead {
+        conversation: ConversationRef::dm(alice_key),
+        seen: Seen::Messages(seen.collect()),
     })
     .await;
 }
@@ -141,10 +125,7 @@ async fn a_read_marker_lost_on_a_dead_route_is_sent_again_into_the_new_one() {
     let body = "received while the return route is dead";
     send(alice, &bob_key, body).await;
     assert!(
-        eventually(&sim, LIMIT, || async {
-            message(bob, &alice_key, body).await.is_some()
-        })
-        .await,
+        eventually(&sim, LIMIT, || holds_message(bob, &alice_key, body)).await,
         "Bob received the message with Alice's return route dead"
     );
     // Alice re-hints nothing from here: the DmAck has no other way back
@@ -163,7 +144,7 @@ async fn a_read_marker_lost_on_a_dead_route_is_sent_again_into_the_new_one() {
     );
     tokio::time::sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5)).await;
     assert!(
-        has_state(alice, &bob_key, body, SendState::Sent).await,
+        own_is(alice, &bob_key, body, SendState::Sent).await,
         "neither receipt landed over the dead route"
     );
 
@@ -171,7 +152,7 @@ async fn a_read_marker_lost_on_a_dead_route_is_sent_again_into_the_new_one() {
     // the new blob at a higher seq.
     sim.fault(Fault::RouteDeath { node: alice.index });
     assert!(
-        eventually(&sim, LIMIT, || has_state(
+        eventually(&sim, LIMIT, || own_is(
             alice,
             &bob_key,
             body,
@@ -198,7 +179,7 @@ async fn a_delivery_ack_lost_on_a_dead_route_comes_back_through_the_senders_re_h
     send(alice, &bob_key, body).await;
     assert!(
         eventually(&sim, LIMIT, || async {
-            message(bob, &alice_key, body).await.is_some()
+            holds_message(bob, &alice_key, body).await
                 && sim.messages_lost(bob.index) > lost
                 && receipts_settled(bob, &alice_key).await
         })
@@ -207,13 +188,13 @@ async fn a_delivery_ack_lost_on_a_dead_route_comes_back_through_the_senders_re_h
     );
     tokio::time::sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5)).await;
     assert!(
-        has_state(alice, &bob_key, body, SendState::Sent).await,
+        own_is(alice, &bob_key, body, SendState::Sent).await,
         "the first DmAck could not land over the dead route"
     );
 
     sim.fault(Fault::RouteDeath { node: alice.index });
     assert!(
-        eventually(&sim, LIMIT, || has_state(
+        eventually(&sim, LIMIT, || own_is(
             alice,
             &bob_key,
             body,
@@ -236,7 +217,7 @@ async fn a_new_route_sends_no_read_position_that_was_never_sent() {
     let body = "read with receipts off";
     send(alice, &bob_key, body).await;
     assert!(
-        eventually(&sim, LIMIT, || has_state(
+        eventually(&sim, LIMIT, || own_is(
             alice,
             &bob_key,
             body,
@@ -246,7 +227,7 @@ async fn a_new_route_sends_no_read_position_that_was_never_sent() {
         "Bob received and acknowledged the message"
     );
     mark_read(bob, &alice_key, body).await;
-    bob.ok(IpcRequest::SetReadReceiptsEnabled { enabled: true })
+    bob.ask(rekindle_ipc::protocol::preferences::SetReadReceiptsEnabled { enabled: true })
         .await;
 
     sim.fault(Fault::RouteDeath { node: alice.index });
@@ -254,7 +235,7 @@ async fn a_new_route_sends_no_read_position_that_was_never_sent() {
     let reply = "Bob's DM over Alice's new route";
     send(bob, &alice_key, reply).await;
     assert!(
-        eventually(&sim, LIMIT, || has_state(
+        eventually(&sim, LIMIT, || own_is(
             bob,
             &alice_key,
             reply,
@@ -265,7 +246,7 @@ async fn a_new_route_sends_no_read_position_that_was_never_sent() {
     );
     tokio::time::sleep(Duration::from_millis(DM_ACK_DELAY_MAX_MS) + Duration::from_secs(5)).await;
     assert!(
-        has_state(alice, &bob_key, body, SendState::Delivered).await,
+        own_is(alice, &bob_key, body, SendState::Delivered).await,
         "Alice never learns of a read made while Bob's receipts were off"
     );
 }
@@ -291,7 +272,7 @@ async fn an_evicted_import_of_a_live_route_carries_the_receipt_and_the_next_dm()
     befriend(&sim, alice, bob).await;
     send(alice, &bob_key, "warm up").await;
     assert!(
-        eventually(&sim, LIMIT, || has_state(
+        eventually(&sim, LIMIT, || own_is(
             alice,
             &bob_key,
             "warm up",
@@ -337,7 +318,7 @@ async fn an_evicted_import_of_a_live_route_carries_the_receipt_and_the_next_dm()
     send(alice, &bob_key, body).await;
     let within = rekindle_route::liveness::REFETCH_GAP / 2;
     assert!(
-        eventually(&sim, within, || has_state(
+        eventually(&sim, within, || own_is(
             alice,
             &bob_key,
             body,
@@ -353,7 +334,7 @@ async fn an_evicted_import_of_a_live_route_carries_the_receipt_and_the_next_dm()
     let reply = "Bob's DM over the re-imported route";
     send(bob, &alice_key, reply).await;
     assert!(
-        eventually(&sim, within, || has_state(
+        eventually(&sim, within, || own_is(
             bob,
             &alice_key,
             reply,

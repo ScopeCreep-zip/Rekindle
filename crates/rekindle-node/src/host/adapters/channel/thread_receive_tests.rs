@@ -5,16 +5,17 @@
 
 use rekindle_codec::community::envelope::ControlPayload;
 use rekindle_db::repo::threads;
+use rekindle_governance::state::GovernanceState;
 use rekindle_lifecycle::SessionScope;
+use rekindle_types::id::{ChannelId, PseudonymKey, ThreadId};
 use rekindle_types::message::SendState;
-use rekindle_types::thread::ThreadInfo;
 
 use super::{sender_reply, ThreadMessageView};
 use crate::host::adapters::channel::HostChannel;
-use crate::host::test_fixtures::{create_ann, offline_host, seed_registry_community};
+use crate::host::test_fixtures::{create_ann, in_stream, offline_host, seed_registry_community};
 use crate::host::Host;
 
-const THREAD: &str = "thr_00000000000000000000000000000004";
+const THREAD: &str = "00000000000000000000000000000004";
 const SENDER: &str = "aa11";
 const OTHER: &str = "bb22";
 
@@ -34,43 +35,32 @@ fn view(author: &str, message_id: &str, opened: bool) -> ThreadMessageView {
         sender_pseudonym: author.into(),
         body: if opened { "hi".into() } else { String::new() },
         decryption_failed: !opened,
-        timestamp_ms: 7_000,
+        time: rekindle_types::hybrid_time::HybridTime {
+            wall_ms: 7_000,
+            tick: 0,
+        },
         is_own: false,
+        mentions_me: false,
         server_message_id: Some(message_id.into()),
         mek_generation: Some(1),
-        stream_seq: 1,
+        stream_place: in_stream(1),
         send_state: SendState::Delivered,
     }
 }
 
-/// Ann unlocked with community `c1` and its thread row stored.
+/// Ann unlocked with community `c1`, whose thread is merged.
 async fn host_with_thread(dir: &tempfile::TempDir) -> (std::sync::Arc<Host>, String) {
     let host = offline_host(dir).await;
     let ann = create_ann(&host).await;
     seed_registry_community(&host, &ann.public_key).await;
-    let owner = ann.public_key.clone();
-    let thread = ThreadInfo {
-        id: THREAD.into(),
-        channel_id: "05".repeat(16),
-        name: "side".into(),
-        starter_message_id: "m0".into(),
-        creator_pseudonym: SENDER.into(),
-        forum_tag: None,
-        created_at: 1,
-        archived: false,
-        auto_archive_seconds: 3600,
-        last_message_at: 1,
-        message_count: 0,
-    };
-    let row_owner = owner.clone();
-    host.ctx
-        .db
-        .current()
-        .unwrap()
-        .call(move |conn| threads::upsert(conn, &row_owner, "c1", &thread))
-        .await
-        .unwrap();
-    (host, owner)
+    let creator = PseudonymKey([0xaa; 32]);
+    let mut state = GovernanceState::default();
+    state.threads.insert(
+        ThreadId([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4]),
+        rekindle_governance::fixture::thread_by(&creator, ChannelId([5; 16])),
+    );
+    host.ctx.communities.set_governance_state("c1", state);
+    (host, ann.public_key)
 }
 
 async fn reply_rows(host: &Host, owner: &str) -> u32 {

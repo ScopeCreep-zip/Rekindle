@@ -1,43 +1,47 @@
-//! `check-wall-clock`: code that runs inside the network simulator reads
-//! no wall clock (plan E2.B, ADR 0021).
+//! `check-wall-clock`: the node owns the time, so no other code reads it
+//! (plan E2.B, ADR 0021). In non-test code this gate fails on four things.
 //!
-//! The netsim (`crates/rekindle-node/tests/netsim/`, `crates/rekindle-netsim`)
-//! runs the production Host on a paused tokio clock and a seeded RNG, and
-//! one seed must give one trace (`scenarios::one_seed_one_trace`). A wall
-//! clock read breaks that: the paused runtime cannot order it. This gate
-//! fails on, in non-test code:
+//! In every crate, the desktop shell and xtask ([`WALL_CLOCK`]):
+//!
+//! - `SystemTime::now`, `chrono::Utc::now`, `chrono::Local::now` — take the
+//!   time from the clock you are given (`rekindle_utils::Clock`), or a `now`
+//!   from the caller; a frontend takes it from the node's answers;
+//! - `Uuid::now_v7` / `Uuid::new_v7` — a v7 id reads the wall clock and
+//!   carries it to whoever sees the id; ids are random.
+//!
+//! Everywhere but where a process starts ([`PROCESS_STARTS`]):
+//!
+//! - `SystemClock` — a second one is a second clock. A `pub use` of it fails
+//!   too, so no crate offers it under its own path or a new name.
+//!
+//! In the crates the network simulator runs ([`REAL_TIME`]):
 //!
 //! - `std::time::Instant::now` (also `Instant::now` / `time::Instant::now`
 //!   when the file imports std's `Instant` or `time`) — use
 //!   `tokio::time::Instant`;
-//! - `SystemTime::now`, `chrono::Utc::now`, `chrono::Local::now` — a
-//!   timestamp that goes on the wire or into the database comes from the
-//!   clock port (`rekindle_utils::time::Clock`, `ctx.clock`), because
-//!   paused tokio time has no epoch;
-//! - `std::thread::sleep` — use `tokio::time::sleep`;
-//! - `rekindle_utils::{timestamp_ms, timestamp_secs, …}` — the free
-//!   wall-clock helpers `SystemClock` is built on; pure code takes a `now`
-//!   from its caller, everything else reads `ctx.clock`. A `pub use` of
-//!   one fails too, so no crate re-exports it under its own path or a
-//!   new name;
-//! - `Uuid::now_v7` / `Uuid::new_v7` — a v7 id reads the wall clock and
-//!   the OS RNG; mint it from the clock and RNG ports.
+//! - `std::thread::sleep` — use `tokio::time::sleep`.
+//!
+//! The netsim (`crates/rekindle-node/tests/netsim/`, `crates/rekindle-netsim`)
+//! runs the production Host on a paused tokio clock and a seeded RNG, and
+//! one seed must give one trace (`scenarios::one_seed_one_trace`), which the
+//! paused runtime cannot order if code reads real time. Its crates are not a
+//! hand list: they are every workspace crate that `rekindle-node` and
+//! `rekindle-netsim` reach through their normal (not dev or build) path
+//! dependencies, read from each `Cargo.toml`, so a new dependency of the
+//! Host is covered the day it is added. [`OUTSIDE_THE_SIM`] excludes, by
+//! path, the code the simulator replaces through a port, with the reason.
+//!
+//! In the desktop's TypeScript (`src/`): `Date.now()` and `new Date()`. A
+//! window counts from the node's time (`src/ipc/node_time.ts`).
 //!
 //! Paths inside macro invocations (`tracing::info!`, `json!`, `select!`)
-//! are read from the macro's tokens, since syn leaves them unparsed.
-//!
-//! The scanned crates are not a hand list: they are every workspace crate
-//! that `rekindle-node` and `rekindle-netsim` reach through their normal
-//! (not dev or build) path dependencies, read from each `Cargo.toml`, so a
-//! new dependency of the Host is scanned the day it is added.
-//!
-//! [`OUTSIDE_THE_SIM`] excludes, by path, the code the simulator replaces
-//! through a port, with the reason; there are no inline markers. Test code
-//! (`#[cfg(test)]` modules, `#[test]`/`#[tokio::test]` functions, `tests/`
-//! and `*_tests.rs` files) is not scanned.
+//! are read from the macro's tokens, since syn leaves them unparsed. There
+//! are no inline markers. Test code (`#[cfg(test)]` modules,
+//! `#[test]`/`#[tokio::test]` functions, `tests/` and the files only tests
+//! load) is not scanned.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Context, Result};
 use syn::visit::Visit;
@@ -48,12 +52,29 @@ use crate::walk_source_files;
 /// The crates whose dependency closure runs in the simulator.
 const ROOTS: &[&str] = &["rekindle-node", "rekindle-netsim"];
 
+/// The one file that reads the system's clock: `SystemClock` itself.
+const SYSTEM_CLOCK_FILE: &str = "crates/rekindle-utils/src/time.rs";
+
+/// `(file, the process that starts there)`: where a `SystemClock` is made.
+const PROCESS_STARTS: &[(&str, &str)] = &[
+    ("crates/rekindle-node/src/bin/rekindled.rs", "the daemon"),
+    (
+        "src-tauri/src/state/app_state.rs",
+        "the desktop app, which shares it with its in-process Host",
+    ),
+    (
+        "xtask/src/veilid_deviations.rs",
+        "xtask, for today's date; it has no node",
+    ),
+    (
+        "crates/rekindle-node/src/host/test_fixtures.rs",
+        "a test's Host: it claims the test's temp root, as the daemon claims its own, and is \
+         compiled only under `test` or the dev-only `test-fixtures` feature",
+    ),
+];
+
 /// `(path prefix, why the simulator never runs it)`.
 const OUTSIDE_THE_SIM: &[(&str, &str)] = &[
-    (
-        "crates/rekindle-utils/src/time.rs",
-        "SystemClock, the production adapter behind the Clock port; the netsim injects SimClock",
-    ),
     (
         "crates/rekindle-idle/src/platform/",
         "the OS idle readers behind the IdleSource port; the netsim injects SimIdle",
@@ -64,11 +85,7 @@ const OUTSIDE_THE_SIM: &[(&str, &str)] = &[
     ),
     (
         "crates/rekindle-ipc/src/message.rs",
-        "the IPC wire envelope's timestamp, built only by the excluded client and server",
-    ),
-    (
-        "crates/rekindle-link-preview/src/lib.rs",
-        "the fetched_at of an HTTPS preview fetch; the netsim makes no HTTP requests",
+        "the IPC wire envelope's time, kept only by the excluded client and server",
     ),
     (
         "crates/rekindle-skin/src/helper/",
@@ -80,8 +97,30 @@ const OUTSIDE_THE_SIM: &[(&str, &str)] = &[
     ),
 ];
 
-/// The resolved paths that read the wall clock, and the fix for each.
-const FORBIDDEN: &[(&[&str], &str)] = &[
+/// How a resolved path ends, and what to do instead.
+type Rule = (&'static [&'static str], &'static str);
+
+const FROM_THE_CLOCK: &str = "take the time from the rekindle_utils::Clock you are given";
+const RANDOM_ID: &str = "mint a random id";
+const ONE_CLOCK: &str = "take the clock the process started with";
+
+/// Reads of the wall clock.
+const WALL_CLOCK: &[Rule] = &[
+    (&["SystemTime", "now"], FROM_THE_CLOCK),
+    (&["Utc", "now"], FROM_THE_CLOCK),
+    (&["Local", "now"], FROM_THE_CLOCK),
+    (&["Uuid", "now_v7"], RANDOM_ID),
+    (&["Uuid", "new_v7"], RANDOM_ID),
+];
+
+/// Makes another clock.
+const ANOTHER_CLOCK: &[Rule] = &[
+    (&["SystemClock"], ONE_CLOCK),
+    (&["SystemClock", "default"], ONE_CLOCK),
+];
+
+/// Real time, which the simulator's paused runtime cannot order.
+const REAL_TIME: &[Rule] = &[
     (
         &["std", "time", "Instant", "now"],
         "use tokio::time::Instant",
@@ -89,33 +128,20 @@ const FORBIDDEN: &[(&[&str], &str)] = &[
     (&["std", "thread", "sleep"], "use tokio::time::sleep"),
 ];
 
-/// The `rekindle_utils` wall-clock helpers (`SystemClock` reads through
-/// them). Inside the sim a timestamp comes from the clock port, or from a
-/// `now` the caller passes down to pure code.
-const UTILS_WALL_CLOCK: &[&str] = &[
-    "timestamp_ms",
-    "timestamp_ms_i64",
-    "timestamp_secs",
-    "timestamp_secs_i64",
-];
-
-/// Suffixes forbidden whatever they resolve to (no async-clock twin exists).
-const FORBIDDEN_SUFFIX: &[(&[&str], &str)] = &[
-    (
-        &["SystemTime", "now"],
-        "take the timestamp from the clock port",
-    ),
-    (&["Utc", "now"], "take the timestamp from the clock port"),
-    (&["Local", "now"], "take the timestamp from the clock port"),
-    (
-        &["Uuid", "now_v7"],
-        "mint the id from the clock and RNG ports",
-    ),
-    (
-        &["Uuid", "new_v7"],
-        "mint the id from the clock and RNG ports",
-    ),
-];
+/// The rules for the file `rel`; `in_sim`: its crate runs in the simulator.
+fn rules_for(rel: &str, in_sim: bool) -> Vec<Rule> {
+    if rel == SYSTEM_CLOCK_FILE {
+        return Vec::new();
+    }
+    let mut rules = WALL_CLOCK.to_vec();
+    if !PROCESS_STARTS.iter().any(|(file, _)| rel == *file) {
+        rules.extend(ANOTHER_CLOCK);
+    }
+    if in_sim && !OUTSIDE_THE_SIM.iter().any(|(p, _)| rel.starts_with(p)) {
+        rules.extend(REAL_TIME);
+    }
+    rules
+}
 
 /// Every `a::b::c` path in a macro's tokens, groups included.
 fn token_paths(tokens: proc_macro2::TokenStream, out: &mut Vec<Vec<String>>) {
@@ -159,6 +185,7 @@ fn token_paths(tokens: proc_macro2::TokenStream, out: &mut Vec<Vec<String>>) {
 struct Finder<'a> {
     rel: &'a str,
     src: &'a str,
+    rules: &'a [Rule],
     cursor: usize,
     /// Imported name → full path, from the file's `use` items.
     uses: BTreeMap<String, Vec<String>>,
@@ -242,41 +269,28 @@ impl<'ast> Visit<'ast> for Finder<'_> {
             let mut uses = BTreeMap::new();
             crate::rust_uses::collect_uses(&item.tree, &mut Vec::new(), &mut uses, &mut |_| {});
             for full in uses.values() {
-                if is_utils_helper(full) {
-                    let needle = full.last().cloned().unwrap_or_default();
-                    self.hit(&needle, "do not re-export a wall-clock helper");
+                let ours = full.first().is_some_and(|c| c == "rekindle_utils");
+                if ours && full.last().is_some_and(|name| name == "SystemClock") {
+                    self.hit("SystemClock", "do not re-export the system's clock");
                 }
             }
         }
     }
 }
 
-fn is_utils_helper(full: &[String]) -> bool {
-    full.first().is_some_and(|c| c == "rekindle_utils")
-        && full
-            .last()
-            .is_some_and(|f| UTILS_WALL_CLOCK.contains(&f.as_str()))
-}
-
 impl Finder<'_> {
     fn check_path(&mut self, segments: &[String]) {
         let full = self.resolve(segments);
         let ends = |s: &[&str]| full.len() >= s.len() && full[full.len() - s.len()..] == *s;
-        let utils_helper = is_utils_helper(&full);
-        let fix = FORBIDDEN
-            .iter()
-            .find(|(p, _)| full == *p)
-            .or_else(|| FORBIDDEN_SUFFIX.iter().find(|(s, _)| ends(s)))
-            .map(|(_, fix)| *fix)
-            .or_else(|| utils_helper.then_some("take the timestamp from the clock port"));
-        if let Some(fix) = fix {
+        let broken = self.rules.iter().find(|(end, _)| ends(end));
+        if let Some((_, fix)) = broken {
             self.hit(&segments.join("::"), fix);
         }
     }
 }
 
-/// The wall-clock reads in `src`.
-fn scan(rel: &str, src: &str) -> Vec<String> {
+/// Where `src` breaks `rules`.
+fn scan(rel: &str, src: &str, rules: &[Rule]) -> Vec<String> {
     // A file that does not parse is cargo's problem to report.
     let Ok(parsed) = syn::parse_file(src) else {
         return Vec::new();
@@ -286,6 +300,7 @@ fn scan(rel: &str, src: &str) -> Vec<String> {
     let mut finder = Finder {
         rel,
         src,
+        rules,
         cursor: 0,
         uses: uses.0,
         hits: Vec::new(),
@@ -334,23 +349,74 @@ fn sim_crates(root: &Path) -> Result<BTreeSet<String>> {
     Ok(seen)
 }
 
+/// Every crate's source directory, and whether the simulator runs it.
+fn source_dirs(root: &Path) -> Result<Vec<(PathBuf, bool)>> {
+    let sim = sim_crates(root)?;
+    let mut dirs = vec![
+        (root.join("src-tauri/src"), false),
+        (root.join("xtask/src"), false),
+    ];
+    let crates = root.join("crates");
+    for entry in
+        std::fs::read_dir(&crates).with_context(|| format!("reading {}", crates.display()))?
+    {
+        let dir = entry?.path();
+        // `crates/vendor` holds other people's crates and is not one itself.
+        if dir.join("Cargo.toml").is_file() {
+            let in_sim = dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| sim.contains(name));
+            dirs.push((dir.join("src"), in_sim));
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+/// Where the desktop's TypeScript `src` reads the webview's clock. A line
+/// that is only a comment is not a read.
+fn scan_frontend(rel: &str, src: &str) -> Vec<String> {
+    let is_comment = |line: &str| ["//", "/*", "*"].iter().any(|c| line.starts_with(c));
+    src.lines()
+        .enumerate()
+        .filter(|(_, line)| !is_comment(line.trim_start()))
+        .filter_map(|(at, line)| {
+            let read = ["Date.now(", "new Date()"]
+                .into_iter()
+                .find(|read| line.contains(read))?;
+            Some(format!(
+                "{rel}:{}  {read} — use nodeNowMs() (src/ipc/node_time.ts), or performance.now() for how long",
+                at + 1
+            ))
+        })
+        .collect()
+}
+
 pub(crate) fn check_wall_clock(root: &Path) -> Result<()> {
     let tests = crate::test_code::TestCode::load(root)?;
     let mut hits = Vec::new();
-    for name in sim_crates(root)? {
-        for path in walk_source_files(&root.join("crates").join(&name).join("src"), &["rs"])? {
+    for path in walk_source_files(&root.join("src"), &["ts", "tsx"])? {
+        let rel = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        let src = std::fs::read_to_string(&path).with_context(|| format!("reading {rel}"))?;
+        hits.extend(scan_frontend(&rel, &src));
+    }
+    for (dir, in_sim) in source_dirs(root)? {
+        for path in walk_source_files(&dir, &["rs"])? {
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)
                 .display()
                 .to_string();
-            if tests.is_test(&path) || OUTSIDE_THE_SIM.iter().any(|(p, _)| rel.starts_with(p)) {
+            if tests.is_test(&path) {
                 continue;
             }
-            let Ok(src) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            hits.extend(scan(&rel, &src));
+            let src = std::fs::read_to_string(&path).with_context(|| format!("reading {rel}"))?;
+            hits.extend(scan(&rel, &src, &rules_for(&rel, in_sim)));
         }
     }
     if hits.is_empty() {
@@ -360,7 +426,7 @@ pub(crate) fn check_wall_clock(root: &Path) -> Result<()> {
         eprintln!("    {h}");
     }
     Err(anyhow!(
-        "{} wall-clock read(s) in code the netsim runs (plan E2.B)",
+        "{} read(s) of the time outside the node's clock (plan E2.B)",
         hits.len()
     ))
 }

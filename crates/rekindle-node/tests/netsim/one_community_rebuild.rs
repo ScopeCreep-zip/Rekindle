@@ -5,11 +5,14 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::lifecycle, ChannelRequest, LifecycleRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 fn rebuilt(event: &SubscriptionEvent, community: &str) -> bool {
     matches!(
@@ -25,12 +28,12 @@ async fn a_change_in_one_of_two_communities_rebuilds_only_that_one() {
     let first = community.anchor.clone();
     let created = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityCreate {
+            LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
                 name: "Second".into(),
                 description: String::new(),
                 approval_required: false,
                 co_creators: Vec::new(),
-            },
+            }),
         )))
         .await;
     let second = created["anchor"]
@@ -52,7 +55,7 @@ async fn a_change_in_one_of_two_communities_rebuilds_only_that_one() {
     let events = community.nodes[1].events().await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: first.clone(),
                 name: "announcements".into(),
                 kind: "text".into(),
@@ -60,7 +63,7 @@ async fn a_change_in_one_of_two_communities_rebuilds_only_that_one() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     let seen = eventually(&community.sim, Duration::from_secs(120), || async {

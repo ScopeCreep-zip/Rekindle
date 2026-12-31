@@ -8,6 +8,7 @@ use rekindle_db::repo::messages::channel::{self as rows, ChannelMessageInsert};
 use rekindle_governance::state::GovernanceState;
 use rekindle_secrets::channel_body::{encrypt_channel_body, BodyPosition};
 use rekindle_types::channel_keys::KeyScope;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::id::PseudonymKey;
 use rekindle_types::message::SendState;
 use rekindle_types::subscription_events::{ChannelMessageEvent, StreamFrame, SubscriptionEvent};
@@ -15,6 +16,7 @@ use rekindle_types::subscription_events::{ChannelMessageEvent, StreamFrame, Subs
 use super::{create_ann, offline_host, seed_registry_community};
 use crate::host::adapters::channel::changes::ChangeSource;
 use crate::host::adapters::channel::HostChannel;
+use crate::host::test_fixtures::in_stream;
 use crate::host::Host;
 
 pub(crate) const EDIT_CHANNEL: &str = "fedcba9876543210fedcba9876543210";
@@ -61,16 +63,18 @@ pub(super) async fn reader(dir: &tempfile::TempDir) -> (std::sync::Arc<Host>, St
                 conn,
                 &ChannelMessageInsert {
                     owner_key: &o,
+                    community_id: "c1",
                     channel_id: EDIT_CHANNEL,
                     sender_key: &hex::encode(AUTHOR.0),
                     body: "first",
-                    timestamp: 1_000,
-                    is_read: false,
+                    time: at_ms(1_000),
+                    stream_place: Some(in_stream(2)),
                     mek_generation: Some(1),
                     message_id: "m1",
-                    lamport_ts: 2,
+                    chain: None,
                     automod_blurred: false,
                     forwarded_from_author: None,
+                    broadcast_of: None,
                     flags: 0,
                     attachment_json: None,
                     send_state: SendState::Delivered,
@@ -84,36 +88,44 @@ pub(super) async fn reader(dir: &tempfile::TempDir) -> (std::sync::Arc<Host>, St
     (host, owner)
 }
 
-pub(super) fn edit(body: &str, seq: u64) -> ChannelRecordEntry {
+pub(super) fn at_ms(wall_ms: u64) -> HybridTime {
+    HybridTime { wall_ms, tick: 0 }
+}
+
+/// A change and its number in its author's stream.
+pub(super) type Numbered = (u64, ChannelRecordEntry);
+
+/// `AUTHOR`'s edit of `m1`, number `seq` of its stream.
+pub(super) fn edit(body: &str, seq: u64) -> Numbered {
     let at = BodyPosition {
         anchor: "c1",
         channel_id: EDIT_CHANNEL,
         author: &AUTHOR.0,
-        stream_seq: seq,
+        stream_place: in_stream(seq),
     };
-    ChannelRecordEntry::Edit(ChannelEdit {
+    let entry = ChannelRecordEntry::Edit(ChannelEdit {
         message_id: "m1".into(),
         ciphertext: encrypt_channel_body(&TEXT_KEY, at, body.as_bytes()).unwrap(),
         mek_generation: 1,
-        edited_at: 5_000 + seq,
-        lamport_ts: seq,
-    })
+    });
+    (seq, entry)
 }
 
-pub(super) async fn apply(host: &Host, author: &PseudonymKey, entries: &[ChannelRecordEntry]) {
-    // An outbox reader reads entries in stream order, each at its own
-    // stream seq, where its body was sealed.
-    let mut ordered: Vec<&ChannelRecordEntry> = entries.iter().collect();
-    ordered.sort_by_key(|entry| entry.lamport());
-    for entry in ordered {
+/// Read `entries` as an outbox reader does: in stream order, each at its own
+/// number, where its body was sealed, written at second `5_000 + number`.
+pub(super) async fn apply(host: &Host, author: &PseudonymKey, entries: &[Numbered]) {
+    let mut ordered: Vec<&Numbered> = entries.iter().collect();
+    ordered.sort_by_key(|(seq, _)| *seq);
+    for (seq, entry) in ordered {
         let source = ChangeSource {
             community_id: "c1",
             channel_id: EDIT_CHANNEL,
-            stream_seq: entry.lamport(),
+            stream_place: in_stream(*seq),
+            time: at_ms((5_000 + seq) * 1_000),
             author,
         };
         HostChannel::new(&host.ctx)
-            .apply_changes(source, std::slice::from_ref(entry))
+            .apply_changes(source, entry)
             .await;
     }
 }
@@ -182,11 +194,12 @@ async fn the_authors_delete_wins_and_is_final() {
     let dir = tempfile::tempdir().unwrap();
     let (host, owner) = reader(&dir).await;
     let mut events = host.ctx.journal.subscribe(None);
-    let delete = ChannelRecordEntry::Delete(ChannelDelete {
-        message_id: "m1".into(),
-        deleted_at: 6_000,
-        lamport_ts: 3,
-    });
+    let delete = (
+        3,
+        ChannelRecordEntry::Delete(ChannelDelete {
+            message_id: "m1".into(),
+        }),
+    );
 
     apply(&host, &OTHER_AUTHOR, std::slice::from_ref(&delete)).await;
     assert_eq!(

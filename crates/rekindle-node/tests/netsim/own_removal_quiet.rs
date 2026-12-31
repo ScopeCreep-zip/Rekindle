@@ -8,9 +8,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 /// The kicked node's gossip sends for the community so far, and the sends
 /// the gossip worker's backstop refused for it (a sender that did not
@@ -57,11 +58,11 @@ async fn a_kicked_member_sends_nothing_for_the_community() {
     );
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea,
                 reason: None,
-            },
+            }),
         )))
         .await;
     assert!(
@@ -85,12 +86,14 @@ async fn a_kicked_member_sends_nothing_for_the_community() {
     );
 
     let key = community.nodes[1].public_key.clone().expect("an identity");
-    community.nodes[1].ok(IpcRequest::Lock).await;
     community.nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     two_minutes_of_gossip(&community, "after the relogin").await;
     let after_relogin = sends(&community);

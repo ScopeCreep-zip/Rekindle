@@ -192,6 +192,8 @@ impl IntentKind {
         Self::Login,
         Self::Lock,
         Self::Shutdown,
+        Self::AttachNetwork,
+        Self::DetachNetwork,
         Self::PolicyReload,
         Self::UpdateChannel,
         Self::RenameGroupDm,
@@ -224,5 +226,7 @@ impl IntentKind {
         Self::ImportSkin,
         Self::SetLoginSkin,
         Self::RemoveSkin,
+        Self::EnrolFactor,
+        Self::RevokeFactor,
     ];
 }

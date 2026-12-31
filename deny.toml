@@ -43,8 +43,6 @@ ignore = [
     { id = "RUSTSEC-2026-0348", reason = "rustls 0.23.43: rustls/brotli is not enabled; the preview client enables Brotli for HTTP bodies only (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0346", reason = "rustls 0.23.43: neither the preview client nor stock Veilid formats client session values; their HTTP and transport error logs contain no ClientSessionValue debug output (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0285", reason = "rustls 0.23.43: stock Veilid disables WSS by default; preview TLS still authenticates the full transcript, though an authenticated origin can send a misframed handshake (review by 2027-02-20)" },
-    { id = "RUSTSEC-2026-0385", reason = "ctutils 0.4.2: AES-GCM verifies byte-slice tags through CtEq, not mask generation or u128 compares; the project targets 64-bit platforms and does not call these mask methods directly (review by 2027-02-20)" },
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 5.0.0: released x86 builds use the default AVX2/serial selection and neither AVX-512 target flags nor the AVX-512 cfg; other targets cannot compile that backend (review by 2027-02-20)" },
     { crate = "chacha20@0.10.1", reason = "Veilid 0.5.8 packaged lock; x86 and x86_64 compile the software backend, excluding the SSE2 backend with the SSE4.1 instruction (review by 2027-03-01)" },
     # pin-project-lite 0.2.17: yanked, no advisory. 0.2.19 (2026-12-02) made its macro reject four
     # kinds of invalid pin_project! input and every release to 0.2.18 was yanked; valid input expands
@@ -113,6 +111,22 @@ ignore = [
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: folded into zbus upstream; zbus 5 is ours (os_notify, portal_shortcuts) and notify-rust's/tauri plugins'; all move together on the next zbus release they take (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant: folded into zbus upstream; moves with zbus 5 as above (review by 2027-02-20)" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: build-time, folded into zbus upstream; moves with zbus 5 as above (review by 2027-02-20)" },
+    # bincode 1.3.3 (via syntect 5.3.0 <- rekindle-tui, the highlighting of
+    # code in messages). Our own use of bincode stays removed (above). In
+    # syntect 5.3.0 the `parsing` feature requires `dump-load` and
+    # `dump-create`, and both require bincode (Cargo.toml:54-61), so no
+    # feature set parses without it. Reachability: bincode decodes only the
+    # grammar dump compiled into syntect (`include_bytes!`, dumps.rs:202)
+    # and each grammar's lazy contexts, which are bytes of that same dump
+    # (parsing/syntax_set.rs:463-469). rekindle-tui calls
+    # `SyntaxSet::load_defaults_newlines` and nothing else that decodes
+    # (content/code.rs): no byte from a peer, a file or the user reaches
+    # bincode, and nothing is encoded (`dump_binary` is reached only from
+    # `SyntaxSetBuilder::build`, which is not called). The advisory is
+    # "unmaintained", not a vulnerability. syntect's main line has replaced
+    # bincode with serde-wincode (Cargo.toml: `serde-wincode = "0.1.2"`,
+    # `dump-load = ["dep:flate2", "dep:serde-wincode"]`), unreleased.
+    { id = "RUSTSEC-2025-0141", reason = "bincode 1.3.3 via syntect 5.3.0 (latest release; `parsing` requires it): decodes only the grammar dump compiled into syntect (dumps.rs:202, syntax_set.rs:463-469), never input from a peer, a file or the user; unmaintained, no vulnerability; syntect main has moved to serde-wincode (review at syntect's next release, or by 2027-02-20)" },
 ]
 
 # ─── Licenses ───────────────────────────────────────────────────────────

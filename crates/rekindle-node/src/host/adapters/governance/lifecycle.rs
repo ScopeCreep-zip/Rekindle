@@ -66,8 +66,8 @@ impl HostGovernance {
 
     /// Open the community's gossip mesh as its membership is recorded, before
     /// the create or join publishes its first op (live A/B findings 7, 12):
-    /// the mesh was registered only by `activate_community`, after the create
-    /// or join returned, so every op the flow gossiped found no mesh. An open
+    /// [`Self::activate`] runs once the create or join returned, which is too
+    /// late for the ops the flow itself gossips. An open
     /// mesh with no online member yet takes the no-peers branch (PATH 2 has
     /// no durability; the op rides the governance-op stream to `M`). The
     /// shell opens its own services (`ShellHooks::community_records_ready`).

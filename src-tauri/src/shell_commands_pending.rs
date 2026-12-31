@@ -96,8 +96,6 @@ pub const PENDING_PORT: &[(&str, &str)] = &[
     ("accept_pairing_code", "E5.3"),
     ("generate_pairing_qr_svg", "E5.3"),
     ("start_pairing_session", "E5.3"),
-    // E5.7 — the transport handler owns attachment state.
-    ("get_network_status", "E5.7"),
     // E6.8 — preferences.
     ("get_preferences", "E6.8"),
     ("set_preferences", "E6.8"),

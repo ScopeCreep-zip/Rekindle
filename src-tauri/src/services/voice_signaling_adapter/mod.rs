@@ -202,12 +202,7 @@ impl VoiceSignalingDeps for VoiceSignalingAdapter {
         let Ok(arr) = <[u8; 32]>::try_from(bytes.as_slice()) else {
             return false;
         };
-        let perms = compute_permissions(
-            &PseudonymKey(arr),
-            None,
-            gov,
-            rekindle_utils::timestamp_secs(),
-        );
+        let perms = compute_permissions(&PseudonymKey(arr), None, gov, self.state.clock.now_secs());
         has_all_capabilities(perms, perm_mask)
     }
 
@@ -359,13 +354,6 @@ impl VoiceSignalingDeps for VoiceSignalingAdapter {
                 "persist hand raise failed"
             );
         }
-    }
-
-    fn next_lamport(
-        &self,
-        community_id: &str,
-    ) -> Result<u64, rekindle_types::lamport::LamportError> {
-        state_helpers::next_message_lamport(&self.state, community_id)
     }
 
     fn stage_speakers(&self, community_id: &str, channel_id: &str) -> Vec<String> {

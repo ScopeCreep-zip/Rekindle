@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{friend, IpcRequest};
 use rekindle_netsim::{Fault, Writes};
 use rekindle_types::dht_layout::dm_participant;
 use rekindle_types::message::SendState;
@@ -21,7 +21,7 @@ use rekindle_types::subscription_events::FriendEvent;
 use crate::group_dm::own_chain;
 use crate::harness::{eventually, start, SimNode};
 use crate::pair::{
-    accept, befriend, holds_message, is_accepted_friend, key, request, send, talk, LIMIT,
+    accept, befriend, holds_message, is_accepted_friend, key, own_is, request, send, talk, LIMIT,
 };
 
 /// Long enough for a stalled append, and every attempt behind it, to run.
@@ -40,25 +40,9 @@ fn chain_last(sim: &rekindle_netsim::Netsim, key: &str) -> u64 {
         .map_or(0, |head| head.newest.last_seq)
 }
 
-/// Whether `node`'s own message `body` to `peer` is shown failed.
-async fn own_failed(node: &SimNode, peer: &str, body: &str) -> bool {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 50,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history
-        .iter()
-        .any(|m| m.is_own && m.body == body && m.send_state == SendState::Failed)
-}
-
 async fn remove(nodes: &[SimNode], of: usize, whom: usize) {
     nodes[of]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: key(&nodes[whom]),
         })
         .await;
@@ -87,6 +71,17 @@ async fn friends(seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>, String) {
 async fn an_entry_handed_off_before_a_removal_is_not_appended_after_it() {
     let (sim, nodes, held) = friends(531).await;
     let (ari, bea) = (key(&nodes[0]), key(&nodes[1]));
+    // The accept put Ari's `FriendsKey` on this chain, and its append may
+    // still be writing `HEAD`. Once it has landed and nothing is being
+    // written, the `HEAD` write seen in flight below is the first message's,
+    // under the stall.
+    assert!(
+        eventually(&sim, LIMIT, || async {
+            chain_last(&sim, &held) > 0 && !sim.is_setting(0, &held, dm_participant::HEAD)
+        })
+        .await,
+        "the chain holds the accept's entry and is quiet before the first message"
+    );
     let before = chain_last(&sim, &held);
     sim.fault(Fault::WriteStalls {
         node: 0,
@@ -123,7 +118,7 @@ async fn an_entry_handed_off_before_a_removal_is_not_appended_after_it() {
             "still writing"
         );
         assert!(
-            !own_failed(&nodes[0], &bea, "handed off").await,
+            !own_is(&nodes[0], &bea, "handed off", SendState::Failed).await,
             "the removal did not commit while a write to Bea's chain was in flight"
         );
     });
@@ -172,10 +167,12 @@ async fn a_removal_across_a_restart_makes_no_record() {
     let ari_node = nodes.remove(0).restart(&sim, Duration::from_secs(30)).await;
     nodes.insert(0, ari_node);
     nodes[0]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: ari.clone(),
-            passphrase: crate::harness::PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                crate::harness::PASSPHRASE.into(),
+            ),
+        }))
         .await;
     assert_eq!(
         own_chain(&nodes[0], &bea),
@@ -276,7 +273,7 @@ async fn a_block_forgets_its_writer_and_a_profile_rotation_keeps_the_others() {
     let ari = key(&nodes[0]);
     let bea_events = nodes[1].events().await;
     nodes[0]
-        .ok(IpcRequest::FriendBlock {
+        .ask(friend::Block {
             public_key: key(&nodes[2]),
         })
         .await;
@@ -344,11 +341,9 @@ async fn a_leave_waits_for_its_running_append_and_writes_nothing_after() {
         before,
         "its append is still writing"
     );
-    let leave = nodes[0].ok(IpcRequest::GroupDm(
-        rekindle_ipc::protocol::GroupDmRequest::Leave {
-            group_id: gid.clone(),
-        },
-    ));
+    let leave = nodes[0].ask(rekindle_ipc::protocol::group_dm::Leave {
+        group_id: gid.clone(),
+    });
     tokio::join!(leave, async {
         tokio::time::sleep(Duration::from_secs(5)).await;
         assert_eq!(chain_last(&sim, &held), before, "still writing");

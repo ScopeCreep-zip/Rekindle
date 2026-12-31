@@ -4,7 +4,7 @@
 //! encodes with Opus, optionally MEK-encrypts (community voice), and
 //! sends via `VoiceTransport`. Owns the transport for the run.
 //!
-//! Parameterized over `Arc<dyn VoiceSessionDeps>` so the loop body
+//! Parameterized over `DepsHandle` so the loop body
 //! lives in the crate while AppState lookups (community MEK, stage
 //! gate, etc.) flow through the deps trait. Pre-Phase-14 this lived in
 //! `src-tauri/services/voice/send_loop.rs` (351 LoC).
@@ -23,11 +23,13 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::audio_processing::AudioProcessor;
 use crate::codec::OpusCodec;
+use crate::level::LevelMeter;
 use crate::liveness::MediaLiveness;
 use crate::media_crypto::{FrameSealer, MediaKeys, MediaScope};
 use crate::receiver_report::VoiceReceiverReport;
 use crate::send_loop::quality::PeerLink;
-use crate::session_deps::{MediaKeySource, VoiceSessionDeps, VoiceSessionEvent};
+use crate::session_deps::{DepsHandle, MediaKeySource};
+use crate::session_event::VoiceSessionEvent;
 use crate::transport::{OutboundFrame, VoiceTransport};
 use crate::VoiceMode;
 
@@ -36,7 +38,7 @@ pub struct VoiceSendParams {
     pub transport: Arc<tokio::sync::Mutex<VoiceTransport>>,
     /// Cancelled when the loop's session scope shuts down.
     pub stop: tokio_util::sync::CancellationToken,
-    pub deps: Arc<dyn VoiceSessionDeps>,
+    pub deps: DepsHandle,
     pub public_key: String,
     pub noise_suppression: bool,
     pub echo_cancellation: bool,
@@ -68,7 +70,7 @@ struct VoiceSendLoop {
     capture_rx: mpsc::Receiver<Vec<f32>>,
     transport: Arc<tokio::sync::Mutex<VoiceTransport>>,
     stop: tokio_util::sync::CancellationToken,
-    deps: Arc<dyn VoiceSessionDeps>,
+    deps: DepsHandle,
     public_key: String,
     codec: OpusCodec,
     processor: AudioProcessor,
@@ -78,6 +80,7 @@ struct VoiceSendLoop {
     frame_size: usize,
     sequence: u32,
     was_speaking: bool,
+    level: LevelMeter,
     packets_sent: u64,
     /// Datagrams sent and failed over every route at the last quality
     /// pass, for the local-failure rate when no peer has reported.
@@ -103,6 +106,8 @@ struct VoiceSendLoop {
     media: Option<Arc<crate::transport::roster::MediaRoster>>,
     /// SFrame-seals every outbound frame under our sender key.
     sealer: FrameSealer,
+    /// The node's clock (`VoiceSessionDeps::clock`).
+    clock: Arc<dyn rekindle_utils::Clock>,
 }
 
 /// Entry point: validate params, build loop state, run until shutdown.
@@ -148,6 +153,7 @@ impl VoiceSendLoop {
         ));
         Some(Self {
             sealer: FrameSealer::new(keys),
+            clock: params.deps.clock(),
             capture_rx,
             transport: params.transport,
             stop: params.stop,
@@ -161,6 +167,7 @@ impl VoiceSendLoop {
             frame_size,
             sequence: 0,
             was_speaking: false,
+            level: LevelMeter::default(),
             packets_sent: 0,
             sends_at_last_pass: (0, 0),
             audio_bps: crate::transport::allocation::Allocation::default().audio_bps,
@@ -292,7 +299,14 @@ impl VoiceSendLoop {
 
         // Only encode and send if speaking (VAD gate).
         if !processed.is_speech {
+            self.level.stop();
             return;
+        }
+        if let Some(level) = self.level.note(&processed.samples) {
+            self.deps.emit_voice_event(VoiceSessionEvent::UserLevel {
+                peer_pubkey: self.public_key.clone(),
+                level,
+            });
         }
 
         let mut encoded = match self.codec.encode(&processed.samples) {
@@ -304,7 +318,7 @@ impl VoiceSendLoop {
         };
 
         encoded.sequence = self.sequence;
-        encoded.timestamp = rekindle_utils::timestamp_ms();
+        encoded.timestamp = self.clock.now_ms();
         self.sequence = self.sequence.wrapping_add(1);
 
         {
@@ -358,6 +372,7 @@ impl VoiceSendLoop {
     }
 
     fn flip_speaking_off_if_needed(&mut self) {
+        self.level.stop();
         if self.was_speaking {
             self.was_speaking = false;
             self.deps.emit_voice_event(VoiceSessionEvent::UserSpeaking {

@@ -13,11 +13,12 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 
+use crate::community::Community;
 use crate::equivocation::unlock;
-use crate::harness::{eventually, Community};
+use crate::harness::eventually;
 use crate::moderation::listed;
 use crate::scenarios::seat_moderator;
 
@@ -28,11 +29,11 @@ const SEEN: Duration = Duration::from_secs(180);
 async fn kick(community: &Community, by: usize, target: &str) {
     community.nodes[by]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: target.to_owned(),
                 reason: None,
-            },
+            }),
         )))
         .await;
 }
@@ -64,7 +65,9 @@ async fn a_removal_voided_while_logged_out_is_restored_at_unlock() {
         "the member merges its removal by the moderator: {}",
         community.info(2).await
     );
-    community.nodes[2].ok(IpcRequest::Lock).await;
+    community.nodes[2]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     kick(&community, 0, &bea).await;
     community.sim.fault(Fault::Heal);
 

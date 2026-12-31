@@ -16,9 +16,13 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, CommunityRequest, IpcRequest, LifecycleRequest,
+    MemberRequest,
+};
 
-use crate::harness::{eventually, Community, Refused, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, Refused, PASSPHRASE};
 
 const LIMIT: Duration = Duration::from_secs(180);
 /// Device A, `p`'s first device.
@@ -28,17 +32,17 @@ const B: usize = 2;
 
 pub(crate) async fn unlock(community: &Community, i: usize) {
     let node = &community.nodes[i];
-    node.ok(IpcRequest::Unlock {
+    node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
         identity: node.public_key.clone().expect("an identity"),
-        passphrase: PASSPHRASE.into(),
-    })
+        proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+    }))
     .await;
 }
 
 pub(crate) async fn self_assignable_role(community: &Community, name: &str) -> String {
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: name.into(),
                 permissions: 0,
@@ -47,7 +51,7 @@ pub(crate) async fn self_assignable_role(community: &Community, name: &str) -> S
                 mentionable: false,
                 self_assignable: true,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     role.as_str().expect("a role id").to_owned()
@@ -61,10 +65,10 @@ pub(crate) async fn self_assign(
 ) -> Result<serde_json::Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleSelfAssign {
+            MemberRequest::RoleSelfAssign(members::RoleSelfAssign {
                 community: community.anchor.clone(),
                 role_id: role_id.to_owned(),
-            },
+            }),
         )))
         .await
 }
@@ -79,9 +83,9 @@ pub(crate) async fn sees_role(
     eventually(&community.sim, LIMIT, || async {
         community.nodes[reader]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityMembers {
+                LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                     anchor: community.anchor.clone(),
-                },
+                }),
             )))
             .await
             .ok()
@@ -103,7 +107,7 @@ pub(crate) async fn device_status(community: &Community, i: usize, status: &str)
     eventually(&community.sim, LIMIT, || async {
         community.nodes[i]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityViews,
+                LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
             )))
             .await
             .ok()
@@ -128,9 +132,9 @@ pub(crate) async fn lists(
     eventually(&community.sim, LIMIT, || async {
         community.nodes[reader]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityMembers {
+                LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                     anchor: community.anchor.clone(),
-                },
+                }),
             )))
             .await
             .ok()
@@ -147,9 +151,9 @@ pub(crate) async fn lists(
 pub(crate) async fn enrol(community: &Community, i: usize) {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityDeviceEnrol {
+            LifecycleRequest::CommunityDeviceEnrol(lifecycle::CommunityDeviceEnrol {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
 }
@@ -157,8 +161,12 @@ pub(crate) async fn enrol(community: &Community, i: usize) {
 /// B: `p`'s data root restored on node 2 without the device vault, the
 /// Host started over it through the production startup path, unlocked.
 async fn second_device(community: &mut Community) {
-    community.nodes[B].ok(IpcRequest::Lock).await;
-    community.nodes[A].ok(IpcRequest::Lock).await;
+    community.nodes[B]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    community.nodes[A]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[A]);
     unlock(community, A).await;
     let p_key = community.nodes[A].public_key.clone().expect("p's identity");
@@ -217,12 +225,14 @@ async fn a_second_device_enrols_then_re_enrols_after_its_person_rejoins() {
         "B's op lands on its own record"
     );
     // B goes off-line; A leaves and re-joins under a fresh member record.
-    community.nodes[B].ok(IpcRequest::Lock).await;
+    community.nodes[B]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.nodes[A]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("A's leave commits");

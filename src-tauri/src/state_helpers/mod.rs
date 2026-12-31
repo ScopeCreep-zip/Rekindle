@@ -34,8 +34,7 @@ pub use communities::{
 };
 pub use friends::{friend_display_name, friend_field, is_friend};
 pub use governance::{
-    anchor, governance_state, my_permissions, next_message_lamport, permissions_for,
-    permissions_for_pseudonym,
+    anchor, governance_state, my_permissions, permissions_for, permissions_for_pseudonym,
 };
 pub use identity::{
     current_identity, current_owner_key, identity_display_name, identity_secret,

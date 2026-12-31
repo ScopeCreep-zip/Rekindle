@@ -18,6 +18,7 @@ pub mod group_dm;
 pub mod identity;
 pub mod mek;
 pub mod prekeys;
+pub mod reading;
 pub mod relay;
 pub mod typing;
 pub mod voice;

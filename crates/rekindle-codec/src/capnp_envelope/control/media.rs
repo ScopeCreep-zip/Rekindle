@@ -240,7 +240,7 @@ pub(super) fn write_topology_change(
         stream_id,
         relay_host_pseudonym,
         reason,
-        lamport,
+        time,
     } = payload
     else {
         unreachable!("write_topology_change: variant mismatch")
@@ -252,7 +252,8 @@ pub(super) fn write_topology_change(
         p.set_relay_host_pseudonym(rh);
     }
     p.set_reason(reason);
-    p.set_lamport(*lamport);
+    p.set_wall_ms(time.wall_ms);
+    p.set_tick(time.tick);
 }
 
 pub(super) fn read_request_attachment(
@@ -421,6 +422,9 @@ pub(super) fn read_topology_change(
             None
         },
         reason: text_to_string(p.get_reason().map_err(|e| capnp_err(&e))?)?,
-        lamport: p.get_lamport(),
+        time: rekindle_types::hybrid_time::HybridTime {
+            wall_ms: p.get_wall_ms(),
+            tick: p.get_tick(),
+        },
     })
 }

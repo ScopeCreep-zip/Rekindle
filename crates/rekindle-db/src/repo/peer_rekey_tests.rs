@@ -60,8 +60,10 @@ fn a_rotated_friend_moves_whole_and_their_old_session_goes() {
              VALUES (?1, 1, 'nowFriends', ?2, '{}')",
         "INSERT INTO activity_seen (owner_key, friend_key, accepted, display_name) \
              VALUES (?1, ?2, 1, 'Bob')",
-        "INSERT INTO read_markers (owner_key, scope_kind, peer_key, last_read_seq, \
-             updated_at) VALUES (?1, 'dm', ?2, 3, 1)",
+        "INSERT INTO read_positions (owner_key, kind, conversation_id, peer_key) \
+             VALUES (?1, 'dm', ?2, ?2)",
+        "INSERT INTO read_runs (position_id, author, stream_epoch, first_seq, last_seq) \
+             SELECT id, ?2, 1, 1, 3 FROM read_positions WHERE owner_key = ?1",
     ] {
         conn.execute(sql, params![owner, old]).unwrap();
     }
@@ -126,7 +128,8 @@ fn a_rotated_friend_moves_whole_and_their_old_session_goes() {
         "SELECT COUNT(*) FROM friend_game_totals WHERE friend_key = '{new}'",
         "SELECT COUNT(*) FROM activity_log WHERE subject_key = '{new}'",
         "SELECT COUNT(*) FROM activity_seen WHERE friend_key = '{new}'",
-        "SELECT COUNT(*) FROM read_markers WHERE peer_key = '{new}'",
+        "SELECT COUNT(*) FROM read_positions WHERE peer_key = '{new}' AND conversation_id = '{new}'",
+        "SELECT COUNT(*) FROM read_runs WHERE author = '{new}'",
     ] {
         assert_eq!(count(&sql.replace("{new}", &new)), 1, "{sql}");
     }

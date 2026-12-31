@@ -5,7 +5,9 @@
 
 use rekindle_files::MAX_FILE_SIZE_BYTES;
 use rekindle_ipc::message::SecurityLevel;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, PinRequest};
+use rekindle_ipc::protocol::{
+    community::pins, CommunityRequest, IpcRequest, IpcResponse, PinRequest,
+};
 use rekindle_ipc::{Caller, ConnId, HostApi};
 
 use super::{create_ann, offline_host, seed_registry_community};
@@ -20,11 +22,13 @@ fn shell() -> Caller {
 }
 
 fn upload(path: &std::path::Path) -> IpcRequest {
-    IpcRequest::Community(CommunityRequest::Pins(PinRequest::AttachmentUpload {
-        community: "c1".into(),
-        channel_id: "general".into(),
-        path: path.display().to_string(),
-    }))
+    IpcRequest::Community(CommunityRequest::Pins(PinRequest::AttachmentUpload(
+        pins::AttachmentUpload {
+            community: "c1".into(),
+            channel_id: "general".into(),
+            path: path.display().to_string(),
+        },
+    )))
 }
 
 /// The refusal's message, which must be a 400.

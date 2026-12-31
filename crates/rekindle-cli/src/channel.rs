@@ -1,11 +1,16 @@
 //! Channel commands.
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest};
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, RichRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::messages, ChannelMessageRequest, ChannelRequest,
+};
+use rekindle_ipc::protocol::{
+    community::pins, community::rich, CommunityRequest, IpcRequest, PinRequest, RichRequest,
+};
 
 use crate::channel_message;
 use crate::cli::ChannelCmd;
 use crate::helpers;
+use crate::history_page;
 use crate::output::OutputMode;
 use crate::output::{format, table};
 use rekindle_client::DaemonClient;
@@ -20,9 +25,11 @@ pub async fn dispatch(
         ChannelCmd::List { community, .. } => {
             let value = helpers::send(
                 client,
-                IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelList {
-                    community: community.clone(),
-                })),
+                IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelList(
+                    channels::ChannelList {
+                        community: community.clone(),
+                    },
+                ))),
             )
             .await?;
             if mode.is_structured() {
@@ -61,15 +68,17 @@ pub async fn dispatch(
             let validated_name = helpers::validate_name(name, "Channel")?;
             let value = helpers::send(
                 client,
-                IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate {
-                    community: community.clone(),
-                    name: validated_name,
-                    kind: kind.clone(),
-                    category: category.clone(),
-                    topic: topic.clone(),
-                    slowmode_seconds: slowmode.unwrap_or(0),
-                    parent_voice_channel: None,
-                })),
+                IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate(
+                    channels::ChannelCreate {
+                        community: community.clone(),
+                        name: validated_name,
+                        kind: kind.clone(),
+                        category: category.clone(),
+                        topic: topic.clone(),
+                        slowmode_seconds: slowmode.unwrap_or(0),
+                        parent_voice_channel: None,
+                    },
+                ))),
             )
             .await?;
             format::print_structured(&value, mode)
@@ -78,10 +87,12 @@ pub async fn dispatch(
             let channel_id = channel.clone();
             let value = helpers::send(
                 client,
-                IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelDelete {
-                    community: community.clone(),
-                    channel_id,
-                })),
+                IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelDelete(
+                    channels::ChannelDelete {
+                        community: community.clone(),
+                        channel_id,
+                    },
+                ))),
             )
             .await?;
             format::print_structured(&value, mode)
@@ -100,13 +111,15 @@ pub async fn dispatch(
                 .transpose()?;
             let value = helpers::send(
                 client,
-                IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelUpdate {
-                    community: community.clone(),
-                    channel_id,
-                    name: validated_name,
-                    topic: topic.clone(),
-                    slowmode_seconds: *slowmode,
-                })),
+                IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelUpdate(
+                    channels::ChannelUpdate {
+                        community: community.clone(),
+                        channel_id,
+                        name: validated_name,
+                        topic: topic.clone(),
+                        slowmode_seconds: *slowmode,
+                    },
+                ))),
             )
             .await?;
             format::print_structured(&value, mode)
@@ -120,12 +133,13 @@ pub async fn dispatch(
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Messages(
-                    ChannelMessageRequest::ChannelSend {
+                    ChannelMessageRequest::ChannelSend(messages::ChannelSend {
                         community: community.clone(),
                         channel: channel.clone(),
                         body: message.clone(),
                         reply_to: reply_to.clone(),
-                    },
+                        draft: None,
+                    }),
                 )),
             )
             .await?;
@@ -141,13 +155,15 @@ pub async fn dispatch(
             let (anchor, channel_id) = resolve_channel(client, community, channel).await?;
             let value = helpers::send(
                 client,
-                IpcRequest::Community(CommunityRequest::Rich(RichRequest::CreateForumPost {
-                    community: anchor,
-                    channel_id,
-                    title: title.clone(),
-                    forum_tag: tag.clone(),
-                    body: message.clone(),
-                })),
+                IpcRequest::Community(CommunityRequest::Rich(RichRequest::CreateForumPost(
+                    rich::CreateForumPost {
+                        community: anchor,
+                        channel_id,
+                        title: title.clone(),
+                        forum_tag: tag.clone(),
+                        body: message.clone(),
+                    },
+                ))),
             )
             .await?;
             format::print_structured(&value, mode)
@@ -156,25 +172,31 @@ pub async fn dispatch(
             community,
             channel,
             limit,
-            ..
+            before,
+            since,
         } => {
             let (anchor, channel_id) = resolve_channel(client, community, channel).await?;
             let value = helpers::send(
                 client,
                 IpcRequest::Community(CommunityRequest::Messages(
-                    ChannelMessageRequest::ChannelMessages {
+                    ChannelMessageRequest::ChannelMessages(messages::ChannelMessages {
                         channel: channel_id,
                         limit: u32::try_from(*limit).unwrap_or(u32::MAX),
-                    },
+                        before: before.clone(),
+                    }),
                 )),
             )
             .await?;
+            let page = history_page::read::<ChannelMessageView>(value)?.since(*since);
             if mode.is_structured() {
-                return format::print_structured(&value, mode);
+                return format::print_structured(&page, mode);
             }
-            let views: Vec<ChannelMessageView> = serde_json::from_value(value)?;
             let names = channel_message::member_names(client, &anchor).await?;
-            channel_message::print_history(&views, &names)
+            channel_message::print_history(&page.messages, &names)?;
+            match &page.older {
+                Some(older) => format::print_text(&history_page::older_line(older)?),
+                None => Ok(()),
+            }
         }
         ChannelCmd::EditMessage {
             community,
@@ -196,10 +218,45 @@ pub async fn dispatch(
         ChannelCmd::Watch { community, channel } => {
             watch_channel(client, community, channel, mode).await
         }
-        ChannelCmd::Pin { .. } | ChannelCmd::Unpin { .. } => {
-            Err(crate::identity::unimplemented("channel pin/unpin"))
+        ChannelCmd::Pin {
+            community,
+            channel,
+            msg_id,
+        } => {
+            let (community, channel_id) = resolve_channel(client, community, channel).await?;
+            let message_id = msg_id.clone();
+            let pin = PinRequest::MessagePin(pins::MessagePin {
+                community,
+                channel_id,
+                message_id,
+            });
+            send_pin(client, pin, mode).await
+        }
+        ChannelCmd::Unpin {
+            community,
+            channel,
+            msg_id,
+        } => {
+            let (community, channel_id) = resolve_channel(client, community, channel).await?;
+            let message_id = msg_id.clone();
+            let unpin = PinRequest::MessageUnpin(pins::MessageUnpin {
+                community,
+                channel_id,
+                message_id,
+            });
+            send_pin(client, unpin, mode).await
         }
     }
+}
+
+async fn send_pin(
+    client: &DaemonClient,
+    request: PinRequest,
+    mode: OutputMode,
+) -> anyhow::Result<()> {
+    let request = IpcRequest::Community(CommunityRequest::Pins(request));
+    let value = helpers::send(client, request).await?;
+    format::print_structured(&value, mode)
 }
 
 /// The anchor key of `community` and the id of its channel `channel`;

@@ -3,14 +3,21 @@ use rekindle_utils::{OsRandom, SystemClock};
 
 use super::*;
 use crate::host::adapters::outbox::Senders;
+use crate::host::time::TimeAuthority;
 
 const OWNER: &str = "aa";
 
-fn outbox(db: &Arc<rekindle_db::DbHandle>, senders: &Arc<Senders>) -> Outbox<HostOutbox> {
+/// The outbox of a run over the root in `dir`.
+fn outbox(
+    dir: &tempfile::TempDir,
+    db: &Arc<rekindle_db::DbHandle>,
+    senders: &Arc<Senders>,
+) -> Outbox<HostOutbox> {
+    let path = dir.path().join("host-epoch");
     Outbox::new(HostOutbox::new(
         Arc::clone(db),
         OWNER.into(),
-        Arc::new(SystemClock),
+        Arc::new(TimeAuthority::of_root(Arc::new(SystemClock), path).unwrap()),
         Arc::new(OsRandom),
         Arc::clone(senders),
     ))
@@ -76,10 +83,11 @@ fn with_list(list: &Arc<FakeList>) -> Arc<Senders> {
 
 /// The outbox over `handle`, running (its pump and its appenders).
 fn running(
+    dir: &tempfile::TempDir,
     handle: &Arc<rekindle_db::DbHandle>,
     senders: &Arc<Senders>,
 ) -> (Arc<Outbox<HostOutbox>>, tokio_util::sync::CancellationToken) {
-    let o = Arc::new(outbox(handle, senders));
+    let o = Arc::new(outbox(dir, handle, senders));
     let stop = tokio_util::sync::CancellationToken::new();
     let (run, token) = (Arc::clone(&o), stop.clone());
     tokio::spawn(async move { run.run(token).await });
@@ -101,10 +109,10 @@ async fn until(what: &str, mut done: impl FnMut() -> bool) {
 /// at the next unlock, once, off the pump.
 #[tokio::test]
 async fn a_friend_list_change_lost_to_a_crash_lands_at_the_next_unlock() {
-    let (_dir, handle) = opened().await;
+    let (dir, handle) = opened().await;
     change(&handle, 1).await;
     let list = Arc::new(FakeList::default());
-    let (unlocked, stop) = running(&handle, &with_list(&list));
+    let (unlocked, stop) = running(&dir, &handle, &with_list(&list));
     unlocked.flush(StreamKind::DhtWrite).await.unwrap();
     until("the write", || !list.wrote.lock().is_empty()).await;
     let settled = || async { unlocked.unsettled().await.unwrap() == 0 };
@@ -123,7 +131,7 @@ async fn a_friend_list_change_lost_to_a_crash_lands_at_the_next_unlock() {
 /// replaces it, and the retry writes the latest list.
 #[tokio::test]
 async fn a_superseded_friend_list_write_is_retried_with_the_latest_list() {
-    let (_dir, handle) = opened().await;
+    let (dir, handle) = opened().await;
     let list = Arc::new(FakeList::default());
     list.outcomes.lock().push(SetOutcome::Superseded(
         rekindle_records::port::RecordValue {
@@ -133,7 +141,7 @@ async fn a_superseded_friend_list_write_is_retried_with_the_latest_list() {
         },
     ));
     *list.version.lock() = 1;
-    let (o, stop) = running(&handle, &with_list(&list));
+    let (o, stop) = running(&dir, &handle, &with_list(&list));
     change(&handle, 1).await;
     o.wake();
     until("the first write", || list.wrote.lock().len() == 1).await;
@@ -197,7 +205,7 @@ async fn an_unsent_write_survives_lock_and_unlock_and_lands_once() {
         data: vec![1, 2, 3],
     };
     // Lock: saved through an outbox with no sender.
-    let locked = outbox(&handle, &Arc::default());
+    let locked = outbox(&dir, &handle, &Arc::default());
     assert_eq!(enqueue_unsent(&locked, vec![write]).await, 1);
     drop(locked);
     // Unlock: a new outbox over the same rows, the sender installed.
@@ -211,7 +219,7 @@ async fn an_unsent_write_survives_lock_and_unlock_and_lands_once() {
             Arc::new(FakeList::default()),
         )),
     );
-    let unlocked = outbox(&handle, &senders);
+    let unlocked = outbox(&dir, &handle, &senders);
     assert_eq!(unlocked.unsettled().await.unwrap(), 1);
     assert_eq!(unlocked.flush(StreamKind::DhtWrite).await.unwrap(), 1);
     assert_eq!(unlocked.flush(StreamKind::DhtWrite).await.unwrap(), 0);

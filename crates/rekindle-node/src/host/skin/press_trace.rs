@@ -1,4 +1,4 @@
-//! One info line per `RunSkinAction` the Host answers (finding OBS1): a
+//! One info line per skin press the Host answers (finding OBS1): a
 //! real-app group-call run logged nothing a failed Cancel could be read
 //! from, and the window's script cannot trace its own IPC. The line names
 //! the window, the pressed node, the action, what the action mapped to
@@ -8,7 +8,7 @@
 //! run's arguments (ids, text); the log sink's scrub
 //! (`rekindle_utils::log_scrub`) tags any id a refusal's text carries.
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{IpcRequest, IpcResponse, SkinRequest};
 use rekindle_types::dto::skin_run::SkinRun;
 
 /// A press, read before its request resolves.
@@ -20,20 +20,15 @@ pub(crate) struct Press {
 }
 
 impl Press {
-    /// The press `request` carries, if it is a `RunSkinAction`.
+    /// The press `request` carries, if it is one.
     pub(crate) fn of(request: &IpcRequest) -> Option<Self> {
-        let IpcRequest::RunSkinAction {
-            window,
-            node,
-            action,
-        } = request
-        else {
+        let IpcRequest::Skin(SkinRequest::RunAction(press)) = request else {
             return None;
         };
         Some(Self {
-            window: window.clone(),
-            node: node.clone(),
-            action: kinds(serde_json::to_value(action).as_ref().ok()),
+            window: press.window.clone(),
+            node: press.node.clone(),
+            action: kinds(serde_json::to_value(&press.action).as_ref().ok()),
         })
     }
 

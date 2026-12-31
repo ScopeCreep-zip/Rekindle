@@ -1,4 +1,6 @@
 use super::*;
+use rekindle_types::history_place::HistoryPlace;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::subscription_events::{ChannelMessageEvent, FriendEvent};
 
 fn make_tx() -> mpsc::Sender<Vec<u8>> {
@@ -17,12 +19,13 @@ fn channel_message(community: &str) -> SubscriptionEvent {
         channel: "gen".into(),
         message_id: "m1".into(),
         sender_pseudonym: "s".into(),
-        sequence: 0,
+        place: HistoryPlace::of(HybridTime::unordered(0), "s", None, 1),
         timestamp: 0,
         body: None,
         reply_to_message_id: None,
         forwarded_from_author: None,
         forwarded_from_name: None,
+        broadcast_of: None,
         automod_blurred: false,
         undecryptable: None,
     })

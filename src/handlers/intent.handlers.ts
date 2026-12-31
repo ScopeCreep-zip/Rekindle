@@ -1,5 +1,10 @@
 import { subscribeIntentEvents, type UnlistenFn } from "../ipc/channels";
-import { applyHeldReviews, presentHeldReview, presentReview } from "../stores/intent.store";
+import {
+  applyHeldReviews,
+  dropHeldReview,
+  presentHeldReview,
+  presentReview,
+} from "../stores/intent.store";
 
 /**
  * Reviews of actions the backend began (`SubscriptionEvent::IntentPending`,
@@ -15,6 +20,10 @@ export function subscribeBackendIntents(): Promise<UnlistenFn> {
     // re-subscribe is sent it, and the held reviews become exactly that set.
     if ("heldReviews" in event) {
       applyHeldReviews(event.heldReviews);
+      return;
+    }
+    if ("intentSettled" in event) {
+      dropHeldReview(event.intentSettled.holdId);
       return;
     }
     const { review, holdId } = event.intentPending;

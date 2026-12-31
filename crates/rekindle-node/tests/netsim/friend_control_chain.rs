@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, group_dm, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::presence::SessionStatus;
 use rekindle_types::subscription_events::{PresenceEvent, SubscriptionEvent};
@@ -46,8 +46,8 @@ async fn rae_ann_cy(seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>) {
 
 /// Rae removes Cy, which rotates her presence key to Ann, and goes away.
 async fn rotate_and_go_away(rae: &SimNode, cy: String) {
-    rae.ok(IpcRequest::FriendRemove { public_key: cy }).await;
-    rae.ok(IpcRequest::PresenceSet {
+    rae.ask(friend::Remove { public_key: cy }).await;
+    rae.ask(rekindle_ipc::protocol::presence::Set {
         status: SessionStatus::Away,
     })
     .await;
@@ -74,7 +74,9 @@ async fn friendskey_chain_ahead_after_unlock() {
     let (sim, nodes) = rae_ann_cy(202).await;
     let (rae, cy) = (key(&nodes[0]), key(&nodes[2]));
     let ann = nodes[1].public_key.clone().expect("an identity");
-    nodes[1].ok(IpcRequest::Lock).await;
+    nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     sim.fault(Fault::CallStalls {
         node: 1,
         stall: Some(STALL),
@@ -82,10 +84,10 @@ async fn friendskey_chain_ahead_after_unlock() {
     rotate_and_go_away(&nodes[0], cy).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
     nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: ann,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let events = nodes[1].events().await;
     assert!(
@@ -101,16 +103,13 @@ async fn group_invite_chain_ahead() {
         node: 1,
         stall: Some(STALL),
     });
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     assert!(
         eventually(&sim, LIMIT, || async {
             view(&nodes[1], &gid).await.is_some_and(|v| v.pending)

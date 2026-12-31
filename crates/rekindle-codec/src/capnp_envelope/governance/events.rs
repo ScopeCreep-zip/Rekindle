@@ -13,7 +13,7 @@ use super::shared::{
 use crate::capnp_codec::{capnp_err, not_in_schema, text_to_string};
 use crate::community_governance_capnp::{self as schema_pkg};
 use crate::error::CodecError;
-use rekindle_types::governance::GovernanceEntry;
+use rekindle_types::governance::{GovernanceEntry, ThreadStarter};
 use rekindle_types::id::{EventId, ThreadId};
 
 pub(super) fn write_thread_created(
@@ -24,6 +24,7 @@ pub(super) fn write_thread_created(
         thread_id,
         parent_channel_id,
         name,
+        starter,
         thread_type,
         invited,
         forum_tag,
@@ -36,7 +37,12 @@ pub(super) fn write_thread_created(
     let auto_archive_seconds = *auto_archive_seconds;
     uuid16_to_capnp(p.reborrow().init_thread_id(), &thread_id.0);
     uuid16_to_capnp(p.reborrow().init_parent_channel_id(), &parent_channel_id.0);
-    p.set_name(name);
+    p.set_has_name(name.is_some());
+    if let Some(name) = name {
+        p.set_name(name);
+    }
+    pseudonym_key_to_capnp(p.reborrow().init_starter_author(), &starter.author);
+    p.set_starter_message_id(&starter.message_id);
     p.set_thread_type(thread_type);
     let mut inv_list = p.reborrow().init_invited(len_u32(invited.len())?);
     for (i, k) in (0u32..).zip(invited.iter()) {
@@ -165,7 +171,17 @@ pub(super) fn read_thread_created(
         parent_channel_id: channel_id_from_capnp(
             p.get_parent_channel_id().map_err(|e| capnp_err(&e))?,
         )?,
-        name: text_to_string(p.get_name().map_err(|e| capnp_err(&e))?)?,
+        name: if p.get_has_name() {
+            Some(text_to_string(p.get_name().map_err(|e| capnp_err(&e))?)?)
+        } else {
+            None
+        },
+        starter: ThreadStarter {
+            author: pseudonym_key_from_capnp(
+                p.get_starter_author().map_err(|e| capnp_err(&e))?,
+            )?,
+            message_id: text_to_string(p.get_starter_message_id().map_err(|e| capnp_err(&e))?)?,
+        },
         thread_type: text_to_string(p.get_thread_type().map_err(|e| capnp_err(&e))?)?,
         invited: invited?,
         forum_tag: if p.get_has_forum_tag() {

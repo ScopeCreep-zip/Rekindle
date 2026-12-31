@@ -1,7 +1,9 @@
 //! Governance commands under `community`: roles, moderation, invites.
 
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, LifecycleRequest, MemberRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
-use rekindle_ipc::protocol::{LifecycleRequest, MemberRequest};
 use rekindle_types::{display::CommunityOverview, dto::community::CommunityInviteView};
 
 use crate::cli::{InviteCmd, ModerateCmd, RoleCmd};
@@ -27,23 +29,16 @@ pub(crate) fn parse_permissions(s: &str) -> anyhow::Result<u64> {
 }
 
 fn parse_duration_secs(s: &str) -> anyhow::Result<u64> {
-    if let Some(n) = s.strip_suffix('s') {
-        return n.parse().map_err(Into::into);
+    rekindle_types::duration::parse(s)
+        .ok_or_else(|| anyhow::anyhow!("invalid duration: {s} (use 30s, 5m, 1h, 24h, 7d)"))
+}
+
+/// When an invite stops working, in seconds from now; `None` for "never".
+fn parse_expiry(s: &str) -> anyhow::Result<Option<u64>> {
+    if s.eq_ignore_ascii_case("never") {
+        return Ok(None);
     }
-    if let Some(n) = s.strip_suffix('m') {
-        return Ok(n.parse::<u64>()? * 60);
-    }
-    if let Some(n) = s.strip_suffix('h') {
-        return Ok(n.parse::<u64>()? * 3600);
-    }
-    if let Some(n) = s.strip_suffix('d') {
-        return Ok(n.parse::<u64>()? * 86400);
-    }
-    if let Some(n) = s.strip_suffix('w') {
-        return Ok(n.parse::<u64>()? * 604_800);
-    }
-    s.parse()
-        .map_err(|_| anyhow::anyhow!("invalid duration: {s} (use 30s, 5m, 1h, 24h, 7d)"))
+    parse_duration_secs(s).map(Some)
 }
 
 fn parse_color(s: &str) -> anyhow::Result<u32> {
@@ -71,15 +66,15 @@ fn members(request: MemberRequest) -> IpcRequest {
 /// The Host request a `community role` subcommand sends.
 pub(crate) fn role_request(cmd: &RoleCmd) -> anyhow::Result<IpcRequest> {
     Ok(members(match cmd {
-        RoleCmd::List { community } => MemberRequest::RoleList {
+        RoleCmd::List { community } => MemberRequest::RoleList(members::RoleList {
             community: community.clone(),
-        },
+        }),
         RoleCmd::Create {
             community,
             name,
             permissions,
             color,
-        } => MemberRequest::RoleCreate {
+        } => MemberRequest::RoleCreate(members::RoleCreate {
             community: community.clone(),
             name: helpers::validate_name(name, "Role")?,
             permissions: parse_permissions(permissions)?,
@@ -88,7 +83,7 @@ pub(crate) fn role_request(cmd: &RoleCmd) -> anyhow::Result<IpcRequest> {
             mentionable: false,
             self_assignable: false,
             exclusion_group: None,
-        },
+        }),
         RoleCmd::Edit {
             community,
             role_id,
@@ -99,7 +94,7 @@ pub(crate) fn role_request(cmd: &RoleCmd) -> anyhow::Result<IpcRequest> {
             if name.is_none() && permissions.is_none() && color.is_none() {
                 anyhow::bail!("nothing to change: give --name, --permissions or --color");
             }
-            MemberRequest::RoleUpdate {
+            MemberRequest::RoleUpdate(members::RoleUpdate {
                 community: community.clone(),
                 role_id: parse_role_id(role_id)?,
                 name: name
@@ -113,30 +108,30 @@ pub(crate) fn role_request(cmd: &RoleCmd) -> anyhow::Result<IpcRequest> {
                 mentionable: None,
                 self_assignable: None,
                 exclusion_group: rekindle_types::governance::ExclusionGroupEdit::Unchanged,
-            }
+            })
         }
-        RoleCmd::Delete { community, role_id } => MemberRequest::RoleDelete {
+        RoleCmd::Delete { community, role_id } => MemberRequest::RoleDelete(members::RoleDelete {
             community: community.clone(),
             role_id: parse_role_id(role_id)?,
-        },
+        }),
         RoleCmd::Assign {
             community,
             member,
             role_id,
-        } => MemberRequest::RoleAssign {
+        } => MemberRequest::RoleAssign(members::RoleAssign {
             community: community.clone(),
             member_pseudonym: parse_member(member)?,
             role_id: parse_role_id(role_id)?,
-        },
+        }),
         RoleCmd::Unassign {
             community,
             member,
             role_id,
-        } => MemberRequest::RoleUnassign {
+        } => MemberRequest::RoleUnassign(members::RoleUnassign {
             community: community.clone(),
             member_pseudonym: parse_member(member)?,
             role_id: parse_role_id(role_id)?,
-        },
+        }),
     }))
 }
 
@@ -172,38 +167,38 @@ pub(crate) fn moderate_request(cmd: &ModerateCmd) -> anyhow::Result<IpcRequest> 
             community,
             member,
             reason,
-        } => MemberRequest::Kick {
+        } => MemberRequest::Kick(members::Kick {
             community: community.clone(),
             target_pseudonym: parse_member(member)?,
             reason: reason.clone(),
-        },
+        }),
         ModerateCmd::Ban {
             community,
             member,
             reason,
-        } => MemberRequest::Ban {
+        } => MemberRequest::Ban(members::Ban {
             community: community.clone(),
             target_pseudonym: parse_member(member)?,
             reason: reason.clone(),
-        },
-        ModerateCmd::Unban { community, member } => MemberRequest::Unban {
+        }),
+        ModerateCmd::Unban { community, member } => MemberRequest::Unban(members::Unban {
             community: community.clone(),
             target_pseudonym: parse_member(member)?,
-        },
+        }),
         ModerateCmd::Timeout {
             community,
             member,
             duration,
             reason,
-        } => MemberRequest::Timeout {
+        } => MemberRequest::Timeout(members::Timeout {
             community: community.clone(),
             target_pseudonym: parse_member(member)?,
             duration_seconds: parse_duration_secs(duration)?,
             reason: reason.clone(),
-        },
-        ModerateCmd::Bans { community } => MemberRequest::BanList {
+        }),
+        ModerateCmd::Bans { community } => MemberRequest::BanList(members::BanList {
             community: community.clone(),
-        },
+        }),
     }))
 }
 
@@ -226,16 +221,16 @@ pub async fn dispatch_invite(
             max_uses,
             expires,
         } => {
-            let exp_secs = expires.as_deref().map(parse_duration_secs).transpose()?;
+            let exp_secs = expires.as_deref().map(parse_expiry).transpose()?.flatten();
             let value = helpers::send(
                 client,
-                IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::InviteCreate {
+                IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteCreate(
+                    lifecycle::InviteCreate {
                         community: community.clone(),
                         max_uses: *max_uses,
                         expires_seconds: exp_secs,
                     },
-                )),
+                ))),
             )
             .await?;
             format::print_structured(&value, mode)
@@ -248,12 +243,12 @@ pub async fn dispatch_invite(
             let community = community_for_invite(client, invite_code).await?;
             let value = helpers::send(
                 client,
-                IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::InviteRevoke {
+                IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteRevoke(
+                    lifecycle::InviteRevoke {
                         community,
                         invite_code: invite_code.clone(),
                     },
-                )),
+                ))),
             )
             .await?;
             format::print_structured(&value, mode)
@@ -264,9 +259,11 @@ pub async fn dispatch_invite(
 async fn invite_list(client: &DaemonClient, community: &str) -> anyhow::Result<serde_json::Value> {
     helpers::send(
         client,
-        IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList {
-            community: community.to_owned(),
-        })),
+        IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList(
+            lifecycle::InviteList {
+                community: community.to_owned(),
+            },
+        ))),
     )
     .await
 }

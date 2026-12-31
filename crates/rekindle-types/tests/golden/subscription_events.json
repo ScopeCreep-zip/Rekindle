@@ -205,6 +205,15 @@
       "channelHistoryGap": {
         "channel": "ch_cccccccccccccccccccccccccccccccc",
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "place": {
+          "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "row": 9,
+          "streamPlace": null,
+          "time": {
+            "tick": 0,
+            "wallMs": 1760000000000
+          }
+        },
         "senderPseudonym": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "throughSeq": 4
       }
@@ -257,6 +266,18 @@
         "decryptionFailed": false,
         "isOwn": false,
         "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "place": {
+          "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "row": 0,
+          "streamPlace": {
+            "epoch": 1700000000000,
+            "seq": 2
+          },
+          "time": {
+            "tick": 0,
+            "wallMs": 1760000002000
+          }
+        },
         "replyToId": "dm_33333333333333333333333333333333",
         "senderName": "Bob",
         "serverMessageId": "dm_22222222222222222222222222222222",
@@ -276,6 +297,18 @@
           "id": 42,
           "isOwn": true,
           "messageId": "01900000-0000-7000-8000-000000000002",
+          "place": {
+            "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "row": 0,
+            "streamPlace": {
+              "epoch": 1700000000000,
+              "seq": 3
+            },
+            "time": {
+              "tick": 0,
+              "wallMs": 1700000000000
+            }
+          },
           "replyToId": null,
           "sendState": "queued",
           "senderId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -295,6 +328,15 @@
             "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           }
         },
+        "place": {
+          "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "row": 11,
+          "streamPlace": null,
+          "time": {
+            "tick": 0,
+            "wallMs": 1760000003000
+          }
+        },
         "seconds": 3600,
         "setBy": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "timestamp": 1760000003000
@@ -305,6 +347,15 @@
     "channelMessage": {
       "dmHistoryGap": {
         "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "place": {
+          "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "row": 10,
+          "streamPlace": null,
+          "time": {
+            "tick": 0,
+            "wallMs": 1760000000000
+          }
+        },
         "throughSeq": 17
       }
     }
@@ -360,14 +411,29 @@
       "new": {
         "automodBlurred": true,
         "body": "hello channel",
+        "broadcastOf": {
+          "messageId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:tmsg_33333333333333333333333333333333",
+          "threadId": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+        },
         "channel": "ch_cccccccccccccccccccccccccccccccc",
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
         "forwardedFromAuthor": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "forwardedFromName": "bbbb bbbb",
         "messageId": "msg_11111111111111111111111111111111",
+        "place": {
+          "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "row": 0,
+          "streamPlace": {
+            "epoch": 1700000000000,
+            "seq": 42
+          },
+          "time": {
+            "tick": 0,
+            "wallMs": 1760000000000
+          }
+        },
         "replyToMessageId": "msg_41",
         "senderPseudonym": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "sequence": 42,
         "timestamp": 1760000000000
       }
     }
@@ -377,14 +443,26 @@
       "new": {
         "automodBlurred": false,
         "body": null,
+        "broadcastOf": null,
         "channel": "ch_cccccccccccccccccccccccccccccccc",
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
         "forwardedFromAuthor": null,
         "forwardedFromName": null,
         "messageId": "msg_22222222222222222222222222222222",
+        "place": {
+          "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "row": 0,
+          "streamPlace": {
+            "epoch": 1700000000000,
+            "seq": 43
+          },
+          "time": {
+            "tick": 0,
+            "wallMs": 1760000000001
+          }
+        },
         "replyToMessageId": null,
         "senderPseudonym": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "sequence": 43,
         "timestamp": 1760000000001,
         "undecryptable": {
           "reason": "damaged",
@@ -410,6 +488,18 @@
           "flags": 0,
           "id": 0,
           "isOwn": false,
+          "place": {
+            "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "row": 0,
+            "streamPlace": {
+              "epoch": 1700000000000,
+              "seq": 1
+            },
+            "time": {
+              "tick": 0,
+              "wallMs": 1700000000000
+            }
+          },
           "sendState": "delivered",
           "senderId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "serverMessageId": "msg_11111111111111111111111111111111",
@@ -782,6 +872,13 @@
       }
     }
   },
+  "governance.expressionsChanged": {
+    "governance": {
+      "expressionsChanged": {
+        "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
+      }
+    }
+  },
   "governance.governanceOpQuarantined": {
     "governance": {
       "governanceOpQuarantined": {
@@ -943,6 +1040,15 @@
           "displayName": "Bob",
           "publicKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         },
+        "place": {
+          "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "row": 12,
+          "streamPlace": null,
+          "time": {
+            "tick": 0,
+            "wallMs": 1700000000000
+          }
+        },
         "throughSeq": 4
       }
     }
@@ -1055,6 +1161,18 @@
         "body": "hello group",
         "groupId": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
         "messageId": "0192f0c4-7b3a-7c1e-9a55-1f0e2d3c4b5b",
+        "place": {
+          "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "row": 0,
+          "streamPlace": {
+            "epoch": 1700000000000,
+            "seq": 5
+          },
+          "time": {
+            "tick": 0,
+            "wallMs": 1700000000000
+          }
+        },
         "replyTo": null,
         "sender": {
           "displayName": "Bob",
@@ -1076,6 +1194,18 @@
           "id": 43,
           "isOwn": true,
           "messageId": "0192f0c4-7b3a-7c1e-9a55-1f0e2d3c4b5c",
+          "place": {
+            "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "row": 0,
+            "streamPlace": {
+              "epoch": 1700000000000,
+              "seq": 6
+            },
+            "time": {
+              "tick": 0,
+              "wallMs": 1700000000000
+            }
+          },
           "replyToId": null,
           "sendState": "queued",
           "senderId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1191,6 +1321,11 @@
     }
   },
   "intent.escalation.visibleBeforeUnlock": "visibleBeforeUnlock",
+  "intent.fact.askedByAgent": {
+    "askedByAgent": {
+      "name": "reader"
+    }
+  },
   "intent.fact.creatorsLeave": {
     "creatorsLeave": {
       "creators": [
@@ -1441,6 +1576,24 @@
           }
         }
       }
+    }
+  },
+  "intentSettled.intentSettled.declined": {
+    "intentSettled": {
+      "holdId": "01900000-0000-7000-8000-000000000001",
+      "outcome": "declined"
+    }
+  },
+  "intentSettled.intentSettled.done": {
+    "intentSettled": {
+      "holdId": "01900000-0000-7000-8000-000000000001",
+      "outcome": "done"
+    }
+  },
+  "intentSettled.intentSettled.failed": {
+    "intentSettled": {
+      "holdId": "01900000-0000-7000-8000-000000000001",
+      "outcome": "failed"
     }
   },
   "membership.banned": {
@@ -2313,7 +2466,7 @@
       "threadArchiveChanged": {
         "archived": true,
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
-        "threadId": "thr_66666666666666666666666666666666"
+        "threadId": "66666666666666666666666666666666"
       }
     }
   },
@@ -2328,11 +2481,14 @@
           "createdAt": 1760000000000,
           "creatorPseudonym": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "forumTag": "guides",
-          "id": "thr_66666666666666666666666666666666",
+          "id": "66666666666666666666666666666666",
           "lastMessageAt": 1760000500000,
           "messageCount": 4,
           "name": "Strategy",
-          "starterMessageId": "msg_11111111111111111111111111111111"
+          "starter": {
+            "author": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "messageId": "msg_11111111111111111111111111111111"
+          }
         }
       }
     }
@@ -2343,9 +2499,21 @@
         "body": "flank left",
         "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
         "messageId": "msg_77777777777777777777777777777777",
+        "place": {
+          "author": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "row": 0,
+          "streamPlace": {
+            "epoch": 1700000000000,
+            "seq": 5
+          },
+          "time": {
+            "tick": 0,
+            "wallMs": 1760000500000
+          }
+        },
         "replyToId": "msg_11111111111111111111111111111111",
         "senderPseudonym": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-        "threadId": "thr_66666666666666666666666666666666",
+        "threadId": "66666666666666666666666666666666",
         "timestamp": 1760000500000
       }
     }
@@ -2710,28 +2878,77 @@
   "unreadChanged.unreadChanged.channel": {
     "unreadChanged": {
       "context": {
-        "channel": {
-          "channel": "ch_cccccccccccccccccccccccccccccccc",
-          "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
+        "conversation": {
+          "channel": {
+            "channel": "ch_cccccccccccccccccccccccccccccccc",
+            "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
+          }
         }
       },
-      "count": 3
+      "unread": {
+        "direct": 0,
+        "mentions": 1,
+        "messages": 3
+      }
     }
   },
   "unreadChanged.unreadChanged.dm": {
     "unreadChanged": {
       "context": {
-        "dm": {
-          "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "conversation": {
+          "dm": {
+            "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
         }
       },
-      "count": 7
+      "unread": {
+        "direct": 0,
+        "mentions": 1,
+        "messages": 3
+      }
     }
   },
   "unreadChanged.unreadChanged.friendRequests": {
     "unreadChanged": {
       "context": "friendRequests",
-      "count": 1
+      "unread": {
+        "direct": 1,
+        "mentions": 0,
+        "messages": 0
+      }
+    }
+  },
+  "unreadChanged.unreadChanged.groupDm": {
+    "unreadChanged": {
+      "context": {
+        "conversation": {
+          "groupDm": {
+            "groupId": "99999999999999999999999999999999"
+          }
+        }
+      },
+      "unread": {
+        "direct": 0,
+        "mentions": 1,
+        "messages": 3
+      }
+    }
+  },
+  "unreadChanged.unreadChanged.thread": {
+    "unreadChanged": {
+      "context": {
+        "conversation": {
+          "thread": {
+            "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+            "thread": "66666666666666666666666666666666"
+          }
+        }
+      },
+      "unread": {
+        "direct": 0,
+        "mentions": 1,
+        "messages": 3
+      }
     }
   },
   "voice.connectionQuality.community": {
@@ -2880,6 +3097,19 @@
           "community": {
             "channel": "vc_cccccccccccccccccccccccccccccccc",
             "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
+          }
+        }
+      }
+    }
+  },
+  "voice.levelChanged": {
+    "voice": {
+      "levelChanged": {
+        "level": 3,
+        "pseudonym": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "scope": {
+          "dm": {
+            "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           }
         }
       }
@@ -3078,6 +3308,76 @@
           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         ],
         "topic": "Patch notes"
+      }
+    }
+  },
+  "workspace.draftChanged.channel": {
+    "workspace": {
+      "draftChanged": {
+        "conversation": {
+          "channel": {
+            "channel": "ch_cccccccccccccccccccccccccccccccc",
+            "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg"
+          }
+        },
+        "revision": 7
+      }
+    }
+  },
+  "workspace.draftChanged.dm": {
+    "workspace": {
+      "draftChanged": {
+        "conversation": {
+          "dm": {
+            "peerKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        },
+        "revision": 7
+      }
+    }
+  },
+  "workspace.draftChanged.groupDm": {
+    "workspace": {
+      "draftChanged": {
+        "conversation": {
+          "groupDm": {
+            "groupId": "99999999999999999999999999999999"
+          }
+        },
+        "revision": 7
+      }
+    }
+  },
+  "workspace.draftChanged.thread": {
+    "workspace": {
+      "draftChanged": {
+        "conversation": {
+          "thread": {
+            "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+            "thread": "66666666666666666666666666666666"
+          }
+        },
+        "revision": 7
+      }
+    }
+  },
+  "workspace.sessionChanged": {
+    "workspace": {
+      "sessionChanged": {
+        "revision": 42,
+        "session": "11111111111111111111111111111111"
+      }
+    }
+  },
+  "workspace.sessionsChanged": {
+    "workspace": "sessionsChanged"
+  },
+  "workspace.threadFollowChanged": {
+    "workspace": {
+      "threadFollowChanged": {
+        "community": "VLD0:ggggggggggggggggggggggggggggggggggggggggggg",
+        "following": true,
+        "threadId": "66666666666666666666666666666666"
       }
     }
   }

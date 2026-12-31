@@ -395,20 +395,12 @@ impl HostGovernance {
     /// the vault's keys back into the caches; on the daemon the community
     /// activated as a join activates it (subscription and gossip mesh,
     /// presence), first, as the unlock sets up the overlays apart from the
-    /// login stage, so the member posts at once (the mesh holds the message
-    /// Lamport clock); then the community brought up as the login stage
-    /// brings each one up (records, watches, keepalive, hydration, the full
+    /// login stage; then the community brought up as the login stage brings
+    /// each one up (records, watches, keepalive, hydration, the full
     /// anti-entropy sweep, rebuild, catch-up).
     async fn restore_unremoved(&self, community_id: &str) {
         self.restore_stored_meks().await;
-        if self.ctx.shell.is_none() {
-            let membership =
-                (self.ctx.session.read().as_ref()).and_then(|s| s.community(community_id).cloned());
-            if let Some(membership) = membership {
-                crate::daemon::dispatch::community::activate_community(&self.ctx, &membership)
-                    .await;
-            }
-        }
+        self.activate(community_id);
         super::login_stage::bring_up(self, community_id).await;
         tracing::info!(community = %community_id, "community restored after a void removal");
     }

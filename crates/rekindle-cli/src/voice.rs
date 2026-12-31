@@ -1,6 +1,7 @@
-//! Voice commands: join, leave, status.
+//! Voice commands: join, leave, what we are in, and our own mute and
+//! deafen.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{voice, OwnVoiceView};
 use rekindle_utils::text::sanitize_for_display;
 
 use crate::cli::VoiceCmd;
@@ -22,52 +23,56 @@ pub async fn dispatch(
             deafened,
             watch,
         } => {
-            let value = helpers::send(
-                client,
-                IpcRequest::VoiceJoin {
-                    community: community.clone(),
-                    channel: channel.clone(),
-                    muted: *muted,
-                    deafened: *deafened,
-                },
-            )
-            .await?;
-            format::print_structured(&value, mode)?;
+            let join = voice::Join {
+                community: community.clone(),
+                channel: channel.clone(),
+                muted: *muted,
+                deafened: *deafened,
+            };
+            let joined = helpers::ask(client, join).await?;
+            format::print_structured(&joined, mode)?;
             if !watch {
                 return Ok(());
             }
-            let streamed = watch_voice(client, &value, mode).await;
+            let streamed = watch_voice(client, &joined, mode).await;
             // Leave on Ctrl-C, and on a failed stream too: a session nobody
             // is watching should not stay joined.
-            let left = helpers::send(client, IpcRequest::VoiceLeave).await;
+            let left = helpers::ask(client, voice::Leave).await;
             streamed?;
             left.map(drop)
         }
-        VoiceCmd::Leave => {
-            let value = helpers::send(client, IpcRequest::VoiceLeave).await?;
-            format::print_structured(&value, mode)
+        VoiceCmd::Leave => helpers::ask_and_print(client, voice::Leave, mode).await,
+        VoiceCmd::Status => match helpers::ask(client, voice::Status).await? {
+            None if !mode.is_structured() => format::print_text("Not in a voice channel."),
+            session => format::print_structured(&session, mode),
+        },
+        VoiceCmd::Mute => {
+            let muted = !current(client).await?.muted;
+            helpers::ask_and_print(client, voice::SetMuted { muted }, mode).await
         }
-        VoiceCmd::Status => Err(crate::identity::unimplemented("voice status")),
-        VoiceCmd::Mute | VoiceCmd::Deafen => {
-            Err(crate::identity::unimplemented("voice mute/deafen"))
+        VoiceCmd::Deafen => {
+            let deafened = !current(client).await?.deafened;
+            helpers::ask_and_print(client, voice::SetDeafened { deafened }, mode).await
         }
     }
 }
 
-/// Stream the joined channel's voice events until Ctrl-C. `joined` is the
-/// daemon's `VoiceJoin` answer, which names the channel by id.
+/// The session a toggle turns over.
+async fn current(client: &DaemonClient) -> anyhow::Result<OwnVoiceView> {
+    helpers::ask(client, voice::Status)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("not in a voice channel"))
+}
+
+/// Stream the joined channel's voice events until Ctrl-C.
 async fn watch_voice(
     client: &DaemonClient,
-    joined: &serde_json::Value,
+    joined: &OwnVoiceView,
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     use rekindle_types::subscription_events::{
         EventCategory, SubscriptionEvent, SubscriptionFilter, VoiceEvent, VoiceScope,
     };
-    let channel_id = joined["channel"]
-        .as_str()
-        .ok_or_else(|| anyhow::anyhow!("the daemon's join answer names no channel"))?
-        .to_owned();
     let filter = SubscriptionFilter::categories(vec![EventCategory::Voice]);
     let mut names = std::collections::HashMap::new();
     crate::watch::stream(client, vec![filter], mode, |event| {
@@ -75,7 +80,7 @@ async fn watch_voice(
             return None;
         };
         match voice.scope() {
-            Some(VoiceScope::Community { channel, .. }) if *channel == channel_id => {}
+            Some(VoiceScope::Community { channel, .. }) if *channel == joined.channel => {}
             _ => return None,
         }
         if mode.is_structured() {

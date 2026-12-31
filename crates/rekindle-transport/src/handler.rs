@@ -96,7 +96,6 @@ pub trait InboundHandler: Send + Sync + 'static {
         community_id: &str,
         sender_pseudonym: &str,
         envelope: CommunityEnvelope,
-        lamport_ts: u64,
     ) -> impl Future<Output = ()> + Send;
 
     /// A verified gossip envelope should be forwarded to the local mesh peers.

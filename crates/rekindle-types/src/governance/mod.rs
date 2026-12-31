@@ -27,7 +27,7 @@ pub use device::{
     DeviceEndorsement, DeviceReEnrol, DeviceReadmit, DeviceRetired, DeviceSetElement,
     DeviceSetElementKind, MAX_DEVICE_SET_ELEMENTS,
 };
-pub use entry::{AdmissionMode, GovernanceEntry, SlotHead};
+pub use entry::{AdmissionMode, GovernanceEntry, SlotHead, ThreadStarter};
 pub use mod_report::ModReportTarget;
 pub use onboarding::{
     GuideStep, OnboardingOption, OnboardingQuestion, WelcomeChannel, MAX_ONBOARDING_GUIDE_STEPS,

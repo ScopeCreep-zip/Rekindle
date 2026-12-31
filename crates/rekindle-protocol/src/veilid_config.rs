@@ -98,6 +98,22 @@ pub fn build_veilid_config(
     // node should serve until #492 lands.
     vc.capabilities.disable = vec![veilid_core::VEILID_CAPABILITY_DHT];
 
+    // A private network is one by its key: nodes with another key, the
+    // public network's with none among them, cannot read each other. It is
+    // joined from the records alone, and nothing of the public network's is
+    // asked. They come from this config and are not signed, so the public
+    // network's signing keys go too: with one, only signed records are taken
+    // (0.5.8 `network_manager/bootstrap/mod.rs:77-91`).
+    if let Some(private) = &opts.private_network {
+        vc.network.network_key_password = Some(private.key.clone());
+        let table = &mut vc.network.routing_table;
+        table.bootstrap = Vec::new();
+        table.bootstrap_keys = Vec::new();
+        table
+            .bootstrap_records
+            .clone_from(&private.bootstrap_records);
+    }
+
     // While attached, keep a hidden app from being throttled (plan VU
     // decision 5): Veilid holds a foreground guard while the node is not
     // Detached (0.5.8 `attachment_manager/mod.rs:603-620`; on macOS

@@ -1,3 +1,5 @@
+import { nodeNowSecs } from "../ipc/node_time";
+
 /** Format a millisecond timestamp as a short time string (e.g. "2:45 PM"). */
 export function formatTimestamp(ts: number): string {
   return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -31,7 +33,7 @@ export { formatRelativeTime } from "./time";
 /** Format a Unix-seconds expiration timestamp as a relative duration (e.g. "3h", "2d"). */
 export function formatExpiry(expiresAt: number | null): string {
   if (expiresAt === null) return "Never";
-  const now = Math.floor(Date.now() / 1000);
+  const now = nodeNowSecs();
   if (expiresAt <= now) return "Expired";
   const diff = expiresAt - now;
   if (diff < 3600) return `${Math.ceil(diff / 60)}m`;

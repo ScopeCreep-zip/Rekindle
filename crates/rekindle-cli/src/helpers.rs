@@ -8,6 +8,7 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
+use rekindle_types::image_kind::ImageKind;
 
 /// The identity registry, in the data root's `state` directory
 /// (`rekindle_utils::paths::DataRoot`). Resolved only; the daemon writes it.
@@ -109,6 +110,47 @@ fn ask_text(prompt: &str, flag: &str) -> anyhow::Result<String> {
         .context("failed to read confirmation")
 }
 
+/// The text in the file at `path`, or on stdin for `-`. It can hold a
+/// secret, so it is wiped when it is dropped.
+pub fn read_text(path: &Path) -> anyhow::Result<zeroize::Zeroizing<String>> {
+    let mut text = zeroize::Zeroizing::new(String::new());
+    if path == Path::new("-") {
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+            .context("cannot read stdin")?;
+    } else {
+        let mut file =
+            std::fs::File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+        std::io::Read::read_to_string(&mut file, &mut text)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+    }
+    Ok(text)
+}
+
+/// The largest picture file read: the bus's frame.
+const MAX_PICTURE_FILE: u64 = rekindle_ipc::framing::MAX_APP_FRAME as u64;
+
+/// The picture in `file` and the kind its extension declares; the Host
+/// decodes it as that kind only.
+///
+/// # Errors
+/// The file is too large, is not named as a picture, or cannot be read.
+pub fn read_picture(file: &Path) -> anyhow::Result<(Vec<u8>, ImageKind)> {
+    let shown = file.display();
+    let kind = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(ImageKind::from_extension)
+        .with_context(|| format!("{shown} is not a .png, .jpg, .jpeg or .gif file"))?;
+    let size = std::fs::metadata(file)
+        .with_context(|| format!("cannot open {shown}"))?
+        .len();
+    if size > MAX_PICTURE_FILE {
+        anyhow::bail!("{shown} is {size} bytes; at most {MAX_PICTURE_FILE}");
+    }
+    let image = std::fs::read(file).with_context(|| format!("cannot read {shown}"))?;
+    Ok((image, kind))
+}
+
 /// Read a passphrase (clig.dev: never from a flag value or the
 /// environment). From `file` when given (`-` is stdin), otherwise from a
 /// terminal prompt with echo off. Refuses an empty passphrase.
@@ -118,16 +160,7 @@ pub fn read_passphrase(
 ) -> anyhow::Result<zeroize::Zeroizing<String>> {
     let pass = match file {
         Some(path) => {
-            let mut buf = zeroize::Zeroizing::new(String::new());
-            if path == Path::new("-") {
-                std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)
-                    .context("failed to read the passphrase from stdin")?;
-            } else {
-                let mut file = std::fs::File::open(path)
-                    .with_context(|| format!("cannot open {}", path.display()))?;
-                std::io::Read::read_to_string(&mut file, &mut buf)
-                    .with_context(|| format!("cannot read {}", path.display()))?;
-            }
+            let buf = read_text(path)?;
             // One trailing line ending is the file's, not the passphrase's.
             let trimmed = buf
                 .strip_suffix("\r\n")
@@ -163,7 +196,9 @@ pub fn resolve_display_name(provided: Option<&str>) -> anyhow::Result<String> {
     }
 
     if !interactive() {
-        anyhow::bail!("a display name is needed and there is no terminal to ask on: pass --display-name <NAME>");
+        anyhow::bail!(
+            "a display name is needed and there is no terminal to ask on: pass --display-name <NAME>"
+        );
     }
 
     let name: String = dialoguer::Input::new()
@@ -177,7 +212,7 @@ pub fn resolve_display_name(provided: Option<&str>) -> anyhow::Result<String> {
 #[path = "helpers/prove.rs"]
 mod prove;
 
-pub use prove::{offer_passphrase, send, set_passphrase_file, set_proof_flags};
+pub use prove::{ask, offer_passphrase, send, set_passphrase_file, set_proof_flags};
 
 /// Send `request` (proving it when the host asks) and print its answer:
 /// the whole command for a family with one request per subcommand
@@ -192,6 +227,18 @@ pub async fn send_and_print(
 ) -> anyhow::Result<()> {
     let value = send(client, request).await?;
     crate::output::format::print_structured(&value, mode)
+}
+
+/// Ask `request` (proving it when the Host asks) and print its own answer.
+///
+/// # Errors
+/// The request failed or was refused, or its answer could not be printed.
+pub async fn ask_and_print<R: rekindle_ipc::protocol::Request>(
+    client: &rekindle_client::DaemonClient,
+    request: R,
+    mode: crate::output::OutputMode,
+) -> anyhow::Result<()> {
+    crate::output::format::print_structured(&ask(client, request).await?, mode)
 }
 
 #[cfg(test)]

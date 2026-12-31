@@ -204,10 +204,11 @@ write a `ChannelCreated` entry; honest readers ignore it. This means:
 
 ### 2.5 Notification-only gossip
 
-Gossip carries `MessageNotification { channel_id, subkey_index,
-message_id, lamport_ts, sequence, content_hash }` — metadata, not
-ciphertext. The actual MEK-encrypted message lives in the SMPL DHT
-record; recipients fetch it from the DHT (5 replicas) rather than from
+For a channel message, gossip carries only that a record changed
+(`WatchRelay { record_key, subkey, content_hash, observer_pseudonym }`,
+or a ring watcher's `HeadAdvanced` hint), not ciphertext. The actual
+MEK-encrypted message lives in its author's channel outbox in the DHT;
+recipients fetch it from there (5 replicas) rather than from
 the gossip mesh (50–100+ nodes). This dramatically reduces the
 ciphertext-distribution surface available to harvest-now-decrypt-later
 adversaries. See [`../architecture/communities.md` §2](../architecture/communities.md#2-three-path-delivery).

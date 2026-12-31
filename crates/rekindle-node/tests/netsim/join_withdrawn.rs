@@ -12,13 +12,16 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::{Fault, Writes};
 use rekindle_types::display_catch_up::PendingGovKind;
 use rekindle_types::join_refusal::JoinRefusal;
 use rekindle_types::subscription_events::{GovernanceEvent, MembershipEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events};
+use crate::community::Community;
+use crate::harness::{eventually, Events};
 
 /// The `JoinWithdrawn` events about `anchor` that `events` holds.
 fn withdrawn(events: &Events, anchor: &str) -> usize {
@@ -33,9 +36,9 @@ fn withdrawn(events: &Events, anchor: &str) -> usize {
 async fn holds(community: &Community, i: usize) -> bool {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityInfo {
+            LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .is_ok()
@@ -73,7 +76,10 @@ async fn second_join_queued(seed: u64) -> (Community, Events, Events, String) {
     });
     let second = community.nodes[2]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     assert!(
@@ -169,9 +175,9 @@ async fn a_voluntary_leave_cancels_the_queued_retry_before_the_inviter_answers()
     let joiner = &community.nodes[2];
     joiner
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("voluntary leave commits while the inviter is unavailable");
@@ -220,7 +226,9 @@ async fn a_join_queued_across_a_lock_is_retried_at_unlock_and_withdrawn_once() {
     let (community, first_seen, second_seen, joined) = second_join_queued(4415).await;
     let joiner = &community.nodes[2];
     let key = joiner.public_key.clone().expect("an identity");
-    joiner.ok(IpcRequest::Lock).await;
+    joiner
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     // The inviter comes back while the joiner is away; the row's backoff
     // runs out meanwhile.
     community.sim.fault(Fault::Unanswered {
@@ -234,10 +242,12 @@ async fn a_join_queued_across_a_lock_is_retried_at_unlock_and_withdrawn_once() {
         "a locked joiner withdraws nothing"
     );
     joiner
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: crate::harness::PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                crate::harness::PASSPHRASE.into(),
+            ),
+        }))
         .await;
     withdrawn_once(&community, &first_seen, &second_seen, &joined).await;
 }

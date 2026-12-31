@@ -14,11 +14,15 @@
 #[cfg(all(feature = "webdriver-test", not(debug_assertions)))]
 compile_error!("the webdriver-test feature is for debug builds only");
 
+mod agent;
+mod api;
+mod api_session;
 mod cli;
 mod config;
 mod error;
 mod helpers;
 mod output;
+mod script;
 mod watch;
 
 mod channel;
@@ -28,11 +32,13 @@ mod community;
 mod community_ref;
 mod community_watch;
 mod dm;
+mod factors;
 mod friend_ref;
 mod friends;
 mod governance;
 mod group_calls;
 mod group_dm;
+mod history_page;
 mod identity;
 mod infoview;
 mod keys;
@@ -49,11 +55,15 @@ use cli::{Cli, Command};
 use output::OutputMode;
 use rekindle_client::spawn::{self, SpawnOpts, Started};
 use rekindle_client::DaemonClient;
+use rekindle_ipc::protocol::node;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     rekindle_utils::log_scrub::install_panic_hook();
     let cli = Cli::parse();
+    if let Some(Command::Api(args)) = &cli.command {
+        std::process::exit(api::run(args, cli.agent.as_deref()).await);
+    }
     let _log = match rekindle_client::log::init("rekindle.log") {
         Ok(guard) => Some(guard),
         Err(e) => {
@@ -95,6 +105,35 @@ async fn run(cli: Cli, mode: OutputMode) -> anyhow::Result<()> {
         Cli::command().print_help()?;
         return Ok(());
     };
+    if let Command::Do(args) = &command {
+        match script::run(args, cli.agent.as_deref()).await? {
+            0 => return Ok(()),
+            code => std::process::exit(code),
+        }
+    }
+    if let Command::Agent(cli::AgentCmd::Key { name }) = &command {
+        return agent::key(name, mode).await;
+    }
+    if let Some(name) = cli.agent.as_deref() {
+        anyhow::ensure!(
+            !matches!(
+                command,
+                Command::Node(_)
+                    | Command::Unlock(_)
+                    | Command::Init(_)
+                    | Command::Config(_)
+                    | Command::Completions { .. }
+            ),
+            "this command is not available with an automation credential"
+        );
+        let client = DaemonClient::connect_agent(name).await?;
+        let result = match command {
+            Command::Status(args) => network::cmd_status(&client, &args, mode).await,
+            command => dispatch_command(command, &client, mode).await,
+        };
+        client.shutdown().await;
+        return result;
+    }
     match command {
         Command::Completions { shell } => {
             cli::print_completions(shell);
@@ -103,6 +142,22 @@ async fn run(cli: Cli, mode: OutputMode) -> anyhow::Result<()> {
         Command::Config(cmd) => config::dispatch(&cmd, cli.config.as_deref(), mode),
         // `node start` launches `rekindled`; there is nothing to connect to yet.
         Command::Node(cli::NodeCmd::Start { foreground }) => node_start(foreground, mode).await,
+        Command::Node(cli::NodeCmd::Restart) => {
+            let opts = SpawnOpts::beside_current_exe()?;
+            let started = spawn::restart(&opts).await?;
+            let pid = match started {
+                Started::Spawned { pid } => Some(pid),
+                Started::AlreadyRunning => None,
+            };
+            if mode.is_structured() {
+                output::format::print_structured(
+                    &serde_json::json!({ "daemon": "running", "pid": pid }),
+                    mode,
+                )
+            } else {
+                output::format::print_text("rekindled is answering after restart.")
+            }
+        }
         // Status reports a stopped daemon honestly rather than starting one.
         Command::Status(args) => match DaemonClient::connect().await {
             Ok(client) => {
@@ -116,16 +171,33 @@ async fn run(cli: Cli, mode: OutputMode) -> anyhow::Result<()> {
             Err(e) => Err(e.into()),
         },
         // Stopping needs no daemon started first.
-        Command::Node(cli::NodeCmd::Stop) => {
-            let client = DaemonClient::connect().await?;
-            let result = dispatch_node(cli::NodeCmd::Stop, &client, mode).await;
-            client.shutdown().await;
-            result
-        }
+        Command::Node(cli::NodeCmd::Stop) => match DaemonClient::connect().await {
+            Ok(client) => {
+                let result = dispatch_node(cli::NodeCmd::Stop, &client, mode).await;
+                client.shutdown().await;
+                result
+            }
+            // A host of another build, or one that hangs, cannot be asked to
+            // stop, and stopping it is the way out of both.
+            Err(
+                rekindle_client::ClientError::BuildMismatch { .. }
+                | rekindle_client::ClientError::Connect(_),
+            ) => {
+                let pid = spawn::stop_by_signal().await?;
+                if mode.is_structured() {
+                    let stopped = serde_json::json!({ "daemon": "stopped", "pid": pid });
+                    output::format::print_structured(&stopped, mode)
+                } else {
+                    output::format::print_text(&format!("rekindled stopped (pid {pid})"))
+                }
+            }
+            Err(other) => Err(other.into()),
+        },
         command => {
             // Like gpg with gpg-agent, a command that needs the daemon
             // starts it.
-            let client = spawn::connect_or_spawn(&SpawnOpts::beside_current_exe()?).await?;
+            let opts = SpawnOpts::beside_current_exe()?;
+            let client = spawn::connect_or_spawn(&opts, spawn::OtherBuild::Replace).await?;
             let result = dispatch_command(command, &client, mode).await;
             client.shutdown().await;
             result
@@ -162,16 +234,30 @@ async fn dispatch_node(
     match cmd {
         cli::NodeCmd::Start { .. } => unreachable!("node start is handled before connecting"),
         cli::NodeCmd::Stop => {
-            let value = helpers::send(client, rekindle_ipc::protocol::IpcRequest::Shutdown).await?;
-            if mode.is_structured() {
-                output::format::print_structured(&value, mode)
-            } else {
-                output::format::print_text("Daemon shutdown initiated.")
-            }
+            node_act(client, node::Shutdown, "Daemon shutdown initiated.", mode).await
         }
-        cli::NodeCmd::Restart => Err(identity::unimplemented("node restart")),
-        cli::NodeCmd::Attach => Err(identity::unimplemented("node attach")),
-        cli::NodeCmd::Detach => Err(identity::unimplemented("node detach")),
+        cli::NodeCmd::Restart => unreachable!("node restart is handled before connecting"),
+        cli::NodeCmd::Attach => {
+            node_act(client, node::Attach, "Attaching to the network.", mode).await
+        }
+        cli::NodeCmd::Detach => {
+            node_act(client, node::Detach, "Detaching from the network.", mode).await
+        }
+    }
+}
+
+/// Ask the node to do `request`, and say so when it took it.
+async fn node_act<R: rekindle_ipc::protocol::Request<Answer = ()>>(
+    client: &DaemonClient,
+    request: R,
+    done: &str,
+    mode: OutputMode,
+) -> anyhow::Result<()> {
+    helpers::ask(client, request).await?;
+    if mode.is_structured() {
+        output::format::print_structured(&(), mode)
+    } else {
+        output::format::print_text(done)
     }
 }
 
@@ -181,9 +267,14 @@ async fn dispatch_command(
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     match command {
-        Command::Completions { .. } | Command::Config(_) | Command::Status(_) => {
+        Command::Completions { .. }
+        | Command::Config(_)
+        | Command::Status(_)
+        | Command::Api(_)
+        | Command::Do(_) => {
             unreachable!("handled before connecting")
         }
+        Command::Agent(cmd) => agent::dispatch(&cmd, client, mode).await,
         Command::Init(args) => identity::cmd_init(&args, client, mode).await,
         Command::Unlock(args) => identity::cmd_unlock(&args, client, mode).await,
         Command::Lock => identity::cmd_lock(client, mode).await,
@@ -226,7 +317,9 @@ async fn dispatch_command(
         Command::Activity(cli::ActivityArgs { before, limit }) => {
             let value = helpers::send(
                 client,
-                rekindle_ipc::protocol::IpcRequest::ActivityList { before, limit },
+                rekindle_ipc::protocol::IpcRequest::from(
+                    rekindle_ipc::protocol::host::ActivityList { before, limit },
+                ),
             )
             .await?;
             output::format::print_structured(&value, mode)

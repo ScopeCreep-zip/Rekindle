@@ -12,12 +12,11 @@ use rekindle_types::id::PseudonymKey;
 use super::HostGovernance;
 
 impl HostGovernance {
-    /// The gossip meter's admission of `sender` (with our Lamport merge):
-    /// the daemon's `SubscriptionManager::admit`; with no manager (the
-    /// desktop, whose relay ingress metered the envelope already) admitted.
-    pub(crate) fn meter_admits(&self, community_id: &str, sender: &str, lamport_ts: u64) -> bool {
-        (self.ctx.subscriptions.read().as_ref())
-            .is_none_or(|sub| sub.admit(community_id, sender, lamport_ts))
+    /// The gossip meter's admission of `sender`: the daemon's
+    /// `SubscriptionManager::admit`; with no manager (the desktop, whose
+    /// relay ingress metered the envelope already) admitted.
+    pub(crate) fn meter_admits(&self, community_id: &str, sender: &str) -> bool {
+        (self.ctx.subscriptions.read().as_ref()).is_none_or(|sub| sub.admit(community_id, sender))
     }
 
     /// A relayed `ReactionAdded`/`ReactionRemoved` from `sender` (the
@@ -25,13 +24,7 @@ impl HostGovernance {
     /// (removed, departed author), nothing over the meter, nothing naming a
     /// reactor other than its signer (no member reacts as another); then the
     /// `SocialEvent` is journaled. Any other payload is ignored.
-    pub fn ingest_reaction(
-        &self,
-        community_id: &str,
-        sender: &str,
-        lamport_ts: u64,
-        payload: &ControlPayload,
-    ) {
+    pub fn ingest_reaction(&self, community_id: &str, sender: &str, payload: &ControlPayload) {
         let (ControlPayload::ReactionAdded {
             reactor_pseudonym: reactor,
             ..
@@ -47,7 +40,7 @@ impl HostGovernance {
             tracing::debug!(community = %community_id, "reaction from traffic we do not take");
             return;
         }
-        if !self.meter_admits(community_id, sender, lamport_ts) {
+        if !self.meter_admits(community_id, sender) {
             return;
         }
         if reactor != sender {
@@ -72,7 +65,7 @@ impl HostGovernance {
             return false;
         }
         self.on_head_advanced(community_id, sender, hint, |relayer| {
-            self.meter_admits(community_id, relayer, 0)
+            self.meter_admits(community_id, relayer)
         })
     }
 }

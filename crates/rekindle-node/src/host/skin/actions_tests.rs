@@ -2,7 +2,11 @@
 //! yields the request today's handler sends, a selection-dependent one the
 //! Host's selection, and a feature gap `NotBuiltYet`.
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest, IpcResponse, ServersRequest};
+use rekindle_ipc::protocol::{
+    game, group_dm, host, presence, servers, skin, voice, GameRequest, GroupDmRequest, HostRequest,
+    IdentityRequest, IpcRequest, PresenceRequest, Refusal, ServersRequest, SkinRequest,
+    VoiceRequest,
+};
 use rekindle_types::dto::skin_action::{
     EngineMenu, EngineView, PackUrl, SkinAction as A, SkinSettingsTab,
 };
@@ -31,25 +35,30 @@ fn request(action: &A) -> IpcRequest {
 
 #[test]
 fn feature_actions_yield_the_handlers_requests() {
-    assert!(matches!(request(&A::LogOff), IpcRequest::Logout));
+    assert!(matches!(
+        request(&A::LogOff),
+        IpcRequest::Identity(IdentityRequest::Logout(_))
+    ));
     assert!(matches!(
         request(&A::RefreshServer),
-        IpcRequest::Servers(ServersRequest::Refresh)
+        IpcRequest::Servers(ServersRequest::Refresh(servers::Refresh))
     ));
     assert!(matches!(
         request(&A::SetStatus(SessionStatus::Away)),
-        IpcRequest::PresenceSet {
+        IpcRequest::Presence(PresenceRequest::Set(presence::Set {
             status: SessionStatus::Away
-        }
+        }))
     ));
     assert!(matches!(
         request(&A::LeaveVoiceChat),
-        IpcRequest::VoiceLeave
+        IpcRequest::Voice(VoiceRequest::Leave(voice::Leave))
     ));
     let url = A::LaunchUrl(PackUrl {
         url: "https://example.org/".into(),
     });
-    assert!(matches!(request(&url), IpcRequest::LinkOpen { url } if url == "https://example.org/"));
+    assert!(
+        matches!(request(&url), IpcRequest::Host(HostRequest::LinkOpen(host::LinkOpen { url })) if url == "https://example.org/")
+    );
 }
 
 #[test]
@@ -110,7 +119,7 @@ fn shell_actions_yield_their_operation_on_the_selected_friend() {
 fn a_selection_action_is_refused_while_nothing_is_selected() {
     let refused =
         map(&A::ChatFriend, Selected::default(), &Reads::default()).expect_err("no selection");
-    assert!(matches!(refused, IpcResponse::Error { code: 409, .. }));
+    assert!(matches!(refused, Refusal { code: 409, .. }));
 }
 
 #[test]
@@ -169,7 +178,7 @@ fn show_voice_window_shows_the_call_or_voice_session() {
     }
     assert!(matches!(
         map(&A::ShowVoiceWindow, Selected::default(), &Reads::default()),
-        Err(IpcResponse::Error { code: 409, ref message, .. }) if message == "There's no call or voice session to show."
+        Err(Refusal { code: 409, ref message, .. }) if message == "There's no call or voice session to show."
     ));
 }
 
@@ -177,10 +186,12 @@ fn show_voice_window_shows_the_call_or_voice_session() {
 fn resolve_takes_the_selection_from_the_host() {
     let skin = SkinState::default();
     let selections = &skin.selection;
-    let chat = || IpcRequest::RunSkinAction {
-        window: "buddy-list".into(),
-        node: "ChatButton".into(),
-        action: A::ChatFriend,
+    let chat = || {
+        IpcRequest::from(skin::RunAction::press(
+            "buddy-list".into(),
+            "ChatButton".into(),
+            A::ChatFriend,
+        ))
     };
     assert!(resolve(&skin, &Reads::default(), chat()).is_err());
     selections.set(
@@ -192,22 +203,24 @@ fn resolve_takes_the_selection_from_the_host() {
     assert!(matches!(
         resolve(&skin, &Reads::default(), chat()),
         Ok(Resolved::Run {
-            request: IpcRequest::RunSkinAction { .. },
+            request: IpcRequest::Skin(SkinRequest::RunAction(press)),
             ..
-        })
+        }) if matches!(press.resolved(), Some(SkinRun::Shell(ShellOp::OpenChat { .. })))
     ));
-    let logoff = IpcRequest::RunSkinAction {
-        window: "buddy-list".into(),
-        node: "LogOff".into(),
-        action: A::LogOff,
-    };
+    let logoff = IpcRequest::from(skin::RunAction::press(
+        "buddy-list".into(),
+        "LogOff".into(),
+        A::LogOff,
+    ));
     assert!(matches!(
         resolve(&skin, &Reads::default(), logoff),
-        Ok(Resolved::Request(IpcRequest::Logout))
+        Ok(Resolved::Feature(IpcRequest::Identity(
+            IdentityRequest::Logout(_)
+        )))
     ));
 }
 
-fn room(action: &A, friend: Option<&str>, rooms: &Rooms) -> Result<Mapped, IpcResponse> {
+fn room(action: &A, friend: Option<&str>, rooms: &Rooms) -> Result<Mapped, Refusal> {
     let reads = Reads {
         rooms: rooms.clone(),
         ..Reads::default()
@@ -255,7 +268,7 @@ fn room_actions_reach_their_group_dm_ops() {
         assert!(matches!(room(&action, None, &joined), Ok(Mapped::Run(r)) if r == open));
         assert!(matches!(
             room(&action, None, &pending),
-            Ok(Mapped::Request(r)) if matches!(&*r, IpcRequest::GroupDm(GroupDmRequest::Accept { group_id }) if *group_id == g)
+            Ok(Mapped::Request(r)) if matches!(&*r, IpcRequest::GroupDm(GroupDmRequest::Accept(group_dm::Accept { group_id })) if *group_id == g)
         ));
     }
     for action in [A::EnterAttachedRoom, A::EnterRoom] {
@@ -266,7 +279,7 @@ fn room_actions_reach_their_group_dm_ops() {
     for action in [A::EnterRoom, A::JoinRoom, A::EnterAttachedRoom] {
         assert!(matches!(
             room(&action, Some(SELECTED_FRIEND_KEY), &Rooms::default()),
-            Err(IpcResponse::Error { code: 409, .. })
+            Err(Refusal { code: 409, .. })
         ));
     }
     assert!(room(&A::EnterAttachedRoom, None, &pending).is_err());
@@ -296,7 +309,7 @@ fn invite_users_to_room_opens_the_selected_rooms_picker() {
     for rooms in [pending, Rooms::default()] {
         assert!(matches!(
             room(&A::InviteUsersToRoom, Some(SELECTED_FRIEND_KEY), &rooms),
-            Err(IpcResponse::Error { code: 409, .. })
+            Err(Refusal { code: 409, .. })
         ));
     }
 }
@@ -305,7 +318,7 @@ fn invite_users_to_room_opens_the_selected_rooms_picker() {
 /// the window's selected transfer, and are refused without one.
 #[test]
 fn each_download_action_reaches_its_transfer_request() {
-    use rekindle_ipc::protocol::TransferRequest as T;
+    use rekindle_ipc::protocol::{transfer, TransferRequest as T};
     let id = "0123456789abcdef0123456789abcdef";
     let selected = (
         id.to_owned(),
@@ -335,7 +348,7 @@ fn each_download_action_reaches_its_transfer_request() {
     // The shell asks where to save, then sends the destination.
     assert!(matches!(
         *start,
-        IpcRequest::Transfer(T::Start { ref attachment_id, ref target, dest: None })
+        IpcRequest::Transfer(T::Start(transfer::Start { ref attachment_id, ref target, dest: None }))
             if attachment_id == id && *target == selected.1
     ));
     let Ok(Mapped::Request(stop)) = map(
@@ -347,14 +360,11 @@ fn each_download_action_reaches_its_transfer_request() {
     };
     assert!(matches!(
         *stop,
-        IpcRequest::Transfer(T::Stop { ref attachment_id }) if attachment_id == id
+        IpcRequest::Transfer(T::Stop(transfer::Stop { ref attachment_id })) if attachment_id == id
     ));
     for action in [A::StartDownload, A::StopDownload, A::OpenDownload] {
         let refused = map(&action, friend_selected(), &Reads::default()).expect_err("no transfer");
-        assert!(
-            matches!(refused, IpcResponse::Error { code: 409, .. }),
-            "{action:?}"
-        );
+        assert!(matches!(refused, Refusal { code: 409, .. }), "{action:?}");
     }
 }
 
@@ -385,7 +395,7 @@ fn join_friend_launches_the_selected_friends_presence_server() {
     };
     assert!(matches!(
         *r,
-        IpcRequest::GameLaunch { game_id: 4100, server: Some(ref s), source: JoinSource::FriendPresence }
+        IpcRequest::Game(GameRequest::Launch(game::Launch { game_id: 4100, server: Some(ref s), source: JoinSource::FriendPresence }))
             if s.as_str() == "10.0.0.1:27015"
     ));
     for refused in [
@@ -401,7 +411,7 @@ fn join_friend_launches_the_selected_friends_presence_server() {
     ] {
         assert!(matches!(
             map(&A::JoinFriend, friend_selected(), &refused),
-            Err(IpcResponse::Error { code: 409, .. })
+            Err(Refusal { code: 409, .. })
         ));
     }
     assert!(map(&A::JoinFriend, Selected::default(), &reads).is_err());
@@ -421,12 +431,12 @@ fn add_server_and_delete_room_reach_their_requests() {
     };
     assert!(matches!(
         *r,
-        IpcRequest::Servers(ServersRequest::FavouriteAdd { game_id: 4100, ref server, .. })
+        IpcRequest::Servers(ServersRequest::FavouriteAdd(servers::FavouriteAdd { game_id: 4100, ref server, .. }))
             if server.as_str() == "10.0.0.1:27015"
     ));
     assert!(matches!(
         map(&A::AddServer, friend_selected(), &Reads::default()),
-        Err(IpcResponse::Error { code: 409, .. })
+        Err(Refusal { code: 409, .. })
     ));
     let g = "0f".repeat(16);
     let joined = Reads {
@@ -439,7 +449,7 @@ fn add_server_and_delete_room_reach_their_requests() {
     };
     assert!(matches!(
         map(&A::DeleteSelected, Selected::default(), &joined),
-        Ok(Mapped::Request(r)) if matches!(&*r, IpcRequest::GroupDm(GroupDmRequest::Leave { group_id }) if *group_id == g)
+        Ok(Mapped::Request(r)) if matches!(&*r, IpcRequest::GroupDm(GroupDmRequest::Leave(group_dm::Leave { group_id })) if *group_id == g)
     ));
 }
 

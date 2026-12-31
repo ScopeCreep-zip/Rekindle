@@ -60,7 +60,7 @@ async fn asked_then_cut(seed: u64, muted: usize) -> (rekindle_netsim::Netsim, Ve
 async fn first_presence_and_dm(sim: &rekindle_netsim::Netsim, nodes: &[SimNode], events: &Events) {
     let bea = key(&nodes[1]);
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Away,
         })
         .await;
@@ -99,13 +99,15 @@ async fn new_friend_presence_with_calls_stalled_accepter_restarts() {
     let events = nodes[0].events().await;
     accept(&nodes[1], &nodes[0]).await;
     let bea = key(&nodes[1]);
-    nodes[1].ok(IpcRequest::Lock).await;
+    nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     tokio::time::sleep(Duration::from_secs(20)).await;
     nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: bea.clone(),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     assert!(
         eventually(&sim, LIMIT * 2, || is_accepted_friend(&nodes[0], &bea)).await,

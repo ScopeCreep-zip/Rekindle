@@ -1,0 +1,14 @@
+#!/bin/bash
+# Set a person's machine up for the harness's network, before their services
+# start: the system's config names it, and nothing else about Rekindle is set.
+set -euo pipefail
+
+sealed-route
+until [[ -s /network/bootstrap ]]; do sleep 0.2; done
+record=$(</network/bootstrap)
+mkdir -p /etc/rekindle
+cat >/etc/rekindle/config.toml <<EOF
+[network.veilid.private_network]
+bootstrap_records = ["${record}"]
+key = "rekindle-harness"
+EOF

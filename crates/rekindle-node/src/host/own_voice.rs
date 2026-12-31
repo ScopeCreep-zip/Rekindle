@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use parking_lot::RwLock;
+use rekindle_ipc::protocol::OwnVoiceView;
 use rekindle_presence::{SessionPresence, VoicePresenceRow};
 use rekindle_transport::operations::voice::{leave_voice, VoiceSession};
 
@@ -22,20 +23,36 @@ pub(crate) struct OwnVoice {
 }
 
 impl OwnVoice {
-    /// Record `session`, ending and handing back the one it replaces.
-    pub(crate) fn join(&self, session: VoiceSession) -> Option<VoiceSession> {
+    /// Record `session`, ending the one it replaces: what we are in now, and
+    /// what we were in.
+    pub(crate) fn join(&self, session: VoiceSession) -> (OwnVoiceView, Option<OwnVoiceView>) {
+        let joined = view(&session);
         let replaced = self.session.write().replace(session);
-        replaced.map(end)
+        (joined, replaced.map(end))
     }
 
-    /// End our session, handing it back; `None` when we are in none.
-    pub(crate) fn leave(&self) -> Option<VoiceSession> {
+    /// The session we are in; `None` when we are in none.
+    pub(crate) fn view(&self) -> Option<OwnVoiceView> {
+        self.session.read().as_ref().map(view)
+    }
+
+    /// Make `change` to our session; `None` when we are in none.
+    pub(crate) fn change(&self, change: impl FnOnce(&mut VoiceSession)) -> Option<OwnVoiceView> {
+        let mut slot = self.session.write();
+        let session = slot.as_mut()?;
+        change(session);
+        Some(view(session))
+    }
+
+    /// End our session, handing back what it was; `None` when we are in
+    /// none.
+    pub(crate) fn leave(&self) -> Option<OwnVoiceView> {
         let taken = self.session.write().take();
         taken.map(end)
     }
 
     /// End our session if it is in `community`, which we are leaving.
-    pub(crate) fn leave_community(&self, community: &str) -> Option<VoiceSession> {
+    pub(crate) fn leave_community(&self, community: &str) -> Option<OwnVoiceView> {
         let taken = {
             let mut slot = self.session.write();
             if slot.as_ref()?.community_id == community {
@@ -48,9 +65,19 @@ impl OwnVoice {
     }
 }
 
-fn end(mut session: VoiceSession) -> VoiceSession {
-    leave_voice(&mut session);
-    session
+fn view(session: &VoiceSession) -> OwnVoiceView {
+    OwnVoiceView {
+        community: session.community_id.clone(),
+        channel: session.channel_id.clone(),
+        muted: session.muted,
+        deafened: session.deafened,
+    }
+}
+
+fn end(session: VoiceSession) -> OwnVoiceView {
+    let ended = view(&session);
+    leave_voice(session);
+    ended
 }
 
 impl SessionPresence for OwnVoice {

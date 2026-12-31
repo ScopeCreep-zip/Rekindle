@@ -170,6 +170,8 @@ fn login_window_is_pre_auth_only() {
         "lifecycle_current",
         "list_identities",
         "login",
+        // Every window asks the time before it draws; it names nobody.
+        "node_time",
         // A device login skin that fails to apply reports itself (SK2-T1);
         // before unlock nothing is reverted, the Host only logs it.
         "report_skin_apply_failed",
@@ -177,6 +179,8 @@ fn login_window_is_pre_auth_only() {
         // The login window's event stream; its audience is lifecycle
         // transitions only (`event_dispatch::WebviewEvent::audience`).
         "subscribe_events",
+        // Login by an enrolled SSH key or the keyring.
+        "unlock_by_factor",
     ]
     .iter()
     .map(|c| allow_permission(c))

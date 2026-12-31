@@ -11,7 +11,7 @@
 use std::borrow::Cow;
 
 use rekindle_db::repo::{preferences, skins};
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_skin::serve::{self, Body, BuiltinFiles, Cache, File};
 use rekindle_skin::{builtin, conform};
 use rekindle_types::dto::skin_library::{SkinApplied, SkinFrames, SkinServed};
@@ -260,8 +260,8 @@ fn prepared_builtin(address: &str) -> Answer<&'static BuiltinFiles> {
         .ok_or_else(missing_file)
 }
 
-fn missing_file() -> IpcResponse {
-    IpcResponse::error(404, "no such skin file")
+fn missing_file() -> Refusal {
+    Refusal::new(404, "no such skin file")
 }
 
 fn served(body: Option<Body>, file: File<'_>, cache: Cache) -> Answer<SkinServed> {

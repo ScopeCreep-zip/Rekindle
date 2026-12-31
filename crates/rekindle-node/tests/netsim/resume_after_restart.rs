@@ -10,11 +10,12 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::ChannelRequest;
+use rekindle_ipc::protocol::{community::channels, ChannelRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::{eventually, PASSPHRASE};
 
 const LIMIT: Duration = Duration::from_secs(180);
 
@@ -26,10 +27,12 @@ async fn a_member_resumes_its_community_after_a_restart() {
 
     let member = &community.nodes[1];
     let key = member.public_key.clone().expect("an identity");
-    member.ok(IpcRequest::Lock).await;
+    member
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "news".into(),
                 kind: "text".into(),
@@ -37,7 +40,7 @@ async fn a_member_resumes_its_community_after_a_restart() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     community
@@ -46,10 +49,10 @@ async fn a_member_resumes_its_community_after_a_restart() {
         .expect("the creator posts");
 
     member
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let events = member.events().await;
     let anchor = community.anchor.clone();

@@ -15,10 +15,11 @@ use rekindle_governance::checkpoint::directory::DirectoryPage;
 use rekindle_netsim::Fault;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
-use rekindle_ipc::protocol::{ChannelRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{community::channels, ChannelRequest, CommunityRequest, IpcRequest};
 use rekindle_types::dht_layout::member_record::GOV_HEAD;
 
-use crate::harness::{Community, PASSPHRASE};
+use crate::community::Community;
+use crate::harness::PASSPHRASE;
 use crate::watch_ring::creator_record;
 
 /// Two keepalive windows: 300 s plus up to 60 s of jitter each
@@ -77,7 +78,7 @@ async fn an_author_keeps_its_own_pages_warm_across_a_restart() {
     let creator = &community.nodes[0];
     creator
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "lobby".into(),
                 kind: "text".into(),
@@ -85,7 +86,7 @@ async fn an_author_keeps_its_own_pages_warm_across_a_restart() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     tokio::time::sleep(Duration::from_secs(30)).await;
@@ -109,10 +110,10 @@ async fn an_author_keeps_its_own_pages_warm_across_a_restart() {
         .await;
     community.nodes.insert(0, restarted);
     community.nodes[0]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     tokio::time::sleep(TWO_WINDOWS).await;
     let made = community.sim.store_traffic(2).await;

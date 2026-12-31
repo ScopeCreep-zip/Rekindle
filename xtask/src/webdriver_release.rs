@@ -4,10 +4,12 @@
 //! The vendored `tauri-plugin-wdio-webdriver` serves a loopback remote
 //! control of every window, `POST /wdio/eval` among it. A release build that
 //! carried it would ship that control, so this gate requires:
-//! - its `src/lib.rs` has `#[cfg(not(debug_assertions))] compile_error!`,
-//!   and `src-tauri/src/lib.rs` has
+//! - it is behind its own `webdriver-test` feature, which nothing but
+//!   `rekindle-desktop`'s feature of that name turns on, so a release build
+//!   of the workspace holds nothing of it;
+//! - every crate with the feature has
 //!   `#[cfg(all(feature = "webdriver-test", not(debug_assertions)))]
-//!   compile_error!`, so a release profile compiles neither;
+//!   compile_error!`, so a release build that asks for it is refused;
 //! - its manifest says `publish = false`, it is not a workspace default
 //!   member and the root `[workspace.dependencies]` does not name it;
 //! - `rekindle-desktop` names it only as an `optional = true` dependency
@@ -16,7 +18,7 @@
 //! - in the graph `cargo metadata` resolves, nothing depends on it and no
 //!   release binary's build graph reaches it;
 //! - the CP1 aids' requests, test modules and Host interception points are
-//!   feature-gated, and the fleet and Host feature rejects release builds;
+//!   feature-gated;
 //! - release binaries under the workspace and configured Cargo target
 //!   directories contain none of the driver or test-aid identifiers scanned
 //!   by this check. The gate's own binary carries those strings for the scan.
@@ -27,7 +29,7 @@ use anyhow::{anyhow, Context, Result};
 use quote::ToTokens;
 use syn::visit::{self, Visit};
 
-pub(crate) const CRATE: &str = "tauri-plugin-wdio-webdriver";
+const CRATE: &str = "tauri-plugin-wdio-webdriver";
 const CRATE_DIR: &str = "crates/vendor/tauri-plugin-wdio-webdriver";
 const HOST: &str = "rekindle-desktop";
 const FEATURE: &str = "webdriver-test";
@@ -47,36 +49,15 @@ const NEEDLES: &[&[u8]] = &[
     b"/wdio/hold-governance-ops",
     b"/wdio/release-governance-ops",
 ];
-const AID_PACKAGES: [&str; 5] = [
+/// Every package with the feature.
+const AID_PACKAGES: [&str; 6] = [
+    CRATE,
     HOST,
     "rekindle-cli",
     "rekindle-node",
     "rekindle-ipc",
     "rekindle-types",
 ];
-
-/// Whether `lib` has `#[cfg(not(debug_assertions))] compile_error!`.
-fn has_release_guard(lib: &str) -> bool {
-    let Ok(file) = syn::parse_file(lib) else {
-        return false;
-    };
-    file.items.iter().any(|item| {
-        let syn::Item::Macro(m) = item else {
-            return false;
-        };
-        let is_compile_error = m.mac.path.is_ident("compile_error");
-        let gated = m.attrs.iter().any(|a| {
-            a.path().is_ident("cfg")
-                && a.parse_args::<syn::Meta>().is_ok_and(|meta| {
-                    let syn::Meta::List(not) = meta else {
-                        return false;
-                    };
-                    not.path.is_ident("not") && not.tokens.to_string() == "debug_assertions"
-                })
-        });
-        is_compile_error && gated
-    })
-}
 
 /// Whether `lib` has `#[cfg(all(feature = "webdriver-test",
 /// not(debug_assertions)))] compile_error!`.
@@ -263,6 +244,8 @@ fn aid_source_problems(root: &Path) -> Result<Vec<String>> {
     }
 
     for path in [
+        "crates/vendor/tauri-plugin-wdio-webdriver/src/lib.rs",
+        "src-tauri/src/lib.rs",
         "crates/rekindle-cli/src/main.rs",
         "crates/rekindle-node/src/lib.rs",
         "crates/rekindle-ipc/src/lib.rs",
@@ -349,18 +332,6 @@ fn read_manifest(path: &Path) -> Result<toml_edit::DocumentMut> {
 pub(crate) fn check_webdriver_release(root: &Path) -> Result<()> {
     let mut problems = Vec::new();
     let dir = root.join(CRATE_DIR);
-    let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap_or_default();
-    if !has_release_guard(&lib) {
-        problems.push(format!(
-            "{CRATE_DIR}/src/lib.rs lacks #[cfg(not(debug_assertions))] compile_error!"
-        ));
-    }
-    let host_lib = std::fs::read_to_string(root.join("src-tauri/src/lib.rs")).unwrap_or_default();
-    if !has_feature_release_guard(&host_lib) {
-        problems.push(format!(
-            "src-tauri/src/lib.rs lacks #[cfg(all(feature = \"{FEATURE}\", not(debug_assertions)))] compile_error!"
-        ));
-    }
     let own = read_manifest(&dir.join("Cargo.toml"))?;
     let publish = own.get("package").and_then(|p| p.get("publish"));
     if publish.and_then(toml_edit::Item::as_bool) != Some(false) {

@@ -5,9 +5,11 @@
 use rekindle_channel::error::ChannelError;
 use rekindle_channel::history;
 use rekindle_channel::ChannelMessagingDeps;
+use rekindle_db::repo::history_epochs;
 use rekindle_db::repo::messages::channel::{self as rows, StoredChannelMessage};
 use rekindle_db::repo::messages::channel_admission::{self, Placeholder};
 use rekindle_types::dto::channel_message::{ChannelMessageView, MessageAttachment};
+use rekindle_types::history_place::{HistoryCursor, HistoryPage};
 use rekindle_types::message::SendState;
 use rekindle_types::permissions;
 
@@ -19,9 +21,9 @@ fn stored(e: impl std::fmt::Display) -> ChannelError {
 
 impl HostChannel {
     /// The latest `limit` messages of `channel_id` in `community_id`, only
-    /// those older than `before` when given: our rows (the outbox reader
-    /// stores every post through the D26 gate), oldest first. A community we were removed from answers our
-    /// rows only.
+    /// those that stand before `before` when given: our rows (the outbox
+    /// reader stores every post through the D26 gate), oldest first. A
+    /// community we were removed from answers our rows only.
     ///
     /// # Errors
     /// We may not read the channel's history, no identity is unlocked, or
@@ -30,33 +32,65 @@ impl HostChannel {
         &self,
         community_id: &str,
         channel_id: &str,
-        before: Option<u64>,
+        before: Option<HistoryCursor>,
         limit: u32,
-    ) -> Result<Vec<ChannelMessageView>, ChannelError> {
+    ) -> Result<HistoryPage<ChannelMessageView>, ChannelError> {
         self.require_channel_permission(community_id, Some(channel_id), permissions::READ_HISTORY)?;
         let (owner, db) = self.owner_and_db()?;
         let me = self.my_pseudonym_impl(community_id).unwrap_or_default();
         let attached = self.channel_attachments(community_id, channel_id).await;
         let (key, channel) = (owner.clone(), channel_id.to_string());
-        let before_row = before.map(|b| i64::try_from(b).unwrap_or(i64::MAX));
         let community = community_id.to_owned();
-        let (rows, placeholders) = db
+        let read = db
             .call(move |conn| {
-                Ok((
-                    rows::page(conn, &key, &channel, before_row, limit)?,
-                    channel_admission::page(conn, &key, &community, &channel, before_row, limit)?,
-                ))
+                let Some(open) = history_epochs::open(conn, &key, before)? else {
+                    return Ok(None);
+                };
+                let before = open.before.as_ref();
+                Ok(Some((
+                    open.epoch,
+                    rows::page(conn, &key, &channel, before, limit)?,
+                    channel_admission::page(conn, &key, &community, &channel, before, limit)?,
+                )))
             })
             .await
             .map_err(stored)?;
-        let mut messages: Vec<ChannelMessageView> = rows
+        let Some((epoch, rows, placeholders)) = read else {
+            return Ok(HistoryPage::Reset);
+        };
+        let messages = rows
             .into_iter()
-            .map(|row| stored_view(row, &owner, &me))
+            .map(|row| {
+                let mut view = stored_view(row, &owner, &me);
+                self.attach_history(community_id, &attached, &mut view);
+                view
+            })
             .collect();
-        for view in &mut messages {
-            self.attach_history(community_id, &attached, view);
-        }
-        Ok(with_placeholders(messages, placeholders, false, limit))
+        Ok(HistoryPage::Messages {
+            epoch,
+            messages: with_placeholders(messages, placeholders, false, limit),
+        })
+    }
+
+    /// A page with nothing in it, for a channel whose history is withheld.
+    ///
+    /// # Errors
+    /// No identity is unlocked, or the store failed.
+    pub(crate) async fn empty_page(
+        &self,
+        before: Option<HistoryCursor>,
+    ) -> Result<HistoryPage<ChannelMessageView>, ChannelError> {
+        let (owner, db) = self.owner_and_db()?;
+        let open = db
+            .call(move |conn| history_epochs::open(conn, &owner, before))
+            .await
+            .map_err(stored)?;
+        Ok(
+            open.map_or(HistoryPage::Reset, |open| HistoryPage::Messages {
+                epoch: open.epoch,
+                messages: Vec::new(),
+            }),
+        )
     }
 
     pub(super) async fn channel_attachments(
@@ -95,6 +129,8 @@ impl HostChannel {
     }
 }
 
+/// `messages` and the `placeholders` they do not already hold, the newest
+/// `limit` of both, oldest first.
 pub(super) fn with_placeholders(
     mut messages: Vec<ChannelMessageView>,
     placeholders: Vec<Placeholder>,
@@ -117,30 +153,31 @@ pub(super) fn with_placeholders(
             (!held.contains(&key)).then(|| placeholder_view(placeholder))
         }));
     }
-    messages.sort_by_key(|message| message.timestamp);
-    if messages.len() > limit as usize {
-        messages.drain(..messages.len() - limit as usize);
-    }
-    messages
+    messages.sort_by(|a, b| a.place.cmp(&b.place));
+    let first = messages.len().saturating_sub(limit as usize);
+    messages.split_off(first)
 }
 
 pub(super) fn placeholder_view(placeholder: Placeholder) -> ChannelMessageView {
     ChannelMessageView {
         id: 0,
+        place: placeholder.place(),
         sender_id: placeholder.sender,
         body: String::new(),
         admission: Some(admission_view(placeholder.status)),
         decryption_failed: false,
         undecryptable: None,
         automod_blurred: false,
-        timestamp: placeholder.timestamp,
+        timestamp: placeholder.time.wall_ms_i64(),
         is_own: false,
         server_message_id: Some(placeholder.message_id),
+        reply_to_id: None,
         reactions: None,
         pinned: None,
         poll: None,
         forwarded_from_author: None,
         forwarded_from_name: None,
+        broadcast_of: None,
         attachment: None,
         flags: 0,
         send_state: SendState::Delivered,
@@ -160,7 +197,9 @@ pub(crate) fn stored_view(
 ) -> ChannelMessageView {
     let is_own = row.sender_key == own_key || row.sender_key == pseudonym;
     let attachment = (row.attachment_json.as_deref())
-        .and_then(|json| serde_json::from_str::<rekindle_files::AttachmentRecordJson>(json).ok())
+        .and_then(|json| {
+            serde_json::from_str::<rekindle_types::attachment::AttachmentRecordJson>(json).ok()
+        })
         .map(|record| MessageAttachment {
             downloaded: record.local_path.is_some(),
             attachment_id: record.attachment_id,
@@ -172,6 +211,8 @@ pub(crate) fn stored_view(
     ChannelMessageView {
         admission: None,
         id: row.id,
+        place: row.place(),
+        broadcast_of: (row.broadcast_of.as_ref()).map(|reply| reply.keyed(&row.sender_key)),
         sender_id: row.sender_key,
         body: row.body,
         decryption_failed: row.undecryptable_reason.is_some(),
@@ -179,9 +220,10 @@ pub(crate) fn stored_view(
             .and_then(rekindle_types::dto::channel_message::UndecryptableReason::parse)
             .map(rekindle_types::dto::channel_message::Undecryptable::from),
         automod_blurred: row.automod_blurred,
-        timestamp: row.timestamp,
+        timestamp: row.time.wall_ms_i64(),
         is_own,
         server_message_id: row.message_id,
+        reply_to_id: row.reply_to,
         reactions: None,
         pinned: None,
         poll: None,

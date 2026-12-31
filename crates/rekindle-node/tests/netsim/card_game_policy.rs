@@ -6,13 +6,14 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, SettingsRequest};
+use rekindle_ipc::protocol::{community::settings, CommunityRequest, IpcRequest, SettingsRequest};
 use rekindle_types::presence::{PresenceSharingPolicy, ShareScope};
 use rekindle_types::subscription_events::{
     GameActivity, PresenceEvent, PresenceSnapshot, SubscriptionEvent,
 };
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::pair::LIMIT;
 
 /// The writer's settle window plus one card write and its watch delivery.
@@ -31,13 +32,13 @@ fn game_of<'a>(event: &'a SubscriptionEvent, member: &str) -> Option<&'a GameAct
 
 fn set_policy(community: &str, share_activity: ShareScope) -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Settings(
-        SettingsRequest::CommunitySetPresencePolicy {
+        SettingsRequest::CommunitySetPresencePolicy(settings::CommunitySetPresencePolicy {
             community: community.to_owned(),
             policy: PresenceSharingPolicy {
                 share_activity,
                 ..PresenceSharingPolicy::default()
             },
-        },
+        }),
     ))
 }
 
@@ -50,7 +51,7 @@ async fn withdrawing_activity_consent_clears_the_card_game_without_a_presence_ch
         .ok(set_policy(&c.anchor, ShareScope::Members))
         .await;
     c.nodes[0]
-        .ok(IpcRequest::GamePresenceSet {
+        .ask(rekindle_ipc::protocol::presence::GameSet {
             game_name: "CS2".into(),
             game_id: Some(7),
             elapsed_seconds: 0,

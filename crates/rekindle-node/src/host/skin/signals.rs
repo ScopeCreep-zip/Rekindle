@@ -21,8 +21,8 @@ use rekindle_types::dto::skin_signals::{
 };
 use rekindle_types::friend::FriendState;
 use rekindle_types::subscription_events::{
-    CallEvent, MembershipEvent, NetworkEvent, NotificationEvent, StreamFrame, SubscriptionEvent,
-    SystemEvent, TypingContext, TypingEvent, VoiceEvent, VoiceScope,
+    CallEvent, ConversationRef, MembershipEvent, NetworkEvent, NotificationEvent, StreamFrame,
+    SubscriptionEvent, SystemEvent, TypingEvent, VoiceEvent, VoiceScope,
 };
 
 use super::capability::{refusal, Selected, SkinWorld};
@@ -102,11 +102,11 @@ impl Inputs {
     pub(crate) fn fold(&mut self, event: &SubscriptionEvent) -> bool {
         match event {
             SubscriptionEvent::Typing(TypingEvent::Started {
-                context: TypingContext::Dm { peer_key },
+                context: ConversationRef::Dm { peer_key },
                 ..
             }) => self.typing.insert(peer_key.clone()),
             SubscriptionEvent::Typing(TypingEvent::Stopped {
-                context: TypingContext::Dm { peer_key },
+                context: ConversationRef::Dm { peer_key },
                 ..
             }) => self.typing.remove(peer_key),
             SubscriptionEvent::Call(call) => self.fold_call(call),

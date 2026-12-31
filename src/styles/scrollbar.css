@@ -27,4 +27,18 @@
   ::-webkit-scrollbar-thumb:active {
     background: color-mix(in srgb, var(--color-xfire-scrollbar-thumb) 55%, var(--color-xfire-menubar-text));
   }
+
+  /* A scroller that always reserves its bar (`overflow-y: scroll`: the
+   * reflowed body, the Infoview), so its content is laid at one width
+   * whether or not it scrolls. With nothing to scroll the reserved bar is
+   * disabled (WebKit RenderLayerScrollableArea: an always-present bar
+   * without overflow is `ScrollbarState::Disabled`, and `:disabled` matches
+   * its pieces; its thumb has no length): an empty gutter of the pane's
+   * background, no track art, so an idle pane shows no stub bar. Scrolling,
+   * it is the pack's bar. */
+  :is(.skin-reflow-body, .infoview)::-webkit-scrollbar:disabled,
+  :is(.skin-reflow-body, .infoview)::-webkit-scrollbar-track:vertical:disabled {
+    background: transparent;
+    border-image: none;
+  }
 }

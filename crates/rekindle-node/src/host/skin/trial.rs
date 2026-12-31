@@ -158,7 +158,7 @@ pub(super) async fn keep(ctx: &DaemonContext, id: &str, keep: bool) -> Answer<()
         .trial
         .take_if(|h| h.owner == owner && h.trial.id == id)
         .ok_or_else(|| {
-            rekindle_ipc::protocol::IpcResponse::error(409, format!("{id} is not on trial"))
+            rekindle_ipc::protocol::Refusal::new(409, format!("{id} is not on trial"))
         })?;
     if !keep {
         revert_announced(ctx).await;

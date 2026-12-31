@@ -6,7 +6,8 @@
 
 use std::time::Duration;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 use crate::moderation::listed;
 
 /// One beat period (`BEAT_PERIOD_MS`, 5 minutes).

@@ -4,27 +4,13 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_types::message::SendState;
 
-use crate::harness::{eventually, start, SimNode};
-use crate::pair::{accept, holds_message, is_accepted_friend, key, request, send, LIMIT};
-
-async fn own_state(node: &SimNode, peer: &str, body: &str) -> Option<SendState> {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 50,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history
-        .iter()
-        .find(|m| m.is_own && m.body == body)
-        .map(|m| m.send_state)
-}
+use crate::harness::{eventually, start};
+use crate::pair::{
+    accept, holds_message, is_accepted_friend, key, own_state, request, send, LIMIT,
+};
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_message_queued_before_a_cancel_is_discarded_and_holds_nothing() {
@@ -38,7 +24,7 @@ async fn a_message_queued_before_a_cancel_is_discarded_and_holds_nothing() {
     send(&nodes[0], &ann, "D1").await;
     tokio::time::sleep(Duration::from_secs(30)).await;
     nodes[0]
-        .ok(IpcRequest::FriendCancelRequest {
+        .ask(friend::CancelRequest {
             public_key: ann.clone(),
         })
         .await;

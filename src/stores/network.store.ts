@@ -17,6 +17,7 @@ import type {
   RouteAvailability,
   RoutePauseCause,
 } from "../ipc/channels/notification_events";
+import { nodeNowMs } from "../ipc/node_time";
 import { addToast } from "./toast.store";
 
 /**
@@ -100,10 +101,10 @@ function routePausedText(cause: RoutePauseCause | null): string {
     : "Inbound route paused after repeated failures: possible attack";
 }
 
-/** A time as the local clock shows it: hours and minutes today, with the date on another day. */
+/** A time in the local time zone: hours and minutes today, with the date on another day. */
 function clockTime(ms: number): string {
   const at = new Date(ms);
-  const sameDay = at.toDateString() === new Date().toDateString();
+  const sameDay = at.toDateString() === new Date(nodeNowMs()).toDateString();
   return sameDay
     ? at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : at.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });

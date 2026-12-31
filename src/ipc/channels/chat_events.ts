@@ -5,12 +5,15 @@
  */
 
 import type { DmMessage } from "../commands/dto_dm";
+import type { HistoryPlace } from "../commands/dto_history";
 import type { LobbyView } from "../commands/dto_lobby";
 import type { SendState } from "../commands/types";
 
 /** DM / conversation message from the daemon vocabulary. */
 interface DirectMessageReceived {
   peerKey: string;
+  /** Where it stands in the conversation, as its history lists it. */
+  place: HistoryPlace;
   timestamp: number;
   senderName: string | null;
   body: string | null;
@@ -54,6 +57,8 @@ export interface DeliveryRetry {
 export interface DmHistoryGap {
   peerKey: string;
   throughSeq: number;
+  /** Where the stored gap row stands. */
+  place: HistoryPlace;
 }
 
 /** The DM or group DM an event names (`ConversationContext`, plan E7.1). */
@@ -74,6 +79,8 @@ export interface DisappearingTimerChanged {
   clientId: string;
   /** When it was set (ms), the row's timestamp. */
   timestamp: number;
+  /** Where the notice row stands. */
+  place: HistoryPlace;
 }
 
 /** The Host deleted these messages at their `expireAt`. */
@@ -99,11 +106,6 @@ export type ChannelMessageEvent =
   | { new: Record<string, unknown> }
   | { edited: Record<string, unknown> }
   | { deleted: Record<string, unknown> };
-
-export type TypingContext =
-  | { channel: { community: string; channel: string } }
-  | { dm: { peerKey: string } }
-  | { groupDm: { groupId: string } };
 
 /** A group member as an event names them (our nickname or fingerprint,
  *  never a name their payload carries). */
@@ -144,6 +146,8 @@ export type GroupDmEvent =
         sender: GroupDmMember;
         body: string;
         timestamp: number;
+        /** Where it stands in the group, as its history lists it. */
+        place: HistoryPlace;
         replyTo: string | null;
       };
     }
@@ -151,12 +155,21 @@ export type GroupDmEvent =
    *  window of the group upserts it by `message.messageId`. Never a member's
    *  message, so it never notifies or counts unread. */
   | { messageSent: { groupId: string; replyToId: string | null; message: DmMessage } }
-  | { historyGap: { groupId: string; member: GroupDmMember; throughSeq: number } };
+  | {
+      historyGap: {
+        groupId: string;
+        member: GroupDmMember;
+        throughSeq: number;
+        /** Where the stored gap row stands. */
+        place: HistoryPlace;
+      };
+    };
 
-type TypingEvent =
-  // `name`: the typist as the Host names them (your nickname, else their name, else fingerprint).
-  | { started: { context: TypingContext; who: string; name: string } }
-  | { stopped: { context: TypingContext; who: string } };
+/** Typing in any conversation. `name` is the typist as the Host names them, never empty: in a
+ *  direct conversation your nickname, in a channel their card's name, else a fingerprint. */
+export type TypingEvent =
+  | { started: { context: ConversationRef; who: string; name: string } }
+  | { stopped: { context: ConversationRef; who: string } };
 
 export type FriendEvent =
   | { requestReceived: { fromKey: string; displayName: string; message: string } }
@@ -287,16 +300,26 @@ type CallEvent =
   /** Our own mute changed; names no call (lead decision 58). */
   | { selfMuteChanged: { muted: boolean; timestampMs: number } };
 
-/** What an unread count belongs to (`subscription_events::UnreadContext`). */
-type UnreadContext =
+/** A conversation by name (`subscription_events::ConversationRef`). */
+export type ConversationRef =
   | { channel: { community: string; channel: string } }
+  | { thread: { community: string; thread: string } }
   | { dm: { peerKey: string } }
-  | "friendRequests";
+  | { groupDm: { groupId: string } };
 
-/** The Host's unread count for one context, rendered as is. */
+/** What unread counts belong to (`subscription_events::UnreadContext`). */
+type UnreadContext = { conversation: ConversationRef } | "friendRequests";
+
+/** The Host's unread counts for one context, rendered as is
+ *  (`attention::Unread`): each message counts once, under its own rank. */
 export interface UnreadChanged {
   context: UnreadContext;
-  count: number;
+  unread: { messages: number; direct: number; mentions: number };
+}
+
+/** Everything unread there, whatever its rank. */
+export function unreadTotal({ unread }: UnreadChanged): number {
+  return unread.messages + unread.direct + unread.mentions;
 }
 
 /** The daemon-vocabulary families delivered on this channel. */

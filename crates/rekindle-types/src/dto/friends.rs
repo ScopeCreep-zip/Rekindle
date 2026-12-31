@@ -69,6 +69,12 @@ pub fn group_dm_block(friend: &crate::friend::FriendState) -> Option<String> {
 }
 
 impl Friend {
+    /// What we call them: the name we gave them, else their own.
+    #[must_use]
+    pub fn shown_name(&self) -> &str {
+        self.nickname.as_deref().unwrap_or(&self.display_name)
+    }
+
     /// The buddy list's view of `friend`.
     #[must_use]
     pub fn of(friend: &crate::friend::FriendState) -> Self {
@@ -105,6 +111,14 @@ pub struct PendingRequest {
     pub display_name: String,
     pub message: String,
     pub received_at: i64,
+}
+
+/// A new friend group: what `FriendGroupCreate` answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendGroupCreated {
+    /// The id the group actions take.
+    pub group_id: i64,
 }
 
 /// A blocked identity.
@@ -157,36 +171,46 @@ pub struct FriendCodeView {
     pub qr_rows: Vec<String>,
 }
 
-/// QR rows (`FriendCodeView::qr_rows`, `SafetyNumberView::qr_rows`) as
-/// terminal text, for the CLI and the TUI alike.
-#[must_use]
-/// QR rows as terminal text: two rows per line in half blocks, dark on a
-/// light quiet zone of four modules, as a scanner needs.
-pub fn qr_text(rows: &[String]) -> String {
-    const QUIET: usize = 4;
-    let width = rows.first().map_or(0, String::len) + 2 * QUIET;
-    let dark = |y: usize, x: usize| {
-        y.checked_sub(QUIET)
-            .and_then(|y| rows.get(y))
-            .zip(x.checked_sub(QUIET))
-            .and_then(|(row, x)| row.as_bytes().get(x))
-            == Some(&b'1')
-    };
-    let height = rows.len() + 2 * QUIET;
-    (0..height)
-        .step_by(2)
-        .map(|y| {
-            (0..width)
-                .map(|x| match (dark(y, x), dark(y + 1, x)) {
-                    (true, true) => ' ',
-                    (true, false) => '\u{2584}',
-                    (false, true) => '\u{2580}',
-                    (false, false) => '\u{2588}',
-                })
-                .collect::<String>()
+/// The Host's QR matrix is empty, nonsquare, oversized or contains invalid modules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("invalid QR module matrix")]
+pub struct QrMatrixError;
+
+/// Render Host-provided modules with the library's two-module-per-cell renderer.
+/// Filled blocks represent light pixels; callers supply light foreground on dark background.
+///
+/// # Errors
+/// Rejects invalid matrices before entering the renderer's square-matrix API.
+pub fn qr_text(rows: &[String]) -> Result<String, QrMatrixError> {
+    use qrcode::render::{unicode::Dense1x2, Renderer};
+    use qrcode::Color;
+
+    let width = rows.len();
+    // Version 40 is the largest standard QR symbol, at 177 modules per side.
+    if width == 0
+        || width > 177
+        || rows.iter().any(|row| {
+            row.len() != width || !row.bytes().all(|module| matches!(module, b'0' | b'1'))
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+    {
+        return Err(QrMatrixError);
+    }
+    let modules: Vec<Color> = rows
+        .iter()
+        .flat_map(|row| row.bytes())
+        .map(|module| {
+            if module == b'1' {
+                Color::Dark
+            } else {
+                Color::Light
+            }
+        })
+        .collect();
+    Ok(Renderer::<Dense1x2>::new(&modules, width, 4)
+        .dark_color(Dense1x2::Light)
+        .light_color(Dense1x2::Dark)
+        .module_dimensions(1, 1)
+        .build())
 }
 
 /// Our safety number with a peer and whether we verified it (plan E2.3):
@@ -209,3 +233,7 @@ pub struct SafetyNumberView {
     /// yet: the next action toward them is reviewed (`VerifiedKeyChanged`).
     pub changed: bool,
 }
+
+#[cfg(test)]
+#[path = "friends_qr_tests.rs"]
+mod qr_tests;

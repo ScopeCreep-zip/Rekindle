@@ -6,10 +6,11 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, PinRequest};
+use rekindle_ipc::protocol::{community::pins, IpcRequest, PinRequest};
 use rekindle_netsim::Fault;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(240);
 
@@ -22,18 +23,18 @@ async fn upload(community: &Community, dir: &std::path::Path) -> Option<String> 
     std::fs::write(&source, vec![7u8; 70_000]).expect("the file to attach");
     let channel = community.general_id(0).await;
     let uploaded = community.nodes[0]
-        .call(pins(PinRequest::AttachmentUpload {
+        .call(pins(PinRequest::AttachmentUpload(pins::AttachmentUpload {
             community: community.anchor.clone(),
             channel_id: channel,
             path: source.display().to_string(),
-        }))
+        })))
         .await;
     uploaded.ok().and_then(|v| v.as_str().map(str::to_owned))
 }
 
 /// Node `i`'s row of the attachment `id`, once it holds one.
 async fn row(community: &Community, i: usize, id: &str) -> Option<serde_json::Value> {
-    let page = community.history(i, None, 100).await.ok()?;
+    let page = community.history(i, 100).await.ok()?;
     page.into_iter()
         .find(|m| m["attachment"]["attachmentId"].as_str() == Some(id))
 }
@@ -43,12 +44,14 @@ async fn downloads(community: &Community, i: usize, id: &str, dir: &std::path::P
     let channel = community.general_id(i).await;
     eventually(&community.sim, LIMIT, || async {
         community.nodes[i]
-            .call(pins(PinRequest::AttachmentDownload {
-                community: community.anchor.clone(),
-                channel_id: channel.clone(),
-                attachment_id: id.to_owned(),
-                path: target.display().to_string(),
-            }))
+            .call(pins(PinRequest::AttachmentDownload(
+                pins::AttachmentDownload {
+                    community: community.anchor.clone(),
+                    channel_id: channel.clone(),
+                    attachment_id: id.to_owned(),
+                    path: target.display().to_string(),
+                },
+            )))
             .await
             .is_ok()
     })
@@ -63,12 +66,16 @@ async fn an_attachment_post_reaches_every_reader_after_a_reload() {
     let id = upload(&community, dir.path()).await.expect("ann attaches");
     let reader = &community.nodes[2];
     let key = reader.public_key.clone().expect("an identity");
-    reader.ok(IpcRequest::Lock).await;
     reader
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
+    reader
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key,
-            passphrase: crate::harness::PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                crate::harness::PASSPHRASE.into(),
+            ),
+        }))
         .await;
     for i in 1..3 {
         let held = eventually(&community.sim, LIMIT, || async {
@@ -115,7 +122,7 @@ async fn a_failed_attachment_post_sends_on_retry() {
         node: 0,
         offline: false,
     });
-    let page = (community.history(0, None, 100).await).expect("ann's history");
+    let page = (community.history(0, 100).await).expect("ann's history");
     let own = (page.iter())
         .find(|m| m["attachment"].is_object())
         .expect("ann's attachment row");
@@ -129,7 +136,7 @@ async fn a_failed_attachment_post_sends_on_retry() {
     );
     let message = own["serverMessageId"].as_str().unwrap().to_owned();
     community.nodes[0]
-        .ok(IpcRequest::OutboxRetry { client_id: message })
+        .ask(rekindle_ipc::protocol::outbox::Retry { client_id: message })
         .await;
     let held = eventually(sim, LIMIT, || async {
         row(&community, 1, &id).await.is_some()

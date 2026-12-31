@@ -1,4 +1,4 @@
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::dto::skin_action::SkinAction as A;
 use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun};
 
@@ -40,12 +40,12 @@ fn group_voice_chat_joins_the_group_call_and_host_starts_one() {
         ));
         assert!(matches!(
             map(&action, Selection::default(), &reads(None)),
-            Err(IpcResponse::Error { code: 409, .. })
+            Err(Refusal { code: 409, .. })
         ));
     }
     assert!(matches!(
         map(&A::GroupVoiceChat, Selection::default(), &Reads::default()),
-        Err(IpcResponse::Error { code: 409, .. })
+        Err(Refusal { code: 409, .. })
     ));
     // Symbiosis's group window draws `hostVoiceChat` on its Host button
     // (`ChatButtonCall`): it starts the group's call, never a 1:1 call.

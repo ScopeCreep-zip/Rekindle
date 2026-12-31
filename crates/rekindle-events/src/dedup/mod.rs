@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use tracing::{debug, trace};
 
 use rekindle_types::subscription_events::{
-    ChannelMessageEvent, GovernanceEvent, SubscriptionEvent,
+    ChannelMessageEvent, GovernanceEvent, SocialEvent, SubscriptionEvent,
 };
 
 // Per-event-family Blake3 content hashers, split out by domain for
@@ -79,11 +79,24 @@ impl EventDedup {
         if matches!(
             event,
             SubscriptionEvent::UnreadChanged { .. }
+                | SubscriptionEvent::Workspace(_)
                 | SubscriptionEvent::Transfer(_)
                 | SubscriptionEvent::ChannelMessage(
                     ChannelMessageEvent::PostAdmissionChanged { .. }
                 )
-                | SubscriptionEvent::Governance(GovernanceEvent::InviteJoinInboxChanged { .. })
+                | SubscriptionEvent::Governance(
+                    GovernanceEvent::InviteJoinInboxChanged { .. }
+                        | GovernanceEvent::BansChanged { .. }
+                        | GovernanceEvent::ExpressionsChanged { .. }
+                )
+                // Undone and done again, each says what it said before, and
+                // the last one is the state. Applying one twice is harmless.
+                | SubscriptionEvent::Social(
+                    SocialEvent::ReactionAdded { .. }
+                        | SocialEvent::ReactionRemoved { .. }
+                        | SocialEvent::PollChanged { .. }
+                        | SocialEvent::ThreadArchiveChanged { .. }
+                )
         ) {
             return true;
         }
@@ -189,6 +202,10 @@ fn hash_event(event: &SubscriptionEvent, now_ms: u64) -> [u8; 32] {
             // Never reaches here — check() returns true early for UnreadChanged
             hasher.update(b"unread");
         }
+        // Nor here: the Host alone publishes these, each of them once.
+        SubscriptionEvent::Workspace(_) => {
+            hasher.update(b"workspace");
+        }
         // Never reaches here either — check() returns true early for transfers.
         SubscriptionEvent::Transfer(_) => {
             hasher.update(b"transfer");
@@ -203,6 +220,10 @@ fn hash_event(event: &SubscriptionEvent, now_ms: u64) -> [u8; 32] {
             for held in held {
                 hasher.update(held.review.intent_id.to_string().as_bytes());
             }
+        }
+        // A hold is answered once.
+        SubscriptionEvent::IntentSettled { hold_id, .. } => {
+            hasher.update(hold_id.to_string().as_bytes());
         }
     }
 
@@ -227,8 +248,10 @@ fn event_discriminant_tag(event: &SubscriptionEvent) -> &'static str {
         SubscriptionEvent::System(_) => "sy",
         SubscriptionEvent::Transfer(_) => "tf",
         SubscriptionEvent::UnreadChanged { .. } => "ur",
+        SubscriptionEvent::Workspace(_) => "ws",
         SubscriptionEvent::IntentPending { .. } => "ip",
         SubscriptionEvent::HeldReviews(_) => "ih",
+        SubscriptionEvent::IntentSettled { .. } => "is",
     }
 }
 

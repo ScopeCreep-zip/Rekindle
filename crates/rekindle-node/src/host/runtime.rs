@@ -1,7 +1,7 @@
 //! The one backend host (plan D3.1): `rekindled` and the GUI both run it.
 //!
-//! [`claim`] takes the data root's `NodeLock` and runs the layout check;
-//! [`Host::start`] builds the `DaemonContext` over the identity stores the
+//! [`claim`](super::claim()) takes the data root's `NodeLock`, runs the layout
+//! check and makes the root's time authority; [`Host::start`] builds the `DaemonContext` over the identity stores the
 //! caller shares with it, takes the transport ([`TransportSource`]) and, when
 //! asked, serves the IPC bus. Both run the one unlock pipeline
 //! (`host::unlock`). `rekindled` starts its own node and runs every domain
@@ -20,49 +20,11 @@ use rekindle_vault::VaultHandle;
 use tracing::Instrument as _;
 
 use super::transport_config::apply_policy;
-use super::{policy, signals, watchdog, ConfigFault};
+use super::{policy, signals, watchdog, ClaimedRoot, ConfigFault};
 use crate::daemon::dispatch::DaemonContext;
 use crate::daemon::handler::DaemonHandler;
 use crate::daemon::shutdown::{ExitReason, BUS_DRAIN_DEADLINE, WORKER_STOP_DEADLINE};
 use crate::daemon::{DaemonLifecycle, DaemonState};
-
-/// A data root this process holds: its `NodeLock` is taken and its layout
-/// checked. Only [`claim`] makes one, so the lock is taken once per process
-/// (a second `flock` on a new descriptor fails, `rekindle_db::lock`).
-pub struct ClaimedRoot {
-    root: DataRoot,
-    _lock: NodeLock,
-}
-
-impl ClaimedRoot {
-    /// The claimed data root.
-    #[must_use]
-    pub fn root(&self) -> &DataRoot {
-        &self.root
-    }
-}
-
-/// Take `root`'s node lock and run the layout check under it, before any
-/// store opens (plan D1): a root laid out for another version is reset.
-/// First, SQLite's initialization runs to completion
-/// ([`rekindle_db::init_sqlite`], finding DB1b), so neither the Veilid
-/// node's store nor a keyed open can be the process's first and race the
-/// other; every host claims its root before it starts a node.
-///
-/// # Errors
-/// Another process holds the root, or the layout check failed.
-pub fn claim(root: DataRoot) -> anyhow::Result<ClaimedRoot> {
-    rekindle_db::init_sqlite();
-    root.create_dirs()?;
-    let lock = NodeLock::acquire(&root.data)?;
-    rekindle_db::reset::apply(&root)?;
-    tracing::info!(
-        data = %root.data.display(),
-        state = %root.state.display(),
-        "data root claimed"
-    );
-    Ok(ClaimedRoot { root, _lock: lock })
-}
 
 /// The unlocked identity's slots, one set per process: the GUI's `AppState`
 /// holds these same `Arc`s, so a bus client and the window see one identity.
@@ -85,6 +47,9 @@ pub struct HostStores {
     /// The Lost Cargo chunk caches (plan E3.1 E3c): the GUI's
     /// `AppState.files` is this `Arc` in Shell mode.
     pub files: Arc<rekindle_files::FileCacheStore>,
+    /// The network indicator, when the shell feeds it from the node it runs;
+    /// `None` when the Host runs the node and makes its own.
+    pub network_strength: Option<Arc<rekindle_events::strength::Strength>>,
 }
 
 impl Default for HostStores {
@@ -98,6 +63,7 @@ impl Default for HostStores {
             lifecycle: Arc::new(DaemonLifecycle::new()),
             communities: super::community::new_map(),
             files: Arc::default(),
+            network_strength: None,
         }
     }
 }
@@ -140,9 +106,6 @@ pub struct HostConfig {
     pub transport: TransportSource,
     /// Bind the IPC bus, so the TUI and CLI attach to this process.
     pub serve_bus: bool,
-    /// The wall clock the host and its engines read (plan C9.2):
-    /// `SystemClock`, or the network simulator's.
-    pub clock: Arc<dyn rekindle_utils::Clock>,
     /// The generator the host and its engines mint ids, keys and jitter
     /// from (plan C9.2): `OsRandom`, or the simulator's seeded one.
     pub rng: Arc<dyn rekindle_utils::RandomSource>,
@@ -189,12 +152,15 @@ impl Host {
             stores,
             transport,
             serve_bus,
-            clock,
             rng,
             idle,
             server_query,
             shell,
         } = config;
+        // Everything the host starts reads the time through the root's
+        // authority, so nothing holds a clock of its own.
+        let time = claimed.time();
+        let clock: Arc<dyn rekindle_utils::Clock> = Arc::clone(&time) as _;
         let root = claimed.root().clone();
         let veilid_dir = root.create_veilid_dir()?;
 
@@ -225,7 +191,9 @@ impl Host {
         // One subscription-manager slot and one network indicator for the context and the
         // inbound handler, which feeds both from what the transport reports.
         let subscriptions = Arc::new(RwLock::new(None));
-        let strength = Arc::new(rekindle_events::strength::Strength::new(Arc::clone(&clock)));
+        let strength = stores.network_strength.clone().unwrap_or_else(|| {
+            Arc::new(rekindle_events::strength::Strength::new(Arc::clone(&clock)))
+        });
         let daemon_handler = || {
             let handler_transport = Arc::new(RwLock::new(None));
             let handler = Arc::new(DaemonHandler::new(
@@ -290,7 +258,10 @@ impl Host {
         let keepalive = watchdog::keepalive_interval();
         let (event_watch_tx, _) = tokio::sync::watch::channel(None);
         let (unlock_panics, unlock_panics_rx) = tokio::sync::mpsc::unbounded_channel();
-        let journal = Arc::new(rekindle_events::SessionJournal::with_rng(Arc::clone(&rng)));
+        // The run's own epoch, until the first unlock begins one.
+        let journal = Arc::new(rekindle_events::SessionJournal::starting(
+            claimed.run_clock().now().epoch,
+        ));
         let ctx = Arc::new_cyclic(|this| DaemonContext {
             this: this.clone(),
             friend_store: RwLock::new(None),
@@ -305,12 +276,12 @@ impl Host {
             device_re_enrol: tokio::sync::Mutex::new(()),
             game: crate::host::game_stage::GameControl::default(),
             network_strength: strength,
+            workspaces: crate::host::workspace::Workspaces::default(),
             infoview: crate::host::infoview::OpenViews::default(),
             servers: crate::host::servers::ServersState::new(server_query),
             skin: crate::host::skin::SkinState::default(),
             transfers: Arc::default(),
             mode,
-            read_markers: super::read_markers::PendingMarkers::default(),
             call_mutes: super::adapters::calls::CallMutes::default(),
             group_rings: super::adapters::calls::HostCalls::default(),
             communities: Arc::new(super::community::CommunityStore::new(Arc::clone(
@@ -342,7 +313,7 @@ impl Host {
             ),
             shutdown: Arc::new(crate::daemon::shutdown::Shutdown::new()),
             journal: Arc::clone(&journal),
-            clock: Arc::clone(&clock),
+            clock: time,
             intents: Arc::new(super::gate::HostGate::new(
                 Arc::clone(&stores.attempts),
                 Arc::clone(&rng),
@@ -378,7 +349,7 @@ impl Host {
         }
 
         let bus = if serve_bus {
-            Some(super::serve::serve(&ctx).await?)
+            Some(super::serve::serve(&ctx, claimed.run_clock()).await?)
         } else {
             None
         };
@@ -450,6 +421,12 @@ impl Host {
         from: rekindle_types::subscription_events::Cursor,
     ) -> Vec<rekindle_types::subscription_events::StreamFrame> {
         self.ctx.journal.replay(from)
+    }
+
+    /// The node's time in this run ([`ClaimedRoot::run_clock`]).
+    #[must_use]
+    pub fn run_clock(&self) -> Arc<rekindle_ipc::NodeClock> {
+        self.claimed.run_clock()
     }
 
     /// The data root this host holds.

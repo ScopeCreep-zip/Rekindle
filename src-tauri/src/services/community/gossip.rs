@@ -1,6 +1,6 @@
 //! Phase 20 REDO — thin facade.
 //!
-//! Mesh-broadcast pipeline (sign + dedup + lamport-bump + peer-select
+//! Mesh-broadcast pipeline (sign + dedup + peer-select
 //! + supervised fan-out + per-peer retry with DHT route re-resolve)
 //! lives in `rekindle_gossip::mesh_broadcast`. This module constructs
 //! a `GossipAdapter` per call and delegates.

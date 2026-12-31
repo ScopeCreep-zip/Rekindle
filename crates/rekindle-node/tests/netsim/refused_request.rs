@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::Netsim;
 use rekindle_types::dto::friends::{Friend, FriendCodeView};
 use rekindle_types::friend::FriendshipState;
@@ -51,7 +51,7 @@ async fn seen(node: &SimNode, peer: &str) -> (FriendshipState, Option<String>, b
 }
 
 async fn code(node: &SimNode) -> FriendCodeView {
-    serde_json::from_value(node.ok(IpcRequest::FriendCode).await).expect("the code")
+    node.ask(friend::Code).await
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -62,7 +62,7 @@ async fn a_blocked_requesters_request_is_receipted_and_dropped_silently() {
     }
     let (mac, pop, lin) = (key(&nodes[0]), key(&nodes[1]), key(&nodes[2]));
     nodes[1]
-        .ok(IpcRequest::FriendBlock {
+        .ask(friend::Block {
             public_key: mac.clone(),
         })
         .await;
@@ -71,7 +71,7 @@ async fn a_blocked_requesters_request_is_receipted_and_dropped_silently() {
     let blocker_events = nodes[1].events().await;
     for code in [&blocker, &other] {
         nodes[0]
-            .ok(IpcRequest::FriendAddFromCode {
+            .ask(friend::AddFromCode {
                 code: code.url.clone(),
                 message: "hi".to_string(),
             })

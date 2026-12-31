@@ -139,10 +139,7 @@ impl super::Host {
         intent_id: rekindle_types::intent::IntentId,
     ) -> bool {
         self.ctx.require_owner().is_ok_and(|identity| {
-            let owner = IntentOwner {
-                conn: None,
-                identity,
-            };
+            let owner = IntentOwner::host(identity);
             self.ctx
                 .intents
                 .holds_review(hold_id, intent_id, &owner, self.ctx.clock.now_ms())
@@ -208,17 +205,10 @@ impl HostApi for super::Host {
         // the path and checks package access for shell and bus callers.
         super::skin::serve::file(&self.ctx, path)
             .await
-            .map_err(|error| match error {
-                IpcResponse::Error {
-                    code,
-                    message,
-                    remediation,
-                } => CommandError::Failed {
-                    code,
-                    message,
-                    remediation,
-                },
-                _ => CommandError::internal("Unexpected skin file response"),
+            .map_err(|refused| CommandError::Failed {
+                code: refused.code,
+                message: refused.message,
+                remediation: refused.remediation,
             })
     }
 

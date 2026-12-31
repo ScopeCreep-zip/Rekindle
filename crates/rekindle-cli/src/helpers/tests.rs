@@ -39,6 +39,33 @@ fn validate_display_name_accepts_unicode() {
     assert_eq!(validate_display_name("🔥 fire").unwrap(), "🔥 fire");
 }
 
+// ── Pictures ───────────────────────────────────────────────────
+
+#[test]
+fn a_picture_is_read_as_the_kind_its_name_declares() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("den.PNG");
+    std::fs::write(&file, [1, 2, 3]).unwrap();
+    assert_eq!(
+        read_picture(&file).unwrap(),
+        (vec![1, 2, 3], ImageKind::Png)
+    );
+}
+
+#[test]
+fn a_file_that_is_no_picture_or_too_large_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = dir.path().join("den.txt");
+    std::fs::write(&text, "hello").unwrap();
+    assert!(read_picture(&text).is_err());
+
+    let large = dir.path().join("den.png");
+    let file = std::fs::File::create(&large).unwrap();
+    file.set_len(MAX_PICTURE_FILE + 1).unwrap();
+    let refused = read_picture(&large).unwrap_err().to_string();
+    assert!(refused.contains("at most"), "{refused}");
+}
+
 // ── Name validation (community/channel) ────────────────────────
 
 #[test]

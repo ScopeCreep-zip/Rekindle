@@ -3,7 +3,9 @@ use clap::Parser;
 
 #[test]
 fn location_settings_map_to_the_host_read_and_field_write() {
-    use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, SettingsRequest};
+    use rekindle_ipc::protocol::{
+        community::settings, CommunityRequest, IpcRequest, SettingsRequest,
+    };
     use rekindle_types::presence::{PresencePolicyField, ShareScope};
 
     for (state, scope) in [("on", ShareScope::Members), ("off", ShareScope::None)] {
@@ -15,10 +17,10 @@ fn location_settings_map_to_the_host_read_and_field_write() {
         assert!(matches!(
             crate::presence::settings_request(&command),
             IpcRequest::Community(CommunityRequest::Settings(
-                SettingsRequest::CommunitySetPresencePolicyField {
+                SettingsRequest::CommunitySetPresencePolicyField(settings::CommunitySetPresencePolicyField {
                     community,
                     field: PresencePolicyField::ShareLocation(actual),
-                }
+                })
             )) if community == "Group" && actual == scope
         ));
     }
@@ -38,14 +40,14 @@ fn location_settings_map_to_the_host_read_and_field_write() {
     assert!(matches!(
         crate::presence::settings_request(&command),
         IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunityGetPresencePolicy { community }
+            SettingsRequest::CommunityGetPresencePolicy(settings::CommunityGetPresencePolicy { community })
         )) if community == "Group"
     ));
 }
 
 #[test]
 fn media_device_commands_select_and_clear_the_same_host_preferences() {
-    use rekindle_ipc::protocol::IpcRequest;
+    use rekindle_ipc::protocol::{preferences, IpcRequest, PreferencesRequest};
     use rekindle_types::preferences::MediaDeviceChoice;
 
     let request = |args: &[&str]| {
@@ -62,22 +64,26 @@ fn media_device_commands_select_and_clear_the_same_host_preferences() {
     };
     assert!(matches!(
         request(&["media-devices"]),
-        IpcRequest::MediaDevicesGet
+        IpcRequest::Preferences(PreferencesRequest::MediaDevicesGet(
+            preferences::MediaDevicesGet
+        ))
     ));
     assert!(matches!(
         request(&["input-device", "mic"]),
-        IpcRequest::SetMediaDevice { choice: MediaDeviceChoice::Input { id: Some(id) } } if id == "mic"
+        IpcRequest::Preferences(PreferencesRequest::SetMediaDevice(preferences::SetMediaDevice { choice: MediaDeviceChoice::Input { id: Some(id) } })) if id == "mic"
     ));
     assert!(matches!(
         request(&["output-device"]),
-        IpcRequest::SetMediaDevice {
-            choice: MediaDeviceChoice::Output { id: None }
-        }
+        IpcRequest::Preferences(PreferencesRequest::SetMediaDevice(
+            preferences::SetMediaDevice {
+                choice: MediaDeviceChoice::Output { id: None }
+            }
+        ))
     ));
     assert!(matches!(
         request(&["camera", "USB camera"]),
-        IpcRequest::SetMediaDevice {
+        IpcRequest::Preferences(PreferencesRequest::SetMediaDevice(preferences::SetMediaDevice {
             choice: MediaDeviceChoice::Camera { id: None, label: Some(label) }
-        } if label == "USB camera"
+        })) if label == "USB camera"
     ));
 }

@@ -136,6 +136,8 @@ mod offline_day;
 mod onboarding;
 #[path = "../netsim/one_community_rebuild.rs"]
 mod one_community_rebuild;
+#[path = "../netsim/only_seen_is_read.rs"]
+mod only_seen_is_read;
 #[path = "../netsim/outbox_handshake.rs"]
 mod outbox_handshake;
 #[path = "../netsim/outbox_stream_independence.rs"]
@@ -156,8 +158,6 @@ mod prekey_collision;
 mod prekeys;
 #[path = "../netsim/racing_join.rs"]
 mod racing_join;
-#[path = "../netsim/read_marker_only_advances.rs"]
-mod read_marker_only_advances;
 #[path = "../netsim/refriend_after_removal.rs"]
 mod refriend_after_removal;
 #[path = "../netsim/refused_request.rs"]

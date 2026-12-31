@@ -509,6 +509,7 @@ async fn seed_community<D: GovernanceRuntimeDeps>(
         pseudonym: &pseudonym_signing,
     };
     let profile = crate::member_card::OwnProfile {
+        display_name: None,
         status: deps.identity_status(),
         beat_seq: deps
             .next_beat_seq(&anchor_key)

@@ -18,6 +18,17 @@ this. Modules: `analytics`, `attachment`, `channel`, `cross_device_sync`,
 
 Dependencies: `serde`, `serde_json`, `thiserror`.
 
+### rekindle-workspace
+
+Sessions, tabs, what a pane shows, and the pane layout, as pure types: no
+I/O, no async, no clock. The Host applies every change to them and the
+terminal draws them, so the two cannot disagree about what a layout means.
+Modules: `target`, `session` (what is open), `arrangement` (where, and
+undo), `workspace` (both, and every change a terminal asks for), `layout`
+(the split tree and its geometry), `draft` (the composer machine), `step`.
+
+Dependencies: `rekindle-types`, `serde`, `thiserror`.
+
 ## Tier 2 — Cryptographic & Persistent Boundary
 
 ### rekindle-secrets
@@ -156,7 +167,7 @@ pulling in `veilid-core`. Modules: `dedup` (`EventDedup`), `state`
 (`EventJournal` + `JournalCursor` for Tauri reconnect replay), `typing`
 (plan E2.3: `TypingExpiry`, the receiver's lapse of an unrefreshed start,
 and `TypingSessions`, the sender's refresh and idle stop, keyed by
-`TypingContext` over the Host's clock). Typing lives here because it is
+`ConversationRef` over the Host's clock). Typing lives here because it is
 event state both tracks need without a transport: the Host drives the 1:1
 deadlines (`rekindle_transport::operations::{typing, dm::typing}`), and
 E2.6's group typing (`rekindle-dm`, Tier 7) and E3.4's channel typing
@@ -196,8 +207,7 @@ I/O + persistence), `event` (`MekRotationEvent` to UI), `error`.
 Parameterised over `MekDistributeDeps`, which **both** shells implement:
 src-tauri's `services/mek_adapter.rs` against AppState / Db /
 AppHandle, and the daemon's `daemon/mek_rotation/` against
-`DaemonContext`. The daemon adapter delegates identity, Lamport counter,
-membership and the online roster to its `GovernanceRuntimeDeps` adapter
+`DaemonContext`. The daemon adapter delegates identity, membership and the online roster to its `GovernanceRuntimeDeps` adapter
 rather than reading `DaemonContext` twice.
 
 Two host-specific notes. The daemon queues rotations on a channel drained
@@ -384,9 +394,7 @@ Dependencies: `rekindle-types` (`SendState`), `rekindle-utils` (`Clock`,
 Transport-agnostic gossip mesh primitives. Pure logic — does not call
 `app_message` itself; the integration layer plumbs the broadcast
 helpers into Veilid. Modules: `broadcast` (generic broadcast helpers),
-`dedup` (`DedupCache` re-exported into `AppState`), `lamport`
-(re-export of `rekindle_types::lamport::LamportClock`: checked
-increment, receive rule clamped by `MAX_LAMPORT_DRIFT`), `mesh` (`fanout_degree()`
+`dedup` (`DedupCache` re-exported into `AppState`), `mesh` (`fanout_degree()`
 — adaptive D selection: ≤20 → min(N, 6); 21–60 → 6; 61+ → 8),
 `rate_limit` (token bucket, 10 msg/s floor), `mesh_broadcast`,
 `peer_select`.
@@ -696,6 +704,8 @@ LocalSystem, built through `interprocess`'s safe API. Depends on
 ### rekindle-client
 
 What every frontend shares: `DaemonClient` over `rekindle-ipc`,
+`attach` (the machine that keeps a frontend attached to a session, and what
+performs its effects), `review` (the words of what the Host holds),
 `spawn::connect_or_spawn` (starts the sibling `rekindled` on demand),
 `config::load` (the layered `config.toml`), display formatters, the
 scrubbed file logger and `ClientError`. No Veilid, no storage.
@@ -710,9 +720,11 @@ command files, `helpers` (prompts), `error` (exit codes). No features.
 
 ### rekindle-tui
 
-The terminal UI, binary `rekindle-tui`: ratatui dashboard, channel,
-DM, voice, friend, doctor and community views, rendered from the
-daemon's event stream; `keymap/` holds the default keybindings.
+The terminal UI, binary `rekindle-tui`: sessions, tabs and split panes over
+one store of what this client knows, filled from the Host's events.
+`input/` holds the modes and the one table of actions, `pane/` what a pane
+shows, `overlay/` the pickers, prompts and reviews; `keymaps/` holds the key
+presets.
 
 `cargo xtask check-frontend-boundaries` verifies that none of these three
 links `veilid-core`, `rekindle-transport`, `rekindle-protocol`,

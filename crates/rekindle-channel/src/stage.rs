@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use rekindle_codec::community::channel_record::ChannelRecordEntry;
+use rekindle_types::epoch::StreamPlace;
 use rekindle_types::message::{ChannelPost, PostEntry};
 
 use crate::deps::{ChannelMessagingDeps, OutboxItem};
@@ -27,13 +28,11 @@ pub async fn persist_hand_raise<D: ChannelMessagingDeps>(
         governance_cut: Vec::new(),
         community: community_id.to_owned(),
         channel: channel_id.to_owned(),
-        message: format!(
-            "hand:{}",
-            hex::encode(rekindle_utils::random::id_bytes_16())
-        ),
+        message: crate::pipeline::random_message_id("hand:"),
+        time: deps.stamp(community_id),
         entry: PostEntry::HandRaise { raised },
     };
-    deps.queue_post(&post).await
+    deps.commit_entry(post).await.map(drop)
 }
 
 /// The pseudonyms whose hand is raised on `channel_id`'s stage, sorted.
@@ -56,7 +55,7 @@ pub async fn list_hand_raises<D: ChannelMessagingDeps>(
 /// pseudonyms (hex) whose hand stands raised, sorted.
 #[must_use]
 pub fn raised_hands(entries: &[OutboxItem]) -> Vec<String> {
-    let mut latest = HashMap::<String, (u64, bool)>::new();
+    let mut latest = HashMap::<String, (StreamPlace, bool)>::new();
     for item in entries {
         let ChannelRecordEntry::HandRaise(hand) = &item.entry else {
             continue;
@@ -64,9 +63,9 @@ pub fn raised_hands(entries: &[OutboxItem]) -> Vec<String> {
         let author = hex::encode(item.author.0);
         if latest
             .get(&author)
-            .is_none_or(|(seq, _)| item.stream_seq > *seq)
+            .is_none_or(|(place, _)| item.stream_place > *place)
         {
-            latest.insert(author, (item.stream_seq, hand.raised));
+            latest.insert(author, (item.stream_place, hand.raised));
         }
     }
     let mut raised: Vec<String> = (latest.into_iter())

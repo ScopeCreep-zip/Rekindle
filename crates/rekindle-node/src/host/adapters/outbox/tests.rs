@@ -1,14 +1,17 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rekindle_db::repo::messages::own_dm;
+use rekindle_db::repo::messages::own_message;
 use rekindle_outbox::{
     AttemptOutcome, Deadline, Entry, Outbox, OutboxDeps as _, OutboxRow, StreamKind,
 };
-use rekindle_types::message::SendState;
+use rekindle_types::message::{ChannelPost, ConversationType, SendState};
+use rekindle_types::own_post::{OwnPost, ShownPost};
+use rekindle_types::subscription_events::ConversationContext;
 use rekindle_utils::{OsRandom, SystemClock};
 
 use super::{DmEcho, HostOutbox, Senders, StreamSender};
+use crate::host::time::TimeAuthority;
 
 struct AlwaysSent;
 
@@ -21,22 +24,38 @@ impl StreamSender for AlwaysSent {
 
 const OWNER: &str = "aa";
 
+/// The time authority of a run over the root in `dir`.
+fn time(dir: &std::path::Path) -> Arc<TimeAuthority> {
+    let path = dir.join("host-epoch");
+    Arc::new(TimeAuthority::of_root(Arc::new(SystemClock), path).unwrap())
+}
+
 async fn host(dir: &std::path::Path, senders: Arc<Senders>) -> HostOutbox {
     let db = rekindle_db::open(&dir.join("o.db"), &[7; 32]).unwrap();
     db.call(|c| {
-        rekindle_db::repo::identity::insert(c, OWNER, "me", 0, "aaaaaaaaaaaaaaaaaaaaaaaaaa")
+        rekindle_db::repo::identity::insert(c, OWNER, "me", 0, "aaaaaaaaaaaaaaaaaaaaaaaaaa")?;
+        for id in ["c1", "c2"] {
+            rekindle_db::repo::communities::insert(
+                c,
+                OWNER,
+                &rekindle_db::repo::communities::NewCommunity {
+                    id,
+                    name: "C",
+                    joined_at: 1,
+                    my_pseudonym_key: "p",
+                    mek_generation: 1,
+                    member_registry_key: None,
+                    my_subkey_index: None,
+                },
+            )?;
+        }
+        Ok(())
     })
     .await
     .unwrap();
     let handle = Arc::new(rekindle_db::DbHandle::default());
     handle.set(db);
-    HostOutbox::new(
-        handle,
-        OWNER.into(),
-        Arc::new(SystemClock),
-        Arc::new(OsRandom),
-        senders,
-    )
+    HostOutbox::new(handle, OWNER.into(), time(dir), Arc::new(OsRandom), senders)
 }
 
 #[tokio::test]
@@ -53,13 +72,14 @@ async fn a_row_waits_for_its_sender_and_projects_onto_its_echo() {
         deadline: Deadline::Horizon,
     };
     let echo = DmEcho {
-        peer_key: "bob".into(),
-        conversation_type: rekindle_types::message::ConversationType::Dm,
+        conversation: ConversationContext::Dm {
+            peer_key: "bob".into(),
+        },
         sender_key: OWNER.into(),
         body: "hi".into(),
-        timestamp: 1,
         reply_to: None,
         expire_seconds: 0,
+        draft: None,
     };
     outbox.enqueue(entry, Some(echo)).await.unwrap();
     assert_eq!(changes.recv().await.unwrap().state, SendState::Queued);
@@ -72,8 +92,12 @@ async fn a_row_waits_for_its_sender_and_projects_onto_its_echo() {
     outbox.pump().await.unwrap();
     assert_eq!(changes.recv().await.unwrap().state, SendState::Sent);
     let db = outbox.deps().db.current().unwrap();
-    let echoed = db.call(|c| own_dm(c, OWNER, "c1")).await.unwrap().unwrap();
-    assert_eq!(echoed.row.send_state, SendState::Sent);
+    let echoed = db
+        .call(|c| own_message(c, OWNER, ConversationType::Dm, "c1"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(echoed.send_state, SendState::Sent);
     assert_eq!(outbox.unsettled().await.unwrap(), 1);
 }
 
@@ -89,11 +113,15 @@ impl StreamSender for Recording {
     }
 }
 
-fn restarted(db: Arc<rekindle_db::DbHandle>, senders: Arc<Senders>) -> Outbox<HostOutbox> {
+fn restarted(
+    dir: &std::path::Path,
+    db: Arc<rekindle_db::DbHandle>,
+    senders: Arc<Senders>,
+) -> Outbox<HostOutbox> {
     Outbox::new(HostOutbox::new(
         db,
         OWNER.into(),
-        Arc::new(SystemClock),
+        time(dir),
         Arc::new(OsRandom),
         senders,
     ))
@@ -119,7 +147,7 @@ async fn a_row_committed_before_a_kill_is_sent_after_the_restart_under_its_clien
 
     let recording = Arc::new(Recording::default());
     senders.install(StreamKind::Dm, recording.clone());
-    let second = restarted(db, senders);
+    let second = restarted(dir.path(), db, senders);
     second.pump().await.unwrap();
     assert_eq!(*recording.0.lock(), ["c-kill"]);
     let row = second.deps().row("c-kill").await.unwrap().unwrap();
@@ -138,7 +166,7 @@ async fn a_redelivered_entry_is_received_once() {
     let first = Outbox::new(host(dir.path(), senders.clone()).await);
     assert!(first.receive("dm:bob", "c9").await.unwrap());
     assert!(!first.receive("dm:bob", "c9").await.unwrap());
-    let second = restarted(Arc::clone(&first.deps().db), senders);
+    let second = restarted(dir.path(), Arc::clone(&first.deps().db), senders);
     assert!(!second.receive("dm:bob", "c9").await.unwrap());
     assert!(
         second.receive("dm:carol", "c9").await.unwrap(),
@@ -146,24 +174,34 @@ async fn a_redelivered_entry_is_received_once() {
     );
 }
 
-async fn queued_post(
+/// Commit our post `id` of `community`; it waits for its key until
+/// `waits_until` when given (plan E3.2 S7l, F9-1).
+async fn commit_post(
     outbox: &Arc<Outbox<HostOutbox>>,
-    id: &'static str,
-) -> rekindle_types::message::ChannelPost {
-    let db = outbox.deps().db.current().unwrap();
-    db.call(move |c| {
-        rekindle_db::test_support::queued_channel_post(c, OWNER, "ch1", id);
-        Ok(())
-    })
-    .await
-    .unwrap();
-    rekindle_types::message::ChannelPost {
+    community: &str,
+    id: &str,
+    waits_until: Option<i64>,
+) -> ChannelPost {
+    let post = ChannelPost {
         governance_cut: Vec::new(),
-        community: "c1".into(),
+        community: community.into(),
         channel: "ch1".into(),
         message: id.into(),
+        time: rekindle_types::hybrid_time::HybridTime::unordered(1),
         entry: rekindle_types::message::PostEntry::Message,
-    }
+    };
+    let own = OwnPost {
+        post: post.clone(),
+        shown: Some(ShownPost {
+            sender: OWNER.into(),
+            body: "post".into(),
+            ..ShownPost::default()
+        }),
+        waits_until,
+    };
+    let posts = super::ChannelPosts(Arc::clone(outbox));
+    posts.commit(vec![own], None).await.unwrap();
+    post
 }
 
 async fn post_state(outbox: &Arc<Outbox<HostOutbox>>, id: &'static str) -> Option<SendState> {
@@ -173,35 +211,7 @@ async fn post_state(outbox: &Arc<Outbox<HostOutbox>>, id: &'static str) -> Optio
         .unwrap()
 }
 
-/// A post of `community` composed before its key (plan E3.2 S7l, F9-1):
-/// its `messages` row `awaiting_key`, then its row waiting until
-/// `deadline`.
-async fn waiting_post(
-    outbox: &Arc<Outbox<HostOutbox>>,
-    community: &str,
-    id: &'static str,
-    deadline: i64,
-) -> rekindle_types::message::ChannelPost {
-    let db = outbox.deps().db.current().unwrap();
-    db.call(move |c| {
-        rekindle_db::test_support::waiting_channel_post(c, OWNER, "ch1", id);
-        Ok(())
-    })
-    .await
-    .unwrap();
-    let post = rekindle_types::message::ChannelPost {
-        governance_cut: Vec::new(),
-        community: community.into(),
-        channel: "ch1".into(),
-        message: id.into(),
-        entry: rekindle_types::message::PostEntry::Message,
-    };
-    let posts = super::ChannelPosts(Arc::clone(outbox));
-    posts.queue_waiting(&post, deadline).await.unwrap();
-    post
-}
-
-const LATER: i64 = i64::MAX / 2;
+const LATER: Option<i64> = Some(i64::MAX / 2);
 
 /// A waiting post is not settled with its channel's stream: failing the
 /// stream settles only the posts queued on it; the waiting ones are listed
@@ -213,10 +223,9 @@ async fn a_waiting_post_is_not_settled_with_its_channels_stream_and_is_released_
         host(dir.path(), Arc::new(Senders::default())).await,
     ));
     let posts = super::ChannelPosts(Arc::clone(&outbox));
-    let written = queued_post(&outbox, "m1").await;
-    posts.queue(&written).await.unwrap();
-    let first = waiting_post(&outbox, "c1", "m2", LATER).await;
-    let second = waiting_post(&outbox, "c1", "m3", LATER).await;
+    let written = commit_post(&outbox, "c1", "m1", None).await;
+    let first = commit_post(&outbox, "c1", "m2", LATER).await;
+    let second = commit_post(&outbox, "c1", "m3", LATER).await;
     outbox.pump().await.unwrap();
     assert_eq!(
         (posts.fail_channel("c1", "ch1", "removed").await).unwrap(),
@@ -245,7 +254,7 @@ async fn a_post_waiting_past_its_deadline_fails_because_the_key_did_not_arrive()
         host(dir.path(), Arc::new(Senders::default())).await,
     ));
     let mut changes = outbox.deps().subscribe();
-    waiting_post(&outbox, "c1", "m1", 1).await;
+    commit_post(&outbox, "c1", "m1", Some(1)).await;
     outbox.pump().await.unwrap();
     let change = changes.recv().await.unwrap();
     assert_eq!(change.state, SendState::Failed);
@@ -270,8 +279,8 @@ async fn our_departure_discards_the_community_waiting_posts() {
         host(dir.path(), Arc::new(Senders::default())).await,
     ));
     let posts = super::ChannelPosts(Arc::clone(&outbox));
-    let left = waiting_post(&outbox, "c1", "m1", LATER).await;
-    let kept = waiting_post(&outbox, "c2", "m2", LATER).await;
+    let left = commit_post(&outbox, "c1", "m1", LATER).await;
+    let kept = commit_post(&outbox, "c2", "m2", LATER).await;
     assert_eq!(posts.discard_community("c1").await.unwrap(), [left]);
     assert_eq!(post_state(&outbox, "m1").await, Some(SendState::Failed));
     assert!(!posts.release("m1").await.unwrap(), "never written");

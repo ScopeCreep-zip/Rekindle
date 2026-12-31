@@ -5,6 +5,7 @@ pub mod audit;
 pub mod channel_message;
 pub mod command;
 pub mod community;
+pub mod community_acts;
 pub mod community_capability;
 pub mod community_co_creation;
 pub mod community_profile;

@@ -6,11 +6,14 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::messages, ChannelMessageRequest, ChannelRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse};
 use rekindle_types::intent::Escalation;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 const LIMIT: Duration = Duration::from_secs(180);
 
@@ -22,7 +25,7 @@ async fn deleting_a_read_channel_is_held_then_deletes_on_both_members() {
     let creator = &community.nodes[0];
     let created = creator
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "doomed".into(),
                 kind: "text".into(),
@@ -30,7 +33,7 @@ async fn deleting_a_read_channel_is_held_then_deletes_on_both_members() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     let channel = created["id"].as_str().expect("a channel id").to_owned();
@@ -44,19 +47,23 @@ async fn deleting_a_read_channel_is_held_then_deletes_on_both_members() {
 
     creator
         .ok(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessageSend {
+            ChannelMessageRequest::ChannelSend(messages::ChannelSend {
+                community: community.anchor.clone(),
                 channel: channel.clone(),
                 body: "the last word".into(),
                 reply_to: None,
-            },
+                draft: None,
+            }),
         )))
         .await;
 
     let delete = || {
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelDelete {
-            community: community.anchor.clone(),
-            channel_id: channel.clone(),
-        }))
+        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelDelete(
+            channels::ChannelDelete {
+                community: community.anchor.clone(),
+                channel_id: channel.clone(),
+            },
+        )))
     };
     let IpcResponse::IntentRequired(review) = creator.answer(delete()).await else {
         panic!("deleting a channel two members read is not held");

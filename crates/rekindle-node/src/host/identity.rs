@@ -19,6 +19,7 @@ use rekindle_db::paths::DataRoot;
 use rekindle_db::registry::{self, IdentityEntry};
 use rekindle_db::{Db, DbHandle, SqliteFriendStore};
 use rekindle_idempotency::attempts::AttemptLimiter;
+use rekindle_types::unlock::{Factors, UnlockProof};
 use rekindle_vault::{VaultHandle, VaultKey, VaultStore};
 use zeroize::Zeroizing;
 
@@ -54,6 +55,9 @@ pub enum IdentityError {
     Exists,
     #[error("wrong passphrase")]
     WrongPassphrase,
+    /// A factor that is not enrolled, or a secret that is not its own.
+    #[error("that SSH key or keyring does not open this identity")]
+    FactorRefused,
     /// The armed duress passphrase (plan E7.1): the caller wipes the root
     /// and answers nothing further.
     #[error("duress passphrase")]
@@ -109,6 +113,7 @@ fn map_open(e: rekindle_vault::VaultError) -> IdentityError {
     match e {
         rekindle_vault::VaultError::WrongPassphrase => IdentityError::WrongPassphrase,
         rekindle_vault::VaultError::Duress => IdentityError::Duress,
+        rekindle_vault::VaultError::NoSuchFactor => IdentityError::FactorRefused,
         rekindle_vault::VaultError::NotFound | rekindle_vault::VaultError::HeaderMissing => {
             IdentityError::NotFound
         }
@@ -124,55 +129,94 @@ struct Opened {
     cleared_failures: u32,
 }
 
-/// Open `public_key`'s vault, counting a wrong passphrase. The vault's
-/// duress check runs before the lockout test (plan E7.1), so a locked-out
-/// user can still trigger the wipe; a locked-out attempt counts nothing
-/// and opens nothing.
+/// The factors of `public_key` besides its passphrase. Needs no unlock: it is
+/// what a client asks before it can prove anything.
+///
+/// # Errors
+/// Not found, or a header that cannot be read.
+pub fn factors(root: &DataRoot, public_key: &str) -> Result<Factors, IdentityError> {
+    if registry::load(&root.registry())?.get(public_key).is_none() {
+        return Err(IdentityError::NotFound);
+    }
+    let header =
+        rekindle_vault::header::read(&root.identity_vault(public_key)).map_err(map_open)?;
+    Ok(Factors {
+        challenge: header.challenge(),
+        enrolled: header.factors().collect(),
+    })
+}
+
+/// Open `public_key`'s vault, counting a wrong proof, whichever factor it is
+/// for. The vault's duress check runs before the lockout test (plan E7.1), so
+/// a locked-out user can still trigger the wipe; a locked-out attempt counts
+/// nothing and opens nothing.
 fn open_vault(
     root: &DataRoot,
     attempts: &AttemptLimiter<String>,
     public_key: &str,
-    passphrase: &str,
+    proof: &UnlockProof,
     now_ms: u64,
 ) -> Result<Opened, IdentityError> {
+    let opened = VaultStore::open(&root.identity_vault(public_key), proof);
+    let ((vault, app_db_key), cleared_failures) =
+        counted(attempts, public_key, proof, now_ms, opened)?;
+    Ok(Opened {
+        vault,
+        app_db_key,
+        cleared_failures,
+    })
+}
+
+/// What `tried` gave, counted against `public_key`: a wrong proof is a
+/// failure, a right one clears them and says how many there were. The duress
+/// answer comes before the lockout test, and a locked-out attempt counts
+/// nothing and gives nothing.
+fn counted<T>(
+    attempts: &AttemptLimiter<String>,
+    public_key: &str,
+    proof: &UnlockProof,
+    now_ms: u64,
+    tried: Result<T, rekindle_vault::VaultError>,
+) -> Result<(T, u32), IdentityError> {
     let key = public_key.to_string();
-    let opened = VaultStore::open(&root.identity_vault(public_key), passphrase);
-    if let Err(rekindle_vault::VaultError::Duress) = opened {
+    if let Err(rekindle_vault::VaultError::Duress) = tried {
         return Err(IdentityError::Duress);
     }
     if let Err(retry_after_ms) = attempts.check(&key, now_ms) {
         return Err(IdentityError::Locked { retry_after_ms });
     }
-    match opened {
-        Ok((vault, app_db_key)) => Ok(Opened {
-            vault,
-            app_db_key,
-            cleared_failures: attempts.succeed(&key),
-        }),
+    match tried {
+        Ok(given) => Ok((given, attempts.succeed(&key))),
         Err(rekindle_vault::VaultError::WrongPassphrase) => {
             attempts.fail(&key, now_ms);
-            Err(IdentityError::WrongPassphrase)
+            Err(match proof {
+                UnlockProof::Passphrase(_) => IdentityError::WrongPassphrase,
+                UnlockProof::Factor { .. } => IdentityError::FactorRefused,
+            })
         }
         Err(e) => Err(map_open(e)),
     }
 }
 
-/// Check `passphrase` against `public_key`'s vault (Argon2id: call it off
-/// the async executor). A wrong one counts against the identity.
+/// Check `proof` against `public_key`'s vault (Argon2id: call it off the
+/// async executor). A wrong one counts against the identity.
 ///
 /// # Errors
 /// Not found, wrong or locked out.
-pub fn verify_passphrase(
+pub fn verify(
     root: &DataRoot,
     attempts: &AttemptLimiter<String>,
     public_key: &str,
-    passphrase: &str,
+    proof: &UnlockProof,
     now_ms: u64,
 ) -> Result<(), IdentityError> {
     if registry::load(&root.registry())?.get(public_key).is_none() {
         return Err(IdentityError::NotFound);
     }
-    open_vault(root, attempts, public_key, passphrase, now_ms).map(drop)
+    // The header alone says whether a proof is right. The vault is not opened
+    // a second time beside the one the Host holds.
+    let proved = VaultStore::proves(&root.identity_vault(public_key), proof);
+    counted(attempts, public_key, proof, now_ms, proved).map(drop)
 }
 
 /// Whether `passphrase` opens `public_key`'s vault, counting nothing: the
@@ -189,8 +233,9 @@ pub fn passphrase_matches(
     if registry::load(&root.registry())?.get(public_key).is_none() {
         return Err(IdentityError::NotFound);
     }
-    match VaultStore::open(&root.identity_vault(public_key), passphrase) {
-        Ok(_) => Ok(true),
+    let proof = UnlockProof::passphrase(passphrase);
+    match VaultStore::proves(&root.identity_vault(public_key), &proof) {
+        Ok(()) => Ok(true),
         Err(rekindle_vault::VaultError::WrongPassphrase) => Ok(false),
         Err(e) => Err(map_open(e)),
     }
@@ -314,7 +359,7 @@ async fn create_files(
     Ok((vault, db))
 }
 
-/// Unlock `public_key`: registry → vault (counting a wrong passphrase) →
+/// Unlock `public_key`: registry → vault (counting a wrong proof) →
 /// database → identity row.
 ///
 /// # Errors
@@ -323,21 +368,22 @@ pub async fn unlock(
     root: &DataRoot,
     stores: &Stores<'_>,
     public_key: &str,
-    passphrase: &str,
+    proof: &UnlockProof,
     now_ms: u64,
 ) -> Result<Unlocked, IdentityError> {
     if registry::load(&root.registry())?.get(public_key).is_none() {
         return Err(IdentityError::NotFound);
     }
-    let opened = open_vault(root, stores.attempts, public_key, passphrase, now_ms)?;
+    let opened = open_vault(root, stores.attempts, public_key, proof, now_ms)?;
     // A rotation journalled before its notices went out (audit 2026-10-20
     // R-2): our friends may know only the new key, so the identity comes
     // up under it, the rotation completed from the journal.
     if let Some(pending) = rekindle_vault::typed::pending_rotation::load(&opened.vault)? {
         drop(opened);
         tracing::info!("completing the journalled identity rotation");
-        let entry = rotate(root, stores, public_key, &pending, passphrase, now_ms).await?;
-        let opened = open_vault(root, stores.attempts, &entry.public_key, passphrase, now_ms)?;
+        // The new vault has the old one's factors, so the same proof opens it.
+        let entry = rotate(root, stores, public_key, &pending, proof, now_ms).await?;
+        let opened = open_vault(root, stores.attempts, &entry.public_key, proof, now_ms)?;
         return unlock_opened(root, stores, &entry.public_key, opened).await;
     }
     unlock_opened(root, stores, public_key, opened).await
@@ -405,14 +451,22 @@ async fn unlock_opened(
             "the vault's key does not match the identity".into(),
         ));
     }
-    let db = rekindle_db::open(&root.identity_db(public_key), app_db_key.as_bytes())?;
+    // A replacement of the vault's master key that was interrupted left the
+    // database under the key before.
+    let db = rekindle_db::open_rekeying(
+        &root.identity_db(public_key),
+        app_db_key.as_bytes(),
+        app_db_key.previous(),
+    )?;
+    let moving = app_db_key.moving_to();
+    drop(app_db_key);
     let pk = public_key.to_string();
     let display_name = db
         .call(move |conn| rekindle_db::repo::identity::login_row(conn, &pk))
         .await
         .map_err(|e| IdentityError::Storage(e.to_string()))?
         .map_or(entry.display_name, |(name, _)| name);
-    install(
+    let unlocked = install(
         root,
         stores,
         vault,
@@ -421,7 +475,12 @@ async fn unlock_opened(
         display_name,
         secret,
         cleared_failures,
-    )
+    )?;
+    if let Err(e) = finish_rekey(root, stores, public_key, moving).await {
+        lock(stores).await;
+        return Err(e);
+    }
+    Ok(unlocked)
 }
 
 /// Record a new display name in the registry, so the login picker shows
@@ -464,7 +523,8 @@ pub fn delete(
     passphrase: &str,
     now_ms: u64,
 ) -> Result<(), IdentityError> {
-    verify_passphrase(root, attempts, public_key, passphrase, now_ms)?;
+    let proof = UnlockProof::Passphrase(passphrase.into());
+    verify(root, attempts, public_key, &proof, now_ms)?;
     remove(root, public_key)
 }
 
@@ -485,9 +545,11 @@ pub fn remove(root: &DataRoot, public_key: &str) -> Result<(), IdentityError> {
 }
 
 mod archive;
+mod rekey;
 mod rotate;
 mod transfer;
 
+pub(crate) use rekey::finish as finish_rekey;
 pub use rotate::rotate;
 pub use transfer::{export, import};
 

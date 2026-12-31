@@ -11,11 +11,14 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::Fault;
 use rekindle_types::id::PseudonymKey;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// Whether node `i`'s merged state holds `pseudonym` as a member.
 pub(crate) fn holds_member(community: &Community, i: usize, pseudonym: &str) -> bool {
@@ -41,7 +44,10 @@ async fn join_while_alone(seed: u64, away: Duration) {
 
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     let joiner = community.pseudonym(1).await;

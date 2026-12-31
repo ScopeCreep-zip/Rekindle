@@ -6,7 +6,9 @@
 //! `--script` print each event as one JSON line, for pipelines.
 
 use rekindle_client::DaemonClient;
-use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, SubscriptionFilter};
+use rekindle_types::subscription_events::{
+    Sequenced, StreamFrame, SubscriptionEvent, SubscriptionFilter,
+};
 use tokio::sync::mpsc;
 
 use crate::output::{format, OutputMode};
@@ -37,6 +39,33 @@ pub(crate) async fn subscribe(
     Ok(events)
 }
 
+/// What a frame of the stream is to a command that prints events.
+pub(crate) enum Heard {
+    Event(Box<Sequenced>),
+    Nothing,
+    /// The daemon is stopping, and the command ends with it.
+    End,
+}
+
+/// # Errors
+/// The connection closed, or the stream was reset: a command keeps no state
+/// to reload (plan D3.2).
+pub(crate) fn heard(frame: Option<StreamFrame>) -> anyhow::Result<Heard> {
+    match frame {
+        None => anyhow::bail!("the daemon closed the connection"),
+        Some(StreamFrame::Event(sequenced)) => Ok(Heard::Event(sequenced)),
+        Some(StreamFrame::InvalidSession) => anyhow::bail!(
+            "the event stream was reset (the identity was locked, or this command fell \
+             behind); run it again"
+        ),
+        Some(StreamFrame::Resumed(_)) => Ok(Heard::Nothing),
+        Some(StreamFrame::HostStopping { reason }) => {
+            tracing::info!(?reason, "the daemon is stopping");
+            Ok(Heard::End)
+        }
+    }
+}
+
 pub(crate) async fn print_events(
     mut events: mpsc::Receiver<StreamFrame>,
     mode: OutputMode,
@@ -52,20 +81,10 @@ pub(crate) async fn print_events(
                 return Ok(());
             }
             frame = events.recv() => {
-                let event = match frame {
-                    None => anyhow::bail!("the daemon closed the connection"),
-                    Some(StreamFrame::Event(sequenced)) => sequenced.event,
-                    // A watch keeps no state to reload (plan D3.2).
-                    Some(StreamFrame::InvalidSession) => anyhow::bail!(
-                        "the event stream was reset (the identity was locked, or this watch \
-                         fell behind); run it again"
-                    ),
-                    Some(StreamFrame::Resumed(_)) => continue,
-                    // The daemon is stopping; the watch ends with it.
-                    Some(StreamFrame::HostStopping { reason }) => {
-                        tracing::info!(?reason, "the daemon is stopping");
-                        return Ok(());
-                    }
+                let event = match heard(frame)? {
+                    Heard::Event(sequenced) => sequenced.event,
+                    Heard::Nothing => continue,
+                    Heard::End => return Ok(()),
                 };
                 let Some(line) = render(&event) else { continue };
                 if mode.is_structured() {

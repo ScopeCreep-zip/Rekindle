@@ -17,7 +17,7 @@
 //!   `HostGovernance::game_servers`, the list the community window's
 //!   "SERVERS (n)" sidebar shows): the selected server, else the first
 //!   listed, launched by the one launch path a friend's Join takes
-//!   (`IpcRequest::GameLaunch`, `JoinSource::Community`, TrustChanging for
+//!   (`game::Launch`, `JoinSource::Community`, TrustChanging for
 //!   a peer-chosen address), judged by the Host's one launch check
 //!   (`journal_entry::not_joinable`, as the info page's server rows are).
 //!   Refused only when the community lists no server, or the server
@@ -32,7 +32,7 @@
 use std::collections::BTreeMap;
 
 use rekindle_governance_runtime::GovernanceRuntimeError;
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{game, Refusal};
 use rekindle_types::dto::skin_action::{Capability, SkinAction as A};
 use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun, SkinSelection};
 use rekindle_types::friend::NotJoinableReason;
@@ -310,18 +310,18 @@ pub(crate) const SELECT_COMMUNITY: &str = "Select a community first.";
 /// community's window, Leave the shell's leave, which goes through the
 /// Host's leave intent (ADR 0019); both are refused with
 /// [`SELECT_COMMUNITY`] while no community is selected.
-pub(crate) fn row(action: &A, community: Option<&str>) -> Result<Mapped, IpcResponse> {
+pub(crate) fn row(action: &A, community: Option<&str>) -> Result<Mapped, Refusal> {
     let community = community
         .map(str::to_owned)
-        .ok_or_else(|| IpcResponse::error(409, SELECT_COMMUNITY))?;
+        .ok_or_else(|| Refusal::new(409, SELECT_COMMUNITY))?;
     let op = match action {
         A::OpenCommunity => ShellOp::OpenCommunity { community },
         A::LeaveCommunity => ShellOp::LeaveCommunity { community },
         _ => {
-            return Err(IpcResponse::error(
+            return Err(Refusal::new(
                 400,
                 format!("{action:?} is no Communities row action"),
-            ))
+            ));
         }
     };
     Ok(Mapped::Run(SkinRun::Shell(op)))
@@ -329,9 +329,9 @@ pub(crate) fn row(action: &A, community: Option<&str>) -> Result<Mapped, IpcResp
 
 /// A community window's press of `action`: `None` for an action the
 /// community scope does not decide (the general table maps it).
-pub(crate) fn map(action: &A, read: &CommunityRead) -> Option<Result<Mapped, IpcResponse>> {
+pub(crate) fn map(action: &A, read: &CommunityRead) -> Option<Result<Mapped, Refusal>> {
     let shell = |op| Ok(Mapped::Run(SkinRun::Shell(op)));
-    let refused = |why: &str| Err(IpcResponse::error(409, why.to_owned()));
+    let refused = |why: &str| Err(Refusal::new(409, why.to_owned()));
     let view = read.view.as_ref();
     if view.is_none() && MEMBER_ACTIONS.contains(action) {
         return Some(refused(NOT_MEMBER));
@@ -348,11 +348,14 @@ pub(crate) fn map(action: &A, read: &CommunityRead) -> Option<Result<Mapped, Ipc
         A::UnmuteSelf => shell(ShellOp::Call(CallOp::Unmute)),
         A::JoinGameLobby | A::JoinFriend => match server_target(view, read.server.as_deref()) {
             Ok((game_id, address)) => match ServerAddress::parse(address) {
-                Ok(server) => Ok(Mapped::Request(Box::new(IpcRequest::GameLaunch {
-                    game_id,
-                    server: Some(server),
-                    source: JoinSource::Community,
-                }))),
+                Ok(server) => {
+                    let launch = game::Launch {
+                        game_id,
+                        server: Some(server),
+                        source: JoinSource::Community,
+                    };
+                    Ok(Mapped::Request(Box::new(launch.into())))
+                }
                 Err(e) => refused(&format!("This community's server {address}: {e}")),
             },
             Err(why) => refused(&why),

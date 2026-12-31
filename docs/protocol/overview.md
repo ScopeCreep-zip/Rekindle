@@ -57,7 +57,7 @@ receiver's IP in the same manner.
 | Stage | Layer | Operation |
 | ------- | ------- | ----------- |
 | 1. Compose | Frontend | User types message, invokes `send_message` command |
-| 2. Encode | rekindle-codec | Build the kind's body (`DmText`, ...), wrap it in a `DmContent {contentHint, sentAtMs, payload}` (a `SealedContent` with a random nonce for pre-session kinds) |
+| 2. Encode | rekindle-codec | Build the kind's body (`DmText`, ...), wrap it in a `DmContent` with its hybrid time, its place in our stream to the peer and its chain seq (a `SealedContent` with a random nonce for pre-session kinds) |
 | 3. Seal | rekindle-crypto, rekindle-db, rekindle-secrets | By the kind's carrier (below): step the Double Ratchet in one DB transaction (`rekindle_db::ratchet`), open a session with a PreKeyInit, or HPKE-seal and Ed25519-sign |
 | 4. Serialize | rekindle-codec | Cap'n Proto-encode the `DmFrame` (`capnp_codec::direct`) and prefix the `'D'` tag |
 | 5. Send | rekindle-transport | Look up peer's route blob, import route, `app_message()` (`operations::dm::send`) |
@@ -279,8 +279,9 @@ that wraps a `CommunityEnvelope` payload. Payload variants include
 `ChatMessage`, `VoicePacket`, `ControlMessage` (governance entry, mod actions),
 `PresenceUpdate`, `ChannelTyping`, `SoundboardPlay`, video frames /
 acknowledgements / topology change, link previews, etc. All envelopes are
-signed with the sender's per-community pseudonym key and carry Lamport
-timestamps for causal ordering.
+signed with the sender's per-community pseudonym key. A post is ordered by
+the hybrid time it was written at, then by its author, then by its place in
+that author's stream (an epoch and a number), whichever path brought it.
 
 ### CRDT Governance Merge
 
@@ -415,8 +416,9 @@ Encrypted with `DhtRecordKey::derive_account_key()` from the user's Ed25519
 secret. Holds three child `DHTShortArray` references for contacts, chats, and
 invitations. The cross-device sync layer (`rekindle-sync` +
 `services/cross_device_sync`) extends this with a personal sync record
-(`personal_sync_record_key` on the `identity` row) that holds device list,
-read state, preferences, and pairing state.
+(`personal_sync_record_key` on the `identity` row) that holds the manifest,
+finished onboardings, preferences, the device list, and 28 pages of what was
+read. See [`../architecture/sync.md`](../architecture/sync.md).
 
 ### Group Rendezvous Record (SMPL, 65 subkeys)
 
@@ -442,10 +444,11 @@ segment the user lives in.
 
 ## Offline Message Handling
 
-When a peer is unreachable (no valid route), 1:1 messages are queued in the
-`pending_messages` SQLite table. The `sync_service` retries delivery every
-30 seconds, incrementing `retry_count` on each attempt. Messages are discarded
-after 20 failed retries.
+Every 1:1 message is a row of the outbox (`rekindle-outbox`), written in the
+transaction that stores the message. When a peer is unreachable (no valid
+route), its row is attempted again after a growing delay until the peer
+acknowledges it or its deadline passes, and is then shown as failed, to retry
+or discard.
 
 Ephemeral messages (typing indicators) are not queued. Friend requests,
 accepts, rejects, and unfriend notifications are queued for reliable delivery.

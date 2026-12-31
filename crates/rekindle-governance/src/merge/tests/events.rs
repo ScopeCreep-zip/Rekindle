@@ -1,6 +1,7 @@
 //! events merge tests.
 
 use super::*;
+use crate::fixture::thread_created;
 
 #[test]
 fn thread_archive_sets_tombstone_without_removing_thread() {
@@ -17,18 +18,7 @@ fn thread_archive_sets_tombstone_without_removing_thread() {
                 banner_hash: None,
             },
         ),
-        at(
-            3,
-            GovernanceEntry::ThreadCreated {
-                thread_id,
-                parent_channel_id,
-                name: "ops".into(),
-                thread_type: "public".into(),
-                invited: Vec::new(),
-                forum_tag: None,
-                auto_archive_seconds: 86_400,
-            },
-        ),
+        at(3, thread_created(&creator, thread_id, parent_channel_id)),
         at(5, GovernanceEntry::ThreadArchived { thread_id }),
     ];
 
@@ -55,18 +45,7 @@ fn thread_archive_with_lower_lamport_is_ignored() {
                 banner_hash: None,
             },
         ),
-        at(
-            5,
-            GovernanceEntry::ThreadCreated {
-                thread_id,
-                parent_channel_id,
-                name: "ops".into(),
-                thread_type: "public".into(),
-                invited: Vec::new(),
-                forum_tag: None,
-                auto_archive_seconds: 86_400,
-            },
-        ),
+        at(5, thread_created(&creator, thread_id, parent_channel_id)),
         at(4, GovernanceEntry::ThreadArchived { thread_id }),
     ];
 

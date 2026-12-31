@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use rekindle_voice::{
-    VoiceError, VoiceLoopScopes, VoiceSessionDeps, VoiceSessionStartup, VoiceShutdownOpts,
+    DepsHandle, VoiceError, VoiceLoopScopes, VoiceSessionStartup, VoiceShutdownOpts,
 };
 
 use super::VoiceAdapter;
@@ -258,7 +258,7 @@ fn take_channels_and_config(state: &AppState) -> Result<LoopBundle, String> {
 /// engine. Relocated from the deleted `services::voice::session::
 /// spawn_loops` + the per-loop facades in `services::voice::{send_loop,
 /// receive_loop, device_monitor}`. Each loop runs against a freshly
-/// constructed `VoiceAdapter` (fresh `Arc<dyn VoiceSessionDeps>`).
+/// constructed `VoiceAdapter` (fresh `DepsHandle`).
 pub(super) fn spawn_voice_loops_impl(
     state: &Arc<AppState>,
     app: &tauri::AppHandle,
@@ -322,10 +322,8 @@ pub(super) fn spawn_voice_loops_impl(
     let recv_feedback_stats = Arc::clone(media.feedback_stats());
 
     // Build a per-loop adapter Arc for the crate-side loop deps.
-    let adapter_for_send: Arc<dyn VoiceSessionDeps> =
-        VoiceAdapter::new(state.clone(), app.clone(), pool.clone());
-    let adapter_for_recv: Arc<dyn VoiceSessionDeps> =
-        VoiceAdapter::new(state.clone(), app.clone(), pool.clone());
+    let adapter_for_send: DepsHandle = VoiceAdapter::new(state.clone(), app.clone(), pool.clone());
+    let adapter_for_recv: DepsHandle = VoiceAdapter::new(state.clone(), app.clone(), pool.clone());
 
     // Receiver reports must be signed with the same identity the send
     // side signs packets with (see `build_transport`), or peers reject
@@ -431,7 +429,7 @@ pub(super) fn spawn_voice_loops_impl(
     };
     let monitor = login.child("voice device monitor");
     if let Some(error_rx) = device_error_rx {
-        let adapter_for_monitor: Arc<dyn VoiceSessionDeps> =
+        let adapter_for_monitor: DepsHandle =
             VoiceAdapter::new(state.clone(), app.clone(), pool.clone());
         monitor
             .spawn_with_token("voice device monitor", |stop| {

@@ -1,18 +1,9 @@
+use rekindle_governance::fixture::stamp;
 use rekindle_governance::op::OpStamp;
 use rekindle_governance::state::{AutoModRuleState, ChannelState, TimeoutState};
-use rekindle_types::governance::OpHash;
-
 use rekindle_types::governance::AutoModAction;
 
 use super::*;
-
-/// The stamp of a test op at `lamport`.
-fn stamp(lamport: u64) -> OpStamp {
-    OpStamp {
-        lamport,
-        hash: OpHash([0; 32]),
-    }
-}
 
 const GATE_CHANNEL: &str = "00112233445566778899aabbccddeeff";
 const ANN: &str = "aa00000000000000000000000000000000000000000000000000000000000000";
@@ -232,18 +223,7 @@ fn an_automod_rule_that_cannot_be_evaluated_drops() {
 }
 
 fn thread_by(creator: &PseudonymKey) -> rekindle_governance::state::ThreadState {
-    rekindle_governance::state::ThreadState {
-        parent_channel_id: ChannelId([1; 16]),
-        name: "side".into(),
-        thread_type: "public".into(),
-        invited: Vec::new(),
-        forum_tag: None,
-        auto_archive_seconds: 3600,
-        creator: creator.clone(),
-        created: stamp(2),
-        archived: None,
-        unarchived: None,
-    }
+    rekindle_governance::fixture::thread_by(creator, ChannelId([1; 16]))
 }
 
 fn time_out(gov: &mut GovernanceState, member: &PseudonymKey) {

@@ -18,7 +18,6 @@ fn round_trip(payload: BusPayload) -> BusPayload {
         &MessageContext::new(Uuid::now_v7()),
         payload,
         SecurityLevel::Open,
-        std::time::Instant::now(),
     );
     let bytes = encode_frame(&msg).expect("encodes");
     decode_frame::<Message<BusPayload>>(&bytes)
@@ -72,7 +71,10 @@ fn a_pending_review_crosses_the_bus() {
         cancel_sends: true,
     };
     let decoded = round_trip(BusPayload::Event(StreamFrame::Event(Box::new(Sequenced {
-        cursor: Cursor { epoch: 1, seq: 2 },
+        cursor: Cursor {
+            epoch: rekindle_types::epoch::Epoch::restored(1),
+            seq: 2,
+        },
         event: SubscriptionEvent::IntentPending {
             review: review.clone(),
             hold_id: Some(review.intent_id),

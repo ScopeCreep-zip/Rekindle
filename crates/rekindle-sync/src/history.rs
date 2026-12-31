@@ -13,40 +13,41 @@ use rekindle_secrets::keys::MediaEncryptionKey;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryAd {
     pub channel_id: String,
-    pub oldest_lamport: u64,
-    pub newest_lamport: u64,
+    /// When the oldest message held was written, in wall milliseconds.
+    pub oldest_ms: u64,
+    /// When the newest was.
+    pub newest_ms: u64,
 }
 
 impl HistoryAd {
-    pub fn contains(&self, lamport: u64) -> bool {
-        self.oldest_lamport <= lamport && lamport <= self.newest_lamport
+    pub fn contains(&self, wall_ms: u64) -> bool {
+        self.oldest_ms <= wall_ms && wall_ms <= self.newest_ms
     }
 }
 
-/// Select the best peer to request messages from for a given lamport value.
+/// Select the best peer to request the messages written at `needed_ms` from.
 ///
-/// Takes a slice of `(peer_index, &HistoryAd)` pairs and a needed lamport
-/// timestamp. Returns the `peer_index` of the peer whose advertised range
-/// covers the needed value. If multiple peers cover it, returns the one
-/// with the widest range (most history). Returns `None` if no peer covers
-/// the needed value.
-pub fn select_best_peer(ads: &[(usize, &HistoryAd)], needed_lamport: u64) -> Option<usize> {
+/// Takes a slice of `(peer_index, &HistoryAd)` pairs. Returns the
+/// `peer_index` of the peer whose advertised range covers that moment. If
+/// multiple peers cover it, returns the one with the widest range (most
+/// history). Returns `None` if no peer covers it.
+pub fn select_best_peer(ads: &[(usize, &HistoryAd)], needed_ms: u64) -> Option<usize> {
     ads.iter()
-        .filter(|(_, ad)| ad.contains(needed_lamport))
-        .max_by_key(|(_, ad)| ad.newest_lamport - ad.oldest_lamport)
+        .filter(|(_, ad)| ad.contains(needed_ms))
+        .max_by_key(|(_, ad)| ad.newest_ms - ad.oldest_ms)
         .map(|(idx, _)| *idx)
 }
 
 /// Select the peer offering the deepest backfill when the caller holds no
-/// local history yet (no specific lamport to target).
+/// local history yet (no specific moment to target).
 ///
 /// Returns the `peer_index` whose advertised range reaches furthest back —
-/// the smallest `oldest_lamport`, i.e. the most complete history. `None`
+/// the smallest `oldest_ms`, i.e. the most complete history. `None`
 /// when there are no candidates.
 #[must_use]
 pub fn select_deepest_peer(ads: &[(usize, &HistoryAd)]) -> Option<usize> {
     ads.iter()
-        .min_by_key(|(_, ad)| ad.oldest_lamport)
+        .min_by_key(|(_, ad)| ad.oldest_ms)
         .map(|(idx, _)| *idx)
 }
 
@@ -64,8 +65,8 @@ pub fn decode_member_history_ads(
         .into_iter()
         .map(|range| HistoryAd {
             channel_id: hex::encode(range.channel_id.0),
-            oldest_lamport: range.oldest_lamport,
-            newest_lamport: range.newest_lamport,
+            oldest_ms: range.oldest_ms,
+            newest_ms: range.newest_ms,
         })
         .collect())
 }

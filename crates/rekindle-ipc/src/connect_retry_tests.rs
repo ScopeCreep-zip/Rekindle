@@ -24,6 +24,7 @@ fn serving() -> (tempfile::TempDir, std::path::PathBuf, [u8; 32]) {
             &sock,
             server_kp.into_inner(),
             Arc::new(tokio::sync::RwLock::new(ClearanceRegistry::new())),
+            super::NodeClock::of_test(),
         )
         .unwrap(),
     );

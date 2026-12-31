@@ -64,10 +64,11 @@ export const syncCommands = {
       existingDeviceRouteBlobHex,
       displayName,
     }),
-  readSyncManifest: () => invoke<SyncManifest | null>("read_sync_manifest"),
-  writeSyncManifest: (manifest: SyncManifest) => invoke<void>("write_sync_manifest", { manifest }),
+  readSyncManifest: () => invoke<SyncManifest>("read_sync_manifest"),
+  writeSyncManifest: (manifest: SyncManifest) =>
+    invoke<SyncManifest>("write_sync_manifest", { manifest }),
   readSyncPreferences: () => invoke<SyncPreferences>("read_sync_preferences"),
-  writeSyncPreferences: (preferences: SyncPreferences) =>
+  writeSyncPreferences: (preferences: Omit<SyncPreferences, "changedAt">) =>
     invoke<SyncPreferences>("write_sync_preferences", { preferences }),
   readPairedDevices: () => invoke<DeviceList>("read_paired_devices"),
   writePairedDevices: (devices: DeviceList) =>

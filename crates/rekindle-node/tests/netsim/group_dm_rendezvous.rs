@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::{group_dm, IpcRequest};
 use rekindle_netsim::Netsim;
 use rekindle_types::dht_layout::group_rendezvous as layout;
 
@@ -61,16 +61,13 @@ async fn each_member_watches_its_own_column_from_accept_to_leave() {
     }
     befriend(&sim, &nodes[1], &nodes[0]).await;
     befriend(&sim, &nodes[2], &nodes[0]).await;
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "raid night".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "raid night".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     let record = minted(&nodes[0], &gid).expect("the creator keeps its writers");
     assert_eq!(
         sim.network_get(&record, layout::OWNER_SUBKEY)
@@ -92,9 +89,9 @@ async fn each_member_watches_its_own_column_from_accept_to_leave() {
         "Bea holds the invite"
     );
     nodes[1]
-        .ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        .ask(group_dm::Accept {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     let bea = column(slot(&nodes[1], &gid).await);
     assert_ne!(bea, ann, "Bea's column is her own");
@@ -104,16 +101,18 @@ async fn each_member_watches_its_own_column_from_accept_to_leave() {
     );
 
     // Locked, the watch goes with the pool; the unlock holds it again.
-    nodes[1].ok(IpcRequest::Lock).await;
+    nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     assert!(
         watches(&sim, 1, &record, &BTreeSet::new()).await,
         "no watch while locked"
     );
     nodes[1]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key(&nodes[1]),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     assert!(
         watches(&sim, 1, &record, &bea).await,
@@ -122,7 +121,7 @@ async fn each_member_watches_its_own_column_from_accept_to_leave() {
 
     // Bea leaves: her watch is released.
     let _ = nodes[1]
-        .call(IpcRequest::GroupDm(GroupDmRequest::Leave {
+        .call(IpcRequest::from(group_dm::Leave {
             group_id: gid.clone(),
         }))
         .await;
@@ -133,7 +132,7 @@ async fn each_member_watches_its_own_column_from_accept_to_leave() {
 
     // Ann (the creator) leaves: her watch and her writers go.
     let _ = nodes[0]
-        .call(IpcRequest::GroupDm(GroupDmRequest::Leave {
+        .call(IpcRequest::from(group_dm::Leave {
             group_id: gid.clone(),
         }))
         .await;

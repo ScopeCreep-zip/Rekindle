@@ -13,11 +13,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{voice, IpcRequest, OwnVoiceView};
 use rekindle_node::host::ShellHooks;
 
 use crate::beat_engine::AT_ONCE;
-use crate::harness::{eventually, start_with, Community};
+use crate::community::Community;
+use crate::harness::{eventually, start_with};
 use crate::shell_node::{BareShell, SimMode};
 
 const VOICE: &str = "0123456789abcdef0123456789abcdef";
@@ -103,15 +104,17 @@ async fn a_daemon_members_voice_join_and_leave_reach_a_shell_roster_at_once() {
     let member = community.pseudonym(1).await;
 
     let asked = tokio::time::Instant::now();
-    let joined = community.nodes[1]
-        .ok(IpcRequest::VoiceJoin {
+    let member_node = &community.nodes[1];
+    assert_eq!(member_node.ask(voice::Status).await, None);
+    let joined = member_node
+        .ask(voice::Join {
             community: anchor.clone(),
             channel: VOICE.to_owned(),
             muted: false,
             deafened: false,
         })
         .await;
-    assert_eq!(joined["channel"], VOICE, "the daemon joined the channel");
+    assert_eq!(joined.channel, VOICE, "the daemon joined the channel");
     assert!(
         asked.elapsed() < ANSWERS_BEFORE_A_SET,
         "the join answers once the session is recorded, never after the beat's DHT set ({:?})",
@@ -125,17 +128,33 @@ async fn a_daemon_members_voice_join_and_leave_reach_a_shell_roster_at_once() {
         "the join's own beat puts the daemon member in the shell's voice roster at once"
     );
 
+    // Our mute and deafen change the session we are in, each alone.
+    let muted = member_node.ask(voice::SetMuted { muted: true }).await;
+    assert_eq!(
+        muted,
+        OwnVoiceView {
+            muted: true,
+            ..joined
+        }
+    );
+    let deafened = member_node.ask(voice::SetDeafened { deafened: true }).await;
+    assert_eq!(
+        deafened,
+        OwnVoiceView {
+            deafened: true,
+            ..muted
+        }
+    );
+    assert_eq!(member_node.ask(voice::Status).await, Some(deafened.clone()));
+
     let asked = tokio::time::Instant::now();
-    let left = community.nodes[1].ok(IpcRequest::VoiceLeave).await;
+    let left = member_node.ask(voice::Leave).await;
     assert!(
         asked.elapsed() < ANSWERS_BEFORE_A_SET,
         "the leave answers once the session is cleared, never after the beat's DHT set ({:?})",
         asked.elapsed()
     );
-    assert_eq!(
-        left["channel"], VOICE,
-        "the daemon left the channel it was in"
-    );
+    assert_eq!(left, deafened, "the daemon left the session it was in");
     assert!(
         eventually(&community.sim, AT_ONCE, || async {
             last_claim(&shell, &anchor, &member, None)
@@ -143,11 +162,15 @@ async fn a_daemon_members_voice_join_and_leave_reach_a_shell_roster_at_once() {
         .await,
         "the leave's own beat takes the daemon member out of the shell's voice roster"
     );
-    assert!(
-        community.nodes[1]
-            .call(IpcRequest::VoiceLeave)
-            .await
-            .is_err(),
-        "a second leave finds no voice session"
-    );
+    for request in [
+        IpcRequest::from(voice::Leave),
+        IpcRequest::from(voice::SetMuted { muted: false }),
+        IpcRequest::from(voice::SetDeafened { deafened: false }),
+    ] {
+        let name = request.name();
+        assert!(
+            member_node.call(request).await.is_err(),
+            "{name} finds no voice session"
+        );
+    }
 }

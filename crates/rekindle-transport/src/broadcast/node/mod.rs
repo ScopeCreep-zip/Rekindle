@@ -39,7 +39,15 @@ pub struct TransportNode {
     liveness: Arc<crate::liveness::Liveness>,
     /// The liveness publisher and self-test tasks.
     liveness_handles: Vec<tokio::task::JoinHandle<()>>,
+    /// The ids of the gossip messages this node has seen: the ones it sent
+    /// and the ones it received. One set for both, as in libp2p gossipsub
+    /// (`duplicate_cache`) and iroh-gossip (`received_messages`), so a copy
+    /// of our own message that a member relays back is a duplicate.
+    seen_gossip: SeenGossip,
 }
+
+/// The node's set of seen gossip message ids ([`TransportNode::seen_gossip`]).
+pub type SeenGossip = Arc<parking_lot::RwLock<rekindle_codec::dedup::DedupCache>>;
 
 impl TransportNode {
     pub fn sender(&self) -> Sender {
@@ -167,6 +175,13 @@ impl TransportNode {
 
     pub fn peers(&self) -> Arc<parking_lot::RwLock<PeerRegistry>> {
         Arc::clone(&self.peer_registry)
+    }
+
+    /// The gossip message ids this node has seen, sent or received. Whoever
+    /// signs a broadcast records its id here before it goes out.
+    #[must_use]
+    pub fn seen_gossip(&self) -> &SeenGossip {
+        &self.seen_gossip
     }
 
     /// Strand Relay sender state, beside the peer route cache.

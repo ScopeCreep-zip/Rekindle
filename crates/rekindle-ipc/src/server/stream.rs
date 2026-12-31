@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::ServerState;
 use crate::framing::encode_frame;
-use crate::message::{Message, SecurityLevel, Timestamp, WIRE_VERSION};
+use crate::message::{fresh_id, Message, SecurityLevel, WIRE_VERSION};
 use crate::protocol::BusPayload;
 
 /// Start forwarding the stream after queuing the subscription reply.
@@ -48,12 +48,29 @@ async fn run(
     tx: mpsc::Sender<Vec<u8>>,
     mut stream: rekindle_events::journal::PresentingStream,
 ) {
+    // A person's client hears again after the next unlock. An automation's
+    // grant that is gone is gone for this connection, and one that waits for
+    // an event is told so rather than left waiting.
+    let mut revoked = state.registry.read().await.revocations();
+    let automation = state.is_automation(conn_id).await;
+    if !state.is_cleared(conn_id).await {
+        // It was when it subscribed, a moment ago.
+        reset(&state, &tx).await;
+        return;
+    }
     loop {
         // Biased, stopping first: a stopping server sends no more frames,
         // however many the journal holds ready.
         let frame = tokio::select! {
             biased;
             () = state.stopping.cancelled() => return,
+            Ok(()) = revoked.changed(), if automation => {
+                if state.is_cleared(conn_id).await {
+                    continue;
+                }
+                reset(&state, &tx).await;
+                return;
+            }
             frame = stream.next() => frame,
         };
         let Some((frame, receipt)) = frame else {
@@ -62,9 +79,14 @@ async fn run(
         if let StreamFrame::Event(sequenced) = &frame {
             // A lock lowers every client, and the next unlock admits only
             // the clients that identity trusts (plan D1).
-            if !state.is_cleared(conn_id).await
-                || !state.event_router.read().matches(conn_id, &sequenced.event)
-            {
+            if !state.is_cleared(conn_id).await {
+                if !automation {
+                    continue;
+                }
+                reset(&state, &tx).await;
+                return;
+            }
+            if !state.event_router.read().matches(conn_id, &sequenced.event) {
                 continue;
             }
         }
@@ -86,20 +108,28 @@ async fn run(
     }
 }
 
+/// Tell the client that its stream ends here. One whose connection closed
+/// needs no telling.
+async fn reset(state: &ServerState, tx: &mpsc::Sender<Vec<u8>>) {
+    if let Some(bytes) = encode(state, &StreamFrame::InvalidSession) {
+        let _ = tx.send(bytes).await;
+    }
+}
+
 /// `frame` as the client decodes it.
 fn encode(state: &ServerState, frame: &StreamFrame) -> Option<Vec<u8>> {
     let community_scope = match frame {
-        StreamFrame::Event(sequenced) => sequenced.event.community().map(String::from),
+        StreamFrame::Event(sequenced) => sequenced.event.scope().community().map(String::from),
         StreamFrame::Resumed(_)
         | StreamFrame::InvalidSession
         | StreamFrame::HostStopping { .. } => None,
     };
     let msg: Message<BusPayload> = Message {
         wire_version: WIRE_VERSION,
-        msg_id: Uuid::now_v7(),
+        msg_id: fresh_id(),
         correlation_id: None,
         sender: Uuid::nil(),
-        timestamp: Timestamp::now(state.epoch),
+        timestamp: Some(state.clock.now()),
         payload: BusPayload::Event(frame.clone()),
         security_level: SecurityLevel::Open,
         verified_sender_name: Some("server".to_string()),

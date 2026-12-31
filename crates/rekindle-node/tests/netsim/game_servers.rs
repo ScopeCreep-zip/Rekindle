@@ -3,20 +3,21 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::ActivityRequest;
+use rekindle_ipc::protocol::{community::activities, ActivityRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::game_server::GameServerInfo;
 
-use crate::harness::{eventually, Community, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 
 async fn servers(node: &SimNode, community: &str) -> Vec<GameServerInfo> {
     let listed = node
         .ok(IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::GameServerList {
+            ActivityRequest::GameServerList(activities::GameServerList {
                 community: community.into(),
-            },
+            }),
         )))
         .await;
     serde_json::from_value(listed).expect("a server list")
@@ -31,12 +32,12 @@ async fn a_game_server_one_member_adds_is_seen_by_another() {
 
     let added = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::GameServerAdd {
+            ActivityRequest::GameServerAdd(activities::GameServerAdd {
                 community: key.clone(),
                 game_id: "4100".into(),
                 label: "Friday CTF".into(),
                 address: "10.0.0.1:27015".into(),
-            },
+            }),
         )))
         .await;
     let id = added.as_str().expect("the server's id").to_owned();
@@ -58,10 +59,10 @@ async fn a_game_server_one_member_adds_is_seen_by_another() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::GameServerRemove {
+            ActivityRequest::GameServerRemove(activities::GameServerRemove {
                 community: key.clone(),
                 server_id: id.clone(),
-            },
+            }),
         )))
         .await;
     let gone = eventually(&community.sim, LIMIT, || async {

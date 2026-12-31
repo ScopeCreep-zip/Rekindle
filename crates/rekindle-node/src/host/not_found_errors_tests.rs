@@ -5,19 +5,11 @@
 //! member panel, the CLI), where neither a record id nor a user-chosen name
 //! may appear.
 
-use crate::daemon::dispatch::community::handle_members;
-use crate::daemon::DaemonState;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::community::lifecycle::CommunityMembers;
+use rekindle_ipc::protocol::Handle as _;
 
 use super::{create_ann, offline_host};
-
-/// The message of `answer`, an error.
-fn refusal(answer: IpcResponse) -> String {
-    match answer {
-        IpcResponse::Error { message, .. } => message,
-        other => panic!("not a refusal: {other:?}"),
-    }
-}
+use crate::daemon::dispatch::community::Communities;
 
 /// A community the Host does not hold, asked for by record key or by name:
 /// the refusal says "community not found" and holds neither.
@@ -30,7 +22,12 @@ async fn a_missing_community_is_refused_without_its_key_or_name() {
     let key = "VLD0:aX05ygiq6yrbtF4gQaBv0qKFdOwtRdq0w";
     let name = "Refusal Hall 20835";
     for target in [key, name] {
-        let message = refusal(handle_members(&host.ctx, DaemonState::Operational, target).await);
+        let asked = CommunityMembers {
+            anchor: target.into(),
+        };
+        let message = (Communities::of(&host.ctx).handle(asked).await)
+            .expect_err("no community is held")
+            .message;
         assert_eq!(message, "community not found");
         assert!(
             !message.contains(target),

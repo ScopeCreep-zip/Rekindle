@@ -37,31 +37,6 @@ fn genesis_cert_is_stored_and_read() {
     assert_eq!(genesis_cert(&conn, OWNER, "absent").unwrap(), None);
 }
 
-/// After a restart the message clock resumes from the community's
-/// highest stored channel `lamport_ts` (only its own channels, never
-/// DMs).
-#[test]
-fn message_clock_reloads_from_storage() {
-    let conn = fixture::conn();
-    insert(&conn, OWNER, &community("c1", "One")).unwrap();
-    insert(&conn, OWNER, &community("c2", "One")).unwrap();
-    conn.execute_batch(&format!(
-        "INSERT INTO channels (owner_key, id, community_id, name, channel_type) \
-               VALUES ('{OWNER}', 'ch1', 'c1', 'general', 'text'), \
-                      ('{OWNER}', 'ch2', 'c2', 'general', 'text'); \
-             INSERT INTO messages (owner_key, conversation_id, conversation_type, sender_key, body, timestamp, lamport_ts) \
-               VALUES ('{OWNER}', 'ch1', 'channel', 's', 'a', 1, 900), \
-                      ('{OWNER}', 'ch1', 'channel', 's', 'b', 2, 1500), \
-                      ('{OWNER}', 'ch2', 'channel', 's', 'c', 3, 7), \
-                      ('{OWNER}', 'ch1', 'dm', 's', 'not a channel', 4, 99999);"
-    ))
-    .unwrap();
-    let rows = load_all(&conn, OWNER).unwrap();
-    let clock = |id: &str| rows.iter().find(|r| r.id == id).unwrap().message_clock;
-    assert_eq!(clock("c1"), 1500);
-    assert_eq!(clock("c2"), 7);
-}
-
 #[test]
 fn a_joined_community_is_not_overwritten_and_columns_set_individually() {
     let conn = fixture::conn();
@@ -93,7 +68,7 @@ fn deleting_a_community_deletes_every_row_that_belongs_to_it() {
         "INSERT INTO community_roles (owner_key, community_id, role_id, name) VALUES (?1, ?2, '01010101010101010101010101010101', 'r')",
         "INSERT INTO community_members (owner_key, community_id, pseudonym_key, joined_at) VALUES (?1, ?2, 'p', 0)",
         "INSERT INTO event_rsvps (owner_key, community_id, event_id, pseudonym_key, status) VALUES (?1, ?2, 'e', 'p', 'going')",
-        "INSERT INTO read_markers (owner_key, scope_kind, community_id, channel_id, last_read_seq, updated_at) VALUES (?1, 'channel', ?2, 'ch', 0, 0)",
+        "INSERT INTO read_positions (owner_key, kind, conversation_id, community_id) VALUES (?1, 'channel', 'ch', ?2)",
         "INSERT INTO governance_ops (owner_key, community_id, op_hash, author, device_key, device_seq, lamport, issued_at, op, state, signed_here) VALUES (?1, ?2, zeroblob(32), 'a', 'a', 0, 1, 0, x'00', 'applied', 0)",
         "INSERT INTO governance_heads (owner_key, community_id, device_key, author, member_record, head_seq, frontier_hash) VALUES (?1, ?2, 'a', 'a', 'm', 0, zeroblob(32))",
         "INSERT INTO governance_devices (owner_key, community_id, member, device_key, incarnation, device_record, state) VALUES (?1, ?2, 'p', 'd', 0, 'm', 'effective')",
@@ -110,7 +85,7 @@ fn deleting_a_community_deletes_every_row_that_belongs_to_it() {
         "community_roles",
         "community_members",
         "event_rsvps",
-        "read_markers",
+        "read_positions",
         "governance_ops",
         "governance_heads",
         "governance_devices",

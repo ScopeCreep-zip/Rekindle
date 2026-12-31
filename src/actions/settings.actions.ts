@@ -4,6 +4,7 @@ import { asImageKind } from "../ipc/commands/system";
 import type { SettingsState } from "../stores/settings.store";
 import { setSettingsState } from "../stores/settings.store";
 import { addToast } from "../stores/toast.store";
+import { errorMessage } from "../utils/error";
 
 export async function handleLoadSettings(): Promise<void> {
   try {
@@ -23,7 +24,7 @@ export async function handleLoadSettings(): Promise<void> {
     });
   } catch (e) {
     // A refusal is shown in the Host's words, never swallowed.
-    addToast(`Settings not read: ${String(e)}`, "error");
+    addToast(`Settings not read: ${errorMessage(e)}`, "error");
   }
 }
 
@@ -63,7 +64,7 @@ export async function handleSaveSettings(settings: Partial<SettingsState>): Prom
     await commands.setPreferences(updated);
     setSettingsState(settings);
   } catch (e) {
-    addToast(`Settings not changed: ${String(e)}`, "error");
+    addToast(`Settings not changed: ${errorMessage(e)}`, "error");
   }
 }
 
@@ -74,7 +75,7 @@ export async function handleSetAutoAway(minutes: number): Promise<void> {
     const prefs = await commands.setAutoAway(minutes);
     setSettingsState({ autoAwayMinutes: prefs.autoAwayMinutes });
   } catch (e) {
-    addToast(`Auto-away not changed: ${String(e)}`, "error");
+    addToast(`Auto-away not changed: ${errorMessage(e)}`, "error");
   }
 }
 
@@ -85,7 +86,7 @@ export async function handleSetGameDetection(enabled: boolean): Promise<void> {
     const prefs = await commands.setGameDetection(enabled);
     setSettingsState({ showGameActivity: prefs.gameDetectionEnabled });
   } catch (e) {
-    addToast(`Game detection not changed: ${String(e)}`, "error");
+    addToast(`Game detection not changed: ${errorMessage(e)}`, "error");
   }
 }
 
@@ -101,7 +102,7 @@ export async function handleSetAvatar(avatarData: number[], mime: string): Promi
     await commands.setAvatar(avatarData, kind);
     return true;
   } catch (e) {
-    addToast(`Avatar not changed: ${String(e)}`, "error");
+    addToast(`Avatar not changed: ${errorMessage(e)}`, "error");
     return false;
   }
 }
@@ -112,7 +113,7 @@ export async function handleCheckForUpdates(): Promise<boolean | null> {
   try {
     return await commands.checkForUpdates();
   } catch (e) {
-    addToast(`Update check failed: ${String(e)}`, "error");
+    addToast(`Update check failed: ${errorMessage(e)}`, "error");
     return null;
   }
 }
@@ -121,7 +122,7 @@ export async function handleGetNetworkStatus(): Promise<NetworkStatus | null> {
   try {
     return await commands.getNetworkStatus();
   } catch (e) {
-    addToast(`Network status not read: ${String(e)}`, "error");
+    addToast(`Network status not read: ${errorMessage(e)}`, "error");
     return null;
   }
 }
@@ -135,7 +136,7 @@ export async function handleGetGameStatus(): Promise<{
   try {
     return await commands.getGameStatus();
   } catch (e) {
-    addToast(`Game status not read: ${String(e)}`, "error");
+    addToast(`Game status not read: ${errorMessage(e)}`, "error");
     return null;
   }
 }

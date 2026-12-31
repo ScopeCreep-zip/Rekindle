@@ -8,9 +8,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The community key generation node `i` holds (the entry with no
 /// channel), or 0 before it holds one.
@@ -38,11 +39,11 @@ async fn one_kick_rotates_the_key_once() {
     }
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea,
                 reason: None,
-            },
+            }),
         )))
         .await;
     for (n, i) in remaining.into_iter().enumerate() {

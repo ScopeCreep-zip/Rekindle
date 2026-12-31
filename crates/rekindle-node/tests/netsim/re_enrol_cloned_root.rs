@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, SettingsRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::settings, CommunityRequest, IpcRequest, LifecycleRequest,
+    SettingsRequest,
+};
 use rekindle_netsim::Fault;
 use rekindle_records::port::RouteClass;
 use rekindle_types::dht_layout::member_record::{BEAT, CARD, GOV_HEAD, ROUTES};
@@ -15,7 +18,8 @@ use rekindle_types::intent::IntentProof;
 use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
 use super::{community_key, review, wait_for_review, LIMIT};
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn re_enrol_from_a_cloned_root_retires_the_original_key() {
@@ -23,7 +27,9 @@ async fn re_enrol_from_a_cloned_root_retires_the_original_key() {
     community.join(1).await;
     community.join(3).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = crate::data_root::snapshot(&community.sim, &community.nodes[1]);
     crate::devices::unlock(&community, 1).await;
 
@@ -42,7 +48,9 @@ async fn re_enrol_from_a_cloned_root_retires_the_original_key() {
     let member = community.pseudonym(1).await;
     assert!(crate::devices::sees_role(&community, 0, &member, &role).await);
 
-    community.nodes[2].ok(IpcRequest::Lock).await;
+    community.nodes[2]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::data_root::restore(&community.sim, &community.nodes[2], &backup);
     let unused = community.nodes.remove(2);
     let mut copy = unused.restart(&community.sim, Duration::from_secs(1)).await;
@@ -55,7 +63,7 @@ async fn re_enrol_from_a_cloned_root_retires_the_original_key() {
     // the requested proof through the same gate as the CLI.
     let result = community.nodes[2]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityDeviceReEnrol {},
+            LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol),
         )))
         .await
         .unwrap();
@@ -94,7 +102,9 @@ async fn re_enrol_from_a_cloned_root_retires_the_original_key() {
         1,
         "one alert in the original session"
     );
-    community.nodes[1].ok(IpcRequest::Lock).await;
+    community.nodes[1]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     commit_original_while_ring_is_offline(&community, &old_record).await;
     re_admit_original_and_test_routes(&community, &author, &old_record).await;
 }
@@ -141,7 +151,9 @@ async fn commit_original_while_ring_is_offline(community: &Community, old_record
         old_head
     );
 
-    original.ok(IpcRequest::Lock).await;
+    original
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     crate::devices::unlock(community, 1).await;
     let barrier = original.host.governance().unlock_barrier(&community.anchor);
     assert!(barrier.view().unwrap().pending.iter().any(is_held));
@@ -220,10 +232,10 @@ async fn assert_copy_catches_up_without_publishing(
     assert_eq!(barrier.phase(), BarrierPhase::CatchingUp);
     let _profile = community.nodes[2]
         .answer(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunitySetDisplayName {
+            SettingsRequest::CommunitySetDisplayName(settings::CommunitySetDisplayName {
                 community: community.anchor.clone(),
                 display_name: ProfileField::Set("Pending copy".into()),
-            },
+            }),
         )))
         .await;
     assert_eq!(
@@ -231,7 +243,9 @@ async fn assert_copy_catches_up_without_publishing(
         before_writes,
         "the pending copy never writes its original's M/0, M/1 or M/6"
     );
-    community.nodes[2].ok(IpcRequest::Lock).await;
+    community.nodes[2]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     assert_eq!(
         writes(),
         before_writes,
@@ -375,11 +389,11 @@ async fn re_admit_original_and_test_routes(
     }
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityDeviceReadmit {
+            LifecycleRequest::CommunityDeviceReadmit(lifecycle::CommunityDeviceReadmit {
                 anchor: community.anchor.clone(),
                 member: author.to_hex(),
                 device_key: hex::encode(second_key),
-            },
+            }),
         )))
         .await;
     assert!(

@@ -8,6 +8,7 @@ guides, walkthroughs of common tasks, and the FAQ.
 | [`getting-started.md`](getting-started.md) | Install, create an identity, add your first friend |
 | [`install.md`](install.md) | Per-platform install instructions (Windows / macOS / Linux) |
 | [`how-to.md`](how-to.md) | Walkthroughs for common tasks: add a friend, join a community, start a voice call, pair another device |
+| [`scripting.md`](scripting.md) | Lua scripts and the JSON interface: rights, actions, events, timers, programs |
 | [`faq.md`](faq.md) | Frequently asked questions and project-specific quirks |
 | [`skin-credits.md`](skin-credits.md) | Who made the built-in skins, and how an author has theirs removed |
 

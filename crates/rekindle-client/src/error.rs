@@ -5,16 +5,28 @@ use std::path::PathBuf;
 /// A failure between a frontend and `rekindled`.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
-    /// No daemon socket exists.
-    #[error("daemon not running (no socket at {})", socket.display())]
+    /// Nothing serves the daemon socket: there is none, or the one there was
+    /// left by a daemon that ended without removing it.
+    #[error("daemon not running (nothing answers at {})", socket.display())]
     NotRunning { socket: PathBuf },
+    /// The `rekindled` this frontend starts is of another build. None is
+    /// left running, so the way out is the files, not a process.
+    #[error(
+        "incompatible installed service {}: client [{client}]; service [{host}]; install matching binaries",
+        daemon.display()
+    )]
+    StaleDaemon {
+        daemon: PathBuf,
+        client: String,
+        host: String,
+    },
     /// The bus was found but the connection failed.
     #[error("cannot connect to the daemon: {0}")]
     Connect(String),
     /// This frontend and the host were built from different protocol
     /// sources (plan D3.2); terminal, shown as is.
     #[error(
-        "this build ({client}) does not match the running Rekindle ({host}); run matching builds"
+        "incompatible service: client [{client}]; service [{host}]; restart with matching binaries"
     )]
     BuildMismatch { client: String, host: String },
     /// The host's intent gate holds the request (plan D3.3): render the

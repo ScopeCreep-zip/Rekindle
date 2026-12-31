@@ -24,8 +24,7 @@ use crate::shared::SharedState;
 // New code should import from `rekindle_types::display` directly.
 
 pub use rekindle_types::display::{
-    ChannelOverviewDisplay, CommunityDetail, CommunityOverview, DecryptedMessageDisplay,
-    RoleDisplay, TransportSnapshot,
+    ChannelOverviewDisplay, CommunityDetail, CommunityOverview, RoleDisplay, TransportSnapshot,
 };
 
 // ── QueryEngine ─────────────────────────────────────────────────────────

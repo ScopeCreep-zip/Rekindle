@@ -7,9 +7,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The community key generation node `i` holds, or 0 before it holds one.
 async fn community_generation(community: &Community, i: usize) -> u64 {
@@ -45,11 +46,11 @@ async fn a_joiner_reads_a_post_sealed_under_a_generation_rotated_before_it_joine
     let removed = community.pseudonym(2).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: removed,
                 reason: None,
-            },
+            }),
         )))
         .await;
     for i in [0, 1] {

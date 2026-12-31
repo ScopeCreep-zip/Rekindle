@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use tracing::{trace, warn};
 
-use crate::gossip::DedupCache;
+use crate::broadcast::node::SeenGossip;
 use crate::handler::InboundHandler;
 
 /// Decode, verify and deliver a community gossip envelope: `raw` is the
@@ -36,7 +36,7 @@ use crate::handler::InboundHandler;
 /// poison the cache with unsigned traffic.
 pub(super) async fn dispatch_bare_gossip<H: InboundHandler>(
     handler: &Arc<H>,
-    dedup: &mut DedupCache,
+    seen: &SeenGossip,
     raw: &[u8],
 ) {
     use rekindle_codec::capnp_envelope::decode_signed_envelope;
@@ -78,9 +78,17 @@ pub(super) async fn dispatch_bare_gossip<H: InboundHandler>(
 
     // Keyed by the signed message id (one message, every relayed copy),
     // never by content: a deliberate re-send of identical bytes carries a
-    // new id and is delivered; receivers are idempotent.
+    // new id and is delivered; receivers are idempotent. The set is the
+    // node's, which holds the ids of our own broadcasts too: a copy of ours
+    // that a member relays back is a duplicate here.
     let dedup_key = rekindle_codec::dedup::message_dedup_key(&signed);
-    if dedup.check_and_insert(&signed.community_id, &signed.sender_pseudonym, &dedup_key) {
+    let duplicate = (seen.write()).check_and_insert(
+        &signed.community_id,
+        &signed.sender_pseudonym,
+        &dedup_key,
+        tokio::time::Instant::now().into_std(),
+    );
+    if duplicate {
         trace!(dedup_key = %dedup_key, "gossip dedup: duplicate");
         return;
     }
@@ -116,18 +124,9 @@ pub(super) async fn dispatch_bare_gossip<H: InboundHandler>(
         handler.on_gossip_forward(&forwarded).await;
     }
 
-    // `SignedEnvelope` carries `ttl` but no Lamport stamp — the
-    // desktop's mesh broadcast never put one on the wire. Passing 0
-    // rather than inventing a value: the receiver's clock merge takes
-    // `max(ours, theirs)`, so 0 is inert, and the drift check that
-    // rejects forged-future timestamps has nothing to test. Unframed
-    // gossip is therefore rate-limited but not Lamport-ordered.
-    //
-    // Closing that gap means adding the field to the envelope, which is
-    // wire-visible on both tracks; ordering within a channel still comes
-    // from the `lamport_ts` inside `ChannelMessage` on PATH 1, which is
-    // the copy that actually orders history.
+    // A gossip envelope is a hint and carries no time of its own: what is
+    // ordered is read from its author's signed outbox entry.
     handler
-        .on_gossip(&signed.community_id, &signed.sender_pseudonym, inner, 0)
+        .on_gossip(&signed.community_id, &signed.sender_pseudonym, inner)
         .await;
 }

@@ -146,7 +146,9 @@ pub(crate) fn denial_words(denial: CapabilityDenial, now_secs: u64) -> String {
             let remaining = until_secs.saturating_sub(now_secs);
             let unit = if remaining == 1 { "second" } else { "seconds" };
             let until = clock(until_secs, now_secs);
-            format!("You're timed out until {until} ({remaining} {unit} remaining). {permission} is unavailable during the timeout.")
+            format!(
+                "You're timed out until {until} ({remaining} {unit} remaining). {permission} is unavailable during the timeout."
+            )
         }
         CapabilityDenial::NotCreator => "Only a creator of this community can do this.".to_owned(),
         CapabilityDenial::ChannelDenied { permission } => {

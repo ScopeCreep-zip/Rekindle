@@ -10,7 +10,6 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::Fault;
 use rekindle_types::presence::SessionStatus;
 
@@ -51,7 +50,7 @@ async fn a_change_missed_in_a_sleep_arrives_on_waking_before_the_fallback() {
     // publisher's `hides_presence`), so nothing pushes Max's profile to Nia
     // and her watch's fallback backs off.
     nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Invisible,
         })
         .await;
@@ -69,7 +68,7 @@ async fn a_change_missed_in_a_sleep_arrives_on_waking_before_the_fallback() {
         asleep: true,
     });
     nodes[0]
-        .ok(IpcRequest::ProfileSetNickname {
+        .ask(rekindle_ipc::protocol::profile::SetNickname {
             display_name: "Maxine".into(),
         })
         .await;

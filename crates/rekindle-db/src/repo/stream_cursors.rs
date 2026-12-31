@@ -2,7 +2,11 @@
 //! sequence number of the writer's chain this identity has passed. The
 //! cursor only moves up, and only after the entry's effect commits.
 
+use rekindle_types::epoch::StreamPlace;
 use rusqlite::{params, Connection, OptionalExtension as _};
+
+use super::chain_entries::sql_seq;
+use super::messages::place_of;
 
 /// The cursor of `writer` on `stream` (0: nothing passed yet).
 ///
@@ -64,49 +68,54 @@ pub fn advance(
     Ok(changed > 0)
 }
 
-/// The writer's outbox stream seq of the entry the cursor of `writer` on
-/// `stream` was committed on (plan E2.6 G4; 0: none known).
+/// The place in the writer's outbox stream of the entry the cursor of
+/// `writer` on `stream` was committed on (plan E2.6 G4), when one is known.
 ///
 /// # Errors
 /// The query failed.
-pub fn stream_seq(
+pub fn stream_place(
     conn: &Connection,
     owner_key: &str,
     stream: &str,
     writer: &str,
-) -> rusqlite::Result<u64> {
-    let seq: Option<i64> = conn
+) -> rusqlite::Result<Option<StreamPlace>> {
+    let place = conn
         .query_row(
-            "SELECT stream_seq FROM stream_cursors \
+            "SELECT stream_epoch, stream_seq FROM stream_cursors \
              WHERE owner_key = ?1 AND stream = ?2 AND writer = ?3",
             params![owner_key, stream, writer],
-            |row| row.get(0),
+            place_of,
         )
         .optional()?;
-    Ok(seq.and_then(|s| u64::try_from(s).ok()).unwrap_or(0))
+    Ok(place.flatten())
 }
 
-/// [`advance`] past the applied chain entry `seq`, whose outbox stream seq
-/// is `stream_seq` (plan E2.6 G4), and record that stream seq when the
-/// cursor stands on the entry. A cursor that absorbed remembered seqs
-/// past it keeps the stream seq it held: lower than its entry's, so a
-/// later retired stretch needs more held, never less. Whether it moved.
+/// [`advance`] past the applied chain entry `seq`, which stands at `place` of
+/// its writer's outbox stream (plan E2.6 G4), and record that place when the
+/// cursor stands on the entry. A cursor that absorbed remembered seqs past it
+/// keeps the place it held: lower than its entry's, so a later retired stretch
+/// needs more held, never less. Whether it moved.
 ///
 /// # Errors
-/// A seq does not fit a row, or the write failed.
+/// A number does not fit a row, or the write failed.
 pub fn advance_entry(
     conn: &Connection,
     (owner_key, stream, writer): (&str, &str, &str),
-    (seq, stream_seq): (u64, u64),
+    (seq, place): (u64, StreamPlace),
     now: i64,
 ) -> rusqlite::Result<bool> {
     let moved = advance(conn, owner_key, stream, writer, seq, now)?;
-    let to_row =
-        |v: u64| i64::try_from(v).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()));
     conn.execute(
-        "UPDATE stream_cursors SET stream_seq = ?5 \
+        "UPDATE stream_cursors SET stream_epoch = ?5, stream_seq = ?6 \
          WHERE owner_key = ?1 AND stream = ?2 AND writer = ?3 AND seq = ?4",
-        params![owner_key, stream, writer, to_row(seq)?, to_row(stream_seq)?],
+        params![
+            owner_key,
+            stream,
+            writer,
+            sql_seq(seq)?,
+            sql_seq(place.epoch.get())?,
+            sql_seq(place.seq)?
+        ],
     )?;
     Ok(moved)
 }

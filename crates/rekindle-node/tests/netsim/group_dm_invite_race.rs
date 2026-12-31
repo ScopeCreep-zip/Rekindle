@@ -7,7 +7,7 @@
 //! stream sends it again after the accept lands: Bea holds the invite
 //! once, joins once, and the group carries both ways.
 
-use rekindle_ipc::protocol::{GroupDmRequest, IpcRequest};
+use rekindle_ipc::protocol::group_dm;
 use rekindle_netsim::latency::MESSAGE;
 use rekindle_netsim::{Fault, Writes};
 use rekindle_types::dto::group_dm::GroupDmView;
@@ -17,9 +17,7 @@ use crate::harness::{eventually, start, SimNode};
 use crate::pair::{accept, befriend, is_accepted_friend, key, request, LIMIT};
 
 async fn copies_of(node: &SimNode, group_id: &str) -> usize {
-    let groups: Vec<GroupDmView> =
-        serde_json::from_value(node.ok(IpcRequest::GroupDm(GroupDmRequest::List)).await)
-            .expect("the group list");
+    let groups: Vec<GroupDmView> = node.ask(group_dm::List).await;
     groups.iter().filter(|g| g.group_id == group_id).count()
 }
 
@@ -55,16 +53,13 @@ async fn an_invite_sent_right_after_the_accept_lands_once_the_accept_does() {
         node: 0,
         per_mille: 0,
     });
-    let gid: String = serde_json::from_value(
-        nodes[0]
-            .ok(IpcRequest::GroupDm(GroupDmRequest::Create {
-                name: "right after".to_string(),
-                members: vec![key(&nodes[1]), key(&nodes[2])],
-                origin_peer: None,
-            }))
-            .await,
-    )
-    .expect("the group is created");
+    let gid: String = nodes[0]
+        .ask(group_dm::Create {
+            name: "right after".to_string(),
+            members: vec![key(&nodes[1]), key(&nodes[2])],
+            origin_peer: None,
+        })
+        .await;
     tokio::time::sleep(MESSAGE.max * 2).await;
     assert!(
         !is_accepted_friend(&nodes[1], &key(&nodes[0])).await,
@@ -82,9 +77,9 @@ async fn an_invite_sent_right_after_the_accept_lands_once_the_accept_does() {
         );
     }
     for node in &nodes[1..] {
-        node.ok(IpcRequest::GroupDm(GroupDmRequest::Accept {
+        node.ask(group_dm::Accept {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     }
     send(&nodes[1], &gid, "from Bea").await;

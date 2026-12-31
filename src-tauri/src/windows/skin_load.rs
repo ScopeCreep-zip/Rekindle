@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parking_lot::Mutex;
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::skin;
 use rekindle_lifecycle::SessionScope;
 use rekindle_types::dto::skin_library::{SkinApplied, SkinApplyFailure};
 use tauri::ipc::Channel;
@@ -356,13 +356,13 @@ fn report_timeout(window: &WebviewWindow, load: &Load, skin: Option<String>) {
     };
     let window = window.label().to_owned();
     load.spawn("report skin load timeout", async move {
-        let request = IpcRequest::SkinApplyFailed {
+        let failed = skin::ApplyFailed {
             window,
             skin,
             cause: SkinApplyFailure::load_timeout(),
         };
         // The native dialog shows the same words (`LOAD_TIMEOUT_MESSAGE`).
-        if let Err(error) = crate::host_call::call::<String>(&state, request).await {
+        if let Err(error) = crate::host_call::ask(&state, failed).await {
             tracing::warn!(?error, "skin load timeout could not be reported");
         }
     });

@@ -39,30 +39,35 @@ jobs:
 
       - name: Generate SBOM
         run: |
+          # The commit's time, not the run's: another run on the commit
+          # differs only by the folder it is in, which the refs name.
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          # Every target: the release is for macOS and Windows too. The
+          # tool adds only `.json` to the name it is given.
           cargo cyclonedx \
             --format json \
-            --override-filename rekindle-cargo-sbom \
-            --target-in-filename
-        # The output lands at ./rekindle-cargo-sbom_<target>.cdx.json
-        # alongside any per-crate SBOMs.
+            --spec-version 1.6 \
+            --target all \
+            --override-filename rekindle-cargo-sbom.cdx
+          # One lands beside each crate's Cargo.toml, all of one name, and
+          # none at the root, which is no package. The app's holds every
+          # crate it links, so that one is the release's: without it this
+          # fails, where the attach step would take no file for an answer.
+          cp src-tauri/rekindle-cargo-sbom.cdx.json .
 
       - name: Upload as workflow artefact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rekindle-cargo-sbom
-          path: |
-            rekindle-cargo-sbom*.cdx.json
-            target/cyclonedx/**/*.cdx.json
-            **/bom.json
+          path: "**/rekindle-cargo-sbom.cdx.json"
+          if-no-files-found: error
 
       - name: Attach to release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          shopt -s nullglob
-          files=(rekindle-cargo-sbom*.cdx.json)
-          scripts/ci/attach-to-release.sh "${GITHUB_REF_NAME}" "${files[@]}"
+        run: scripts/ci/attach-to-release.sh "${GITHUB_REF_NAME}" rekindle-cargo-sbom.cdx.json
 
   pnpm-sbom:
     name: CycloneDX (pnpm)
@@ -90,6 +95,7 @@ jobs:
         with:
           name: rekindle-pnpm-sbom
           path: rekindle-pnpm-sbom.cdx.json
+          if-no-files-found: error
 
       - name: Attach to release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')

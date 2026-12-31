@@ -27,6 +27,7 @@ The list below mirrors `[workspace] members` in the repository root
 crates/
 # ── Tier 1 — Vocabulary ───────────────────────────────────────────────
 ├── rekindle-types/                 (35) shared IDs, enums, error taxonomy
+├── rekindle-workspace/             (13) sessions, tabs, pane layouts and the composer, as pure types
 
 # ── Tier 2 — Cryptographic boundary ───────────────────────────────────
 ├── rekindle-secrets/                (9) keys, MEK, signing — sole crypto boundary
@@ -107,7 +108,7 @@ The tier hierarchy is a contract. The CI gauntlet greps every crate's
 
 | Tier | Crates | Allowed | Forbidden |
 | ------ | -------- | --------- | ----------- |
-| 1 | `types` | `serde`, `thiserror` | `tokio`, async, `veilid-core`, `tauri`, any crypto lib |
+| 1 | `types`, `workspace` | `serde`, `thiserror` | `tokio`, async, `veilid-core`, `tauri`, any crypto lib |
 | 2 | `secrets`, `vault`, `audit` | crypto libs (only here) | `veilid-core`, `tauri`, network I/O |
 | 3 | `codec`, `records`, `events`, `idempotency`, `mek-rotation`, `analytics`, `image`, `skin` | `tokio`, `async-trait`, in-process DB (`rusqlite`) for `analytics` only, `image` (pure-Rust codecs) for `image` only | `veilid-core`, `tauri`, `unsafe` in `image` and `skin` |
 | 4 | `route`, `lifecycle` | `tokio` | `veilid-core`, `tauri` |
@@ -181,7 +182,7 @@ dependency where it is unavoidable (`rekindle-sync` uses Veilid's
               │         analytics, image                 │
               │         (db ──► crypto: the 1:1 ratchet) │
               │ Tier 2  secrets, vault, audit            │
-              │ Tier 1  types                            │
+              │ Tier 1  types, workspace                 │
               └──────────────────────────────────────────┘
 ```
 

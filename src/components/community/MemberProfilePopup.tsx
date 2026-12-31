@@ -3,6 +3,7 @@ import { type Component, createSignal, For, Show } from "solid-js";
 import { handleSelfAssignRole, handleSelfUnassignRole } from "../../actions/community.actions";
 import { handleLaunchGame } from "../../actions/game.actions";
 import type { GameInfo } from "../../ipc/commands/dto";
+import { nodeNowSecs } from "../../ipc/node_time";
 import type { Member, Role } from "../../stores/community.store";
 import { communityState, EVERYONE_ROLE_ID } from "../../stores/community.store";
 import { addToast } from "../../stores/toast.store";
@@ -29,7 +30,7 @@ function formatColorHex(value: number | null | undefined): string {
  * sharing policy (hour granularity unless they opted into exact), so this
  * only renders it relative — never finer than the data they shared. */
 function formatLastSeen(secs: number): string {
-  const delta = Math.floor(Date.now() / 1000) - secs;
+  const delta = nodeNowSecs() - secs;
   if (delta < 90) return "just now";
   if (delta < 3600) return `${Math.round(delta / 60)} minutes ago`;
   if (delta < 86400) return `${Math.round(delta / 3600)} hours ago`;
@@ -62,10 +63,8 @@ const MemberProfilePopup: Component<MemberProfilePopupProps> = (props) => {
       .sort((a, b) => b.position - a.position);
 
   function formatTimeout(timestamp: number | null): string | null {
-    if (!timestamp) return null;
-    const d = new Date(timestamp * 1000);
-    if (d.getTime() < Date.now()) return null;
-    return `Timed out until ${d.toLocaleString()}`;
+    if (!timestamp || timestamp < nodeNowSecs()) return null;
+    return `Timed out until ${new Date(timestamp * 1000).toLocaleString()}`;
   }
 
   const isSelf = () => props.myPseudonymKey === props.member.pseudonymKey;

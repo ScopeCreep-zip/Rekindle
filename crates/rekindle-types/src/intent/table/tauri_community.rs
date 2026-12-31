@@ -119,7 +119,6 @@ pub(crate) const TAURI_COMMUNITY_ROWS: &[(&str, Option<IntentKind>)] = &[
     ("group_dm_typing", None),
     ("group_dm_list", None),
     ("group_dm_messages", None),
-    ("group_dm_mark_read", None),
     ("delete_channel", Some(IntentKind::DeleteChannel)),
     ("rename_channel", Some(IntentKind::RenameChannel)),
     (
@@ -212,7 +211,6 @@ pub(crate) const TAURI_COMMUNITY_ROWS: &[(&str, Option<IntentKind>)] = &[
         "set_community_display_name",
         Some(IntentKind::SetCommunityDisplayName),
     ),
-    ("get_older_channel_messages", None),
     ("set_channel_topic", Some(IntentKind::SetChannelTopic)),
     (
         "set_channel_forum_tags",

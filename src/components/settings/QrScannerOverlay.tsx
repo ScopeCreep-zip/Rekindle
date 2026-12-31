@@ -3,6 +3,7 @@ import QrScanner from "qr-scanner";
 import { type Component, createSignal, onCleanup, Show } from "solid-js";
 import { commands } from "../../ipc/commands";
 import { returnFocusToOpener } from "../../utils/dialog_focus";
+import { errorMessage } from "../../utils/error";
 
 interface QrScannerOverlayProps {
   onResult: (decoded: string) => void;
@@ -66,7 +67,7 @@ const QrScannerOverlay: Component<QrScannerOverlayProps> = (props) => {
           return;
         }
         scanner?.start().catch((e: unknown) => {
-          const msg = e instanceof Error ? e.message : String(e);
+          const msg = errorMessage(e);
           console.error("QR scanner start failed:", msg);
           setError(`Could not access camera: ${msg}`);
         });

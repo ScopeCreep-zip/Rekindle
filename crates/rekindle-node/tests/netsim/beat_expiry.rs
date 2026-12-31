@@ -14,7 +14,8 @@ use rekindle_ipc::protocol::IpcRequest;
 use rekindle_netsim::Fault;
 use rekindle_types::presence::SessionStatus;
 
-use crate::harness::{eventually, Community};
+use crate::community::Community;
+use crate::harness::eventually;
 
 /// The 15-minute rule plus the expiry's 30 s check and SimDht latency.
 const STALE_BOUND: Duration = Duration::from_mins(16);
@@ -104,7 +105,7 @@ async fn a_beat_number_an_hour_ahead_counts_from_its_arrival() {
         ms: 3_600_000,
     });
     community.nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Busy,
         })
         .await;
@@ -165,7 +166,9 @@ async fn quit_is_seen_within_one_gossip_round(seed: u64, quit: Quit) {
     }
     match quit {
         Quit::Lock => {
-            community.nodes[0].ok(IpcRequest::Lock).await;
+            community.nodes[0]
+                .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+                .await;
         }
         Quit::Exit => {
             community.nodes[0]

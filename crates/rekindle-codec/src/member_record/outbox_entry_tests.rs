@@ -1,5 +1,7 @@
 use rekindle_secrets::ed25519_dalek::SigningKey;
+use rekindle_types::epoch::{Epoch, StreamPlace};
 use rekindle_types::governance::{OpHash, OpRef};
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::id::PseudonymKey;
 
 use super::{decode_outbox_entry, ChainPosition, OutboxEntry};
@@ -7,18 +9,24 @@ use crate::capnp_codec::{bounds, pack, unpack_bounded};
 use crate::community::channel_record::{ChannelDelete, ChannelMessage, ChannelRecordEntry};
 use crate::member_record_capnp::outbox_entry;
 
+const PLACE: StreamPlace = StreamPlace {
+    epoch: Epoch::restored(7),
+    seq: 9,
+};
+
 fn entry(prev: Option<[u8; 32]>) -> OutboxEntry {
     OutboxEntry {
         governance_cut: Vec::new(),
         prev,
         channel_tag: [5; 16],
-        stream_seq: 9,
+        stream_place: PLACE,
         generation: 2,
-        committed_at: 1_700_000_000_000,
+        time: HybridTime {
+            wall_ms: 1_700_000_000_000,
+            tick: 6,
+        },
         entry: ChannelRecordEntry::Delete(ChannelDelete {
             message_id: "msg_1".into(),
-            deleted_at: 1,
-            lamport_ts: 3,
         }),
     }
 }
@@ -35,7 +43,8 @@ fn an_entry_round_trips_under_its_author_and_position() {
     let bytes = entry(Some([1; 32])).encode(AT, &author).unwrap();
     let back = decode_outbox_entry(&bytes, AT, &public).unwrap();
     assert_eq!(back.prev, Some([1; 32]));
-    assert_eq!((back.stream_seq, back.generation), (9, 2));
+    assert_eq!((back.stream_place, back.generation), (PLACE, 2));
+    assert_eq!(back.time, entry(None).time);
     assert!(matches!(back.entry, ChannelRecordEntry::Delete(_)));
     let first = entry(None).encode(AT, &author).unwrap();
     assert_eq!(decode_outbox_entry(&first, AT, &public).unwrap().prev, None);
@@ -58,6 +67,28 @@ fn an_entry_is_bound_to_its_chain_position_and_author() {
     assert!(decode_outbox_entry(&bytes, AT, &stranger).is_err());
 }
 
+/// The time and the stream place order the conversation and say what was
+/// read, so nobody but the author sets them.
+#[test]
+fn changing_the_time_or_the_place_breaks_the_outbox_signature() {
+    let author = SigningKey::from_bytes(&[3; 32]);
+    let public = author.verifying_key().to_bytes();
+    let signed = entry(None).encode(AT, &author).unwrap();
+    let alter = |change: fn(&mut outbox_entry::Builder<'_>)| {
+        let packed = unpack_bounded(&signed, bounds::OUTBOX_ENTRY_BOUND).unwrap();
+        let root = packed.get_root::<outbox_entry::Reader<'_>>().unwrap();
+        let mut altered = capnp::message::Builder::new_default();
+        altered.set_root(root).unwrap();
+        change(&mut altered.get_root::<outbox_entry::Builder<'_>>().unwrap());
+        decode_outbox_entry(&pack(&altered).unwrap(), AT, &public)
+    };
+    assert!(alter(|_| {}).is_ok());
+    assert!(alter(|b| b.set_wall_ms(1)).is_err());
+    assert!(alter(|b| b.set_tick(1)).is_err());
+    assert!(alter(|b| b.set_stream_epoch(8)).is_err());
+    assert!(alter(|b| b.set_stream_seq(8)).is_err());
+}
+
 #[test]
 fn changing_a_governance_head_breaks_the_outbox_signature() {
     let author = SigningKey::from_bytes(&[3; 32]);
@@ -72,14 +103,11 @@ fn changing_a_governance_head_breaks_the_outbox_signature() {
     });
     assert!(original.encode(AT, &author).is_err(), "a delete has no cut");
     original.entry = ChannelRecordEntry::Message(ChannelMessage {
-        sequence: 9,
         sender_pseudonym: hex::encode(public),
         ciphertext: vec![1, 2, 3],
         mek_generation: 2,
-        timestamp: original.committed_at,
         reply_to: None,
         revives: None,
-        lamport_ts: 9,
         message_id: Some("msg_1".into()),
         attachment: None,
         flags: 0,

@@ -5,7 +5,7 @@ use std::time::Duration;
 use rekindle_codec::capnp_codec::direct::{
     DirectBody, DmFrame, DmTypeId, GroupCallParticipantLeft,
 };
-use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, group_calls, presence, GroupCallRequest, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_transport::operations::dm::ring as transport;
 use rekindle_types::dto::group_ring::{GroupCallControl, GroupRingLegState};
@@ -70,11 +70,13 @@ async fn stalled_ack_egress_does_not_hold_ingress_or_deadlines() {
     let own_group = copy_held_roster(&nodes, &first_group, [9; 16]).await;
 
     let own = nodes[1]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::Start {
-            group_id: own_group,
-            invitees: vec![key(&nodes[2])],
-            video: false,
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::Start(
+            group_calls::Start {
+                group_id: own_group,
+                invitees: vec![key(&nodes[2])],
+                video: false,
+            },
+        )))
         .await
         .as_str()
         .unwrap()
@@ -105,9 +107,11 @@ async fn stalled_ack_egress_does_not_hold_ingress_or_deadlines() {
     );
 
     nodes[0]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-            call_id: first.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+            group_calls::End {
+                call_id: first.clone(),
+            },
+        )))
         .await;
     assert!(
         eventually(&sim, Duration::from_secs(8), || async {
@@ -190,19 +194,21 @@ async fn a_reoffer_presents_and_acknowledges_after_a_subscriber_attaches() {
 async fn a_suppressed_leg_recovered_on_unlock_reaches_its_original_deadline() {
     let (sim, nodes, group) = held_group(15614).await;
     nodes[0]
-        .ok(IpcRequest::FriendRemove {
+        .ask(friend::Remove {
             public_key: key(&nodes[1]),
         })
         .await;
     let id = ring(&nodes, &group).await;
     let expires = status(&nodes[0], &id).await.expires_at_ms;
-    nodes[0].ok(IpcRequest::Lock).await;
+    nodes[0]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let caller = nodes[0].frontend_events();
     nodes[0]
-        .ok(IpcRequest::Unlock {
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
             identity: key(&nodes[0]),
-            passphrase: PASSPHRASE.into(),
-        })
+            proof: rekindle_types::unlock::UnlockProof::Passphrase(PASSPHRASE.into()),
+        }))
         .await;
     let recovered = status(&nodes[0], &id).await;
     assert_eq!(recovered.expires_at_ms, expires);
@@ -245,7 +251,7 @@ async fn deliberate_join_confirms_and_announces_both_ways_and_leave_is_relayed()
     let bea = nodes[1].frontend_events();
     let cat = nodes[2].frontend_events();
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Invisible,
         })
         .await;
@@ -267,9 +273,11 @@ async fn deliberate_join_confirms_and_announces_both_ways_and_leave_is_relayed()
     );
 
     for node in &nodes[1..] {
-        node.ok(IpcRequest::GroupCall(GroupCallRequest::Join {
-            call_id: id.clone(),
-        }))
+        node.ok(IpcRequest::GroupCall(GroupCallRequest::Join(
+            group_calls::Join {
+                call_id: id.clone(),
+            },
+        )))
         .await;
     }
     let joined = |events: &Events, peer: &str| {
@@ -294,9 +302,11 @@ async fn deliberate_join_confirms_and_announces_both_ways_and_leave_is_relayed()
     tokio::time::sleep(Duration::from_secs(32)).await;
     assert_eq!(missed(&caller, &id, 0), 0);
     nodes[1]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-            call_id: id.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+            group_calls::End {
+                call_id: id.clone(),
+            },
+        )))
         .await;
     for events in [&caller, &cat] {
         assert!(eventually(&sim, Duration::from_secs(10), || async {
@@ -317,9 +327,11 @@ async fn deliberate_join_confirms_and_announces_both_ways_and_leave_is_relayed()
         },
     });
     nodes[0]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-            call_id: id.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+            group_calls::End {
+                call_id: id.clone(),
+            },
+        )))
         .await;
     assert!(
         eventually(&sim, Duration::from_secs(10), || async {
@@ -370,9 +382,11 @@ async fn decline_updates_the_leg_strip_and_a_forged_end_does_not_close_a_ring() 
     assert!(!ended(&bea, &id));
 
     nodes[1]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::Decline {
-            call_id: id.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::Decline(
+            group_calls::Decline {
+                call_id: id.clone(),
+            },
+        )))
         .await;
     assert!(eventually(&sim, Duration::from_secs(10), || async {
         caller.any(|event| matches!(
@@ -388,7 +402,7 @@ async fn decline_updates_the_leg_strip_and_a_forged_end_does_not_close_a_ring() 
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn committed_revocations_stop_a_sealed_ack_before_dispatch() {
-    use rekindle_ipc::protocol::GroupDmRequest;
+    use rekindle_ipc::protocol::group_dm;
 
     for (seed, change) in ["status", "mute", "block", "roster", "cancel", "end"]
         .into_iter()
@@ -411,40 +425,40 @@ async fn committed_revocations_stop_a_sealed_ack_before_dispatch() {
         let (target, request) = match change {
             "status" => (
                 1,
-                IpcRequest::PresenceSet {
+                IpcRequest::from(presence::Set {
                     status: SessionStatus::Invisible,
-                },
+                }),
             ),
             "mute" => (
                 1,
-                IpcRequest::GroupCall(GroupCallRequest::MuteCaller {
+                IpcRequest::GroupCall(GroupCallRequest::MuteCaller(group_calls::MuteCaller {
                     peer: key(&nodes[0]),
                     duration_ms: 60_000,
-                }),
+                })),
             ),
             "block" => (
                 1,
-                IpcRequest::FriendBlock {
+                IpcRequest::from(friend::Block {
                     public_key: key(&nodes[0]),
-                },
+                }),
             ),
             "roster" => (
                 2,
-                IpcRequest::GroupDm(GroupDmRequest::Leave {
+                IpcRequest::from(group_dm::Leave {
                     group_id: group.clone(),
                 }),
             ),
             "cancel" => (
                 0,
-                IpcRequest::GroupCall(GroupCallRequest::End {
+                IpcRequest::GroupCall(GroupCallRequest::End(group_calls::End {
                     call_id: id.clone(),
-                }),
+                })),
             ),
             "end" => (
                 1,
-                IpcRequest::GroupCall(GroupCallRequest::End {
+                IpcRequest::GroupCall(GroupCallRequest::End(group_calls::End {
                     call_id: id.clone(),
-                }),
+                })),
             ),
             _ => unreachable!(),
         };
@@ -496,7 +510,7 @@ async fn visibility_flush_cannot_dispatch_before_the_presentation_commit() {
     let db = nodes[1].db.current().unwrap();
     db.call(|conn| reject_presentation(conn)).await.unwrap();
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Invisible,
         })
         .await;
@@ -510,7 +524,7 @@ async fn visibility_flush_cannot_dispatch_before_the_presentation_commit() {
 
     let (mut sealed, release) = nodes[1].host.hold_sealed_ring_ack();
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Online,
         })
         .await;

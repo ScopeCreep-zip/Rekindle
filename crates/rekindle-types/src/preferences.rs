@@ -24,6 +24,20 @@ pub enum MediaDeviceChoice {
     },
 }
 
+impl MediaDeviceChoice {
+    /// Put the choice in `prefs`.
+    pub fn apply(self, prefs: &mut Preferences) {
+        match self {
+            Self::Input { id } => prefs.input_device = id,
+            Self::Output { id } => prefs.output_device = id,
+            Self::Camera { id, label } => {
+                prefs.video_device_id = id;
+                prefs.video_device_label = label;
+            }
+        }
+    }
+}
+
 /// Every preference a host keeps for the identity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

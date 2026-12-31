@@ -1,7 +1,8 @@
 //! Content hashers for channel messages, typing indicators, and presence.
 
+use rekindle_types::history_place::HistoryPlace;
 use rekindle_types::subscription_events::{
-    ChannelMessageEvent, PresenceEvent, TypingContext, TypingEvent,
+    ChannelMessageEvent, ConversationRef, PresenceEvent, TypingEvent,
 };
 
 pub(super) fn hash_channel_message(h: &mut blake3::Hasher, msg: &ChannelMessageEvent) {
@@ -68,6 +69,7 @@ pub(super) fn hash_channel_message(h: &mut blake3::Hasher, msg: &ChannelMessageE
             channel,
             sender_pseudonym,
             through_seq,
+            place: _,
         } => {
             h.update(b"channel_gap|");
             h.update(community.as_bytes());
@@ -113,14 +115,18 @@ pub(super) fn hash_channel_message(h: &mut blake3::Hasher, msg: &ChannelMessageE
         }
         ChannelMessageEvent::DirectMessageReceived {
             peer_key,
-            timestamp,
+            conversation_id,
+            place,
             ..
         } => {
+            // Its place names it: two in one second, or in one millisecond,
+            // are two messages.
             h.update(b"dm|");
             h.update(peer_key.as_bytes());
             h.update(b"|");
-            // Bucketize to 1-second granularity to tolerate clock skew across pathways
-            h.update(&(timestamp / 1000).to_le_bytes());
+            h.update(conversation_id.as_bytes());
+            h.update(b"|");
+            hash_place(h, place);
         }
         ChannelMessageEvent::DirectMessageSent {
             conversation_id,
@@ -173,6 +179,7 @@ pub(super) fn hash_channel_message(h: &mut blake3::Hasher, msg: &ChannelMessageE
         ChannelMessageEvent::DmHistoryGap {
             peer_key,
             through_seq,
+            place: _,
         } => {
             h.update(b"dm_gap|");
             h.update(peer_key.as_bytes());
@@ -190,12 +197,23 @@ pub(super) fn hash_channel_message(h: &mut blake3::Hasher, msg: &ChannelMessageE
     }
 }
 
+fn hash_place(h: &mut blake3::Hasher, place: &HistoryPlace) {
+    h.update(&place.time.wall_ms.to_le_bytes());
+    h.update(&place.time.tick.to_le_bytes());
+    if let Some(stream) = place.stream_place {
+        h.update(&stream.epoch.get().to_le_bytes());
+        h.update(&stream.seq.to_le_bytes());
+    }
+    h.update(&place.row.to_le_bytes());
+    h.update(place.author.as_bytes());
+}
+
 pub(super) fn hash_typing(h: &mut blake3::Hasher, t: &TypingEvent, now_ms: u64) {
     let now_bucket = now_ms / 1000 / 5; // 5-second bucketing
     match t {
         TypingEvent::Started { context, who, .. } => {
             h.update(b"start|");
-            hash_typing_context(h, context);
+            hash_conversation(h, context);
             h.update(b"|");
             h.update(who.as_bytes());
             h.update(b"|");
@@ -203,7 +221,7 @@ pub(super) fn hash_typing(h: &mut blake3::Hasher, t: &TypingEvent, now_ms: u64) 
         }
         TypingEvent::Stopped { context, who } => {
             h.update(b"stop|");
-            hash_typing_context(h, context);
+            hash_conversation(h, context);
             h.update(b"|");
             h.update(who.as_bytes());
             h.update(b"|");
@@ -212,23 +230,17 @@ pub(super) fn hash_typing(h: &mut blake3::Hasher, t: &TypingEvent, now_ms: u64) 
     }
 }
 
-fn hash_typing_context(h: &mut blake3::Hasher, ctx: &TypingContext) {
-    match ctx {
-        TypingContext::Channel { community, channel } => {
-            h.update(b"ch:");
-            h.update(community.as_bytes());
-            h.update(b":");
-            h.update(channel.as_bytes());
-        }
-        TypingContext::Dm { peer_key } => {
-            h.update(b"dm:");
-            h.update(peer_key.as_bytes());
-        }
-        TypingContext::GroupDm { group_id } => {
-            h.update(b"gdm:");
-            h.update(group_id.as_bytes());
-        }
-    }
+fn hash_conversation(h: &mut blake3::Hasher, conversation: &ConversationRef) {
+    let (kind, community, id): (&[u8], &str, &str) = match conversation {
+        ConversationRef::Channel { community, channel } => (b"ch:", community, channel),
+        ConversationRef::Thread { community, thread } => (b"th:", community, thread),
+        ConversationRef::Dm { peer_key } => (b"dm:", "", peer_key),
+        ConversationRef::GroupDm { group_id } => (b"gdm:", "", group_id),
+    };
+    h.update(kind);
+    h.update(community.as_bytes());
+    h.update(b":");
+    h.update(id.as_bytes());
 }
 
 pub(super) fn hash_presence(h: &mut blake3::Hasher, p: &PresenceEvent, now_ms: u64) {

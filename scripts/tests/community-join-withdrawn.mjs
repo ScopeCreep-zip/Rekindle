@@ -102,6 +102,9 @@ before(async () => {
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { middlewareMode: true, watch: null, ws: false },
   });
+  // A window draws only after the node told it the time (`main.tsx`).
+  const nodeTime = await vite.ssrLoadModule("/src/ipc/node_time.ts");
+  nodeTime.observeNodeTime({ epoch: 1, monotonicMs: 0, wallMs: 1_700_000_000_000 });
   ({ default: MessageInput } = await vite.ssrLoadModule("/src/components/chat/MessageInput.tsx"));
   ({ default: CommunityDeviceStatus } = await vite.ssrLoadModule(
     "/src/components/community/CommunityDeviceStatus.tsx"

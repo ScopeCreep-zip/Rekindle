@@ -3,8 +3,7 @@
 //! both modes, and the windows learn the merged result from the governance
 //! projection.
 
-use rekindle_ipc::protocol::MemberRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{community::members, host};
 use rekindle_types::display::RoleDisplay;
 use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
 use rekindle_types::dto::{CommandError, Done};
@@ -14,15 +13,12 @@ use tauri::State;
 use crate::host_call;
 use crate::state::SharedState;
 
-/// What a role action answers when it ran.
-type Ran = Done<serde_json::Value>;
-
 /// The Host's static role-editor permission catalogue.
 #[tauri::command]
 pub async fn get_permission_catalogue(
     state: State<'_, SharedState>,
 ) -> Result<Done<PermissionCatalogue>, CommandError> {
-    host_call::call(&state, IpcRequest::PermissionCatalogue).await
+    host_call::ask(&state, host::PermissionCatalogue).await
 }
 
 /// The community's live roles (`IpcRequest::Community(CommunityRequest::RoleList)`).
@@ -31,11 +27,11 @@ pub async fn get_roles(
     community_id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<Vec<RoleDisplay>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleList {
+        members::RoleList {
             community: community_id,
-        })),
+        },
     )
     .await
 }
@@ -53,9 +49,9 @@ pub async fn create_role(
     exclusion_group: Option<String>,
     state: State<'_, SharedState>,
 ) -> Result<Done<String>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleCreate {
+        members::RoleCreate {
             community: community_id,
             name,
             permissions,
@@ -64,7 +60,7 @@ pub async fn create_role(
             mentionable,
             self_assignable,
             exclusion_group,
-        })),
+        },
     )
     .await
 }
@@ -83,10 +79,10 @@ pub async fn edit_role(
     self_assignable: Option<bool>,
     exclusion_group: ExclusionGroupEdit,
     state: State<'_, SharedState>,
-) -> Result<Ran, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleUpdate {
+        members::RoleUpdate {
             community: community_id,
             role_id,
             name,
@@ -97,7 +93,7 @@ pub async fn edit_role(
             mentionable,
             self_assignable,
             exclusion_group,
-        })),
+        },
     )
     .await
 }
@@ -108,13 +104,13 @@ pub async fn delete_role(
     community_id: String,
     role_id: String,
     state: State<'_, SharedState>,
-) -> Result<Ran, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleDelete {
+        members::RoleDelete {
             community: community_id,
             role_id,
-        })),
+        },
     )
     .await
 }
@@ -126,14 +122,14 @@ pub async fn assign_role(
     pseudonym_key: String,
     role_id: String,
     state: State<'_, SharedState>,
-) -> Result<Ran, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleAssign {
+        members::RoleAssign {
             community: community_id,
             member_pseudonym: pseudonym_key,
             role_id,
-        })),
+        },
     )
     .await
 }
@@ -145,14 +141,14 @@ pub async fn unassign_role(
     pseudonym_key: String,
     role_id: String,
     state: State<'_, SharedState>,
-) -> Result<Ran, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleUnassign {
+        members::RoleUnassign {
             community: community_id,
             member_pseudonym: pseudonym_key,
             role_id,
-        })),
+        },
     )
     .await
 }
@@ -163,13 +159,13 @@ pub async fn self_assign_role(
     community_id: String,
     role_id: String,
     state: State<'_, SharedState>,
-) -> Result<Ran, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleSelfAssign {
+        members::RoleSelfAssign {
             community: community_id,
             role_id,
-        })),
+        },
     )
     .await
 }
@@ -180,13 +176,13 @@ pub async fn self_unassign_role(
     community_id: String,
     role_id: String,
     state: State<'_, SharedState>,
-) -> Result<Ran, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::RoleSelfUnassign {
+        members::RoleSelfUnassign {
             community: community_id,
             role_id,
-        })),
+        },
     )
     .await
 }

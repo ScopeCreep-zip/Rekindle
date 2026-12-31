@@ -6,11 +6,9 @@ use rekindle_transport::OnlineMember;
 use super::DaemonGossipAdapter;
 
 impl DaemonGossipAdapter {
-    /// Dedup at the mesh layer.
-    ///
-    /// Delegates to the same `GossipMesh` the inbound path meters
-    /// against, so a broadcast we originate cannot come back around the
-    /// mesh and be re-processed as though a peer had sent it.
+    /// Record a broadcast we signed in the node's seen set
+    /// (`TransportNode::seen_gossip`), the one the inbound dispatch checks,
+    /// so its relayed copy is a duplicate when it comes back.
     pub(super) fn check_and_insert_dedup_impl(
         &self,
         community_id: &str,
@@ -23,14 +21,14 @@ impl DaemonGossipAdapter {
             shell.own_gossip_signed(community_id, sender, dedup_key);
             return;
         }
-        let guard = self.ctx.broadcast_mgr.read();
-        let Some(manager) = guard.as_ref() else {
+        // The node's own set, not the unlock's broadcast manager: a send
+        // made while none is installed is recorded all the same.
+        let guard = self.ctx.transport.read();
+        let Some(node) = guard.as_ref() else {
             return;
         };
-        manager
-            .mesh_dedup()
-            .write()
-            .check_and_insert(community_id, sender, dedup_key);
+        let now = tokio::time::Instant::now().into_std();
+        (node.seen_gossip().write()).check_and_insert(community_id, sender, dedup_key, now);
     }
 
     /// Hold a broadcast that found no peers (architecture A1/P4.1): it

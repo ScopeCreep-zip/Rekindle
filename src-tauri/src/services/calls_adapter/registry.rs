@@ -20,12 +20,17 @@ pub struct ActiveCallRegistry {
     /// Removed calls by id, until their invite's `expires_at_ms`
     /// (`CallRegistry::ended_recently`, plan CE3).
     ended: Mutex<HashMap<String, u64>>,
+    clock: Arc<dyn rekindle_utils::Clock>,
 }
 
 impl ActiveCallRegistry {
-    pub fn new(inner: Arc<Mutex<HashMap<String, CallState>>>) -> Self {
+    pub fn new(
+        inner: Arc<Mutex<HashMap<String, CallState>>>,
+        clock: Arc<dyn rekindle_utils::Clock>,
+    ) -> Self {
         Self {
             inner,
+            clock,
             ended: Mutex::new(HashMap::new()),
         }
     }
@@ -42,7 +47,7 @@ impl CallRegistry for ActiveCallRegistry {
 
     fn remove(&self, call_id: &str) -> Option<CallState> {
         let removed = self.inner.lock().remove(call_id)?;
-        let now = rekindle_utils::timestamp_ms();
+        let now = self.clock.now_ms();
         let mut ended = self.ended.lock();
         ended.retain(|_, expires_at| *expires_at > now);
         if removed.expires_at_ms > now {
@@ -56,7 +61,7 @@ impl CallRegistry for ActiveCallRegistry {
     }
 
     fn ended_recently(&self, call_id: &str) -> bool {
-        let now = rekindle_utils::timestamp_ms();
+        let now = self.clock.now_ms();
         self.ended
             .lock()
             .get(call_id)

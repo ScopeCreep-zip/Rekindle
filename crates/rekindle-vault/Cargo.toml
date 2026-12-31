@@ -19,6 +19,7 @@ rand = { workspace = true }
 rekindle-asql = { path = "../rekindle-asql" }
 rekindle-secrets = { path = "../rekindle-secrets" }
 rekindle-types = { path = "../rekindle-types" }
+rekindle-utils = { path = "../rekindle-utils" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 subtle = "2.6.1"

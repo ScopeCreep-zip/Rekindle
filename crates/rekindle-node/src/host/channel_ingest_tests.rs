@@ -9,11 +9,13 @@ use rekindle_channel::ingest::{GateReason, Verdict};
 use rekindle_codec::community::channel_record::ChannelMessage;
 use rekindle_governance::state::{AutoModRuleState, ChannelState, GovernanceState, TimeoutState};
 use rekindle_types::governance::AutoModAction;
+use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::id::{ChannelId, PseudonymKey};
 
 use super::{create_ann, offline_host, seed_registry_community};
 use crate::host::adapters::channel::ingest::{ReceivedAt, ReceivedPost};
 use crate::host::adapters::channel::HostChannel;
+use crate::host::test_fixtures::in_stream;
 use crate::host::Host;
 use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
@@ -59,19 +61,21 @@ fn post(timestamp_secs: u64) -> ReceivedPost {
         community_id: "c1".into(),
         channel_id: INGEST_CHANNEL.into(),
         at: ReceivedAt::Outbox {
-            stream_seq: 1,
+            stream_place: in_stream(1),
             departure_head: None,
+            member_record: "member-record".to_owned(),
+            chain_seq: 1,
         },
-        sequence: 1,
+        time: HybridTime {
+            wall_ms: timestamp_secs * 1000,
+            tick: 0,
+        },
         message: ChannelMessage {
-            sequence: 1,
             sender_pseudonym: hex::encode(BEA),
             ciphertext: Vec::new(),
             mek_generation: 0,
-            timestamp: timestamp_secs * 1000,
             reply_to: None,
             revives: None,
-            lamport_ts: 1,
             message_id: Some(format!("m{timestamp_secs}")),
             attachment: None,
             flags: 0,
@@ -79,6 +83,7 @@ fn post(timestamp_secs: u64) -> ReceivedPost {
             mentioned_roles: Vec::new(),
         },
         forwarded_from_author: None,
+        broadcast_of: None,
     }
 }
 
@@ -158,16 +163,18 @@ async fn hold(host: &Host, owner: &str, post: &ReceivedPost) {
                 conn,
                 &rekindle_db::repo::messages::channel::ChannelMessageInsert {
                     owner_key: &o,
+                    community_id: &p.community_id,
                     channel_id: &p.channel_id,
                     sender_key: &m.sender_pseudonym,
                     body: "held",
-                    timestamp: i64::try_from(m.timestamp).unwrap(),
-                    is_read: false,
+                    time: p.time,
+                    stream_place: Some(in_stream(1)),
                     mek_generation: Some(0),
                     message_id: m.message_id.as_deref().unwrap(),
-                    lamport_ts: m.lamport_ts,
+                    chain: None,
                     automod_blurred: false,
                     forwarded_from_author: None,
+                    broadcast_of: None,
                     flags: 0,
                     attachment_json: None,
                     send_state: rekindle_types::message::SendState::Delivered,
@@ -221,15 +228,22 @@ async fn a_post_stored_before_a_restart_starts_the_window() {
     let (host, owner) = host_under(&dir, gov.clone()).await;
     let now = host.ctx.clock.now_secs();
     hold(&host, &owner, &post(now)).await;
-    let lock = host.call(Caller::shell(), IpcRequest::Lock).await;
+    let lock = host
+        .call(
+            Caller::shell(),
+            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
+        )
+        .await;
     assert!(matches!(lock, IpcResponse::Ok { .. }), "{lock:?}");
     let unlock = host
         .call(
             Caller::shell(),
-            IpcRequest::Unlock {
+            IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
                 identity: owner.clone(),
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            },
+                proof: rekindle_types::unlock::UnlockProof::Passphrase(
+                    rekindle_test_fixtures::PASSPHRASE.into(),
+                ),
+            }),
         )
         .await;
     assert!(matches!(unlock, IpcResponse::Ok { .. }), "{unlock:?}");

@@ -4,7 +4,7 @@ use rekindle_types::dto::dm::{DisappearingTimerView, DmInboxEntry, DmMessage};
 use rekindle_types::message::SendState;
 use serde_json::Value;
 
-use super::{pk, to};
+use super::{pk, place, to};
 
 /// A message, a history-gap row, a timer-change notice row, the timer
 /// control's view and an inbox entry.
@@ -13,6 +13,7 @@ pub(super) fn samples(add: &mut impl FnMut(&str, Value)) {
         "dm.message",
         to(DmMessage {
             id: 9,
+            place: place('a', 1_700_000_000_000, Some(1), 9),
             message_id: Some("0192d5a8-7f00-7c3a-9b1e-4d2f6a8c0e11".into()),
             sender_id: pk('a'),
             body: "gg".into(),
@@ -30,6 +31,7 @@ pub(super) fn samples(add: &mut impl FnMut(&str, Value)) {
         "dm.historyGap",
         to(DmMessage {
             id: 10,
+            place: place('b', 1_700_000_000_000, None, 10),
             message_id: None,
             sender_id: pk('b'),
             body: String::new(),
@@ -47,6 +49,7 @@ pub(super) fn samples(add: &mut impl FnMut(&str, Value)) {
         "dm.timerNotice",
         to(DmMessage {
             id: 11,
+            place: place('b', 1_700_000_000_000, None, 11),
             message_id: Some("0192d5a8-7f00-7c3a-9b1e-4d2f6a8c0e12".into()),
             sender_id: pk('b'),
             body: String::new(),

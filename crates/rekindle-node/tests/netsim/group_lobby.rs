@@ -4,7 +4,7 @@
 //! `Launched{server}`, then the host closes it for everyone. A member who
 //! does not host it cannot launch it.
 
-use rekindle_ipc::protocol::{IpcRequest, LobbyRequest};
+use rekindle_ipc::protocol::{lobby, IpcRequest};
 use rekindle_types::dto::group_lobby::{LobbyStatus, LobbyView};
 
 use crate::group_dm::three_members;
@@ -15,13 +15,12 @@ use crate::pair::LIMIT;
 
 const SERVER: &str = "203.0.113.7:27015";
 
-async fn lobby(node: &SimNode, group_id: &str) -> Option<LobbyView> {
-    let value = node
-        .ok(IpcRequest::Lobby(LobbyRequest::Get {
-            group_id: group_id.to_owned(),
-        }))
-        .await;
-    serde_json::from_value(value).expect("a LobbyView or null")
+/// The lobby `node` shows for the group now.
+async fn shown(node: &SimNode, group_id: &str) -> Option<LobbyView> {
+    node.ask(lobby::Get {
+        group_id: group_id.to_owned(),
+    })
+    .await
 }
 
 async fn all_see(
@@ -34,7 +33,7 @@ async fn all_see(
     for node in nodes {
         assert!(
             eventually(sim, LIMIT, || async {
-                lobby(node, gid).await.is_some_and(|l| pred(&l))
+                shown(node, gid).await.is_some_and(|l| pred(&l))
             })
             .await,
             "node {} sees the lobby {what}",
@@ -48,7 +47,7 @@ async fn a_lobby_is_opened_joined_launched_and_closed_for_every_member() {
     let (sim, mut nodes) = start(3, 161).await;
     let gid = three_members(&sim, &mut nodes).await;
     nodes[0]
-        .ok(IpcRequest::GamePresenceSet {
+        .ask(rekindle_ipc::protocol::presence::GameSet {
             game_name: "Team Fortress 2".into(),
             game_id: Some(4181),
             elapsed_seconds: 0,
@@ -56,17 +55,17 @@ async fn a_lobby_is_opened_joined_launched_and_closed_for_every_member() {
         })
         .await;
     nodes[0]
-        .ok(IpcRequest::Lobby(LobbyRequest::Host {
+        .ask(lobby::Host {
             group_id: gid.clone(),
-        }))
+        })
         .await;
     all_see(&sim, &nodes, &gid, "open", |l| l.state == LobbyStatus::Open).await;
-    let lobby_id = lobby(&nodes[0], &gid).await.unwrap().lobby_id;
+    let lobby_id = shown(&nodes[0], &gid).await.unwrap().lobby_id;
     for node in &nodes[1..] {
-        node.ok(IpcRequest::Lobby(LobbyRequest::Join {
+        node.ask(lobby::Join {
             group_id: gid.clone(),
             lobby_id: lobby_id.clone(),
-        }))
+        })
         .await;
     }
     all_see(&sim, &nodes, &gid, "with both members", |l| {
@@ -75,7 +74,7 @@ async fn a_lobby_is_opened_joined_launched_and_closed_for_every_member() {
     .await;
 
     let refused = nodes[1]
-        .call(IpcRequest::Lobby(LobbyRequest::Launch {
+        .call(IpcRequest::from(lobby::Launch {
             group_id: gid.clone(),
             lobby_id: lobby_id.clone(),
             server: None,
@@ -87,11 +86,11 @@ async fn a_lobby_is_opened_joined_launched_and_closed_for_every_member() {
     );
 
     nodes[0]
-        .ok(IpcRequest::Lobby(LobbyRequest::Launch {
+        .ask(lobby::Launch {
             group_id: gid.clone(),
             lobby_id: lobby_id.clone(),
             server: None,
-        }))
+        })
         .await;
     all_see(
         &sim,
@@ -103,10 +102,10 @@ async fn a_lobby_is_opened_joined_launched_and_closed_for_every_member() {
     .await;
 
     nodes[0]
-        .ok(IpcRequest::Lobby(LobbyRequest::Close {
+        .ask(lobby::Close {
             group_id: gid.clone(),
             lobby_id,
-        }))
+        })
         .await;
     all_see(&sim, &nodes, &gid, "closed", |l| {
         l.state == LobbyStatus::Closed

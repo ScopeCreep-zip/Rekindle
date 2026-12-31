@@ -30,7 +30,7 @@ fn subscription_event(event: FriendPresenceEvent) -> SubscriptionEvent {
             return SubscriptionEvent::Friend(FriendEvent::DisplayNameChanged {
                 peer_key: friend_key,
                 display_name,
-            })
+            });
         }
         FriendPresenceEvent::FriendOnline { friend_key } => {
             (friend_key, PresenceSnapshot::status("online"))

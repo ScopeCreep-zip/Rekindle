@@ -2,14 +2,14 @@
 // trigger runs `dispatchSkinAction`, which does one thing: it asks the Host
 // (`runSkinAction`, the table in `rekindle-node/src/host/skin/actions.rs`)
 // what the action is. A feature action is the Host's own request, run
-// through the intent gate there; anything else comes back as a `SkinRun`
-// that this window's shell runs. The frontend decides nothing: the only
+// through the intent gate there; anything else is a `SkinRun` that this
+// window's shell runs. The answer, a `SkinPressed`, says which. The frontend decides nothing: the only
 // operations run here without asking are the OS window drag and resize,
 // which must start inside the pointer event that began them.
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { commands } from "../ipc/commands";
 import { isCancelled } from "../ipc/commands/dto";
-import type { ShellOp, SkinRun, SkinSelection } from "../ipc/commands/dto_skin_run";
+import type { ShellOp, SkinPressed, SkinSelection } from "../ipc/commands/dto_skin_run";
 import type { Edge, SkinAction } from "../ipc/commands/dto_skin_tree";
 import type { TransferRow } from "../ipc/commands/dto_transfer";
 import { setLocalSearchScope } from "../stores/local_search.store";
@@ -107,12 +107,6 @@ function transferSummary(rows: TransferRow[]): string {
   return `${rows.length} transfer${rows.length === 1 ? "" : "s"}: ${each}${rows.length > 5 ? ", …" : ""}`;
 }
 
-function isSkinRun(value: unknown): value is SkinRun {
-  if (typeof value !== "object" || value === null || !("kind" in value)) return false;
-  const kind = (value as { kind: unknown }).kind;
-  return (kind === "shell" || kind === "notBuiltYet" || kind === "launcher") && "arg" in value;
-}
-
 /**
  * A node's trigger: the OS drag and resize start here, inside the pointer
  * event; every other action is the Host's to resolve.
@@ -125,26 +119,27 @@ export async function dispatchSkinAction(node: string, action: SkinAction): Prom
     );
     return;
   }
-  let answer: unknown;
+  let pressed: SkinPressed;
   try {
-    answer = await commands.runSkinAction(node, action);
+    pressed = await commands.runSkinAction(node, action);
   } catch (e) {
     // The Host's refusal in its words (a CommandError, never "[object
     // Object]"); a review the user cancelled is no error.
     if (!isCancelled(e)) addToast(errorMessage(e), "error");
     return;
   }
-  if (isSkinRun(answer)) {
-    if (answer.kind === "shell") runShellOp(answer.arg, node);
+  if (pressed.kind === "run") {
+    const run = pressed.arg;
+    if (run.kind === "shell") runShellOp(run.arg, node);
     // A feature with no Rekindle operation yet (lead decision 49): the
     // button stays, and the window says so.
-    else if (answer.kind === "notBuiltYet") addToast(answer.arg.message, "info");
+    else if (run.kind === "notBuiltYet") addToast(run.arg.message, "info");
     return;
   }
-  // A feature action answered with its request's value. Downloads' info
-  // (the transfer list) is shown until its search view (plan G11) takes it.
-  if (action.kind === "downloadInfo" && Array.isArray(answer))
-    addToast(transferSummary(answer as TransferRow[]), "info");
+  // The Host ran a feature request and names it. Downloads' info (the
+  // transfer list) is shown until its search view (plan G11) takes it.
+  if (pressed.arg.request === "TransferList")
+    addToast(transferSummary(pressed.arg.value as TransferRow[]), "info");
 }
 
 /** This window's selection for its skin's selection-dependent actions and

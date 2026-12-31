@@ -48,7 +48,7 @@ impl Default for VoiceQualityCache {
 /// Project the crate's measurement types onto the flat Tier-1 event
 /// payload. The one place the two representations meet — see
 /// [`LinkMeasurement`]'s note on why they are separate.
-fn project_link(stats: &rekindle_voice::session_deps::SendLinkStats) -> LinkMeasurement {
+fn project_link(stats: &rekindle_voice::SendLinkStats) -> LinkMeasurement {
     LinkMeasurement {
         loss_q8: stats.metrics.loss_rate_q8,
         discard_q8: stats.metrics.discard_rate_q8,
@@ -65,9 +65,69 @@ fn project_link(stats: &rekindle_voice::session_deps::SendLinkStats) -> LinkMeas
     }
 }
 
+/// Publish what the running session reported. With no session there is
+/// nothing to report it for.
+///
+/// These events are for showing only. Who is in the session comes from the
+/// signalling roster (`CommunityVoiceEvent::VoiceRosterChanged`): `UserJoined`
+/// fires on the first voice packet and `UserLeft` on a silence timeout, so
+/// membership taken from them held video back behind inbound audio and
+/// dropped peers who were present and quiet.
+pub(super) fn emit(state: &Arc<AppState>, app: &tauri::AppHandle, event: VoiceSessionEvent) {
+    let Some(scope) = crate::state_helpers::current_voice_scope(state) else {
+        return;
+    };
+    // Quality and receive stats are one event to a window: each emission
+    // carries both halves from the cache.
+    if let Some(merged) = merge_quality_event(state, &event, &scope) {
+        crate::event_dispatch::emit_subscription(app, &SubscriptionEvent::Voice(merged));
+        return;
+    }
+    let event = match event {
+        VoiceSessionEvent::UserJoined { peer_pubkey } => {
+            let Some(display_name) = joined_name(state, &scope, &peer_pubkey) else {
+                return;
+            };
+            VoiceEvent::Joined {
+                scope,
+                pseudonym: peer_pubkey,
+                display_name,
+                route_blob: None,
+            }
+        }
+        event => map(event, &scope),
+    };
+    crate::event_dispatch::emit_voice(app, event);
+}
+
+/// The name a participant who joined is shown under, or `None` when the key
+/// is not one this scope can hold or the Host is not there to name it.
+fn joined_name(state: &Arc<AppState>, scope: &VoiceScope, peer_pubkey: &str) -> Option<String> {
+    match scope {
+        VoiceScope::Community { community, .. } => {
+            if let Err(error) = pseudonym_hex(peer_pubkey) {
+                tracing::warn!(%error, "invalid community voice participant");
+                return None;
+            }
+            let host = crate::state_helpers::host_governance(state).ok()?;
+            Some(host.member_shown_name(community, peer_pubkey))
+        }
+        VoiceScope::Dm { .. } => {
+            let name = crate::state_helpers::friend_display_name(state, peer_pubkey);
+            match friend_shown_name(peer_pubkey, name) {
+                Ok(name) => Some(name),
+                Err(error) => {
+                    tracing::warn!(%error, "invalid DM voice participant");
+                    None
+                }
+            }
+        }
+    }
+}
+
 /// Phase 5 — fold a quality/receive-stats event into the cache and
 /// build the merged UI event. Returns `None` for every other variant.
-pub(super) fn merge_quality_event(
+fn merge_quality_event(
     state: &Arc<AppState>,
     event: &rekindle_voice::VoiceSessionEvent,
     scope: &VoiceScope,
@@ -108,7 +168,7 @@ pub(super) fn merge_quality_event(
     })
 }
 
-pub(super) fn map(event: VoiceSessionEvent, scope: &VoiceScope) -> VoiceEvent {
+fn map(event: VoiceSessionEvent, scope: &VoiceScope) -> VoiceEvent {
     match event {
         VoiceSessionEvent::UserLeft { peer_pubkey } => VoiceEvent::Left {
             scope: scope.clone(),
@@ -121,6 +181,11 @@ pub(super) fn map(event: VoiceSessionEvent, scope: &VoiceScope) -> VoiceEvent {
             scope: scope.clone(),
             pseudonym: peer_pubkey,
             speaking,
+        },
+        VoiceSessionEvent::UserLevel { peer_pubkey, level } => VoiceEvent::LevelChanged {
+            scope: scope.clone(),
+            pseudonym: peer_pubkey,
+            level,
         },
         VoiceSessionEvent::UserMuted { peer_pubkey, muted } => VoiceEvent::MuteChanged {
             scope: scope.clone(),
@@ -143,7 +208,7 @@ pub(super) fn map(event: VoiceSessionEvent, scope: &VoiceScope) -> VoiceEvent {
         VoiceSessionEvent::UserJoined { .. }
         | VoiceSessionEvent::ConnectionQuality { .. }
         | VoiceSessionEvent::ReceiveStats { .. } => {
-            unreachable!("joined and quality events are handled by emit_voice_event")
+            unreachable!("`emit` handles joined and quality events before it maps")
         }
     }
 }

@@ -60,7 +60,7 @@ pub async fn generate_pairing_session(
     let pairing_code = generate_pairing_code();
     let salt = random_pairing_salt();
     let salt_hex = hex::encode(salt);
-    let now = rekindle_utils::timestamp_ms_i64();
+    let now = state.clock.now_ms_i64();
     let expires_at = now + PAIRING_TTL_SECS * 1000;
     let owner_owned = owner_key.clone();
     let code_for_db = pairing_code.clone();
@@ -103,7 +103,7 @@ pub async fn handle_pairing_app_call(
     payload: PairingPayload,
 ) -> Result<PairingAccept, String> {
     let owner_key = state_helpers::current_owner_key(state)?;
-    let now = rekindle_utils::timestamp_ms_i64();
+    let now = state.clock.now_ms_i64();
     let owner_owned = owner_key.clone();
     let salt = payload.pairing_salt.clone();
     let row: Option<String> = db_call(pool, move |conn| {

@@ -22,17 +22,34 @@ pub struct SimClock {
     /// The reading held while the node sleeps, 0 when awake
     /// ([`crate::Fault::Sleep`]).
     frozen_ms: AtomicU64,
+    /// The simulation's runtime, whose paused clock this one follows.
+    runtime: tokio::runtime::Handle,
 }
 
 impl SimClock {
-    /// A clock starting now on the (paused) tokio clock.
+    /// A clock starting at `start` on the paused clock of the runtime this
+    /// is called on.
+    ///
+    /// # Panics
+    /// Called outside a tokio runtime.
     #[must_use]
-    pub fn new(start: tokio::time::Instant) -> Self {
+    pub(crate) fn new(start: tokio::time::Instant) -> Self {
         Self {
             start,
             skew_ms: AtomicI64::new(0),
             frozen_ms: AtomicU64::new(0),
+            runtime: tokio::runtime::Handle::current(),
         }
+    }
+
+    /// The simulated instant now, on any thread. tokio reads the clock of
+    /// the runtime a thread has entered, and the real clock on a thread
+    /// that has entered none: a Host's database closure runs on such a
+    /// thread, and read a few real milliseconds after the run began. So
+    /// the read enters the simulation's runtime first.
+    fn instant(&self) -> tokio::time::Instant {
+        let _entered = self.runtime.enter();
+        tokio::time::Instant::now()
     }
 
     /// Set this node's skew from the simulated true time.
@@ -49,7 +66,8 @@ impl SimClock {
     }
 
     fn running_ms(&self) -> u64 {
-        let elapsed = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let elapsed = self.instant().saturating_duration_since(self.start);
+        let elapsed = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         SIM_EPOCH_MS
             .saturating_add(elapsed)
             .saturating_add_signed(self.skew_ms.load(Ordering::SeqCst))

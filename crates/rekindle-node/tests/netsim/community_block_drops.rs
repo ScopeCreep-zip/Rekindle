@@ -5,11 +5,12 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::MemberRequest;
+use rekindle_ipc::protocol::{community::members, MemberRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
 
-use crate::harness::{eventually, Community, Events, SimNode};
+use crate::community::Community;
+use crate::harness::{eventually, Events, SimNode};
 
 const LIMIT: Duration = Duration::from_secs(180);
 
@@ -38,26 +39,26 @@ async fn community_block_drops() {
     let block = |request| IpcRequest::Community(request);
     community.nodes[1]
         .ok(block(CommunityRequest::Members(
-            MemberRequest::MemberBlock {
+            MemberRequest::MemberBlock(members::MemberBlock {
                 community: community.anchor.clone(),
                 target_pseudonym: ann.clone(),
-            },
+            }),
         )))
         .await;
     let listed = community.nodes[1]
         .ok(block(CommunityRequest::Members(
-            MemberRequest::MemberBlockList {
+            MemberRequest::MemberBlockList(members::MemberBlockList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     assert_eq!(listed, serde_json::json!([ann.to_ascii_lowercase()]));
     let refused = community.nodes[1]
         .call(block(CommunityRequest::Members(
-            MemberRequest::MemberBlock {
+            MemberRequest::MemberBlock(members::MemberBlock {
                 community: community.anchor.clone(),
                 target_pseudonym: community.pseudonym(1).await,
-            },
+            }),
         )))
         .await
         .expect_err("we cannot block ourselves");
@@ -82,10 +83,10 @@ async fn community_block_drops() {
 
     community.nodes[1]
         .ok(block(CommunityRequest::Members(
-            MemberRequest::MemberUnblock {
+            MemberRequest::MemberUnblock(members::MemberUnblock {
                 community: community.anchor.clone(),
                 target_pseudonym: ann.clone(),
-            },
+            }),
         )))
         .await;
     let shown = message_id(

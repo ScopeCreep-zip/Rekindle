@@ -94,6 +94,17 @@ fn not_attached_is_a_successful_detach() {
     assert!(super::detach_result(Err(VeilidAPIError::generic("other"))).is_err());
 }
 
+/// An attach of a node already attached is success; any other refusal is the
+/// port's error.
+#[test]
+fn already_attached_is_a_successful_attach() {
+    use veilid_core::VeilidAPIError;
+    assert!(super::attach_result(Ok(())).is_ok());
+    assert!(super::attach_result(Err(VeilidAPIError::generic("Already attached"))).is_ok());
+    assert!(super::attach_result(Err(VeilidAPIError::not_initialized())).is_err());
+    assert!(super::attach_result(Err(VeilidAPIError::generic("Not attached"))).is_err());
+}
+
 #[tokio::test]
 async fn local_assembly_failure_reselects_once_with_the_identical_payload() {
     use std::sync::atomic::{AtomicUsize, Ordering};

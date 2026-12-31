@@ -15,6 +15,10 @@ pub struct ChannelPost {
     /// The post's client id, its row's (for an edit or delete, the
     /// change's own row id; its target is in [`PostEntry`]).
     pub message: String,
+    /// When it was written, from the node's time authority. The entry is
+    /// signed with it whenever it is sent, so a post written offline keeps
+    /// its place.
+    pub time: crate::hybrid_time::HybridTime,
     pub entry: PostEntry,
     /// Governance heads captured when the Host queued the post.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -33,6 +37,11 @@ pub enum PostEntry {
         original_channel: String,
         original_message: String,
         original_author: String,
+    },
+    /// Our thread reply `reply`, shown in its channel too: a post of its own
+    /// there, its body read from our row.
+    Broadcast {
+        reply: crate::thread::ThreadReplyRef,
     },
     /// An attachment message on our outbox (plan E3.3 slice 7): a message
     /// entry carrying `offer` (its FEK wrapped at upload) and `flags`
@@ -53,13 +62,9 @@ pub enum PostEntry {
     /// An edit of our post `target` on our outbox (plan E3.3): its new
     /// body, sealed when the stream drains it at the entry's stream seq,
     /// which also orders our edits (rule E1).
-    Edit {
-        target: String,
-        body: String,
-        edited_at: u64,
-    },
+    Edit { target: String, body: String },
     /// A delete of our post `target` on our outbox (rule E3, a tombstone).
-    Delete { target: String, deleted_at: u64 },
+    Delete { target: String },
     /// Our reaction `emoji` added to or removed from `target` (rule R1: a
     /// reaction op is (target, emoji, add|remove); readers keep our latest
     /// by its stream seq). No body.
@@ -84,7 +89,7 @@ pub enum PostEntry {
         selected_answers: Vec<u8>,
     },
     /// Our close of our poll `poll_id`, naming the votes it counts: each
-    /// voter's pseudonym hex and the stream seq of the vote counted, as our
+    /// voter's pseudonym hex and the stream place of the vote counted, as our
     /// reader held them when we closed (plan E3.3, rule E1).
     /// One part of the close (`part` of `parts`, sharing `close_id`): a
     /// close over more voters than one entry holds is several entries.
@@ -93,7 +98,7 @@ pub enum PostEntry {
         close_id: [u8; 16],
         part: u16,
         parts: u16,
-        counted: Vec<(String, u64)>,
+        counted: Vec<(String, crate::epoch::StreamPlace)>,
     },
     /// Our hand raised or lowered on a voice stage (our latest by stream
     /// seq stands).
@@ -104,7 +109,6 @@ pub enum PostEntry {
     ThreadReply {
         parent_channel: String,
         body: String,
-        sent_at_ms: u64,
         /// The thread's standing manual archive (its op hash hex) when we
         /// replied: our reply revives it.
         revives: Option<String>,
@@ -119,7 +123,7 @@ impl PostEntry {
     pub fn has_row(&self) -> bool {
         matches!(
             self,
-            Self::Message | Self::Forward { .. } | Self::Attachment { .. }
+            Self::Message | Self::Forward { .. } | Self::Broadcast { .. } | Self::Attachment { .. }
         )
     }
 
@@ -288,6 +292,12 @@ impl SendState {
             Self::Read => "read",
             Self::Failed => "failed",
         }
+    }
+
+    /// Whether the message is stored where others can find it.
+    #[must_use]
+    pub const fn is_sent(self) -> bool {
+        matches!(self, Self::Sent | Self::Delivered | Self::Read)
     }
 
     /// The state a stored form names.

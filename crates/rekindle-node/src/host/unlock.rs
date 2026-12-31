@@ -21,9 +21,10 @@
 
 use std::sync::Arc;
 
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_ipc::Caller;
 use rekindle_lifecycle::SessionScope;
+use rekindle_types::dto::identity::IdentityView;
 use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
 use super::identity::Unlocked;
@@ -43,25 +44,31 @@ const UNLOCK_STOP_DEADLINE: std::time::Duration = rekindle_types::config::SESSIO
 /// (live R1-2).
 const STAGE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// What an unlock gives: the identity it opened, or why it did not.
+type Opened = Result<IdentityView, Refusal>;
+
 /// Run the unlock pipeline for `unlocked` (its vault and database are in
 /// the host's stores already): Locked → Resuming → Operational. Answers the
-/// opened identity (`dto::identity::IdentityView`), or the error a failed
-/// stage gives, after the teardown took out everything it started.
+/// opened identity, or the refusal a failed stage gives, after the teardown
+/// took out everything it started.
+///
+/// # Errors
+/// A stage failed, or the lifecycle refused the transition.
 pub(crate) async fn run(
     ctx: &DaemonContext,
     caller: &Caller,
     unlocked: Unlocked,
     created: bool,
-) -> IpcResponse {
+) -> Opened {
     if let Err(refused) = transition(ctx, DaemonState::Resuming) {
         drop(unlocked);
         super::identity::lock(&ctx.identity_stores()).await;
-        return refused;
+        return Err(refused);
     }
     // 1. Install, the caller's key, the scope.
     let installed = match super::unlocked::install(ctx, unlocked).await {
         Ok(installed) => installed,
-        Err(e) => return settle_locked(ctx, IpcResponse::error(500, e)),
+        Err(e) => return settle_locked(ctx, Refusal::new(500, e)),
     };
     if let Some(key) = caller.static_key {
         if let Err(e) = crate::daemon::clients::register_unlocking_client(ctx, &key).await {
@@ -69,11 +76,15 @@ pub(crate) async fn run(
         }
     }
     let scope = begin_scope(ctx);
+    // The sessions need the identity's storage and nothing else.
+    if let Err(e) = super::workspace::start(ctx, &scope, &installed.view.public_key).await {
+        return fail(ctx, Refusal::new(500, e)).await;
+    }
     let ring_host = super::adapters::friends::HostFriends::of(ctx);
     if let Err(error) =
         super::adapters::calls::restore(&ring_host, &installed.view.public_key).await
     {
-        return fail(ctx, IpcResponse::error(500, error.to_string())).await;
+        return fail(ctx, Refusal::new(500, error.to_string())).await;
     }
     if let Some(node) = ctx.transport.read().clone() {
         let (route_host, updates) = (ring_host.clone(), node.peers().read().updates());
@@ -86,14 +97,14 @@ pub(crate) async fn run(
     });
     // The outbox (plan E2.5, D22) before any stage that sends.
     if let Err(e) = ctx.outbox.start(ctx, &scope, &installed.view.public_key) {
-        return fail(ctx, IpcResponse::error(500, format!("outbox: {e}"))).await;
+        return fail(ctx, Refusal::new(500, format!("outbox: {e}"))).await;
     }
     // Our presence starts Online with the unlock (its publisher runs only
     // with a network).
     ctx.own_presence.start(&scope);
     // The chunk caches, keyed by this identity (plan E3.1 E3c).
     if let Err(e) = super::adapters::files::open(ctx, &scope) {
-        return fail(ctx, IpcResponse::error(500, format!("file cache: {e}"))).await;
+        return fail(ctx, Refusal::new(500, format!("file cache: {e}"))).await;
     }
     // The own-records stage tells the prekey maintenance (3c) when our
     // prekey record is filled; with no transport it is dropped unsent.
@@ -114,7 +125,7 @@ pub(crate) async fn run(
     let first = super::adapters::friends::HostFriends::of(ctx);
     let restored = rekindle_transport::operations::dm::handshake::restore_first_contacts(&first);
     if let Err(e) = restored.await {
-        return fail(ctx, IpcResponse::error(500, format!("outbox: {e}"))).await;
+        return fail(ctx, Refusal::new(500, format!("outbox: {e}"))).await;
     }
 
     // 2. The session's one record pool, with what the last lock left unsent.
@@ -141,11 +152,7 @@ pub(crate) async fn run(
                 tracing::warn!(error = %e, "record pool not started — staying locked");
                 return fail(
                     ctx,
-                    IpcResponse::error_with_remediation(
-                        503,
-                        format!("record pool: {e}"),
-                        "unlock again",
-                    ),
+                    Refusal::with_remediation(503, format!("record pool: {e}"), "unlock again"),
                 )
                 .await;
             }
@@ -169,11 +176,7 @@ pub(crate) async fn run(
             secret: installed.secret.clone(),
         };
         if let Err(e) = scope.spawn_with_token("own records", |stop| stage.run(stop)) {
-            return fail(
-                ctx,
-                IpcResponse::error(500, format!("unlock interrupted: {e}")),
-            )
-            .await;
+            return fail(ctx, Refusal::new(500, format!("unlock interrupted: {e}"))).await;
         }
         // 3b. Idle and game.
         let stage = super::idle::IdleStage {
@@ -190,11 +193,7 @@ pub(crate) async fn run(
             super::game_stage::start_if_enabled(ctx, &scope, installed.view.public_key.clone())
                 .await;
         if let Err(e) = idle.and(game) {
-            return fail(
-                ctx,
-                IpcResponse::error(500, format!("unlock interrupted: {e}")),
-            )
-            .await;
+            return fail(ctx, Refusal::new(500, format!("unlock interrupted: {e}"))).await;
         }
     }
     // 3c. Friends (plan E2.1): what was decrypted but never applied is
@@ -208,11 +207,7 @@ pub(crate) async fn run(
     if let Err(e) = super::adapters::friends::start_maintenance(ctx, &scope).and_then(|()| {
         super::adapters::friends::start_prekey_maintenance(ctx, &scope, prekeys_filled)
     }) {
-        return fail(
-            ctx,
-            IpcResponse::error(500, format!("unlock interrupted: {e}")),
-        )
-        .await;
+        return fail(ctx, Refusal::new(500, format!("unlock interrupted: {e}"))).await;
     }
     super::adapters::friends::watch_friends(ctx, &scope);
     // 3c'''. The creator-set round (plan E3.2 S7s.3, decision (20)): a
@@ -256,20 +251,16 @@ pub(crate) async fn run(
     )
     .await
     {
-        return fail(ctx, IpcResponse::error(500, e)).await;
+        return fail(ctx, Refusal::new(500, e)).await;
     }
     let governance = crate::daemon::dispatch::adapter(ctx);
     if let Err(e) = governance.resume_retirement_carriers().await {
-        return fail(
-            ctx,
-            IpcResponse::error(500, format!("retirement carriers: {e}")),
-        )
-        .await;
+        return fail(ctx, Refusal::new(500, format!("retirement carriers: {e}"))).await;
     }
     if let Err(e) = governance.resume_held_re_enrol() {
         return fail(
             ctx,
-            IpcResponse::error(500, format!("held device re-enrolment: {e}")),
+            Refusal::new(500, format!("held device re-enrolment: {e}")),
         )
         .await;
     }
@@ -299,21 +290,13 @@ pub(crate) async fn run(
         let ready = transport.shared().subscribe_ready();
         let governance = crate::daemon::dispatch::adapter(ctx);
         if let Err(e) = super::adapters::governance::login_stage::start(governance, ready, &scope) {
-            return fail(
-                ctx,
-                IpcResponse::error(500, format!("unlock interrupted: {e}")),
-            )
-            .await;
+            return fail(ctx, Refusal::new(500, format!("unlock interrupted: {e}"))).await;
         }
     }
 
     // 3g. The community sync and invite expiry timer (plan E3.1 C2b).
     if let Err(e) = super::adapters::governance::community_sync::start(ctx, &scope) {
-        return fail(
-            ctx,
-            IpcResponse::error(500, format!("unlock interrupted: {e}")),
-        )
-        .await;
+        return fail(ctx, Refusal::new(500, format!("unlock interrupted: {e}"))).await;
     }
 
     // 3h. The wake trigger (plan VU decision 8): a sleep the network did
@@ -335,29 +318,25 @@ pub(crate) async fn run(
         };
         if let Err(e) = shell.unlocked(&view, &scope).await {
             tracing::error!(error = %e, "the shell's unlock stages failed — locking again");
-            return fail(ctx, IpcResponse::error(500, e)).await;
+            return fail(ctx, Refusal::new(500, e)).await;
         }
     }
 
     // 6. Operational.
-    if let Err(refused) = transition(ctx, DaemonState::Operational) {
-        return refused;
-    }
-    IpcResponse::ok(&installed.view)
+    transition(ctx, DaemonState::Operational)?;
+    Ok(installed.view)
 }
 
 /// A stage failed after the install: tear down, return to Locked, answer
 /// `error`.
-async fn fail(ctx: &DaemonContext, error: IpcResponse) -> IpcResponse {
+async fn fail(ctx: &DaemonContext, error: Refusal) -> Opened {
     teardown(ctx, EndReason::Failed).await;
     settle_locked(ctx, error)
 }
 
-fn settle_locked(ctx: &DaemonContext, error: IpcResponse) -> IpcResponse {
-    match transition(ctx, DaemonState::Locked) {
-        Ok(()) => error,
-        Err(refused) => refused,
-    }
+fn settle_locked(ctx: &DaemonContext, error: Refusal) -> Opened {
+    transition(ctx, DaemonState::Locked)?;
+    Err(error)
 }
 
 /// Begin the unlock's scope. A panicking task shared the unlocked

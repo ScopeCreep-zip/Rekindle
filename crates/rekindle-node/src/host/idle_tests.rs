@@ -5,14 +5,15 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::preferences::SetAutoAway;
+use rekindle_ipc::protocol::presence::Get;
 use rekindle_ipc::HostApi;
 use rekindle_types::presence::{IdleState, SessionStatus};
 use rekindle_types::subscription_events::{PresenceEvent, StreamFrame, SubscriptionEvent};
 
 use super::apply;
 use crate::host::direct_tests::ann;
-use crate::host::game_totals_tests::run;
+use crate::host::test_fixtures::ask;
 
 #[tokio::test]
 async fn turning_auto_away_off_restores_the_status_it_replaced_at_once() {
@@ -22,11 +23,8 @@ async fn turning_auto_away_off_restores_the_status_it_replaced_at_once() {
     presence.auto_away();
     assert_eq!(presence.status(), SessionStatus::Away);
 
-    let (answer, _) = run(&host, IpcRequest::SetAutoAway { minutes: 0 }).await;
-    let IpcResponse::Ok { data, .. } = answer else {
-        panic!("{answer:?}");
-    };
-    assert_eq!(data["autoAwayMinutes"], 0);
+    let prefs = ask(&host, SetAutoAway { minutes: 0 }).await;
+    assert_eq!(prefs.auto_away_minutes, 0);
     assert_eq!(
         presence.status(),
         SessionStatus::Online,
@@ -41,8 +39,7 @@ async fn a_manual_away_stays_when_auto_away_is_turned_off() {
     let (host, _owner) = ann(&dir).await;
     let presence = &host.ctx.own_presence;
     presence.set_status(SessionStatus::Away).await;
-    let (answer, _) = run(&host, IpcRequest::SetAutoAway { minutes: 0 }).await;
-    assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
+    ask(&host, SetAutoAway { minutes: 0 }).await;
     assert_eq!(
         presence.status(),
         SessionStatus::Away,
@@ -99,9 +96,5 @@ async fn the_auto_away_transition_reaches_the_own_presence_source() {
     .await
     .unwrap_or(false);
     assert!(seen, "the auto-away reached SelfChanged");
-    let (answer, _) = run(&host, IpcRequest::PresenceGet).await;
-    let IpcResponse::Ok { data, .. } = answer else {
-        panic!("{answer:?}");
-    };
-    assert_eq!(data["status"], "away");
+    assert_eq!(ask(&host, Get).await.status, SessionStatus::Away);
 }

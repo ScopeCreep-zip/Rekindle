@@ -3,8 +3,11 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{dm, friend};
 use rekindle_netsim::Netsim;
+use rekindle_types::dto::dm::DmMessage;
+use rekindle_types::history_place::HistoryPage;
+use rekindle_types::message::SendState;
 
 use crate::harness::{eventually, SimNode};
 
@@ -17,7 +20,7 @@ pub fn key(node: &SimNode) -> String {
 }
 
 pub async fn friends(node: &SimNode) -> Vec<rekindle_types::dto::friends::Friend> {
-    serde_json::from_value(node.ok(IpcRequest::FriendList).await).expect("the friend list")
+    node.ask(friend::List).await
 }
 
 pub async fn is_accepted_friend(node: &SimNode, key: &str) -> bool {
@@ -29,29 +32,51 @@ pub async fn is_accepted_friend(node: &SimNode, key: &str) -> bool {
 
 pub async fn has_request_from(node: &SimNode, key: &str) -> bool {
     let requests: Vec<rekindle_types::dto::friends::PendingRequest> =
-        serde_json::from_value(node.ok(IpcRequest::FriendRequests).await).expect("the requests");
+        node.ask(friend::Requests).await;
     requests.iter().any(|r| r.public_key == key)
+}
+
+/// `node`'s newest messages with `peer`, oldest first.
+pub async fn dm_history(node: &SimNode, peer: &str) -> Vec<DmMessage> {
+    let history = dm::History {
+        peer_key: peer.to_string(),
+        limit: 100,
+        before: None,
+    };
+    match node.ask(history).await {
+        HistoryPage::Messages { messages, .. } => messages,
+        HistoryPage::Reset => panic!("node {}: the newest page was a reset", node.index),
+    }
 }
 
 /// Whether `node` holds `body` from `peer`.
 pub async fn holds_message(node: &SimNode, peer: &str, body: &str) -> bool {
-    let history: Vec<rekindle_types::dto::dm::DmMessage> = serde_json::from_value(
-        node.ok(IpcRequest::DmHistory {
-            peer_key: peer.to_string(),
-            limit: 50,
-            before: None,
-        })
-        .await,
-    )
-    .expect("the history");
-    history.iter().any(|m| m.body == body && !m.is_own)
+    (dm_history(node, peer).await.iter()).any(|m| m.body == body && !m.is_own)
+}
+
+/// The state of `node`'s own `body` to `peer`, `None` when it sent none.
+pub async fn own_state(node: &SimNode, peer: &str, body: &str) -> Option<SendState> {
+    (dm_history(node, peer).await.into_iter())
+        .find(|m| m.is_own && m.body == body)
+        .map(|m| m.send_state)
+}
+
+/// Whether `node`'s own `body` to `peer` is in `state`.
+pub async fn own_is(node: &SimNode, peer: &str, body: &str, state: SendState) -> bool {
+    own_state(node, peer, body).await == Some(state)
+}
+
+/// Whether `node`'s own `body` to `peer` is settled by `peer`'s ack.
+pub async fn delivered(node: &SimNode, peer: &str, body: &str) -> bool {
+    own_is(node, peer, body, SendState::Delivered).await
 }
 
 pub async fn send(node: &SimNode, peer: &str, body: &str) {
-    node.ok(IpcRequest::DmSend {
+    node.ask(dm::Send {
         peer_key: peer.to_string(),
         body: body.to_string(),
         reply_to: None,
+        draft: None,
     })
     .await;
 }
@@ -60,10 +85,9 @@ pub async fn send(node: &SimNode, peer: &str, body: &str) {
 /// `target` holds the request.
 pub async fn request(sim: &Netsim, requester: &SimNode, target: &SimNode) {
     let invite: rekindle_types::dto::friends::InviteCreated =
-        serde_json::from_value(target.ok(IpcRequest::FriendInviteCreate).await)
-            .expect("the invite");
+        target.ask(friend::InviteCreate).await;
     requester
-        .ok(IpcRequest::FriendAddFromInvite { invite: invite.url })
+        .ask(friend::AddFromInvite { invite: invite.url })
         .await;
     let from = key(requester);
     assert!(
@@ -77,7 +101,7 @@ pub async fn request(sim: &Netsim, requester: &SimNode, target: &SimNode) {
 /// `accepter` accepts `requester`'s request (its review committed).
 pub async fn accept(accepter: &SimNode, requester: &SimNode) {
     accepter
-        .ok(IpcRequest::FriendAccept {
+        .ask(friend::Accept {
             public_key: key(requester),
         })
         .await;

@@ -15,12 +15,11 @@ use rekindle_codec::community::envelope::CommunityEnvelope;
 use rekindle_lifecycle::SessionScope;
 use rekindle_node::host::adapters::governance::HostGovernance;
 use rekindle_secrets::media_sender_key::keyring::{ChannelSenderKeyStore, ChannelSenderKeys};
-use rekindle_voice::session_deps::{
-    AudioPrefs, CallMediaKeys, MediaKeySource, VoiceIdentity, VoiceLoopScopes, VoicePeer,
-    VoiceSessionDeps, VoiceSessionEvent, VoiceSessionStartup, VoiceShutdownOpts,
-};
 use rekindle_voice::transport::{VoicePacket, VoiceTransport};
-use rekindle_voice::VoiceError;
+use rekindle_voice::{
+    AudioPrefs, CallMediaKeys, MediaKeySource, VoiceError, VoiceIdentity, VoiceLoopScopes,
+    VoicePeer, VoiceSessionDeps, VoiceSessionEvent, VoiceSessionStartup, VoiceShutdownOpts,
+};
 
 /// One member's voice session in `channel` of `community`.
 pub struct LeavingMember {
@@ -114,6 +113,9 @@ impl VoiceSessionDeps for LeavingMember {
     fn clear_voice_channels(&self) {}
 
     fn sign_media_session_key(&self, _: &str, _: &str, _: &[u8]) -> Option<Vec<u8>> {
+        unreachable!("not on the leave path")
+    }
+    fn clock(&self) -> Arc<dyn rekindle_utils::Clock> {
         unreachable!("not on the leave path")
     }
     fn voice_self_identity(&self, _: Option<&str>) -> String {

@@ -103,7 +103,9 @@ async fn an_accept_lands_over_the_requesters_new_route_and_her_first_dm_follows(
 
 /// `node`'s profile record key and the route blob it holds on the network.
 pub async fn published_route(sim: &Netsim, node: &SimNode) -> (String, Option<Vec<u8>>) {
-    let shown = node.ok(IpcRequest::IdentityShow).await;
+    let shown = node
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Show))
+        .await;
     let profile = shown["profileDhtKey"]
         .as_str()
         .unwrap_or_default()

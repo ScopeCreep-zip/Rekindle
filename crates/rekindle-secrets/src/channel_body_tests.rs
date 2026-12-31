@@ -1,3 +1,5 @@
+use rekindle_types::epoch::Epoch;
+
 use super::*;
 
 const AUTHOR: [u8; 32] = [9; 32];
@@ -6,8 +8,15 @@ const AT: BodyPosition<'static> = BodyPosition {
     anchor: "VLD0:anchor",
     channel_id: "chan-a",
     author: &AUTHOR,
-    stream_seq: 42,
+    stream_place: place(1, 42),
 };
+
+const fn place(epoch: u64, seq: u64) -> StreamPlace {
+    StreamPlace {
+        epoch: Epoch::restored(epoch),
+        seq,
+    }
+}
 
 #[test]
 fn round_trip() {
@@ -34,7 +43,11 @@ fn bound_to_its_position() {
             ..AT
         },
         BodyPosition {
-            stream_seq: 43,
+            stream_place: place(1, 43),
+            ..AT
+        },
+        BodyPosition {
+            stream_place: place(2, 42),
             ..AT
         },
     ] {

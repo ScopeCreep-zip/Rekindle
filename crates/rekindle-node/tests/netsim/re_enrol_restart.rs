@@ -20,10 +20,11 @@ use rekindle_types::intent::IntentProof;
 use rekindle_types::subscription_events::{NotificationEvent, SubscriptionEvent};
 
 use super::{community_key, review, wait_for_review, LIMIT};
+use crate::community::Community;
 use crate::data_root;
 use crate::devices::unlock;
 use crate::equivocation::{create_role, shows};
-use crate::harness::{eventually, Community};
+use crate::harness::eventually;
 
 const ARI: usize = 0;
 const DEE: usize = 1;
@@ -105,7 +106,9 @@ async fn two_restarts_release_the_unlock_barriers_with_a_fresh_inert_device() {
 
     // Give the inert key an old M/6 through a normal unlock while Dee is
     // still reachable, then terminate both processes and their old routes.
-    community.nodes[ARI].ok(IpcRequest::Lock).await;
+    community.nodes[ARI]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     unlock(&community, ARI).await;
     assert!(
         eventually(&community.sim, LIMIT, || async {
@@ -395,7 +398,9 @@ async fn restore_creator_copy(community: &mut Community) {
         .await,
         "Ari knows Dee before the snapshot"
     );
-    community.nodes[ARI].ok(IpcRequest::Lock).await;
+    community.nodes[ARI]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     let backup = data_root::snapshot(&community.sim, &community.nodes[ARI]);
     unlock(community, ARI).await;
     create_role(community, ARI, "after the snapshot").await;
@@ -409,7 +414,9 @@ async fn restore_creator_copy(community: &mut Community) {
     );
 
     // The restored copy's first re-enrolment retires the original's key.
-    community.nodes[COPY].ok(IpcRequest::Lock).await;
+    community.nodes[COPY]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     data_root::restore(&community.sim, &community.nodes[COPY], &backup);
     let mut copy = community
         .nodes
@@ -426,7 +433,9 @@ async fn hold_original_re_enrolment(community: &mut Community) -> [u8; 32] {
     let answer = commit_review(community, COPY).await;
     assert!(answer["reEnrolled"][0].get("error").is_none(), "{answer:?}");
     wait_for_review(community, ARI).await;
-    community.nodes[COPY].ok(IpcRequest::Lock).await;
+    community.nodes[COPY]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     community.sim.fault(Fault::OutsideDead {
         node: COPY,
         class: RouteClass::General,
@@ -435,7 +444,9 @@ async fn hold_original_re_enrolment(community: &mut Community) -> [u8; 32] {
     // Approve the original's re-enrolment while Dee cannot answer. Her
     // answer releases the real, persisted hold and lands the inert carrier.
     let retired = community_key(community, ARI);
-    community.nodes[ARI].ok(IpcRequest::Lock).await;
+    community.nodes[ARI]
+        .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+        .await;
     block_answers(community, DEE, true);
     unlock(community, ARI).await;
     let answer = commit_review(community, ARI).await;

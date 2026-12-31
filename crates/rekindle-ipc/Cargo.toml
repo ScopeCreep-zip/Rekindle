@@ -20,6 +20,7 @@ postcard = { version = "1", default-features = false, features = [ "use-std" ] }
 rekindle-events = { path = "../rekindle-events" }
 rekindle-types = { path = "../rekindle-types" }
 rekindle-utils = { path = "../rekindle-utils", features = [ "paths" ] }
+rekindle-workspace = { path = "../rekindle-workspace" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -37,7 +38,7 @@ subtle = "2.6.1"
 # IPC transport encryption (Noise IK)
 blake2 = "=0.11.0-rc.6"
 chacha20poly1305 = "=0.11.0"
-curve25519-dalek = "=5.0.0"
+curve25519-dalek = "5.1.1"
 getrandom = "0.4.3"
 snow = { version = "=0.10.3", default-features = false }
 

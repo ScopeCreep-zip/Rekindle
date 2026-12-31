@@ -6,13 +6,14 @@ fn owner(conn: u64) -> IntentOwner {
     IntentOwner {
         conn: Some(ConnId::Bus(conn)),
         identity: "me".into(),
+        asker: crate::host::gate::Requester::Person,
     }
 }
 
 fn back() -> IpcRequest {
-    IpcRequest::PresenceSet {
+    IpcRequest::from(rekindle_ipc::protocol::presence::Set {
         status: SessionStatus::Online,
-    }
+    })
 }
 
 #[test]

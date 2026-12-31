@@ -25,12 +25,11 @@ fn dm<'a>(sender: &'a str, id: &'a str, secs: u32, expire_at: Option<i64>) -> Ne
         expire_at,
         sender_key: sender,
         body: "hi",
-        timestamp: 1_000,
-        is_read: sender == OWNER,
+        time: HybridTime::unordered(1_000),
         message_id: id,
         reply_to: None,
         send_state: SendState::Delivered,
-        stream_seq: None,
+        stream_place: None,
     }
 }
 
@@ -38,7 +37,7 @@ fn change<'a>(
     conversation: &'a str,
     seconds: u32,
     set_by: &'a str,
-    now: i64,
+    now: u64,
     id: &'a str,
 ) -> TimerChange<'a> {
     TimerChange {
@@ -47,7 +46,7 @@ fn change<'a>(
         kind: ConversationType::Dm,
         seconds,
         set_by,
-        now,
+        time: HybridTime::unordered(now),
         notice_id: id,
     }
 }
@@ -56,10 +55,10 @@ fn change<'a>(
 fn the_timer_is_per_conversation() {
     let conn = seeded();
     assert_eq!(timer(&conn, OWNER, "bob", ConversationType::Dm).unwrap(), 0);
-    assert_eq!(
+    assert!(matches!(
         change_timer(&conn, &change("bob", 30, OWNER, 0, "n1")).unwrap(),
-        TimerChanged::Changed
-    );
+        TimerChanged::Changed { .. }
+    ));
     assert_eq!(
         timer(&conn, OWNER, "bob", ConversationType::Dm).unwrap(),
         30
@@ -76,13 +75,13 @@ fn the_timer_is_per_conversation() {
 /// a received one from display), and one turning the timer off stays.
 #[test]
 fn a_timer_change_is_a_stored_notice_that_disappears_on_its_own_timer() {
-    use crate::repo::messages::{dm_history, dm_inbox};
+    use crate::repo::messages::{direct_history, dm_inbox};
     let conn = seeded();
     insert_dm(&conn, &dm("bob", "hello", 0, None)).unwrap();
-    assert_eq!(
+    assert!(matches!(
         change_timer(&conn, &change("bob", 30, OWNER, 2_000, "ours")).unwrap(),
-        TimerChanged::Changed
-    );
+        TimerChanged::Changed { .. }
+    ));
     assert_eq!(
         change_timer(&conn, &change("bob", 30, "bob", 3_000, "dup")).unwrap(),
         TimerChanged::Unchanged
@@ -90,7 +89,8 @@ fn a_timer_change_is_a_stored_notice_that_disappears_on_its_own_timer() {
     change_timer(&conn, &change("bob", 60, "bob", 4_000, "theirs")).unwrap();
     change_timer(&conn, &change("bob", 0, "bob", 5_000, "off")).unwrap();
 
-    let history = dm_history(&conn, OWNER, "bob", 10, None).unwrap();
+    let bob = ConversationContext::of("bob", ConversationType::Dm).unwrap();
+    let history = direct_history(&conn, OWNER, &bob, 10, None).unwrap();
     let notices: Vec<_> = history
         .iter()
         .filter_map(|r| Some((r.message_id.clone()?, r.timer_notice_seconds?, r.expire_at)))
@@ -104,10 +104,14 @@ fn a_timer_change_is_a_stored_notice_that_disappears_on_its_own_timer() {
         ]
     );
     // The inbox's latest message is never a notice.
-    let inbox = dm_inbox(&conn, OWNER, 10).unwrap();
+    let inbox = dm_inbox(&conn, OWNER, None, 10).unwrap();
     assert_eq!(inbox[0].message_id.as_deref(), Some("hello"));
 
-    assert_eq!(start_on_display(&conn, OWNER, "bob", 10_000).unwrap(), 1);
+    let all = Seen::Everything;
+    assert_eq!(
+        start_on_display(&conn, OWNER, "bob", &all, 10_000).unwrap(),
+        1
+    );
     assert_eq!(
         delete_expired(&conn, OWNER, 32_000).unwrap()[0].client_ids,
         ["ours"]
@@ -140,8 +144,16 @@ fn a_received_timer_starts_at_display_and_expiry_deletes_the_rows_and_their_send
     .unwrap();
     // Unread, the received one's timer has not started.
     assert_eq!(next_expiry(&conn, OWNER).unwrap(), Some(31_000));
-    assert_eq!(start_on_display(&conn, OWNER, "bob", 5_000).unwrap(), 1);
-    assert_eq!(start_on_display(&conn, OWNER, "bob", 9_000).unwrap(), 0);
+    let shown = |id: &str| {
+        Seen::Messages(vec![rekindle_types::read_position::MessageRef {
+            author: "bob".into(),
+            message_id: id.into(),
+        }])
+    };
+    let start = |id, now| start_on_display(&conn, OWNER, "bob", &shown(id), now).unwrap();
+    assert_eq!(start("kept", 4_000), 0, "the other one was not shown");
+    assert_eq!(start("theirs", 5_000), 1);
+    assert_eq!(start("theirs", 9_000), 0);
 
     let gone = delete_expired(&conn, OWNER, 31_000).unwrap();
     assert_eq!(

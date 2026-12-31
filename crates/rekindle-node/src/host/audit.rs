@@ -102,7 +102,7 @@ pub async fn verify(slot: &ChainSlot, db: &Db, owner: &str) -> Verified {
                 length: 0,
                 at: None,
                 detail: format!("audit entries unreadable: {e}"),
-            }
+            };
         }
     };
     let guard = slot.lock();

@@ -8,6 +8,18 @@ import type {
   RouteAvailability,
   RoutePauseCause,
 } from "../channels/notification_events";
+import type { HistoryPlace } from "./dto_history";
+
+/** A message by its author's own id for it (`read_position::MessageRef`):
+ *  two authors can use the same id. */
+export interface MessageRef {
+  author: string;
+  messageId: string;
+}
+
+/** What the reader saw (`read_position::Seen`). `everything` is the user's own
+ *  choice to mark a whole conversation, never what a window infers. */
+export type Seen = { messages: MessageRef[] } | "everything";
 
 /** D22's delivery vocabulary (`rekindle_types::message::SendState`). */
 /** Why a stored message's body could not be read (the Host's words in `reasonText`). */
@@ -29,6 +41,13 @@ type PostAdmission =
 
 export type SendState = "awaiting_key" | "queued" | "sent" | "delivered" | "read" | "failed";
 
+/** A reply in a thread (`rekindle_types::thread::ThreadReplyRef`). */
+export interface ThreadReplyRef {
+  threadId: string;
+  /** The reply's id as its thread's history lists it. */
+  messageId: string;
+}
+
 export interface Message {
   id: number;
   senderId: string;
@@ -43,8 +62,12 @@ export interface Message {
   admission?: PostAdmission | null;
   automodBlurred?: boolean;
   timestamp: number;
+  /** Where it stands in its channel or thread: what the window sorts by. */
+  place: HistoryPlace;
   isOwn: boolean;
   serverMessageId?: string;
+  /** The message it answers, by that one's id; absent or null for none. */
+  replyToId?: string | null;
   reactions?: { emoji: string; count: number; reactors: string[] }[];
   pinned?: boolean;
   poll?: {
@@ -60,6 +83,8 @@ export interface Message {
   /** The forward's author as the community names them (the display form a
    *  sender header shows); absent when not a forward. */
   forwardedFromName?: string | null;
+  /** The thread reply this post shows in the channel; absent for any other. */
+  broadcastOf?: ThreadReplyRef | null;
   sendState: SendState;
   /** Why our `failed` post was not delivered, as the backend words it
    *  (plan E3.2 S9, F9-3; S7l's key deadline); absent otherwise. */
@@ -208,12 +233,6 @@ export interface MissedCallRow {
 
 /** `Preferences.notificationContent`: sender and message, sender only, or nothing. */
 export type NotificationContent = "nameAndMessage" | "nameOnly" | "nothing";
-
-/// What arming or disarming the quick wipe answers (`QuickWipeState`).
-export interface QuickWipeState {
-  armed: boolean;
-  shortcut: string | null;
-}
 
 export interface Preferences {
   notificationsEnabled: boolean;
@@ -388,8 +407,6 @@ export interface NetworkStatus {
   routePaused: RoutePauseCause | null;
   /** Our own routes down while the Host retries (plan F9-A): since when (epoch ms) and why, per class, or null. */
   ownRouteDown: Record<OwnRouteClass, { sinceMs: number; reason: string } | null>;
-  profileDhtKey: string | null;
-  friendListDhtKey: string | null;
 }
 
 // Architecture §21 — scheduled-event metadata.
@@ -458,8 +475,10 @@ export interface EventInfo {
 export interface Thread {
   id: string;
   channelId: string;
+  /** What to call it: its title, or how its first message begins. */
   name: string;
-  starterMessageId: string;
+  /** The message it is about. */
+  starter: MessageRef;
   creatorPseudonym: string;
   forumTag?: string | null;
   createdAt: number;

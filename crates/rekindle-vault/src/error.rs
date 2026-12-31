@@ -26,6 +26,24 @@ pub enum VaultError {
     /// `create` found a vault or header already there.
     #[error("a vault already exists at this path")]
     AlreadyExists,
+    /// The header's bytes changed since it was written: a damaged file, not
+    /// a wrong passphrase.
+    #[error("the vault header is damaged")]
+    Damaged,
+    /// The header was changed, or an older one was put back, by something
+    /// other than this vault.
+    #[error("the vault header was changed from outside Rekindle")]
+    Tampered,
+    /// No factor with this id opens the vault.
+    #[error("that factor does not open this vault")]
+    NoSuchFactor,
+    /// The vault's master key is being replaced, and what was asked for has
+    /// to wait until that has finished.
+    #[error("the vault's keys are being replaced; unlock again to finish")]
+    Unfinished,
+    /// The vault takes no more factors.
+    #[error("the vault takes no more factors")]
+    TooManyFactors,
     /// The passphrase is the armed duress passphrase (plan E7.1): the
     /// caller wipes the data root and answers nothing further.
     #[error("duress passphrase")]

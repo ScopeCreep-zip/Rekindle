@@ -1,0 +1,506 @@
+identity.create [Protected] display_name passphrase
+identity.list [no intent]
+identity.unlock [Protected] identity proof
+identity.lock [Routine]
+identity.logout [Routine]
+identity.show [no intent]
+identity.export [Protected] passphrase
+identity.import [Protected] archive passphrase
+identity.rotate [Protected] passphrase
+identity.delete [Protected] identity
+factor.query [no intent] identity
+factor.enrol [Protected] factor secret
+factor.list [no intent]
+factor.revoke [Protected] factor
+node.status [no intent]
+node.shutdown [Routine]
+node.wipe [Protected]
+node.attach [Routine]
+node.detach [Routine]
+quick_wipe.arm [Protected] duress_passphrase shortcut
+quick_wipe.disarm [Protected]
+quick_wipe.trigger [Routine]
+friend.add_from_code [TrustChanging] code message
+friend.accept [TrustChanging] public_key
+friend.reject [Consequential] public_key
+friend.remove [Consequential] public_key
+friend.list [no intent]
+friend.requests [no intent]
+friend.cancel_request [Routine] public_key
+friend.retry_handshake [TrustChanging] public_key
+friend.add_from_invite [TrustChanging] invite
+friend.invite_create [TrustChanging]
+friend.invite_list [no intent]
+friend.invite_cancel [Routine] invite_id
+friend.code [no intent]
+friend.token_rotate [Consequential]
+friend.block [Consequential] public_key
+friend.unblock [TrustChanging] public_key
+friend.blocked_list [no intent]
+friend.set_nickname [Routine] public_key nickname
+friend.group_create [Routine] name
+friend.group_rename [Routine] group_id name
+friend.group_move [Routine] public_key group_id
+friend.group_delete [Routine] group_id
+friend.session_reset_start [TrustChanging] public_key
+friend.session_reinitiate [TrustChanging] public_key
+friend.session_reset_accept [TrustChanging] public_key
+friend.session_reset_decline [Consequential] public_key
+friend.identity_rotation_accept [TrustChanging] public_key new_key
+friend.identity_rotation_decline [Consequential] public_key new_key
+friend.identity_safety_number [no intent] peer
+friend.identity_mark_verified [TrustChanging] peer
+friend.identity_clear_verification [TrustChanging] peer
+community.create [TrustChanging] name description approval_required co_creators
+community.creator_remove [Consequential] anchor identity
+community.create_cancel [Consequential] anchor
+community.creator_invite_answer [TrustChanging] anchor accept
+community.join [TrustChanging] invite display_name
+community.leave [Consequential] anchor
+community.forget [Destructive] anchor
+community.co_creation_snapshot [no intent]
+community.list [no intent]
+community.views [no intent]
+community.members [no intent] anchor
+community.info [no intent] anchor
+community.update_info [Routine] anchor name description icon_hash banner_hash
+community.approve [TrustChanging] anchor member_pseudonym
+community.reject [Consequential] anchor member_pseudonym reason
+community.pending_members [no intent] anchor
+community.offer_transfer [Destructive] anchor transfer_to
+community.withdraw_transfer [Consequential] anchor
+community.accept_transfer [TrustChanging] anchor
+community.answer_successor_link [TrustChanging] anchor request
+community.publish_successor [Destructive] anchor continuing
+community.follow_successor [TrustChanging] anchor new_anchor
+community.successors [no intent] anchor
+community.device_retire [TrustChanging] anchor device_key
+community.device_enrol [TrustChanging] anchor
+community.device_re_enrol [TrustChanging]
+community.device_readmit [Consequential] anchor member device_key
+community.invite_create [TrustChanging] community max_uses expires_seconds
+community.invite_list [no intent] community
+community.invite_revoke [Consequential] community invite_code
+community.update_profile [Routine] community patch
+community.set_display_name [Routine] community display_name
+community.set_presence_policy [TrustChanging] community policy
+community.set_avatar [Routine] community image kind
+community.set_banner [Routine] community image kind
+community.avatar_get [no intent] community hash
+community.policy_get [no intent] community
+community.policy_set [Consequential] community policy_text max_joins_per_interval join_interval_seconds
+community.onboarding_config_get [no intent] community
+community.onboarding_config_set [Routine] community config
+community.welcome_screen_get [no intent] community
+community.welcome_screen_set [Routine] community screen
+community.onboarding_submit [Routine] community answers acknowledged_rules
+community.onboarding_complete [Routine] community
+community.get_presence_policy [no intent] community
+community.set_presence_policy_field [TrustChanging] community field
+community.channel_list [no intent] community
+community.channel_create [Routine] community name kind category topic slowmode_seconds parent_voice_channel
+community.channel_delete [Consequential] community channel_id
+community.channel_update [Routine] community channel_id name topic slowmode_seconds
+community.channel_rename [Routine] community channel_id name
+community.channel_move [Routine] community channel_id category
+community.channel_reorder [Routine] community channel_ids
+community.channel_set_topic [Routine] community channel_id topic
+community.channel_set_forum_tags [Routine] community channel_id forum_tags
+community.channel_set_slowmode [Consequential] community channel_id seconds
+community.channel_overwrite_set [Consequential] community channel_id target_type target_id allow deny
+community.channel_overwrite_delete [Consequential] community channel_id target_type target_id
+community.category_create [Routine] community name
+community.category_delete [Consequential] community category_id
+community.category_rename [Routine] community category_id name
+community.category_reorder [Routine] community category_ids
+community.channel_send [Routine] community channel body reply_to draft
+community.channel_message_edit [Routine] channel message_id body
+community.channel_message_delete [Consequential] channel message_id
+community.channel_message_forward [Consequential] source_community source_channel source_message dest_community dest_channel
+community.channel_message_admin_delete [Consequential] community channel message_id reason
+community.channel_message_bulk_delete [Destructive] community channel message_ids reason
+community.channel_typing [no intent] community channel typing
+community.channel_set_active [no intent] community channel kind
+community.channel_messages [no intent] channel limit before
+community.mek_list [no intent] community
+community.mek_rotate [TrustChanging] community channel
+community.mek_request [no intent] community channel generation
+community.members_on_screen [no intent] community members
+community.audit_log [no intent] community before_timestamp limit
+community.notification_default_get [no intent] community
+community.notification_default_set [Routine] community level
+community.event_list [no intent] community
+community.event_attendees [no intent] community event_id
+community.event_create [Routine] community event
+community.event_edit [Routine] community event_id edit
+community.event_cancel [Consequential] community event_id
+community.event_delete [Consequential] community event_id
+community.event_rsvp [Routine] community event_id status
+community.game_server_list [no intent] community
+community.game_server_add [Routine] community game_id label address
+community.game_server_remove [Consequential] community server_id
+community.role_list [no intent] community
+community.role_create [Routine] community name permissions color hoist mentionable self_assignable exclusion_group
+community.role_update [Routine] community role_id name permissions color position hoist mentionable self_assignable exclusion_group
+community.role_delete [Consequential] community role_id
+community.role_assign [Consequential] community member_pseudonym role_id
+community.role_unassign [Consequential] community member_pseudonym role_id
+community.role_self_assign [Routine] community role_id
+community.role_self_unassign [Routine] community role_id
+community.kick [Consequential] community target_pseudonym reason
+community.ban [Consequential] community target_pseudonym reason
+community.unban [TrustChanging] community target_pseudonym
+community.member_block [Consequential] community target_pseudonym
+community.member_unblock [TrustChanging] community target_pseudonym
+community.member_block_list [no intent] community
+community.timeout [Consequential] community target_pseudonym duration_seconds reason
+community.timeout_remove [Consequential] community target_pseudonym
+community.ban_list [no intent] community
+community.automod_rules [no intent] community
+community.automod_rule_set [Consequential] community rule_id name enabled keywords regex_patterns action
+community.automod_rule_delete [Consequential] community rule_id
+community.mod_report_list [no intent] community
+community.channel_pins [no intent] community channel_id
+community.message_pin [Routine] community channel_id message_id
+community.message_unpin [Routine] community channel_id message_id
+community.attachment_pin [Routine] community attachment_id pinned
+community.attachment_upload [TrustChanging] community channel_id path
+community.attachment_download [Routine] community channel_id attachment_id path
+community.attachment_info [no intent] community channel_id attachment_id
+community.voice_message_send [Routine] community channel_id pcm
+community.voice_message_audio [no intent] community channel_id attachment_id
+community.message_search [no intent] request
+community.reaction_add [Routine] community channel_id message_id emoji
+community.reaction_remove [Routine] community channel_id message_id emoji
+community.thread_create [Routine] community channel_id name starter forum_tag auto_archive_seconds
+community.thread_archive [Routine] community thread_id
+community.thread_unarchive [Routine] community thread_id
+community.thread_list [no intent] community channel_id
+community.thread_list_active [no intent] community channel_id
+community.thread_messages [no intent] community thread_id limit before
+community.thread_send [Routine] community thread_id body also_to_channel draft
+community.create_forum_post [Routine] community channel_id title forum_tag body
+community.poll_create [Routine] community channel_id message_id question answers multi_select duration_seconds
+community.poll_vote [Routine] community channel_id poll_id selected_answers
+community.poll_close [Routine] community channel_id poll_id
+community.poll_results [no intent] community channel_id poll_id
+community.emoji_upload [Routine] community name bytes kind
+community.sticker_upload [Routine] community name bytes kind tags
+community.expression_delete [Consequential] community expression_id
+community.expressions [no intent] community
+transfer.list [no intent]
+transfer.start [Routine] attachment_id target dest
+transfer.stop [Routine] attachment_id
+transfer.open [Routine] attachment_id
+transfer.remove [Consequential] attachment_id delete_file
+dm.send [Routine] peer_key body reply_to draft
+dm.typing [no intent] peer_key typing
+dm.inbox [no intent] peer_key limit
+dm.history [no intent] peer_key limit before
+reading.mark_read [no intent] conversation seen
+reading.mark_unread [no intent] conversation from
+reading.unread_list [no intent]
+following.thread_follow [no intent] community thread_id following
+following.threads_followed [no intent] limit before
+draft.list [no intent]
+draft.get [no intent] conversation
+draft.save [no intent] conversation from draft
+session.list [no intent]
+session.create [no intent] name
+session.get [no intent] session
+session.change [no intent] session change
+session.delete [no intent] session
+session.reopen [no intent] session
+outbox.retry [Routine] client_id
+outbox.discard [Consequential] client_id
+group_dm.create [Consequential] name members origin_peer
+group_dm.accept [TrustChanging] group_id
+group_dm.decline [Consequential] group_id
+group_dm.leave [Consequential] group_id
+group_dm.rename [Routine] group_id name
+group_dm.invite [Consequential] group_id members
+group_dm.send [Routine] group_id body reply_to draft
+group_dm.typing [no intent] group_id typing
+group_dm.list [no intent]
+group_dm.messages [no intent] group_id limit before
+lobby.host [Routine] group_id
+lobby.join [Routine] group_id lobby_id
+lobby.leave [Routine] group_id lobby_id
+lobby.close [Routine] group_id lobby_id
+lobby.launch [TrustChanging] group_id lobby_id server
+lobby.get [no intent] group_id
+disappearing.set [Consequential] conversation seconds
+disappearing.get [no intent] conversation
+host.intent_commit [no intent] intent_id proof
+host.intent_cancel [no intent] intent_id
+host.undo [no intent] id
+presence.set [Routine] status
+presence.set_message [Routine] message
+presence.get [no intent]
+presence.game_presence_set [Routine] game_name game_id elapsed_seconds server_address
+presence.game_presence_clear [Routine]
+profile.set_nickname [Routine] display_name
+profile.bio_get [no intent]
+profile.friend_bio_get [no intent] public_key
+profile.set_bio [Routine] bio
+profile.set_avatar [Routine] image kind
+profile.avatar_get [no intent] public_key
+preferences.set_read_receipts_enabled [TrustChanging] enabled
+preferences.set_share_game_totals [TrustChanging] enabled
+preferences.set_game_detection [Routine] enabled
+preferences.set_auto_away [Routine] minutes
+preferences.set_share_current_game [TrustChanging] enabled
+preferences.set_keep_activity_log [Routine] enabled
+preferences.media_devices_get [no intent]
+preferences.set_media_device [Routine] choice
+game.totals_get [no intent]
+game.friend_game_totals_get [no intent] public_key
+game.hidden_games_get [no intent]
+game.hide [Routine] game_id
+game.unhide [TrustChanging] game_id
+game.installed_games_get [no intent]
+game.launch [Routine] game_id server source
+game.invite_send [Routine] public_key game_id server
+servers.view [no intent]
+servers.recent_server_remove [Routine] game_id server
+servers.favourite_servers_get [no intent]
+servers.favourite_server_add [Routine] game_id server label
+servers.favourite_server_remove [Routine] game_id server
+servers.refresh [TrustChanging]
+skin.list [no intent]
+skin.import [TrustChanging] bytes
+skin.remove [Consequential] id
+skin.select [Routine] id
+skin.set_login [Routine] id
+skin.keep [Routine] id keep
+skin.get [no intent] id
+skin.file [no intent] path
+skin.frames [no intent]
+skin.validate_draft [no intent] draft
+skin.draft_start [no intent] id
+skin.export_draft [no intent] draft path
+skin.draft_check [no intent] draft
+skin.export_schema [no intent] path
+skin.run_skin_action [no intent] window node action
+skin.selection_set [no intent] window selection
+skin.apply_failed [no intent] window skin cause
+voice.join [Routine] community channel muted deafened
+voice.leave [Routine]
+voice.status [no intent]
+voice.set_muted [Routine] muted
+voice.set_deafened [Routine] deafened
+host.local_search [no intent] scope query
+host.prekey_status [no intent]
+host.activity_list [no intent] before limit
+host.infoview_get [no intent] subject window
+host.audit_verify [no intent]
+host.audit_export [Protected] since path
+host.link_open [TrustChanging] url
+host.network_status [no intent]
+host.network_peers [no intent]
+host.agent_register [Protected] public_key name agent_type capabilities
+host.agent_revoke [Consequential] name
+host.policy_reload [Routine]
+host.permission_catalogue [no intent]
+host.intent_list_held [no intent]
+group_call.start [Routine] group_id invitees video
+group_call.join [Routine] call_id
+group_call.decline [Routine] call_id
+group_call.end [Routine] call_id
+group_call.mute_caller [Consequential] peer duration_ms
+group_call.status [no intent] call_id
+event channel_message.new
+event channel_message.post_admission_changed
+event channel_message.edited
+event channel_message.deleted
+event channel_message.channel_history_gap
+event channel_message.channel_history_gap_closed
+event channel_message.channel_send_status
+event channel_message.attachment_downloaded
+event channel_message.expression_asset_ready
+event channel_message.direct_message_received
+event channel_message.direct_message_sent
+event channel_message.dm_send_status
+event channel_message.dm_history_gap
+event channel_message.disappearing_timer_changed
+event channel_message.messages_expired
+event channel_message.conversation_focus_requested
+event typing.started
+event typing.stopped
+event presence.community_member_changed
+event presence.friend_changed
+event presence.self_changed
+event presence.self_profile_changed
+event membership.join_requested
+event membership.members_refreshed
+event membership.member_discovered
+event membership.join_progress
+event membership.joined
+event membership.self_joined
+event membership.join_withdrawn
+event membership.member_card_changed
+event membership.left
+event membership.forgotten
+event membership.removed
+event membership.kicked
+event membership.banned
+event membership.unbanned
+event membership.timed_out
+event membership.timeout_removed
+event membership.timeout_status_changed
+event membership.roles_changed
+event membership.onboarding_completed
+event membership.onboarding_answers_submitted
+event friend.request_received
+event friend.request_acknowledged
+event friend.accepted
+event friend.rejected
+event friend.added
+event friend.removed
+event friend.remove_acknowledged
+event friend.profile_key_rotated
+event friend.nickname_changed
+event friend.display_name_changed
+event friend.bio_changed
+event friend.group_changed
+event friend.key_changed
+event friend.handshake_failed
+event friend.handshake_retrying
+event friend.reachability
+event friend.identity_pin_mismatch
+event friend.identity_pin_restored
+event friend.verification_changed
+event friend.block_changed
+event friend.game_invite
+event friend.creator_invited
+event friend.creator_invite_withdrawn
+event friend.co_creator_status
+event friend.co_creation_finished
+event group_dm.invited
+event group_dm.joined
+event group_dm.left
+event group_dm.key_rotated
+event group_dm.send_status
+event group_dm.message
+event group_dm.message_sent
+event group_dm.renamed
+event group_dm.lobby
+event group_dm.history_gap
+event crypto.mek_rotated
+event crypto.mek_requested
+event crypto.mek_transferred
+event crypto.prekey_record_published
+event voice.joined
+event voice.left
+event voice.mode_changed
+event voice.mute_changed
+event voice.deafen_changed
+event voice.roster_updated
+event voice.join_handshake
+event voice.peer_confirmed
+event voice.media_ready
+event voice.stage_updated
+event voice.speak_requested
+event voice.soundboard_played
+event voice.speak_responded
+event voice.local_joined
+event voice.speaking_changed
+event voice.level_changed
+event voice.device_changed
+event voice.packets_dropped
+event voice.connection_quality
+event governance.metadata_changed
+event governance.channels_changed
+event governance.op_publication
+event governance.catch_up
+event governance.key_status
+event governance.roles_changed
+event governance.segments_changed
+event governance.bans_changed
+event governance.expressions_changed
+event governance.invite_created
+event governance.invite_used
+event governance.invite_revoked
+event governance.invite_expired
+event governance.channel_permissions_changed
+event governance.effective_permissions_changed
+event governance.governance_rebuilt
+event governance.governance_op_quarantined
+event governance.checkpoint_snapshot_mismatch
+event governance.community_successor_offered
+event governance.successor_link_requested
+event governance.invite_join_inbox_changed
+event social.reaction_added
+event social.reaction_removed
+event social.message_pinned
+event social.message_unpinned
+event social.poll_changed
+event social.thread_created
+event social.thread_message_posted
+event social.thread_archive_changed
+event social.event_created
+event social.event_updated
+event social.event_deleted
+event social.event_rsvp_changed
+event social.event_reminder
+event social.game_server_added
+event social.game_server_removed
+event call.incoming
+event call.ringing
+event call.started
+event call.group_started
+event call.connected
+event call.declined
+event call.missed
+event call.timed_out
+event call.ended
+event call.media_state_changed
+event call.reaction_received
+event call.participant_joined
+event call.participant_left
+event call.self_mute_changed
+event call.group_ring_confirmed
+event call.group_ring_withdrawn
+event call.group_ring_not_reached
+event notification.message_received
+event notification.system_alert
+event notification.update_available
+event notification.call_incoming
+event network.attachment_changed
+event network.strength
+event network.own_records_changed
+event network.local_routes_died
+event network.route_paused
+event network.route_resumed
+event network.route_deaths_above_baseline
+event network.own_route_down
+event network.own_route_up
+event network.remote_routes_died
+event network.value_changed
+event system.raid_detected
+event system.auto_mod_alert
+event system.bootstrap_requested
+event system.bootstrap_received
+event system.audit_chain_broken
+event system.skin_changed
+event system.skin_trial_changed
+event system.skin_apply_failed
+event system.quick_wipe_changed
+event system.activity_appended
+event system.favourite_server_added
+event system.servers_view_changed
+event system.infoview
+event system.skin_signals
+event system.skin_shell
+event transfer.state_changed
+event transfer.progress
+event transfer.download_complete
+event transfer.removed
+event unread_changed
+event workspace.session_changed
+event workspace.sessions_changed
+event workspace.draft_changed
+event workspace.thread_follow_changed
+event intent_pending
+event held_reviews
+event intent_settled

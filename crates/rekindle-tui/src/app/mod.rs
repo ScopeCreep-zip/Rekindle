@@ -1,342 +1,572 @@
-//! TUI application — TEA main loop and state owner.
-//!
-//! `App` owns the view registry, notification stack, keybinding store,
-//! theme manager, overlay state, and daemon client. Runs the main event
-//! loop: drain events → convert to actions → process → render.
-//!
-//! # Module layout
-//!
-//! - `mod.rs`      — App struct, new(), run()
-//! - `events.rs`   — Event→Action translation, transport notification handling
-//! - `reducer.rs`  — process_action() — the TEA reducer
-//! - `render.rs`   — draw(), overlays, breadcrumb, search items, tab transitions
-//! - `commands.rs` — Async IPC command spawning (all daemon requests)
-//! - `game_commands.rs` — installed games and `GameLaunch`
+//! The client: events in, effects out. Keys come first, then a frame that is
+//! due, then everything the Host says, one thing at a time, so that a flood
+//! of messages never holds up a key.
 
-mod activity_commands;
-mod commands;
-mod conversation_actions;
-mod events;
-mod forum_commands;
-mod friend_commands;
-mod game_commands;
-mod group_dm_commands;
-mod infoview_commands;
-mod profile_commands;
-mod reducer;
-mod render;
-mod servers_commands;
-mod skin;
-mod stream;
+mod act;
+mod answers;
+mod attention;
+mod choose;
+mod clipboard;
+mod completing;
+mod draw;
+mod finding;
+mod go;
+mod keys;
+mod links;
+mod messages;
+mod news;
+mod pages;
+mod pointer;
+mod reading;
+#[cfg(test)]
+mod recovery_tests;
+mod reviews;
+mod sheet;
+#[cfg(test)]
+mod shortcut_tests;
+mod shortcuts;
+mod social;
+mod tabs;
+#[cfg(test)]
+mod tabs_tests;
+mod telling;
+mod themes;
+mod voice;
+mod writing;
 
-pub(crate) use stream::load_cursor;
-
-/// Centre a rect inside another — shared with the overlay components,
-/// which each carried a byte-identical copy.
-pub(crate) use render::centered_rect;
-
+use std::collections::{HashMap, HashSet};
+use std::io;
 use std::sync::Arc;
 
-use tokio::sync::mpsc;
-
-use super::action::{Action, ToastLevel};
-use super::components::intent_overlay::IntentOverlay;
-use super::components::search_overlay::SearchOverlay;
-use super::components::spinner::Spinner;
-use super::components::tab_bar::Tab;
-use super::components::toast::NotificationStack;
-use super::keybinds::KeymapStore;
-use super::navigator::Navigator;
-use super::terminal::Tui;
-use super::theme::ThemeManager;
+use crossterm::event::Event as Input;
+use futures_util::{Stream, StreamExt};
+use rekindle_client::attach::{Attached, Connector, State};
 use rekindle_client::DaemonClient;
-use rekindle_types::subscription_events::MembershipEvent;
+use rekindle_ipc::protocol::{IpcRequest, SessionEntry};
+use rekindle_types::config::user::TuiSection;
+use rekindle_types::read_position::MessageRef;
+use rekindle_types::subscription_events::ConversationRef;
+use rekindle_workspace::layout::{Border, Layout, PaneId};
+use rekindle_workspace::session::SessionId;
+use rekindle_workspace::workspace::{Change, Workspace};
+use tokio::sync::{oneshot, Notify};
+use tokio::time::Instant;
 
-/// TUI application state and main loop.
-///
-/// Navigation state (views, tabs, focus, input mode, overlays) is owned
-/// by [`Navigator`]. App owns business state (daemon client, cached data,
-/// notifications, clipboard) and the main event loop.
+use crate::a11y::door::{DoorAnswer, Published};
+
+use crate::frames::Frames;
+use crate::input::action::{Place as At, Snapshot};
+use crate::input::keymap::{Keymap, Table};
+use crate::input::mode::{Focus, Mode};
+use crate::input::paste::Burst;
+use crate::jobs::{After, Jobs};
+use crate::login::Login;
+use crate::motion::Motions;
+use crate::overlay::review::Review;
+use crate::overlay::toast::{Level, Toasts};
+use crate::overlay::Over;
+use crate::pane::composer::Composers;
+use crate::pane::{conversation, standing, Standing};
+use crate::shell::Screen;
+use crate::store::fetch::Need;
+use crate::store::Store;
+use crate::term::{Display, Shape};
+use crate::tokens::Theme;
+use crate::view::{Jumps, Place, Viewpoint};
+use crate::words::{Act, Moment};
+
+/// What the user is told when a review of theirs is cancelled while a message
+/// was being sent.
+const NOT_SENT: &str = Act::Send.at(Moment::Refused);
+
 pub struct App {
-    pub(crate) should_quit: bool,
+    config: TuiSection,
+    attached: Attached,
+    jobs: Jobs,
+    store: Store,
+    composers: Composers,
+    login: Login,
+    /// The keyring or the SSH agent may still open the identity this client
+    /// starts with.
+    ask_factors: bool,
+    /// Offer automatic service recovery once per connection failure episode.
+    restart_offered: bool,
+    /// Where this terminal is in each session it showed.
+    views: HashMap<SessionId, Viewpoint>,
+    jumps: Jumps,
+    /// Where "next that needs you" went, so that it goes on fairly.
+    visits: attention::Visits,
+    /// Where a jump began that ends when the Host opened its pane.
+    leaving: Option<Place>,
+    /// The pane the Host was asked to keep and has not answered about.
+    keeping: Option<PaneId>,
+    /// The sessions there are, by id alone, for when ours is deleted.
+    others: Vec<SessionId>,
+    focus: Focus<Over>,
+    tabs: tabs::Tabs,
+    keymap: Keymap,
+    theme: Theme,
+    /// The desktop's skin, once the Host told it.
+    skin: Option<Theme>,
+    /// The friends chosen for a new group so far, by key.
+    gathered: Vec<String>,
+    completing: completing::Completing,
+    /// The message found by a search that is being gone to.
+    seeking: Option<finding::Seeking>,
+    /// A look tried on while its chooser is open, and the one to go back to.
+    trying: Option<themes::Trying>,
+    /// The configuration file named when this client was started.
+    config_path: Option<std::path::PathBuf>,
+    toasts: Toasts,
+    show_sidebar: bool,
+    /// The last picker closed, to open again as it was.
+    last_picker: Option<Over>,
+    menu_page: usize,
+    sheet: crate::overlay::sheet::Sheet,
 
-    pub(crate) action_tx: mpsc::UnboundedSender<Action>,
-    pub(crate) action_rx: mpsc::UnboundedReceiver<Action>,
+    frames: Frames,
+    /// Where panes are drawn while they slide to where they are.
+    motions: Motions<PaneId>,
+    /// When this client began: the clock the slides are timed on.
+    began: Instant,
+    /// Something that works beside us has more to show.
+    more: Arc<Notify>,
+    screen: Screen,
+    /// The numbers of the tree's nodes, kept from frame to frame.
+    ids: crate::a11y::Ids,
+    /// The last frame as a tree.
+    root: Option<crate::a11y::Node>,
+    /// The tree a reader was last shown, which requests are checked against.
+    published: Published,
+    /// Requests that were acted on and are answered after the next frame,
+    /// each with the revision it was made at.
+    answering: Vec<(oneshot::Sender<DoorAnswer>, u64)>,
+    dragging: Option<Border>,
+    enhanced_keyboard: bool,
+    marks_pastes: bool,
+    /// What is known of the terminal, with the evidence, for the doctor.
+    terminal_facts: Vec<(&'static str, String, String)>,
+    /// The terminal's own text and ground, once it said them.
+    terminal_colours: Option<([u8; 3], [u8; 3])>,
+    burst: Burst,
+    /// The terminal has the focus, so what is on screen is being read.
+    watched: bool,
+    /// The window's focus changed, to tell readers of the tree.
+    window: Option<bool>,
+    /// When the terminal is next to be tended, while it is owed that.
+    tend_due: Option<Instant>,
+    /// The number typed before the action now running, when the action is
+    /// not one that a count repeats.
+    number: Option<u32>,
 
-    pub(crate) client: Arc<DaemonClient>,
+    /// Messages that were on screen and are not reported yet.
+    read: HashMap<ConversationRef, Vec<MessageRef>>,
+    /// What was reported last, so that it is reported once.
+    reported: HashMap<ConversationRef, Vec<MessageRef>>,
+    read_due: Option<Instant>,
+    /// Marked unread by the user: left alone until another pane is chosen.
+    left_unread: Option<ConversationRef>,
+    /// Where the Host was last told that we type.
+    typing: Option<ConversationRef>,
+    /// Withdrawn joins that were told already.
+    withdrawn: HashSet<String>,
 
-    pub(crate) theme: ThemeManager,
-    pub(crate) keymap: KeymapStore,
-
-    /// Unified navigation state — owns views, tabs, focus, overlays.
-    pub(crate) nav: Navigator,
-
-    pub(crate) notifications: NotificationStack,
-    pub(crate) search: SearchOverlay,
-    pub(crate) intent: IntentOverlay,
-    pub(crate) held_review_generation: u64,
-    pub(crate) loading_spinner: Spinner,
-    pub(crate) node_was_connected: bool,
-    /// The Host's smoothed network bars (`NetworkEvent::Strength`, plan E7.2).
-    pub(crate) network_bars: u8,
-    /// The Host's route pause and deaths warning (plan RV1).
-    pub(crate) route_alert: super::components::status_bar::RouteAlert,
-    pub(crate) clipboard: Option<arboard::Clipboard>,
-    pub(crate) clipboard_clear_at: Option<std::time::Instant>,
-    pub(crate) idle_frames: u32,
-
-    /// Cached community data from the last CommunityList response.
-    /// Used for breadcrumbs and tab labels without IPC round-trips.
-    pub(crate) cached_communities: Vec<CachedCommunity>,
-    /// Cached identity from the last Status/IdentityShow response.
-    pub(crate) cached_identity: Option<CachedIdentity>,
-    /// The last stream frame's cursor (`stream`), and the one last kept on
-    /// disk.
-    pub(crate) cursor: Option<rekindle_types::subscription_events::Cursor>,
-    pub(crate) kept_cursor: Option<rekindle_types::subscription_events::Cursor>,
-}
-
-/// Minimal community cache for UI labels and navigation.
-#[derive(Clone)]
-pub(crate) struct CachedCommunity {
-    pub anchor: String,
-    pub name: String,
-    /// Our pseudonym there, to tell our own removal from another's.
-    pub our_pseudonym: String,
-}
-
-/// Minimal identity cache for dashboard display.
-#[derive(Clone)]
-pub(crate) struct CachedIdentity {
-    pub public_key: String,
-    pub display_name: String,
+    clipboard: Option<arboard::Clipboard>,
+    clear_clipboard: Option<Instant>,
+    /// Text the system clipboard would not take, to send through the
+    /// terminal by the loop that holds it.
+    through_terminal: Option<String>,
+    /// The conversation as plain text, to show on the terminal's own
+    /// screen by the loop that holds it.
+    plain: Option<String>,
+    /// The terminal's own screen is shown: the next key returns.
+    outside: bool,
+    /// The next frame begins from an empty screen.
+    redraw: bool,
+    quit: bool,
 }
 
 impl App {
-    /// Construct a new App with all required state.
+    #[must_use]
     pub fn new(
-        client: Arc<DaemonClient>,
-        config: &rekindle_client::config::UserConfig,
-        theme: ThemeManager,
-        keymap: KeymapStore,
+        config: TuiSection,
+        session: Option<SessionId>,
+        connect: Connector,
+        theme: Theme,
     ) -> Self {
-        let (action_tx, action_rx) = mpsc::unbounded_channel();
-        let use_unicode = theme.use_unicode();
-        let animations = config.tui.animations;
-
-        let tabs = vec![
-            Tab {
-                label: "Dashboard".into(),
-                id: "dashboard".into(),
-                unread: 0,
-            },
-            Tab {
-                label: "Communities".into(),
-                id: "communities".into(),
-                unread: 0,
-            },
-            Tab {
-                label: "DMs".into(),
-                id: "dms".into(),
-                unread: 0,
-            },
-            Tab {
-                label: "Friends".into(),
-                id: "friends".into(),
-                unread: 0,
-            },
-            Tab {
-                label: "Activity".into(),
-                id: "activity".into(),
-                unread: 0,
-            },
-            Tab {
-                label: "Servers".into(),
-                id: "servers".into(),
-                unread: 0,
-            },
-        ];
-
+        let (keymap, errors) = Keymap::load(config.keymap, &config.keys);
+        let mut toasts = Toasts::default();
+        for error in errors {
+            toasts.say(Level::Warning, &error.to_string(), Instant::now());
+        }
         Self {
-            should_quit: false,
-            action_tx,
-            action_rx,
-            client,
-            theme,
+            attached: Attached::new(session, connect),
+            jobs: Jobs::default(),
+            store: Store::default(),
+            composers: Composers::default(),
+            login: Login::default(),
+            ask_factors: true,
+            restart_offered: false,
+            views: HashMap::new(),
+            jumps: Jumps::default(),
+            visits: attention::Visits::default(),
+            leaving: None,
+            keeping: None,
+            others: Vec::new(),
+            focus: Focus::new(Mode::from(keymap.start)),
+            tabs: tabs::Tabs::default(),
             keymap,
-            nav: Navigator::new(tabs, use_unicode),
-            notifications: NotificationStack::new(),
-            search: SearchOverlay::new(),
-            intent: IntentOverlay::default(),
-            held_review_generation: 0,
-            loading_spinner: Spinner::new(animations, use_unicode),
-            node_was_connected: false,
-            network_bars: 0,
-            route_alert: super::components::status_bar::RouteAlert::default(),
+            theme,
+            skin: None,
+            gathered: Vec::new(),
+            completing: completing::Completing::default(),
+            seeking: None,
+            trying: None,
+            config_path: None,
+            toasts,
+            show_sidebar: true,
+            last_picker: None,
+            menu_page: 0,
+            sheet: crate::overlay::sheet::Sheet::new(!config.animations),
+            frames: Frames::new(config.frame_rate),
+            motions: Motions::new(!config.animations),
+            began: Instant::now(),
+            more: Arc::new(Notify::new()),
+            screen: Screen::default(),
+            ids: crate::a11y::Ids::default(),
+            root: None,
+            published: Published::default(),
+            answering: Vec::new(),
+            dragging: None,
+            enhanced_keyboard: false,
+            marks_pastes: true,
+            terminal_facts: Vec::new(),
+            terminal_colours: None,
+            burst: Burst::default(),
+            watched: true,
+            window: None,
+            tend_due: None,
+            number: None,
+            read: HashMap::new(),
+            reported: HashMap::new(),
+            read_due: None,
+            left_unread: None,
+            typing: None,
+            withdrawn: HashSet::new(),
             clipboard: None,
-            clipboard_clear_at: None,
-            idle_frames: 0,
-            cached_communities: Vec::new(),
-            cached_identity: None,
-            cursor: None,
-            kept_cursor: None,
+            clear_clipboard: None,
+            through_terminal: None,
+            plain: None,
+            outside: false,
+            redraw: false,
+            quit: false,
+            config,
         }
     }
 
-    /// Main event loop. Runs until quit.
+    /// Run on `terminal`, taking what is typed from `input`, until the user
+    /// leaves or everything on this device was deleted.
     ///
-    /// Two sources:
-    /// 1. Terminal events (keys, mouse, resize, tick, render)
-    /// 2. The host's stream frames (plan D3.2), subscribed from `from` by
-    ///    the caller; `InvalidSession` reloads (`stream`)
+    /// # Errors
+    /// The terminal is gone.
     pub async fn run(
         &mut self,
-        tui: &mut Tui,
-        mut event_rx: Option<
-            tokio::sync::mpsc::Receiver<rekindle_types::subscription_events::StreamFrame>,
-        >,
-        from: Option<rekindle_types::subscription_events::Cursor>,
+        terminal: &mut impl Display,
+        mut input: impl Stream<Item = io::Result<Input>> + Unpin,
     ) -> anyhow::Result<()> {
-        self.cursor = from;
-        self.kept_cursor = from;
-        // Set identity from daemon if available
-        if let Some(ref id) = self.cached_identity {
-            self.nav
-                .dashboard_mut()
-                .set_identity(&id.public_key, &id.display_name);
-        }
-        self.loading_spinner.set_label("Loading dashboard...");
-        self.loading_spinner.start();
-        self.load_dashboard_data();
-        self.load_held_reviews();
-        self.load_skin();
-
-        loop {
-            // Biased, terminal first: a busy host stream cannot hold off a
-            // key (quit among them), and the terminal cannot starve the
-            // stream, because the loop drains it below on every pass.
+        self.enhanced_keyboard = terminal.enhanced_keyboard();
+        self.marks_pastes = terminal.marks_pastes();
+        self.terminal_facts = terminal.facts();
+        let mut asked = terminal.requests();
+        let woke = terminal.woke();
+        let more = Arc::clone(&self.more);
+        // The grammars of code unpack beside the loop. Code is plain until
+        // they are there, and drawn again when they are.
+        let loaded = Arc::clone(&self.more);
+        tokio::task::spawn_blocking(move || {
+            crate::content::code::load();
+            loaded.notify_one();
+        });
+        self.frames.soon();
+        while !self.quit {
+            if let Some(text) = self.through_terminal.take() {
+                let copied = terminal.copy(&text);
+                self.copied(&copied);
+            }
+            if let Some(text) = self.plain.take() {
+                terminal.plain(&text)?;
+                self.outside = true;
+            }
+            if let Some(focused) = self.window.take() {
+                terminal.window_focused(focused);
+            }
+            let tended = terminal.tend();
+            terminal.tell(self.status(), self.session_shown(), self.told_at());
+            self.tend_due = tended.wake.map(|wait| Instant::now() + wait);
+            if let Some((text, ground)) = tended.colours {
+                self.follow_terminal(text, ground);
+            }
             tokio::select! {
                 biased;
-                // Terminal events: keys, mouse, resize, tick, render
-                event = tui.event_rx.recv() => {
-                    match event {
-                        Some(event) => {
-                            if let Some(action) = self.event_to_action(event) {
-                                let _ = self.action_tx.send(action);
-                            }
+                event = input.next() => match event {
+                    // On the terminal's own screen any key returns, and is
+                    // not a key for anything else. What is not a key (the
+                    // window's focus, its size) changes nothing there.
+                    Some(event) if self.outside => {
+                        if matches!(event?, Input::Key(_)) {
+                            terminal.back()?;
+                            self.outside = false;
+                            self.frames.soon();
                         }
-                        None => break,
+                    }
+                    Some(event) => self.input(event?),
+                    None => break,
+                },
+                () = until(self.burst.due()) => {
+                    for typed in self.burst.release(Instant::now()) {
+                        self.typed(typed);
                     }
                 }
-                // The host's stream frames: real-time updates
-                Some(frame) = async {
-                    match event_rx.as_mut() {
-                        Some(rx) => rx.recv().await,
-                        None => std::future::pending().await,
+                // Nothing of ours is drawn on the terminal's own screen.
+                () = self.frames.due(), if !self.outside => {
+                    // The cursor's shape says what the keys do.
+                    let shape = match self.focus.mode() {
+                        Mode::Insert => Shape::Bar,
+                        Mode::Normal | Mode::Select | Mode::Window => Shape::Block,
+                    };
+                    if std::mem::take(&mut self.redraw) {
+                        terminal.redraw()?;
                     }
-                } => self.handle_frame(frame).await,
-            }
-            self.keep_cursor();
-
-            // Drain any buffered terminal events
-            while let Ok(event) = tui.event_rx.try_recv() {
-                if let Some(action) = self.event_to_action(event) {
-                    let _ = self.action_tx.send(action);
+                    terminal.draw(shape, |area, buffer| self.draw(area, buffer))?;
+                    if let Some(root) = &self.root {
+                        match self.ids.number(root) {
+                            Ok(numbered) => {
+                                let text = crate::a11y::text_form(&numbered);
+                                self.published.publish(&text, &numbered);
+                                terminal.describe(self.published.revision(), &text, &numbered);
+                            }
+                            // The cause is a key of ours, never what a
+                            // person wrote.
+                            Err(malformed) => tracing::warn!(%malformed, "the frame has no tree"),
+                        }
+                    }
+                    self.answer_requests();
                 }
-            }
-
-            // Process all pending actions
-            while let Ok(action) = self.action_rx.try_recv() {
-                self.process_action(action, tui)?;
-            }
-
-            if self.should_quit {
-                break;
+                Some(request) = next_asked(&mut asked) => self.asked(request),
+                done = self.jobs.next() => self.done(done),
+                update = self.attached.next() => self.update(update),
+                () = more.notified() => self.frames.soon(),
+                // The terminal said something, or is to be asked: the top
+                // of the loop tends it.
+                () = woke.notified() => {}
+                () = until(self.tend_due) => self.tend_due = None,
+                () = until(self.read_due) => self.report_read(),
+                () = until(self.clear_clipboard) => self.empty_clipboard(),
             }
         }
-
+        // Without this the input ended under us: the terminal is going, and
+        // what it was told is how it brings us back.
+        if self.quit {
+            terminal.leave(self.told_at());
+        }
+        self.empty_clipboard();
         Ok(())
     }
 
-    /// Look up a cached community name by anchor key.
-    pub(crate) fn community_name<'a>(&'a self, anchor: &'a str) -> &'a str {
-        self.cached_communities
-            .iter()
-            .find(|c| c.anchor == anchor)
-            .map_or(anchor, |c| c.name.as_str())
+    fn is_locked(&self) -> bool {
+        matches!(self.attached.attachment().state(), State::Locked)
     }
 
-    /// The dashboard no longer lists `anchor` (a no-op for one it does not).
-    pub(crate) fn drop_cached_community(&mut self, anchor: &str) {
-        self.cached_communities.retain(|c| c.anchor != anchor);
+    // ── What is shown ────────────────────────────────────────────────
+
+    fn workspace(&self) -> Option<&Workspace> {
+        Some(self.attached.attachment().shown()?.0)
     }
 
-    /// Whether `pseudonym` is ours in `anchor`.
-    pub(crate) fn is_own_pseudonym(&self, anchor: &str, pseudonym: &str) -> bool {
-        self.cached_communities
-            .iter()
-            .any(|c| c.anchor == anchor && c.our_pseudonym == pseudonym)
+    /// The session, and where this terminal is in it.
+    fn here(&mut self) -> Option<(&Workspace, &mut Viewpoint)> {
+        let (workspace, _) = self.attached.attachment().shown()?;
+        let id = workspace.session().id().clone();
+        Some((workspace, self.views.entry(id).or_default()))
     }
 
-    /// The warning toast of a removal (`Kicked`/`Banned`) or of our join
-    /// withdrawn after it returned (`JoinWithdrawn`, in the Host's words).
-    pub(crate) fn own_membership_toast(&mut self, event: &MembershipEvent) {
-        let toast = match event {
-            MembershipEvent::JoinWithdrawn { reason_text, .. } => {
-                crate::helpers::sanitize_for_display(reason_text)
-            }
-            MembershipEvent::Kicked {
-                community,
-                target_pseudonym,
-                removed_by_name,
-                reason,
-                ..
-            }
-            | MembershipEvent::Banned {
-                community,
-                target_pseudonym,
-                removed_by_name,
-                reason,
-                ..
-            } => {
-                let what = if matches!(event, MembershipEvent::Banned { .. }) {
-                    "banned"
-                } else {
-                    "kicked"
-                };
-                self.removal_toast(
-                    community,
-                    target_pseudonym,
-                    removed_by_name.as_deref(),
-                    reason.as_deref(),
-                    what,
-                )
-            }
-            _ => return,
-        };
-        self.notifications.push(toast, ToastLevel::Warning);
+    fn view(&self) -> Option<&Viewpoint> {
+        self.views.get(self.workspace()?.session().id())
     }
 
-    /// The toast for a kick or ban: ours names the community and the
-    /// remover (plan E3.2 S9 own removal), another's the member.
-    pub(crate) fn removal_toast(
-        &self,
-        community: &str,
-        target: &str,
-        removed_by_name: Option<&str>,
-        reason: Option<&str>,
-        verb: &str,
-    ) -> String {
-        if !self.is_own_pseudonym(community, target) {
-            return format!("{} was {verb}", crate::helpers::abbreviate_key(target));
+    fn focused(&self) -> Option<&rekindle_workspace::session::OpenPane> {
+        if self.tabs.active.is_some() {
+            return None;
         }
-        let by = removed_by_name.map_or_default(|n| format!(" by {n}"));
-        let why = reason
-            .filter(|r| !r.is_empty())
-            .map_or_default(|r| format!(": {r}"));
-        format!(
-            "You were {verb} from {}{by}{why}",
-            self.community_name(community)
-        )
+        self.view()?.focused(self.workspace()?)
+    }
+
+    /// The conversation of the focused pane.
+    fn conversation(&self) -> Option<ConversationRef> {
+        if self.tabs.active.is_some() || self.at_sidebar() {
+            return None;
+        }
+        crate::pane::conversation(&self.focused()?.target, &self.store)
+    }
+
+    fn at_sidebar(&self) -> bool {
+        self.workspace()
+            .zip(self.view())
+            .is_some_and(|(workspace, view)| view.sidebar_has_keys(workspace))
+    }
+
+    /// The Host, or `None` after saying why it cannot be asked now.
+    fn host(&mut self) -> Option<Arc<DaemonClient>> {
+        match self.attached.host() {
+            Ok(client) => Some(Arc::clone(client)),
+            Err(blocked) => {
+                self.say(Level::Warning, &blocked.to_string());
+                None
+            }
+        }
+    }
+
+    fn ask(&mut self, request: IpcRequest, after: After) {
+        if let Some(client) = self.host() {
+            self.jobs.ask(&client, request, after);
+        }
+    }
+
+    fn change(&mut self, change: Change) {
+        if let Err(blocked) = self.attached.change(change) {
+            self.say(Level::Warning, &blocked.to_string());
+        }
+    }
+
+    fn need(&mut self, needs: Vec<Need>) {
+        // What is not asked for now is asked for once the session is live.
+        if let Ok(client) = self.attached.host() {
+            let client = Arc::clone(client);
+            for need in needs {
+                self.jobs.fetch(&client, need);
+            }
+        }
+    }
+
+    fn say(&mut self, level: Level, text: &str) {
+        self.toasts.say(level, text, Instant::now());
+        self.frames.soon();
+    }
+
+    /// What can be done now, as plain facts.
+    fn snapshot(&self) -> Snapshot {
+        let live = self.attached.attachment().changeable().is_ok();
+        let mut state = Snapshot {
+            live,
+            enhanced_keyboard: self.enhanced_keyboard,
+            arranging: self.focus.mode() == Mode::Window,
+            sessions: self.live_sessions().count(),
+            in_voice: self.store.in_voice.is_some(),
+            can_go_back: self
+                .jumps
+                .find(false, |place| self.is_there(place))
+                .is_some(),
+            can_go_forward: self
+                .jumps
+                .find(true, |place| self.is_there(place))
+                .is_some(),
+            ..Snapshot::default()
+        };
+        if self.tabs.active.is_some() {
+            state.destination = true;
+            state.place = At::List;
+            return state;
+        }
+        let (Some(workspace), Some(view)) = (self.workspace(), self.view()) else {
+            return state;
+        };
+        let layout = view.layout(workspace);
+        state.zoomed = view.zoomed;
+        state.tiled = layout.tiled().len();
+        state.minimised = layout.minimised().len();
+        state.community = view.tab != rekindle_workspace::target::TabKey::Home;
+        state.can_reopen = workspace.session().can_reopen();
+        if view.sidebar_has_keys(workspace) {
+            state.place = At::Sidebar;
+            return state;
+        }
+        let Some(pane) = view.focused(workspace) else {
+            return state;
+        };
+        state.reused = !pane.kept;
+        state.voice_room = matches!(
+            pane.target,
+            rekindle_workspace::target::Target::Voice { .. }
+        );
+        state.gone = matches!(standing(&pane.target, &self.store), Standing::Gone(_));
+        state.place = At::List;
+        let Some(of) = pane.target.conversation() else {
+            return state;
+        };
+        state.writable = !state.gone && conversation::refusal(&of, &self.store).is_none();
+        if crate::pane::is_forum(&of, &self.store) {
+            return state;
+        }
+        state.place = At::Timeline;
+        state.in_thread = matches!(of, ConversationRef::Thread { .. });
+        state.composer_empty = self.composers.is_empty(&of);
+        state.replying = self.composers.is_replying(&of);
+        if let Some(held) = view.peek(pane.id) {
+            state.searching = held.timeline.is_searching();
+            state.selected = conversation::selected(&held.timeline, &of, &self.store);
+        }
+        state
+    }
+
+    /// The table the keys are looked up in now.
+    fn table(&self) -> Table {
+        self.focus.table()
+    }
+
+    fn live_sessions(&self) -> impl Iterator<Item = &SessionEntry> {
+        self.store
+            .sessions
+            .iter()
+            .filter(|session| !session.deleted)
+    }
+
+    fn layout(&self) -> Layout {
+        self.workspace()
+            .zip(self.view())
+            .map_or_default(|(workspace, view)| view.layout(workspace))
+    }
+
+    /// The panes of the tab, in reading order.
+    fn tiled(&self) -> Vec<PaneId> {
+        self.layout().tiled()
+    }
+
+    /// Show a review over everything.
+    fn review(&mut self, review: rekindle_types::intent::IntentReview, after: Option<After>) {
+        self.focus
+            .open(Over::Review(Box::new(Review::new(review, after))));
     }
 }
+
+/// The next request of a reader of the tree; never, where there is none.
+async fn next_asked(
+    asked: &mut Option<tokio::sync::mpsc::UnboundedReceiver<crate::a11y::Asked>>,
+) -> Option<crate::a11y::Asked> {
+    match asked {
+        Some(asked) => asked.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn until(when: Option<Instant>) {
+    match when {
+        Some(when) => tokio::time::sleep_until(when).await,
+        None => std::future::pending().await,
+    }
+}
+
+// The bus and the client's key are found through the environment, which only
+// Unix lets a test point elsewhere.
+#[cfg(all(test, unix))]
+#[path = "driver_tests.rs"]
+mod tests;
