@@ -3,8 +3,8 @@
 //! A thin, opinionated wrapper over [`ArrayQueue<(u64, T)>`](crossbeam_queue::ArrayQueue)
 //! that bakes in the established choices so a consumer cannot get them wrong:
 //! bounded capacity (backpressure), `(seq, payload)` pairing (the downstream
-//! [`ReorderRing`](crate::ReorderRing) needs the seq to reassemble in order),
-//! and a [`WakeSink`] call after every successful push.
+//! [`ReorderWindow`](crate::ReorderWindow) needs the seq to reassemble in
+//! order), and a [`WakeSink`] call after every successful push.
 //!
 //! # Replaces
 //!
@@ -98,8 +98,8 @@ impl<T, W: WakeSink> DispatchQueue<T, W> {
     ///
     /// Many workers call this concurrently — `ArrayQueue::pop` is MPMC.
     /// The `seq` in the returned tuple is the sequence number the
-    /// downstream [`ReorderRing`](crate::ReorderRing) or
-    /// [`Resequencer`](crate::Resequencer) needs for reassembly.
+    /// downstream [`ReorderWindow`](crate::ReorderWindow) needs for
+    /// reassembly.
     #[inline]
     pub fn pop(&self) -> Option<(u64, T)> {
         self.inner.pop()

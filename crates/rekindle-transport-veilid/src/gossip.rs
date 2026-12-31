@@ -1,4 +1,4 @@
-//! Gossip mesh primitives — dedup, fanout, Lamport clocks, rate limiting.
+//! Gossip mesh primitives — dedup, fanout, Lamport clocks.
 //!
 //! Per-community peer set management with adaptive fanout degree.
 //! Gossip messages are broadcast to a subset of online peers, forwarded
@@ -131,69 +131,6 @@ pub fn fanout_degree(online_count: usize) -> usize {
     }
 }
 
-// ── Rate limiter ─────────────────────────────────────────────────────
-
-/// Per-sender rate limiter tracking last send timestamps.
-///
-/// Prevents any single sender from flooding the gossip mesh.
-/// Default: max 10 messages per second per sender.
-pub struct RateLimiter {
-    /// sender_key → list of send timestamps (seconds since epoch).
-    windows: HashMap<String, VecDeque<u64>>,
-    /// Maximum messages per window.
-    max_per_window: usize,
-    /// Window duration in seconds.
-    window_secs: u64,
-}
-
-impl RateLimiter {
-    pub fn new(max_per_window: usize, window_secs: u64) -> Self {
-        Self {
-            windows: HashMap::new(),
-            max_per_window,
-            window_secs,
-        }
-    }
-
-    /// Check if a sender is within their rate limit. If allowed, records
-    /// the event and returns `true`. If rate-limited, returns `false`.
-    pub fn check_and_record(&mut self, sender: &str, now_secs: u64) -> bool {
-        let window = self
-            .windows
-            .entry(sender.to_string())
-            .or_default();
-
-        // Evict entries outside the window
-        let cutoff = now_secs.saturating_sub(self.window_secs);
-        while window.front().is_some_and(|&ts| ts < cutoff) {
-            window.pop_front();
-        }
-
-        if window.len() >= self.max_per_window {
-            return false;
-        }
-
-        window.push_back(now_secs);
-        true
-    }
-
-    /// Remove all tracking for a sender.
-    pub fn remove_sender(&mut self, sender: &str) {
-        self.windows.remove(sender);
-    }
-
-    /// Clear all tracking.
-    pub fn clear(&mut self) {
-        self.windows.clear();
-    }
-}
-
-impl Default for RateLimiter {
-    fn default() -> Self {
-        Self::new(10, 1)
-    }
-}
-
 // ── Gossip mesh ──────────────────────────────────────────────────────
 
 /// Per-community gossip overlay state.
@@ -205,7 +142,6 @@ pub struct GossipMesh {
     pub(crate) online_members: HashMap<String, OnlineMember>,
     pub(crate) peers: HashMap<String, OnlineMember>,
     pub(crate) clock: LamportClock,
-    pub(crate) rate_limiter: RateLimiter,
 }
 
 impl GossipMesh {
@@ -237,7 +173,6 @@ impl GossipMesh {
             online_members: HashMap::new(),
             peers: HashMap::new(),
             clock: LamportClock::default(),
-            rate_limiter: RateLimiter::default(),
         }
     }
 
@@ -255,7 +190,7 @@ impl GossipMesh {
             .collect();
 
         // Sort by last_seen descending (most recently seen first)
-        candidates.sort_by(|a, b| b.1.last_seen.cmp(&a.1.last_seen));
+        candidates.sort_by_key(|(_, member)| std::cmp::Reverse(member.last_seen));
         candidates.truncate(degree);
 
         self.peers.clear();
@@ -330,23 +265,5 @@ mod tests {
         assert_eq!(fanout_degree(60), 6);
         assert_eq!(fanout_degree(61), 8);
         assert_eq!(fanout_degree(1000), 8);
-    }
-
-    #[test]
-    fn rate_limiter_allows_within_limit() {
-        let mut rl = RateLimiter::new(3, 1);
-        assert!(rl.check_and_record("s1", 100));
-        assert!(rl.check_and_record("s1", 100));
-        assert!(rl.check_and_record("s1", 100));
-        assert!(!rl.check_and_record("s1", 100)); // 4th in same second
-    }
-
-    #[test]
-    fn rate_limiter_resets_after_window() {
-        let mut rl = RateLimiter::new(2, 1);
-        assert!(rl.check_and_record("s1", 100));
-        assert!(rl.check_and_record("s1", 100));
-        assert!(!rl.check_and_record("s1", 100));
-        assert!(rl.check_and_record("s1", 102)); // window expired
     }
 }

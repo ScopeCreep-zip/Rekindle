@@ -123,14 +123,21 @@ impl PeerRegistry {
         self.routes.remove(peer_key);
     }
 
-    /// Invalidate only the cached RouteId without removing the blob.
-    /// Called on send failure — forces re-import on next `get_or_import()`.
-    /// Wired by gossip broadcast failure handling in M1.
-    #[allow(dead_code)]
-    pub fn invalidate_route_id(&mut self, peer_key: &str) {
-        if let Some(cached) = self.routes.get_mut(peer_key) {
-            cached.imported_route_id = None;
+    /// Remove every cached route that is one of `dead`, and return the keys
+    /// of the peers it was cached for. The blob goes with it: imported
+    /// again, it is the same dead route.
+    pub fn routes_died(&mut self, dead: &[veilid_core::RouteId]) -> Vec<String> {
+        let mut peer_keys: Vec<String> = self
+            .routes
+            .iter()
+            .filter(|(_, cached)| cached.imported_route_id.as_ref().is_some_and(|id| dead.contains(id)))
+            .map(|(key, _)| key.clone())
+            .collect();
+        peer_keys.sort();
+        for key in &peer_keys {
+            self.routes.remove(key);
         }
+        peer_keys
     }
 
     /// Evict all stale routes and return the keys of evicted peers.
@@ -290,6 +297,3 @@ impl PeerRegistry {
 
 /// Re-exported from `rekindle_types::display` — the SSOT definitions.
 pub use rekindle_types::display::{CircuitSummary, PeerSnapshot};
-
-/// Public re-export for external use in circuit breaker checks.
-pub type CircuitBreaker = PeerRegistry;

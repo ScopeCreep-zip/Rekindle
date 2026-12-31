@@ -75,10 +75,13 @@ pub enum TransportEvent {
     Attached,
     /// Transport has detached from the network.
     Detached,
-    /// A new route was allocated.
+    /// This node is reached by a new route: `Transport::route_blob` is it,
+    /// and what was published of the one before is out of date.
     RouteAllocated { route_id: String },
-    /// A previously allocated route has died.
+    /// A route this node allocated has died.
     RouteDied { route_id: String },
+    /// The routes to these peers have died and are no longer cached.
+    PeerRoutesDied { peer_keys: Vec<String> },
     /// A watch on a record has expired and needs renewal.
     WatchExpired { record_key: String },
     /// The number of known peers has changed.
@@ -402,10 +405,11 @@ pub trait Transport: Send + Sync + 'static {
 
     // ── Bulk file transfer ────────────────────────────────
 
-    /// Send a file to a peer. Returns the transfer_id for tracking.
-    /// Progress events flow through the inbound channel.
+    /// Send a file to a peer. Returns the transfer_id once the peer has
+    /// verified the file. `own_key` is this end's key as the peer knows
+    /// it, which the peer answers to.
     async fn send_file(
-        &self, _peer_key: &str, _path: &std::path::Path, _media_type: &str,
+        &self, _own_key: &str, _peer_key: &str, _path: &std::path::Path, _media_type: &str,
     ) -> TransportResult<[u8; 16]> {
         Err(TransportError::Internal("bulk transfer not implemented".into()))
     }

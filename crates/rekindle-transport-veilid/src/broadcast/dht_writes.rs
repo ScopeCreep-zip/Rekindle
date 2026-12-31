@@ -11,7 +11,6 @@
 use tracing::{debug, info, warn};
 
 use super::dht;
-use super::dht::channel_log::DhtLog;
 use crate::error::Result;
 use super::node::TransportNode;
 
@@ -118,21 +117,6 @@ pub async fn set(
     result
 }
 
-/// Read a subkey value with full metadata (seq, writer).
-pub async fn get_full(
-    node: &TransportNode, record_key: &str, subkey: u32, force_refresh: bool,
-) -> Result<Option<veilid_core::ValueData>> {
-    debug!(record_key, subkey, force_refresh, "dht: get_full");
-    let dht = node.dht()?;
-    let result = dht::record::get_full(dht.routing_context(), record_key, subkey, force_refresh).await;
-    match &result {
-        Ok(Some(vd)) => debug!(record_key, subkey, seq = vd.seq().to_option().unwrap_or(0), bytes = vd.data().len(), "dht: get_full returned data"),
-        Ok(None) => debug!(record_key, subkey, "dht: get_full returned None"),
-        Err(e) => warn!(record_key, subkey, error = %e, "dht: get_full failed"),
-    }
-    result
-}
-
 /// Delete a local copy of a DHT record. Record must be closed first.
 pub async fn delete(node: &TransportNode, record_key: &str) -> Result<()> {
     info!(record_key, "dht: delete");
@@ -181,93 +165,6 @@ pub async fn inspect(
     let result = dht::record::inspect(dht.routing_context(), record_key, subkeys, scope).await;
     if let Err(ref e) = result {
         warn!(record_key, error = %e, "dht: inspect failed");
-    }
-    result
-}
-
-// ── Write-then-verify ──────────────────────────────────────────────────
-
-/// Write data to a DHT subkey and verify propagation with exponential backoff.
-///
-/// Returns `Ok(true)` if verified, `Ok(false)` if verification timed out
-/// (the write may still propagate — advisory, not a failure).
-pub async fn set_and_verify(
-    node: &TransportNode,
-    record_key: &str,
-    subkey: u32,
-    data: Vec<u8>,
-    writer: Option<veilid_core::KeyPair>,
-    deadline_secs: u64,
-) -> Result<bool> {
-    let conflict = set(node, record_key, subkey, data, writer).await?;
-    if conflict.is_some() {
-        warn!(record_key, subkey, "set_and_verify: stale write detected -- network has newer value");
-        return Ok(false);
-    }
-
-    let deadline = std::time::Duration::from_secs(deadline_secs);
-    let start = std::time::Instant::now();
-    let mut backoff = std::time::Duration::from_millis(500);
-    let ceiling = std::time::Duration::from_secs(5);
-
-    loop {
-        match get(node, record_key, subkey, true).await {
-            Ok(Some(data)) if !data.is_empty() && data != b"[]" => {
-                info!(record_key, subkey, elapsed_ms = start.elapsed().as_millis(), "set_and_verify: confirmed");
-                return Ok(true);
-            }
-            _ => {}
-        }
-
-        if start.elapsed() >= deadline {
-            warn!(record_key, subkey, deadline_secs, "set_and_verify: propagation not confirmed");
-            return Ok(false);
-        }
-
-        debug!(record_key, subkey, backoff_ms = backoff.as_millis(), "set_and_verify: retrying");
-        tokio::time::sleep(backoff).await;
-        backoff = (backoff * 2).min(ceiling);
-    }
-}
-
-// ── DhtLog (append-only log built on DHT records) ──────────────────────
-
-/// Create a new DhtLog. Returns `(DhtLog, owner_keypair)`.
-pub async fn create_dht_log(
-    node: &TransportNode,
-) -> Result<(DhtLog, veilid_core::KeyPair)> {
-    debug!("dht: create_dht_log");
-    let dht = node.dht()?;
-    let result = DhtLog::create(dht.routing_context()).await;
-    match &result {
-        Ok((log, _)) => info!(spine_key = %log.spine_key(), "dht: DhtLog created"),
-        Err(e) => warn!(error = %e, "dht: DhtLog create failed"),
-    }
-    result
-}
-
-/// Open a DhtLog for writing with the owner keypair.
-pub async fn open_dht_log_write(
-    node: &TransportNode, spine_key: &str, keypair: veilid_core::KeyPair,
-) -> Result<DhtLog> {
-    debug!(spine_key, "dht: open_dht_log_write");
-    let dht = node.dht()?;
-    let result = DhtLog::open_write(dht.routing_context(), spine_key, keypair).await;
-    if let Err(ref e) = result {
-        warn!(spine_key, error = %e, "dht: DhtLog open_write failed");
-    }
-    result
-}
-
-/// Open a DhtLog for reading only.
-pub async fn open_dht_log_read(
-    node: &TransportNode, spine_key: &str,
-) -> Result<DhtLog> {
-    debug!(spine_key, "dht: open_dht_log_read");
-    let dht = node.dht()?;
-    let result = DhtLog::open_read(dht.routing_context(), spine_key).await;
-    if let Err(ref e) = result {
-        warn!(spine_key, error = %e, "dht: DhtLog open_read failed");
     }
     result
 }

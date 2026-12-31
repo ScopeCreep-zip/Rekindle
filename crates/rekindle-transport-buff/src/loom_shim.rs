@@ -4,8 +4,8 @@
 //! operation is a model-checker branch point. Under `cfg(not(loom))`, the types
 //! are zero-cost re-exports of `core`/`std`.
 //!
-//! The `UnsafeCell` wrapper on the non-loom side provides the `with`/`with_mut`
-//! closure API that matches loom's causality-tracking API. All source files use
+//! The `UnsafeCell` wrapper on the non-loom side provides the `with_mut` and
+//! `get_mut` API that matches loom's causality-tracking API. All source files use
 //! `crate::loom_shim::cell::UnsafeCell` — never `core::cell::UnsafeCell` directly.
 //!
 //! Pattern source: `crossbeam-utils/src/lib.rs` `cfg(crossbeam_loom)` gating.
@@ -28,9 +28,8 @@
 pub(crate) mod sync {
     pub(crate) mod atomic {
         // Only what src/ files import:
-        //   reorder.rs: AtomicUsize, Ordering
-        //   credit.rs:  AtomicU64, Ordering
-        pub(crate) use loom::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        //   credit.rs: AtomicU64, Ordering
+        pub(crate) use loom::sync::atomic::{AtomicU64, Ordering};
     }
 }
 
@@ -47,37 +46,35 @@ pub(crate) mod cell {
 pub(crate) mod sync {
     pub(crate) mod atomic {
         // Only what src/ files import:
-        //   reorder.rs: AtomicUsize, Ordering
-        //   credit.rs:  AtomicU64, Ordering
-        pub(crate) use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+        //   credit.rs: AtomicU64, Ordering
+        pub(crate) use core::sync::atomic::{AtomicU64, Ordering};
     }
 }
 
 #[cfg(not(loom))]
 pub(crate) mod cell {
-    /// `UnsafeCell` wrapper providing loom's `with`/`with_mut` closure API
-    /// AND loom's `get`/`get_mut` RAII guard API.
+    /// `UnsafeCell` wrapper providing loom's `with_mut` closure API AND
+    /// loom's `get_mut` RAII guard API.
     ///
     /// Under loom, `loom::cell::UnsafeCell` tracks causality: every access
-    /// through `with`/`with_mut` is a model-checker branch point that detects
-    /// data races. The `get()`/`get_mut()` methods return `ConstPtr`/`MutPtr`
-    /// RAII guards whose `_guard` field keeps loom's causality tracking alive
-    /// for the guard's entire lifetime — not just the closure body.
+    /// through `with_mut` is a model-checker branch point that detects data
+    /// races. `get_mut()` returns a `MutPtr` RAII guard whose `_guard` field
+    /// keeps loom's causality tracking alive for the guard's entire
+    /// lifetime — not just the closure body.
     ///
     /// This wrapper provides the same API over `core::cell::UnsafeCell`
     /// so all source code uses one API regardless of cfg.
     ///
     /// # The closure vs. guard distinction
     ///
-    /// `with`/`with_mut`: tracking ends when the closure returns. A pointer
-    /// or reference returned from the closure escapes tracking. Use these
-    /// for short-lived accesses (`ptr::read`, `ptr::write`) that do not outlive
-    /// the closure.
+    /// `with_mut`: tracking ends when the closure returns. A pointer or
+    /// reference returned from the closure escapes tracking. Use it for
+    /// short-lived accesses (`ptr::write`) that do not outlive the closure.
     ///
-    /// `get`/`get_mut`: tracking lives as long as the returned `ConstPtr`/
-    /// `MutPtr` guard. Use these when the access must outlive a single
-    /// function call — e.g., `SlabGuard::Deref` returning `&T` that lives
-    /// as long as the guard. This is the thingbuf `Ref` pattern.
+    /// `get_mut`: tracking lives as long as the returned `MutPtr` guard.
+    /// Use it when the access must outlive a single function call — e.g.,
+    /// `SlabGuard::Deref` returning `&T` that lives as long as the guard.
+    /// This is the thingbuf `Ref` pattern.
     #[derive(Debug)]
     pub(crate) struct UnsafeCell<T>(core::cell::UnsafeCell<T>);
 
@@ -85,13 +82,6 @@ pub(crate) mod cell {
         #[inline]
         pub(crate) fn new(data: T) -> Self {
             Self(core::cell::UnsafeCell::new(data))
-        }
-
-        /// Immutable access bounded by the closure. The pointer must not
-        /// escape the closure — if it does, the access outlives tracking.
-        #[inline]
-        pub(crate) fn with<R>(&self, f: impl FnOnce(*const T) -> R) -> R {
-            f(self.0.get().cast_const())
         }
 
         /// Mutable access bounded by the closure. Caller must ensure
@@ -117,12 +107,12 @@ pub(crate) mod cell {
 
     // SAFETY: UnsafeCell<T> is Send if T: Send — same as core::cell::UnsafeCell.
     // We add no shared state beyond what core::cell::UnsafeCell provides.
-    // The Send/Sync bounds on the outer type (ReorderRing, SlabPool) are what
-    // actually govern thread safety.
+    // The Send/Sync bounds on the outer type (SlabPool) are what actually
+    // govern thread safety.
     unsafe impl<T: Send> Send for UnsafeCell<T> {}
     // SAFETY: Sync if T: Send — access is gated by the outer type's
-    // synchronization (per-slot atomics in ReorderRing, index ownership
-    // in SlabPool). The UnsafeCell itself adds no shared mutable state.
+    // synchronization (index ownership in SlabPool). The UnsafeCell itself
+    // adds no shared mutable state.
     unsafe impl<T: Send> Sync for UnsafeCell<T> {}
 
     /// Mutable RAII pointer guard. Non-loom equivalent of

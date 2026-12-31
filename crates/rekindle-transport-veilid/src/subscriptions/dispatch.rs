@@ -11,7 +11,10 @@
 //!    Chat layer sends response bytes via reply_tx. Dispatch calls
 //!    api.app_call_reply() internally. No Veilid types leak.
 //! 5. ValueChange: forward as InboundEvent::RecordChange.
-//! 6. Attachment/RouteChange: forward as InboundEvent::Event.
+//! 6. Attachment: forward as InboundEvent::Event.
+//! 7. RouteChange: this node's own dead route is forgotten and replaced
+//!    (`node::run_route_refresh_loop`), those of peers leave the cache; both
+//!    are forwarded as InboundEvent::Event.
 //!
 //! No callback RwLock. No lazy installation. No buffering. All deps
 //! available at spawn time. The mpsc channel IS the buffer (bounded 4096).
@@ -23,10 +26,22 @@ use tokio::sync::mpsc;
 use tracing::{debug, info, trace, warn};
 use veilid_core::VeilidUpdate;
 
+use crate::broadcast::peer_registry::PeerRegistry;
+use crate::broadcast::peer_route::RouteManager;
 use crate::shared::{AttachmentState, SharedState};
 use rekindle_types::transport::{InboundEvent, TransportEvent};
 
 const TYPEID_GOSSIP_DEDUP: u8 = 0x0A;
+
+/// The routes the network reports the death of.
+pub(crate) struct Routes {
+    /// This node's own.
+    pub(crate) own: Arc<parking_lot::RwLock<RouteManager>>,
+    /// Told when it died: the refresh loop replaces it.
+    pub(crate) own_died: Arc<tokio::sync::Notify>,
+    /// Those to its peers.
+    pub(crate) peers: Arc<parking_lot::RwLock<PeerRegistry>>,
+}
 
 /// Run the inbound dispatch loop. All deps passed at spawn time.
 /// No lazy callback. No buffering. mpsc channel provides backpressure.
@@ -37,6 +52,7 @@ pub(crate) async fn run_dispatch_loop(
     mut shutdown_rx: mpsc::Receiver<()>,
     api: veilid_core::VeilidAPI,
     shared: Arc<SharedState>,
+    routes: Routes,
     transfer_registry: Arc<crate::bulk_transfer::TransferRegistry>,
     delivery: Arc<crate::delivery::DeliveryEngine>,
 ) {
@@ -47,7 +63,7 @@ pub(crate) async fn run_dispatch_loop(
         tokio::select! {
             Some(update) = update_rx.recv() => {
                 dispatch_update(
-                    &inbound_tx, &gossip_dedup, &api, &shared,
+                    &inbound_tx, &gossip_dedup, &api, &shared, &routes,
                     &transfer_registry, &delivery, update,
                 ).await;
             }
@@ -64,6 +80,7 @@ async fn dispatch_update(
     gossip_dedup: &OpaqueSeenSet,
     api: &veilid_core::VeilidAPI,
     shared: &SharedState,
+    routes: &Routes,
     transfer_registry: &crate::bulk_transfer::TransferRegistry,
     delivery: &Arc<crate::delivery::DeliveryEngine>,
     update: VeilidUpdate,
@@ -205,15 +222,17 @@ async fn dispatch_update(
         }
 
         VeilidUpdate::RouteChange(change) => {
+            if routes.own.write().forget_if_dead(&change.dead_routes) {
+                routes.own_died.notify_one();
+            }
             for dead in &change.dead_routes {
                 let _ = inbound_tx.send(InboundEvent::Event(TransportEvent::RouteDied {
                     route_id: dead.to_string(),
                 })).await;
             }
-            for dead_remote in &change.dead_remote_routes {
-                let _ = inbound_tx.send(InboundEvent::Event(TransportEvent::RouteDied {
-                    route_id: dead_remote.to_string(),
-                })).await;
+            let peer_keys = routes.peers.write().routes_died(&change.dead_remote_routes);
+            if !peer_keys.is_empty() {
+                let _ = inbound_tx.send(InboundEvent::Event(TransportEvent::PeerRoutesDied { peer_keys })).await;
             }
         }
 

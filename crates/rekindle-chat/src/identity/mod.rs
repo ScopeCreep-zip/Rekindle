@@ -16,7 +16,7 @@ use rekindle_types::transport::RecordSchema;
 use rekindle_types::dht_types::{
     PROFILE_SUBKEY_DISPLAY_NAME, PROFILE_SUBKEY_PREKEY_BUNDLE, PROFILE_SUBKEY_ROUTE_BLOB,
     PROFILE_SUBKEY_FRIEND_INBOX_KEY, PROFILE_SUBKEY_FRIEND_INBOX_KEYPAIR,
-    PROFILE_SUBKEY_X25519_PUB, PROFILE_SUBKEY_COUNT,
+    PROFILE_SUBKEY_X25519_PUB, PROFILE_SUBKEY_COUNT, MAILBOX_SUBKEY_ROUTE_BLOB,
 };
 
 use crate::io::{Confirm, PlatformIO};
@@ -240,6 +240,35 @@ impl IdentityService {
             friend_inbox_key,
             route_blob,
         })
+    }
+
+    /// Publish the route this node is reached by now to its profile, where
+    /// peers look for it, and to its mailbox. `false`, and nothing
+    /// published, while no identity is loaded or no route is allocated.
+    ///
+    /// # Errors
+    ///
+    /// The profile was not written. A mailbox not written is logged: the
+    /// profile is what a route is resolved from.
+    pub async fn publish_current_route(&self) -> Result<bool, ChatError> {
+        let identity = self.session_meta.read().identity.clone();
+        let (Some(identity), Some(route_blob), true) =
+            (identity, self.io.route_blob(), self.io.is_identity_loaded())
+        else {
+            return Ok(false);
+        };
+        let profile_keypair = self.vault.load_key(labels::PROFILE_KEYPAIR)?;
+        self.io.open_and_write(
+            &identity.profile_dht_key, PROFILE_SUBKEY_ROUTE_BLOB,
+            &route_blob, profile_keypair.as_deref(), Confirm::Accepted,
+        ).await?;
+        if let Err(e) = self.io.open_and_write(
+            &identity.mailbox_dht_key, MAILBOX_SUBKEY_ROUTE_BLOB,
+            &route_blob, None, Confirm::Accepted,
+        ).await {
+            tracing::warn!(error = %e, "route not published to the mailbox");
+        }
+        Ok(true)
     }
 
     /// Replenish prekeys — generate a fresh PQXDH bundle and publish.

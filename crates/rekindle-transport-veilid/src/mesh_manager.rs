@@ -146,27 +146,24 @@ impl MeshManager {
         for pseudonym in &current_members {
             let resolve_result = self.resolver.resolve(pseudonym).await;
 
-            match resolve_result {
-                crate::resolver::ResolveResult::Found(_) => {
-                    // Route still valid — update timestamp in mesh
-                    let peers = &self.peer_registry;
-                    let route_blob = {
-                        let registry = peers.read();
-                        registry.get_route(pseudonym).map(<[u8]>::to_vec)
-                    };
-                    if let Some(blob) = route_blob {
-                        let now_secs = rekindle_utils::timestamp_secs();
-                        self.broadcast.upsert_mesh_peer(
-                            community_id, pseudonym, blob, "online", now_secs, my_pseudonym,
-                        );
-                        refreshed += 1;
-                    }
+            if let crate::resolver::ResolveResult::Found(_) = resolve_result {
+                // Route still valid — update timestamp in mesh
+                let peers = &self.peer_registry;
+                let route_blob = {
+                    let registry = peers.read();
+                    registry.get_route(pseudonym).map(<[u8]>::to_vec)
+                };
+                if let Some(blob) = route_blob {
+                    let now_secs = rekindle_utils::timestamp_secs();
+                    self.broadcast.upsert_mesh_peer(
+                        community_id, pseudonym, blob, "online", now_secs, my_pseudonym,
+                    );
+                    refreshed += 1;
                 }
-                _ => {
-                    // Route no longer resolvable — evict from mesh
-                    self.broadcast.remove_mesh_peer(community_id, pseudonym);
-                    evicted += 1;
-                }
+            } else {
+                // Route no longer resolvable — evict from mesh
+                self.broadcast.remove_mesh_peer(community_id, pseudonym);
+                evicted += 1;
             }
         }
 
@@ -269,19 +266,5 @@ impl MeshManager {
             member = &pseudonym[..16.min(pseudonym.len())],
             "member left — removed from mesh"
         );
-    }
-
-    /// Handle a route death — invalidate all peers using the dead route
-    /// and force re-resolution on next access.
-    pub fn on_route_died(&self, _route_id: &str) {
-        // Currently we can't map route_id back to peer_key because
-        // PeerRegistry caches route blobs, not RouteIds. The imported
-        // RouteId is cached inside PeerRegistry.get_or_import but not
-        // exposed in a reverse index.
-        //
-        // For now, the 90s periodic refresh handles route death recovery.
-        // A future optimization would add a route_id→peer_key reverse
-        // index to PeerRegistry for O(1) invalidation.
-        debug!("route died — will recover on next periodic refresh");
     }
 }

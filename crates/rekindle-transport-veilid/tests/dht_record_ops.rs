@@ -1,7 +1,7 @@
 //! Integration tests for DHT record operations.
 //!
 //! Exercises the record.rs API surface against a live Veilid node:
-//! create_dflt, set (with conflict return), get, get_full, inspect
+//! create_dflt, set (with conflict return), get, inspect
 //! (Local scope), close, delete, size limits.
 //!
 //! Uses veilid_core::api_startup with insecure local storage and

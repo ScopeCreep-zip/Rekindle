@@ -171,24 +171,6 @@ pub async fn get(
     Ok(value.map(|v| v.data().to_vec()))
 }
 
-/// Read a subkey value with full metadata (sequence number, writer key).
-///
-/// Unlike `get` which returns raw bytes, this returns the complete
-/// `ValueData` including `seq()` (monotonic sequence number) and
-/// `writer()` (public key of the last writer). Use this when you need
-/// conflict detection or provenance tracking.
-pub async fn get_full(
-    rc: &RoutingContext,
-    key: &str,
-    subkey: u32,
-    force_refresh: bool,
-) -> Result<Option<veilid_core::ValueData>> {
-    let rk = parse_key(key)?;
-    rc.get_dht_value(rk, subkey, force_refresh)
-        .await
-        .map_err(|e| TransportError::DhtError { reason: format!("get_full: {e}") })
-}
-
 /// Write a subkey value. Optionally specify an explicit writer keypair.
 ///
 /// Returns `None` if the write succeeded. Returns `Some(data)` if the
@@ -265,26 +247,4 @@ pub async fn inspect(
     rc.inspect_dht_record(rk, range, scope)
         .await
         .map_err(|e| TransportError::DhtError { reason: format!("inspect: {e}") })
-}
-
-/// Try to open an existing record writable, falling back to creating a new one.
-///
-/// Returns `(key, keypair, is_new)`.
-pub async fn open_or_create(
-    rc: &RoutingContext,
-    existing_key: Option<&str>,
-    existing_keypair: Option<KeyPair>,
-    subkey_count: u16,
-) -> Result<(String, Option<KeyPair>, bool)> {
-    if let (Some(key), Some(kp)) = (existing_key, existing_keypair) {
-        match open_writable(rc, key, kp.clone()).await {
-            Ok(()) => return Ok((key.to_string(), Some(kp), false)),
-            Err(e) => {
-                tracing::warn!(key, error = %e, "failed to reopen DHT record, creating new");
-            }
-        }
-    }
-
-    let (key, keypair) = create_dflt(rc, subkey_count, None).await?;
-    Ok((key, keypair, true))
 }

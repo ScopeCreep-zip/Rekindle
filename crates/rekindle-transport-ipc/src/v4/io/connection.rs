@@ -297,7 +297,7 @@ pub fn prepare_connection(
     }));
 
     let chain = |direction: crate::v4::crypto::keys::DirectionKeys| {
-        AuditChain::new(AuditKey::new(&direction.audit), params.handshake_hash)
+        AuditChain::new(AuditKey::new(&direction.audit), params.handshake_hash, &config.audit_memory)
     };
     let outbound_chain = chain(params.keys.outbound(params.role));
     let inbound_chain = chain(params.keys.inbound(params.role));
@@ -583,8 +583,7 @@ pub fn spawn_lanes(
     });
 
     let merge = AuditMerge::new(
-        audit_merge_rx, outbound_chain, inbound_chain,
-        config.deadlines.reorder_stall, config.checkpoint_config,
+        audit_merge_rx, outbound_chain, inbound_chain, &config,
         shared, lane_channels, encoder, audit_links, decrypt_pipeline, bulk_sender.pipeline(), counters,
     );
     ends.spawn(&mut lanes, merge.run());

@@ -13,8 +13,8 @@
 //!
 //! `notify_one()` wakes at most one waiter. If multiple tasks await
 //! `notified()` on the same `Notify`, only one is woken per `wake()` call.
-//! The spec's `DispatchQueue` and `ReorderRing` are designed for
-//! single-consumer drain — this constraint is intentional.
+//! A `DispatchQueue` with a `TokioWake` is drained by one task — this
+//! constraint is intentional.
 
 use crate::traits::WakeSink;
 
@@ -66,7 +66,7 @@ impl TokioWake {
     /// ```ignore
     /// loop {
     ///     wake.notified().await;
-    ///     ring.drain_contiguous(|seq, item| { /* ... */ });
+    ///     while let Some((seq, item)) = queue.pop() { /* ... */ }
     /// }
     /// ```
     pub fn notified(&self) -> ::tokio::sync::futures::Notified<'_> {

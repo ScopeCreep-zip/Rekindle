@@ -1,13 +1,14 @@
-//! ReorderRing-based per-stream chunk reassembly with Merkle content hash.
+//! Per-stream chunk reassembly over a `ReorderWindow`, with a Merkle
+//! content hash.
 //!
-//! No allocation per chunk: a chunk held out of order lies in the ring's
-//! own slots, and a chunk delivered is handed to its taker, never
-//! collected.
+//! A chunk in order is handed to its taker, never collected or held, so a
+//! transfer without reordering allocates nothing here. A chunk ahead of its
+//! turn waits in the window.
 //!
 //! Merkle aggregator: BLAKE3(digest_0 || digest_1 || ... || digest_N).
 //! Content hash verification compares the aggregated root against the sender's hash.
 
-use rekindle_transport_buff::{PublishError, ReorderRing};
+use rekindle_transport_buff::{Refused, ReorderWindow};
 
 use crate::v4::bulk::pool::PlaintextBuf;
 
@@ -99,7 +100,7 @@ impl std::fmt::Debug for Progress {
 }
 
 pub struct Reassembler {
-    ring: ReorderRing<ChunkEntry>,
+    window: ReorderWindow<ChunkEntry>,
     /// The first chunk index: 0, or the resume point.
     first: u64,
     delivered_bytes: u64,
@@ -112,12 +113,11 @@ pub struct Reassembler {
 impl Reassembler {
     /// A reassembler continuing from `from` ([`Progress::start`] for a new
     /// transfer, a suspended transfer's progress for a resumed one),
-    /// reordering within `window` (a power of two, the ReorderRing
-    /// requirement).
+    /// reordering within `window` chunks, at least one.
     #[must_use]
     pub fn new(window: usize, from: Progress) -> Self {
         Self {
-            ring: ReorderRing::new_with_base(window, from.next_chunk),
+            window: ReorderWindow::starting_at(window, from.next_chunk),
             first: from.next_chunk,
             delivered_bytes: from.bytes,
             digest_aggregator: from.digests,
@@ -128,15 +128,14 @@ impl Reassembler {
     #[must_use]
     pub fn progress(&self) -> Progress {
         Progress {
-            next_chunk: self.ring.next_deliver(),
+            next_chunk: self.window.next(),
             bytes: self.delivered_bytes,
             digests: self.digest_aggregator.clone(),
         }
     }
 
     /// Insert a chunk with its digest. The chunks now deliverable, a
-    /// contiguous run in index order, are each given to `deliver`: nothing
-    /// is collected, so a chunk taken allocates nothing.
+    /// contiguous run in index order, are each given to `deliver`.
     ///
     /// # Errors
     ///
@@ -149,59 +148,42 @@ impl Reassembler {
         digest: [u8; 32],
         mut deliver: impl FnMut(u32, PlaintextBuf),
     ) -> Result<(), ChunkRefused> {
-        let seq = u64::from(chunk_index);
-        // Below the delivered run: the sender repeated a chunk already
-        // delivered. The transfer is intact.
-        if seq < self.ring.next_deliver() {
-            return Err(ChunkRefused::Duplicate { chunk_index });
-        }
-        let entry = ChunkEntry { data, digest };
-        let Self { ring, delivered_bytes, digest_aggregator, .. } = self;
-        let mut accept = |seq: u64, entry: ChunkEntry| {
+        let Self { window, delivered_bytes, digest_aggregator, .. } = self;
+        let taken = window.accept(u64::from(chunk_index), ChunkEntry { data, digest }, |seq, entry| {
             *delivered_bytes += entry.data.len() as u64;
             digest_aggregator.update(&entry.digest);
-            let index = u32::try_from(seq).expect("ring sequences are chunk indices");
-            deliver(index, entry.data);
-        };
-        // Fast path: in-order delivery when nothing is buffered.
-        match ring.try_deliver_direct(seq, entry) {
-            Ok(entry) => accept(seq, entry),
-            Err(entry) => match ring.publish(seq, entry) {
-                Ok(()) => {}
-                Err(PublishError::Overflow { high, .. }) => return Err(ChunkRefused::OutsideWindow { chunk_index, high }),
-                Err(PublishError::Occupied { .. }) => return Err(ChunkRefused::Duplicate { chunk_index }),
-            },
+            deliver(index_of(seq), entry.data);
+        });
+        match taken {
+            Ok(_) => Ok(()),
+            // The sender repeated a chunk. The transfer is intact.
+            Err(Refused::Delivered | Refused::Held) => Err(ChunkRefused::Duplicate { chunk_index }),
+            Err(Refused::Beyond { end }) => Err(ChunkRefused::OutsideWindow { chunk_index, high: end }),
         }
-        ring.drain_contiguous(&mut accept);
-        Ok(())
     }
 
     /// The next chunk index to deliver: every chunk below it is delivered.
     #[must_use]
     pub fn next_expected(&self) -> u64 {
-        self.ring.next_deliver()
+        self.window.next()
     }
 
     #[must_use]
     pub fn buffered_count(&self) -> usize {
-        self.ring.stored_count()
+        self.window.len()
     }
 
     /// The chunks held above [`Self::next_expected`], in index order.
-    /// Scans the reorder window only while something is held.
-    pub fn held(&self) -> impl Iterator<Item = u32> + '_ {
-        let start = self.ring.next_deliver();
-        let end = if self.ring.has_buffered() { self.ring.window_high() } else { start };
-        (start..end).filter(|seq| self.ring.is_filled(*seq)).filter_map(|seq| u32::try_from(seq).ok())
+    pub fn held(&self) -> impl DoubleEndedIterator<Item = u32> + '_ {
+        self.window.held().map(index_of)
     }
 
     /// The highest chunk index taken so far (delivered or held); `None`
     /// before any.
     #[must_use]
     pub fn highest_taken(&self) -> Option<u32> {
-        let next = self.ring.next_deliver();
-        let delivered = (next > self.first).then(|| u32::try_from(next - 1).ok()).flatten();
-        self.held().last().max(delivered)
+        let next = self.window.next();
+        self.held().next_back().or_else(|| (next > self.first).then(|| index_of(next - 1)))
     }
 
     #[must_use]
@@ -212,7 +194,7 @@ impl Reassembler {
     /// Whether chunks `..total_chunks` are all delivered.
     #[must_use]
     pub fn is_complete(&self, total_chunks: u32) -> bool {
-        self.ring.next_deliver() >= u64::from(total_chunks) && !self.ring.has_buffered()
+        self.window.next() >= u64::from(total_chunks) && self.window.is_empty()
     }
 
     /// Verify the Merkle content hash against the sender's hash. Every
@@ -229,14 +211,20 @@ impl Reassembler {
             tracing::error!(
                 expected = %hex::encode(&expected[..8]),
                 computed = %hex::encode(&computed[..8]),
-                delivered_chunks = self.ring.next_deliver(),
+                delivered_chunks = self.window.next(),
                 delivered_bytes = self.delivered_bytes,
-                buffered = self.ring.stored_count(),
+                buffered = self.window.len(),
                 "reassembler: CONTENT HASH MISMATCH"
             );
             Err(ContentHashError::Mismatch { expected: *expected, computed })
         }
     }
+}
+
+/// The chunk index a sequence of the window is: only chunk indices are
+/// put in it.
+fn index_of(seq: u64) -> u32 {
+    u32::try_from(seq).expect("the window's sequences are chunk indices")
 }
 
 #[derive(Debug)]

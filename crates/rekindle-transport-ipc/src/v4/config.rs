@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::v4::audit::checkpoint::CheckpointConfig;
+use crate::v4::audit::memory::AuditMemory;
 use crate::v4::bulk::counters::BulkCounters;
 use crate::v4::bulk::BulkResources;
 use crate::v4::session::admission::{AdmissionAudit, PeerAdmission, SameUid};
@@ -348,11 +349,16 @@ pub struct SessionConfig {
     /// What the session counts into: the process's one set by default
     /// (`BulkCounters::process`).
     pub counters: Arc<BulkCounters>,
+    /// What the session's audit queues count against, with those of every
+    /// other session given the same: the process's one limit by default
+    /// (`AuditMemory::process`).
+    pub audit_memory: Arc<AuditMemory>,
     /// Inbound Data lane packets with a body of at least this many bytes
     /// are received into a pooled buffer and opened by a bulk worker;
     /// smaller ones are opened by the read task itself.
     pub bulk_decrypt_threshold: u32,
-    /// Reassembler window size. Must be power of two.
+    /// How many chunks of one transfer, from the next to deliver, are
+    /// taken out of order. At least one.
     pub reassembler_window: usize,
     /// How many chunks the peer may send ahead of this end's application:
     /// of the session together, and of one transfer
@@ -400,6 +406,7 @@ impl Default for SessionConfig {
             max_connections_per_uid: None,
             bulk: BulkResources::process(),
             counters: BulkCounters::process(),
+            audit_memory: AuditMemory::process(),
             bulk_decrypt_threshold: 4096,
             reassembler_window: REASSEMBLER_WINDOW,
             receive_windows: None,

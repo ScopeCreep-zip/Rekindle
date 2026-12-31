@@ -266,7 +266,7 @@ pub struct InboundTransfers {
 }
 
 impl InboundTransfers {
-    /// Transfers reordering chunks within `window` (a power of two),
+    /// Transfers reordering chunks within `window` (at least one),
     /// granting credit under `windows`, at most `most` of them open or
     /// ended and not yet taken by the application.
     #[must_use]

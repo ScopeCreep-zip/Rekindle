@@ -59,6 +59,15 @@ impl RouteManager {
         tracing::info!("private route forgotten (already dead)");
     }
 
+    /// Forget the current route if it is one of `dead`. Whether it was.
+    pub fn forget_if_dead(&mut self, dead: &[RouteId]) -> bool {
+        let died = self.route_id.as_ref().is_some_and(|id| dead.contains(id));
+        if died {
+            self.forget_route();
+        }
+        died
+    }
+
     /// Whether we have an active route.
     pub fn has_route(&self) -> bool {
         self.route_id.is_some()

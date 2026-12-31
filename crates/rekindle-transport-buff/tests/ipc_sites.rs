@@ -9,11 +9,10 @@
 //! and exercises the lifecycle that site follows. This is the proof
 //! the extraction covers every site enumerated in RTB-SPEC-001 Part 1.
 
-use rekindle_transport_buff::reorder::ReorderRing;
 use rekindle_transport_buff::pool::SlabPool;
 use rekindle_transport_buff::credit::CreditGuard;
 use rekindle_transport_buff::dispatch::DispatchQueue;
-use rekindle_transport_buff::resequencer::Resequencer;
+use rekindle_transport_buff::ReorderWindow;
 use rekindle_transport_buff::traits::{
     ImmediateReturn, NoOpLifecycle, SpinWake,
 };
@@ -78,31 +77,40 @@ fn site2_send_crypto_dispatch() {
 }
 
 // ---------------------------------------------------------------------------
-// Site 3 — Send reorder-after-crypto (ReorderRing, MP-fill / SC-drain)
+// Sites 3 and 5 — Reorder after crypto, sending and receiving
+//                 (DispatchQueue → workers → ReorderWindow, one owner)
 // ---------------------------------------------------------------------------
 
 #[test]
-fn site3_send_reorder_after_crypto() {
-    // Multiple encrypt workers publish sealed chunks out of order;
-    // the writer drains the contiguous prefix in order.
-    let ring = ReorderRing::<Vec<u8>>::new(64);
-
-    // Simulate: workers complete in reverse order.
-    for seq in (0..32u64).rev() {
-        let sealed = vec![seq as u8; 16]; // "sealed" chunk
-        ring.publish(seq, sealed).unwrap();
+fn sites3_and_5_reorder_after_crypto() {
+    // Workers finish in any order and hand their output to one task over a
+    // queue; that task delivers it in sequence.
+    let work = DispatchQueue::<Vec<u8>>::new(128, SpinWake);
+    let done = DispatchQueue::<Vec<u8>>::new(128, SpinWake);
+    for seq in 0..128u64 {
+        work.try_push(seq, vec![seq as u8; 32]).unwrap();
     }
-
-    // Writer: drain contiguous prefix → all 32 in order.
-    let mut delivered = Vec::new();
-    ring.drain_contiguous(|seq, data| {
-        assert_eq!(data[0], seq as u8);
-        delivered.push(seq);
+    std::thread::scope(|workers| {
+        for _ in 0..4 {
+            workers.spawn(|| {
+                while let Some((seq, data)) = work.pop() {
+                    done.try_push(seq, data).unwrap();
+                }
+            });
+        }
     });
-    assert_eq!(delivered.len(), 32);
-    for (i, &seq) in delivered.iter().enumerate() {
-        assert_eq!(seq, i as u64);
+
+    let mut window = ReorderWindow::<Vec<u8>>::new(256);
+    let mut delivered = Vec::new();
+    while let Some((seq, data)) = done.pop() {
+        window
+            .accept(seq, data, |seq, data| {
+                assert_eq!(data[0], seq as u8);
+                delivered.push(seq);
+            })
+            .unwrap();
     }
+    assert_eq!(delivered, (0..128).collect::<Vec<_>>());
 }
 
 // ---------------------------------------------------------------------------
@@ -134,47 +142,6 @@ fn site4_recv_decrypt_dispatch() {
     }
 
     assert_eq!(guard.inflight(), 0);
-}
-
-// ---------------------------------------------------------------------------
-// Site 5 — Receive reassembly (ReorderRing + SlabPool, MP-fill / SC-drain)
-//           This is the ~50 MB knee site — the canonical ReorderRing use.
-// ---------------------------------------------------------------------------
-
-#[test]
-fn site5_recv_reassembly_reorder() {
-    // Verified plaintext chunks arrive out of order; the ring reorders
-    // for in-order delivery. The SlabPool is the arena backing.
-    let ring = ReorderRing::<Vec<u8>>::new(256);
-
-    // Simulate: chunks arrive in scrambled order.
-    let arrival_order: Vec<u64> = {
-        let mut v: Vec<u64> = (0..128).collect();
-        // Deterministic scramble: reverse pairs.
-        for i in (0..v.len()).step_by(2) {
-            if i + 1 < v.len() {
-                v.swap(i, i + 1);
-            }
-        }
-        v
-    };
-
-    for &seq in &arrival_order {
-        let plaintext = vec![seq as u8; 32];
-        ring.publish(seq, plaintext).unwrap();
-    }
-
-    // Single consumer: drain in order.
-    let mut delivered = Vec::new();
-    ring.drain_contiguous(|seq, data| {
-        assert_eq!(data[0], seq as u8);
-        delivered.push(seq);
-    });
-
-    assert_eq!(delivered.len(), 128);
-    for (i, &seq) in delivered.iter().enumerate() {
-        assert_eq!(seq, i as u64, "out-of-order delivery at index {i}");
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -221,42 +188,4 @@ fn site6_recv_credit_guard_open_loop() {
     assert!(guard.try_reserve(512));
     guard.release(1024);
     assert_eq!(guard.inflight(), 0);
-}
-
-// ---------------------------------------------------------------------------
-// Composed: Resequencer covers sites 2+3 and 4+5 as a single unit
-// ---------------------------------------------------------------------------
-
-#[test]
-fn composed_resequencer_covers_dispatch_and_reorder() {
-    let rs = Resequencer::<Vec<u8>, Vec<u8>>::new(16, 16, SpinWake, SpinWake);
-
-    // Submit 10 items with seq assigned at submit time.
-    for i in 0..10u64 {
-        rs.submit(i, vec![i as u8; 8]).unwrap();
-    }
-
-    // Simulate 4 workers processing out of order.
-    let mut guards: Vec<_> = (0..10)
-        .map(|_| rs.take_work().unwrap())
-        .collect();
-
-    // Complete in reverse. pop() gives ownership — complete() consumes self.
-    while let Some(mut guard) = guards.pop() {
-        let input = guard.take_input().unwrap();
-        let output: Vec<u8> = input.iter().map(|b| b + 1).collect();
-        guard.complete(output).unwrap();
-    }
-
-    // Drain: all 10 in order.
-    let mut delivered = Vec::new();
-    rs.drain(|seq, result| {
-        let data = result.unwrap();
-        delivered.push((seq, data[0]));
-    });
-    assert_eq!(delivered.len(), 10);
-    for (i, &(seq, first_byte)) in delivered.iter().enumerate() {
-        assert_eq!(seq, i as u64);
-        assert_eq!(first_byte, i as u8 + 1);
-    }
 }

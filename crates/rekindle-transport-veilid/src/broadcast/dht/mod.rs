@@ -2,7 +2,7 @@
 //!
 //! [`DhtStore`] wraps a Veilid `RoutingContext` configured with the DHT safety
 //! profile. It provides access to raw record primitives (create, open, close,
-//! get, set, watch, inspect) and `DhtLog` (append-only log built on DHT records).
+//! get, set, watch, inspect).
 //!
 //! Typed wrappers (profile, governance, registry, etc.) have been removed —
 //! the Transport trait's `read_record`/`write_record` provides opaque byte
@@ -10,8 +10,6 @@
 //! application types.
 
 pub mod record;
-pub mod short_array;
-pub mod channel_log;
 
 use veilid_core::RoutingContext;
 

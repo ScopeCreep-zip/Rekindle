@@ -91,7 +91,7 @@ impl ReturnGate for ImmediateReturn {
 /// # Contract
 ///
 /// - [`construct`](SlotLifecycle::construct) is called once per slot at pool
-///   or ring construction time. It may allocate.
+///   construction time. It may allocate.
 /// - [`reset`](SlotLifecycle::reset) is called on every reuse (when a slab
 ///   returns to the free list). It **must not allocate** — this is the
 ///   invariant that keeps the steady state allocation-free.
@@ -161,7 +161,7 @@ pub trait WakeSink: Clone + Send + Sync + 'static {
 /// No-op [`WakeSink`]: the consumer busy-polls. Zero overhead.
 ///
 /// Use this for benchmarks, tests, or consumers on a dedicated thread that
-/// spin-polls the ring/queue in a tight loop.
+/// spin-polls the queue in a tight loop.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SpinWake;
 

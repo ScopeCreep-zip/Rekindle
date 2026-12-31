@@ -22,6 +22,7 @@ use super::registry::{WatchKind, WatchRegistry};
 use crate::crypto::envelope::SignedEnvelope;
 use crate::dm::DmDeps;
 use crate::friendship::FriendshipService;
+use crate::identity::IdentityService;
 use crate::messaging::MessagingService;
 use crate::community::CommunityService;
 
@@ -36,6 +37,7 @@ pub async fn run_inbound_loop(
     friendship: Arc<FriendshipService>,
     messaging: Arc<MessagingService>,
     community: Arc<CommunityService>,
+    identity: Arc<IdentityService>,
     dm_deps: Arc<dyn DmDeps>,
 ) {
     tracing::info!("router: inbound event reader started");
@@ -43,6 +45,8 @@ pub async fn run_inbound_loop(
     while let Some(event) = rx.recv().await {
         match event {
             InboundEvent::Message { sender_key, data } => {
+                // None under safety routing: empty stands for anonymous.
+                let sender_key = sender_key.unwrap_or_default();
                 let type_id = data.first().copied().unwrap_or(0);
                 tracing::info!(
                     type_id,
@@ -56,6 +60,7 @@ pub async fn run_inbound_loop(
                 ).await;
             }
             InboundEvent::Call { sender_key, data, reply_tx } => {
+                let sender_key = sender_key.unwrap_or_default();
                 let response = community.handle_rpc_call(&sender_key, &data, &*dm_deps).await;
                 let _ = reply_tx.send(response);
             }
@@ -66,7 +71,7 @@ pub async fn run_inbound_loop(
                 ).await;
             }
             InboundEvent::Event(transport_event) => {
-                handle_transport_event(transport_event, &pipeline);
+                handle_transport_event(transport_event, &pipeline, &identity);
             }
             InboundEvent::TransferProgress { transfer_id, total_size, bytes_transferred, status, .. } => {
                 pipeline.process(SubscriptionEvent::BulkTransferProgress {
@@ -280,7 +285,7 @@ async fn handle_record_change(
 }
 
 /// Handle a transport lifecycle event.
-fn handle_transport_event(event: TransportEvent, pipeline: &EventPipeline) {
+fn handle_transport_event(event: TransportEvent, pipeline: &EventPipeline, identity: &Arc<IdentityService>) {
     match event {
         TransportEvent::Attached => {
             tracing::info!("router: transport attached");
@@ -314,7 +319,24 @@ fn handle_transport_event(event: TransportEvent, pipeline: &EventPipeline) {
                 },
             ));
         }
-        TransportEvent::RouteAllocated { .. } => {}
+        TransportEvent::PeerRoutesDied { peer_keys } => {
+            tracing::debug!(peers = peer_keys.len(), "router: routes to peers died");
+            pipeline.process(SubscriptionEvent::Network(
+                rekindle_types::subscription_events::NetworkEvent::RemoteRoutesDied { peer_keys },
+            ));
+        }
+        TransportEvent::RouteAllocated { route_id } => {
+            // On a task of its own: a DHT write can take many seconds, and
+            // inbound events wait on this loop.
+            let identity = Arc::clone(identity);
+            tokio::spawn(async move {
+                match identity.publish_current_route().await {
+                    Ok(true) => tracing::debug!(route_id, "router: new route published"),
+                    Ok(false) => tracing::debug!(route_id, "router: no identity to publish a route for"),
+                    Err(e) => tracing::warn!(route_id, error = %e, "router: new route not published"),
+                }
+            });
+        }
         TransportEvent::PeerCountChanged { count } => {
             tracing::debug!(count, "router: peer count changed");
         }

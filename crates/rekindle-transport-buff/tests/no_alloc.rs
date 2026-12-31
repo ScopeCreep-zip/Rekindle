@@ -2,7 +2,7 @@
 //! Zero steady-state allocation proof.
 //!
 //! Proves that after construction, full submit→process→drain cycles through
-//! ReorderRing, SlabPool, DispatchQueue, and CreditGuard perform zero heap
+//! ReorderWindow, SlabPool, DispatchQueue, and CreditGuard perform zero heap
 //! allocations. This is the mechanical proof that the per-item allocation
 //! knee is closed.
 //!
@@ -58,25 +58,30 @@ fn measure(f: impl FnOnce()) -> usize {
 fn all_primitives_steady_state_zero_alloc() {
     use rekindle_transport_buff::pool::SlabPool;
     use rekindle_transport_buff::traits::{ImmediateReturn, NoOpLifecycle};
-    use rekindle_transport_buff::{CreditGuard, DispatchQueue, ReorderRing, SpinWake};
+    use rekindle_transport_buff::window::KEPT;
+    use rekindle_transport_buff::{CreditGuard, DispatchQueue, ReorderWindow, SpinWake};
 
-    // --- ReorderRing ---
-    let ring = ReorderRing::<u64>::new(64);
-    for i in 0..64u64 {
-        ring.publish(i, i).unwrap();
-    }
-    ring.drain_contiguous(|_, _| {});
-
+    // --- ReorderWindow ---
+    // In sequence from the first item: nothing is ever held.
     let delta = measure(|| {
-        for cycle in 0..100u64 {
-            let base = (cycle + 1) * 64;
-            for i in 0..64u64 {
-                let _ = ring.publish(base + i, base + i);
-            }
-            ring.drain_contiguous(|_, _| {});
+        let mut window = ReorderWindow::<u64>::new(8192);
+        for seq in 0..10_000u64 {
+            window.accept(seq, seq, |_, _| {}).unwrap();
         }
     });
-    assert_eq!(delta, 0, "ReorderRing<u64> allocated {delta} times in steady state");
+    assert_eq!(delta, 0, "ReorderWindow<u64> allocated {delta} times for items in sequence");
+
+    // Runs that arrive last item first, each held whole but for its first.
+    let run = KEPT as u64;
+    let mut window = ReorderWindow::<u64>::new(8192);
+    let mut reversed = |cycle: u64| {
+        for seq in (cycle * run..(cycle + 1) * run).rev() {
+            window.accept(seq, seq, |_, _| {}).unwrap();
+        }
+    };
+    reversed(0);
+    let delta = measure(|| (1..100).for_each(&mut reversed));
+    assert_eq!(delta, 0, "ReorderWindow<u64> allocated {delta} times in steady state");
 
     // --- SlabPool ---
     let pool = SlabPool::<u64>::new(16, ImmediateReturn, NoOpLifecycle);

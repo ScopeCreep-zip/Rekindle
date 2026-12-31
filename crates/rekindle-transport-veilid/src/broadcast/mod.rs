@@ -11,7 +11,6 @@
 //!
 //! ## Broadcast helpers
 //! - `dht_writes` — thin primitive wrappers over dht/ for TransportNode callers
-//! - `route` — route lifecycle convenience (allocate, refresh, publish)
 
 // Veilid infrastructure (imports veilid_core)
 pub mod node;
@@ -22,7 +21,6 @@ pub mod dht;
 
 // Broadcast helpers
 pub mod dht_writes;
-pub mod route;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -34,27 +32,6 @@ use crate::config::TransportConfig;
 use crate::gossip::GossipMesh;
 use send::{BroadcastReport, Sender};
 
-/// Rate limiter for outbound gossip, keyed by a string identifier.
-#[derive(Debug, Default)]
-pub struct OutboundRateLimiter {
-    last_sent: HashMap<String, std::time::Instant>,
-}
-
-impl OutboundRateLimiter {
-    pub fn check(&mut self, key: &str, min_interval: std::time::Duration) -> bool {
-        let now = std::time::Instant::now();
-        if let Some(last) = self.last_sent.get(key) {
-            if now.duration_since(*last) < min_interval { return false; }
-        }
-        self.last_sent.insert(key.to_string(), now);
-        true
-    }
-
-    pub fn remove_community(&mut self, community: &str) {
-        self.last_sent.retain(|k, _| !k.starts_with(community));
-    }
-}
-
 /// Centralized outbound broadcast manager.
 ///
 /// Takes raw primitives (VeilidAPI, Config) — NOT Arc<TransportNode>.
@@ -63,7 +40,6 @@ pub struct BroadcastManager {
     api: veilid_core::VeilidAPI,
     config: Arc<TransportConfig>,
     pub(crate) meshes: Arc<RwLock<HashMap<String, GossipMesh>>>,
-    pub(crate) rate_limiter: RwLock<OutboundRateLimiter>,
 }
 
 impl BroadcastManager {
@@ -72,7 +48,6 @@ impl BroadcastManager {
             api,
             config,
             meshes: Arc::new(RwLock::new(HashMap::new())),
-            rate_limiter: RwLock::new(OutboundRateLimiter::default()),
         }
     }
 
@@ -85,7 +60,6 @@ impl BroadcastManager {
     pub fn deregister_mesh(&self, community_id: &str) {
         tracing::info!(community_id, "broadcast: deregistering gossip mesh");
         self.meshes.write().remove(community_id);
-        self.rate_limiter.write().remove_community(community_id);
     }
 
     pub fn meshes(&self) -> &Arc<RwLock<HashMap<String, GossipMesh>>> { &self.meshes }

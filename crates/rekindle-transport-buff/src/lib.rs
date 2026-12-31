@@ -1,13 +1,12 @@
-//! Lock-free buffer primitives for parallel reorder, pool, and credit-bounded pipelines.
+//! Buffer primitives for parallel, ordered, and credit-bounded pipelines.
 //!
-//! This crate provides five primitives and three trait seams that eliminate
+//! This crate provides four primitives and three trait seams that eliminate
 //! choke-point-class mistakes by construction:
 //!
-//! - [`ReorderRing`] — sequence-keyed reorder buffer, MP-fill / SC-drain
+//! - [`ReorderWindow`] — delivery in sequence, memory only for what waits
 //! - [`SlabPool`] — closed-loop reusable-slab pool with return-gated reclaim
 //! - [`CreditGuard`] — open-loop atomic CAS credit counter with ceiling
 //! - [`DispatchQueue`] — bounded MPMC fan-out to workers
-//! - [`Resequencer`] — composed dispatch→parallel→reorder unit
 //!
 //! The crate is transport-, runtime-, and crypto-agnostic. It compiles and
 //! passes its test suite with zero dependency on tokio, io-uring, snow,
@@ -32,12 +31,11 @@
 
 mod loom_shim;
 
-pub mod reorder;
 pub mod pool;
 pub mod credit;
 pub mod dispatch;
-pub mod resequencer;
 pub mod traits;
+pub mod window;
 
 #[cfg(feature = "seen-set")]
 pub mod seen;
@@ -49,13 +47,12 @@ pub mod adapters {
 }
 
 // Re-exports: the public API surface.
-pub use crate::reorder::{ReorderRing, PublishError};
 pub use crate::pool::{SlabPool, SlabGuard};
 pub use crate::credit::CreditGuard;
 pub use crate::dispatch::DispatchQueue;
-pub use crate::resequencer::{Resequencer, ResequencerFull};
 pub use crate::traits::{ReturnGate, SlotLifecycle, WakeSink};
 pub use crate::traits::{ImmediateReturn, NoOpLifecycle, SpinWake};
+pub use crate::window::{make_room, release_unused, Refused, ReorderWindow};
 
 #[cfg(feature = "seen-set")]
 pub use crate::seen::OpaqueSeenSet;

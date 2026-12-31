@@ -11,15 +11,21 @@
 //! learned of the rotation, so both ends place it at the same packet.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
+use rekindle_transport_buff::{make_room, release_unused};
+
+use super::gap::MAX_GAP_SEQS;
+use super::memory::{AuditMemory, Share};
 use crate::v4::codec::envelope::EnvelopeInfo;
 use crate::v4::wire::constants::{ENVELOPE_LEN, STREAM_HEADER_LEN};
 use crate::v4::wire::lane::Lane;
 
-/// How many of its latest links a chain keeps for [`AuditChain::link_at`]:
-/// a peer's checkpoint names a position at most its reorder window behind
-/// the packet that carries it.
-const RECENT_LINKS: usize = 4096;
+/// The most of its latest links a chain keeps for [`AuditChain::link_at`]:
+/// a peer's statement names a position at most its reorder window behind
+/// the packet that carries it. Those the peer is past are let go
+/// ([`AuditChain::settled`]).
+const RECENT_LINKS: usize = MAX_GAP_SEQS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnchorSource {
@@ -148,14 +154,19 @@ pub struct AuditChain {
     /// Completed rotations whose first packet is not chained yet, oldest
     /// first.
     rekeys: VecDeque<Rekey>,
-    /// The latest links, each with the sequence after its packet.
+    /// The latest links, each with the sequence after its packet; the
+    /// current one always.
     recent: VecDeque<(u64, [u8; 32])>,
+    share: Share,
+    /// The position the peer was last known to be past.
+    settled: u64,
 }
 
 impl AuditChain {
-    /// Create a new chain anchored to a handshake transcript hash.
+    /// Create a new chain anchored to a handshake transcript hash. The
+    /// links it keeps count against `memory`.
     #[must_use]
-    pub fn new(audit_key: AuditKey, handshake_anchor: [u8; 32]) -> Self {
+    pub fn new(audit_key: AuditKey, handshake_anchor: [u8; 32], memory: &Arc<AuditMemory>) -> Self {
         Self {
             key: audit_key,
             current: handshake_anchor,
@@ -164,6 +175,8 @@ impl AuditChain {
             next_seq: 0,
             rekeys: VecDeque::new(),
             recent: VecDeque::from([(0, handshake_anchor)]),
+            share: Share::of::<(u64, [u8; 32])>(memory),
+            settled: 0,
         }
     }
 
@@ -192,11 +205,25 @@ impl AuditChain {
         let link = compute_link(&self.key.0, &self.current, &input);
         self.current = link;
         self.next_seq = input.session_seq + 1;
-        if self.recent.len() == RECENT_LINKS {
+        if self.recent.len() == RECENT_LINKS || !make_room(&mut self.recent, |entries| self.share.grow_to(entries)) {
             self.recent.pop_front();
         }
         self.recent.push_back((self.next_seq, link));
         Ok(link)
+    }
+
+    /// The peer is past `next_seq` and states no position below it again:
+    /// let go of the links it was past the time before. One report is kept
+    /// back because a statement made before this one can arrive after it,
+    /// on another lane.
+    pub fn settled(&mut self, next_seq: u64) {
+        let past = self.settled;
+        self.settled = past.max(next_seq);
+        // The current link stays, whatever the peer reports.
+        let gone = self.recent.partition_point(|(seq, _)| *seq < past).min(self.recent.len().saturating_sub(1));
+        self.recent.drain(..gone);
+        release_unused(&mut self.recent);
+        self.share.shrink_to(self.recent.capacity());
     }
 
     #[must_use]
@@ -273,7 +300,44 @@ mod tests {
     }
 
     fn chain() -> AuditChain {
-        AuditChain::new(AuditKey::new(&[5; 32]), [6; 32])
+        chain_within(u64::MAX)
+    }
+
+    /// A chain of a process with `bytes` for its queues.
+    fn chain_within(bytes: u64) -> AuditChain {
+        AuditChain::new(AuditKey::new(&[5; 32]), [6; 32], &AuditMemory::new(bytes.try_into().unwrap()))
+    }
+
+    #[test]
+    fn links_the_peer_is_past_are_let_go_one_report_later() {
+        let mut chain = chain();
+        for seq in 0..1_000 {
+            chain.advance(link(seq, 0)).unwrap();
+        }
+        chain.settled(900);
+        assert!(matches!(chain.link_at(1), Position::Link(_)), "a statement made before the report may yet arrive");
+        chain.settled(1_000);
+        assert_eq!(chain.link_at(899), Position::Forgotten);
+        assert!(matches!(chain.link_at(900), Position::Link(_)));
+        // Beyond the chain: the current link stays.
+        chain.settled(5_000);
+        chain.settled(5_000);
+        assert_eq!(chain.link_at(1_000), Position::Link(chain.current_link()));
+        assert_eq!(chain.recent.len(), 1);
+        assert!(chain.recent.capacity() <= crate::v4::audit::memory::OWN);
+    }
+
+    #[test]
+    fn a_chain_with_no_room_keeps_its_latest_links() {
+        use crate::v4::audit::memory::OWN;
+
+        let mut chain = chain_within(1);
+        for seq in 0..100 {
+            chain.advance(link(seq, 0)).unwrap();
+        }
+        assert_eq!(chain.recent.len(), OWN);
+        assert_eq!(chain.link_at(100), Position::Link(chain.current_link()));
+        assert_eq!(chain.link_at(1), Position::Forgotten);
     }
 
     #[test]

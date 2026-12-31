@@ -39,7 +39,7 @@ use super::peer_registry::PeerRegistry;
 use super::peer_route::RouteManager;
 use super::send::{Sender, Caller};
 use crate::shared::{SharedState, TransportSnapshot, TransportNotification};
-use rekindle_types::transport::InboundEvent;
+use rekindle_types::transport::{InboundEvent, TransportEvent};
 
 const DEFAULT_ROUTE_ALLOC_MAX_SECS: u64 = 1800;
 
@@ -176,7 +176,7 @@ impl TransportNode {
             .join("rekindle").join("downloads");
         let transfers = Arc::new(crate::bulk_transfer::TransferRegistry::new(download_dir));
         let bulk_sender = Arc::new(crate::bulk_transfer::BulkSender::new(
-            Arc::clone(&resolver), api.clone(), Arc::clone(&config),
+            Arc::clone(&resolver), api.clone(), Arc::clone(&config), Arc::clone(&transfers),
         ));
 
         // -- Inbound event channel (replaces TransportCallback) --
@@ -184,6 +184,13 @@ impl TransportNode {
 
         // -- Spawn dispatch loop with ALL deps at spawn time --
         let (shutdown_tx, shutdown_rx) = mpsc::channel(1);
+        let routes = dispatch::Routes {
+            own: Arc::clone(&route_manager),
+            own_died: Arc::new(tokio::sync::Notify::new()),
+            peers: Arc::clone(&peer_registry),
+        };
+        let own_route_died = Arc::clone(&routes.own_died);
+        let route_events = inbound_tx.clone();
         let dispatch_handle = {
             let itx = inbound_tx;
             let c = Arc::clone(&config);
@@ -191,7 +198,7 @@ impl TransportNode {
             let ss = Arc::clone(&shared_state);
             let tr = Arc::clone(&transfers);
             let de = Arc::clone(&delivery);
-            tokio::spawn(dispatch::run_dispatch_loop(itx, c, update_rx, shutdown_rx, a, ss, tr, de))
+            tokio::spawn(dispatch::run_dispatch_loop(itx, c, update_rx, shutdown_rx, a, ss, routes, tr, de))
         };
 
         let (rr_tx, rr_rx) = mpsc::channel(1);
@@ -199,7 +206,7 @@ impl TransportNode {
             let a = api.clone();
             let rm = Arc::clone(&route_manager);
             let secs = config.route_refresh_secs;
-            tokio::spawn(run_route_refresh_loop(a, rm, secs, rr_rx))
+            tokio::spawn(run_route_refresh_loop(a, rm, secs, own_route_died, route_events, rr_rx))
         };
 
         info!("transport node started -- all subsystems constructed, dispatch active");
@@ -395,24 +402,55 @@ fn veilid_update_label(update: &VeilidUpdate) -> &'static str {
     }
 }
 
+/// Replace the personal route every `interval_secs`, and at once when it
+/// dies (`own_died`). Each new one is announced (`RouteAllocated`), for it to
+/// be published: peers find this node by what is published.
+///
+/// The route replaced is released one refresh later, so a peer that has yet
+/// to read the new one still reaches this node. When no new route is to be
+/// had the current one stays.
 async fn run_route_refresh_loop(
     api: VeilidAPI,
     route_manager: Arc<parking_lot::RwLock<RouteManager>>,
     interval_secs: u64,
+    own_died: Arc<tokio::sync::Notify>,
+    events: mpsc::Sender<InboundEvent>,
     mut shutdown_rx: mpsc::Receiver<()>,
 ) {
     let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(interval_secs));
     interval.tick().await;
+    let mut replaced: Option<veilid_core::RouteId> = None;
     loop {
         tokio::select! {
-            _ = interval.tick() => {
-                { let rm = route_manager.read(); if let Some(old_id) = rm.route_id() { let _ = api.release_private_route(old_id.clone()); } }
-                match api.new_private_route().await {
-                    Ok(rb) => { route_manager.write().set_route(rb.route_id, rb.blob); tracing::debug!("personal route refreshed"); }
-                    Err(e) => { route_manager.write().forget_route(); tracing::warn!(error = %e, "route refresh FAILED"); }
-                }
-            }
+            _ = interval.tick() => {}
+            () = own_died.notified() => {}
             _ = shutdown_rx.recv() => { tracing::info!("route refresh loop shutting down"); break; }
         }
+        let new = match api.new_private_route().await {
+            Ok(new) => new,
+            Err(e) => {
+                tracing::warn!(error = %e, "route refresh failed — the current route stays");
+                continue;
+            }
+        };
+        let route_id = new.route_id.to_string();
+        let current = {
+            let mut routes = route_manager.write();
+            let current = routes.route_id().cloned();
+            routes.set_route(new.route_id, new.blob);
+            current
+        };
+        // One that has died since is refused, and is gone all the same.
+        if let Some(old) = std::mem::replace(&mut replaced, current) {
+            let _ = api.release_private_route(old);
+        }
+        tracing::debug!(route_id, "personal route refreshed");
+        if events.send(InboundEvent::Event(TransportEvent::RouteAllocated { route_id })).await.is_err() {
+            tracing::debug!("route refresh loop ending: nobody takes its events");
+            break;
+        }
+    }
+    if let Some(old) = replaced {
+        let _ = api.release_private_route(old);
     }
 }

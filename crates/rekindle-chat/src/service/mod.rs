@@ -60,7 +60,7 @@ pub struct ChatService {
     pub(crate) friendship: Arc<FriendshipService>,
     pub(crate) messaging: Arc<MessagingService>,
     pub(crate) community: Arc<CommunityService>,
-    pub(crate) identity: IdentityService,
+    pub(crate) identity: Arc<IdentityService>,
     pub(crate) presence: PresenceService,
     pub(crate) voice: VoiceService,
     pub(crate) inbox_scan: Option<InboxScanCoordinator>,
@@ -134,11 +134,11 @@ impl ChatService {
             pipeline: Arc::clone(&pipeline),
         });
 
-        let identity = IdentityService {
+        let identity = Arc::new(IdentityService {
             io: Arc::clone(&io),
             vault: Arc::clone(&vault),
             session_meta: Arc::clone(&session_meta),
-        };
+        });
 
         let presence = PresenceService {
             io: Arc::clone(&io),
@@ -181,9 +181,10 @@ impl ChatService {
         let friendship = Arc::clone(&self.friendship);
         let messaging = Arc::clone(&self.messaging);
         let community = Arc::clone(&self.community);
+        let identity = Arc::clone(&self.identity);
         let dm_deps = Arc::clone(&self.dm_deps);
         tokio::spawn(crate::events::router::run_inbound_loop(
-            rx, watches, pipeline, friendship, messaging, community, dm_deps,
+            rx, watches, pipeline, friendship, messaging, community, identity, dm_deps,
         ));
     }
 

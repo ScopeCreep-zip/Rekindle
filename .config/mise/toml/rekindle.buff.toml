@@ -8,7 +8,7 @@
 #   mise run buff:test:loom     # Loom model checking only
 #   mise run buff:test:tokio    # Tokio adapter feature
 #   mise run buff:test:seen     # OpaqueSeenSet feature
-#   mise run buff:test:fuzz     # Proptest fuzz target only
+#   mise run buff:test:fuzz     # Property tests only
 #   mise run buff:bench         # Criterion benchmarks
 #   mise run buff:check         # Fast compilation check (all feature combos)
 #   mise run buff:lint          # Clippy lint gate
@@ -70,9 +70,9 @@ alias = ["bts"]
 run = "cargo test -p rekindle-transport-buff --features seen-set"
 
 ["buff:test:fuzz"]
-description = "Proptest fuzz target (arbitrary arrival orders, drain_until, rapid cycles)"
+description = "Property tests of the reorder window against its model"
 alias = ["btf"]
-run = "cargo test -p rekindle-transport-buff --test reorder_arrivals"
+run = "cargo test -p rekindle-transport-buff --test window_arrivals"
 
 ["buff:bench"]
 description = "Run criterion benchmarks (not part of test gate — manual perf analysis)"

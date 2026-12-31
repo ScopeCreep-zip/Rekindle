@@ -52,8 +52,8 @@
 //! - Does not interpret hits (the consumer decides).
 //! - Does not enforce a capacity bound (the consumer caps via LRU eviction
 //!   outside this set).
-//! - Is not a replay filter (the [`ReorderRing`](crate::ReorderRing) window
-//!   is the replay boundary; this set handles content-addressed dedup).
+//! - Is not a replay filter ([`ReorderWindow`](crate::ReorderWindow) refuses
+//!   a repeated sequence; this set handles content-addressed dedup).
 //!
 //! # Replaces
 //!

@@ -37,7 +37,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rekindle_transport_buff::{CreditGuard, DispatchQueue, ReorderRing, SpinWake};
+use rekindle_transport_buff::{CreditGuard, DispatchQueue, SpinWake};
 
 /// Pairwise floor: N-thread throughput must be >= this fraction of (N/2)-thread.
 /// 0.25 allows a 4x drop per doubling (severe but not catastrophic). A real
@@ -125,52 +125,6 @@ fn assert_scaling(label: &str, results: &[(usize, f64)]) {
              (ratio {ratio:.3}, floor {PAIRWISE_FLOOR})"
         );
     }
-}
-
-// ---------------------------------------------------------------------------
-// ReorderRing scaling: 1, 2, 4, 8 producers, 1 consumer
-// ---------------------------------------------------------------------------
-
-#[test]
-fn reorder_ring_scaling_not_retrograde() {
-    const WINDOW: usize = 1024;
-    const ITEMS_PER_PRODUCER: u64 = 50_000;
-
-    let results = measure_throughput(&[1, 2, 4, 8], |producers| {
-        let total = ITEMS_PER_PRODUCER * producers as u64;
-        let ring = Arc::new(ReorderRing::<u64>::new(WINDOW));
-
-        let handles: Vec<_> = (0..producers)
-            .map(|p| {
-                let r = ring.clone();
-                let s = p as u64 * ITEMS_PER_PRODUCER;
-                let e = s + ITEMS_PER_PRODUCER;
-                thread::spawn(move || {
-                    for seq in s..e {
-                        while r.publish(seq, seq).is_err() {
-                            std::hint::spin_loop();
-                        }
-                    }
-                })
-            })
-            .collect();
-
-        let mut delivered = 0u64;
-        while delivered < total {
-            delivered += ring.drain_contiguous(|_, _| {}) as u64;
-            if delivered < total {
-                std::hint::spin_loop();
-            }
-        }
-
-        for h in handles {
-            h.join().unwrap();
-        }
-
-        total
-    });
-
-    assert_scaling("ReorderRing", &results);
 }
 
 // ---------------------------------------------------------------------------

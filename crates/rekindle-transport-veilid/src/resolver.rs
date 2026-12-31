@@ -111,19 +111,13 @@ impl RouteResolver {
         }
 
         // Step 3: Look up profile_dht_key
-        let profile_key = match self.peer_to_profile.read().get(peer_key) {
-            Some(pk) => pk.clone(),
-            None => {
-                debug!(peer = &peer_key[..16.min(peer_key.len())], "no profile_dht_key — cannot resolve");
-                return ResolveResult::UnknownPeer;
-            }
+        let Some(profile_key) = self.profile_key_for(peer_key) else {
+            debug!(peer = &peer_key[..16.min(peer_key.len())], "no profile_dht_key — cannot resolve");
+            return ResolveResult::UnknownPeer;
         };
 
         // Step 4: DHT read route blob
-        let route_blob = match self.read_route_blob(&profile_key).await {
-            Some(blob) => blob,
-            None => return ResolveResult::NoRoute,
-        };
+        let Some(route_blob) = self.read_route_blob(&profile_key).await else { return ResolveResult::NoRoute };
 
         // Step 5: Cache and import
         {
@@ -150,9 +144,13 @@ impl RouteResolver {
         debug!(peer = &peer_key[..16.min(peer_key.len())], "route invalidated");
     }
 
-    /// Record a send failure for circuit breaker tracking.
+    /// Record a send failure for circuit breaker tracking. The route it
+    /// failed on is not used again: the next resolution reads the peer's
+    /// published one.
     pub fn record_failure(&self, peer_key: &str) {
-        self.peer_registry.write().record_failure(peer_key);
+        let mut registry = self.peer_registry.write();
+        registry.invalidate_route(peer_key);
+        registry.record_failure(peer_key);
     }
 
     /// Reset circuit breaker on successful communication.

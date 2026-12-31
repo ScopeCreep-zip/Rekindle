@@ -33,19 +33,16 @@ impl ChatService {
 
         self.io.set_identity(self_id);
 
-        let (_route_id, route_blob) = self.io.allocate_route().await?;
+        self.io.allocate_route().await?;
 
-        // Reopen profile and publish route
+        // Publish the route to the profile and the mailbox
+        self.identity.publish_current_route().await?;
+
         let profile_keypair = self.vault.load_key(
             rekindle_storage::keys::labels::PROFILE_KEYPAIR,
         )?;
         if let Some(ref kp) = profile_keypair {
             let profile_record = self.io.open_record(&identity.profile_dht_key, Some(kp)).await?;
-            self.io.write_record(
-                &profile_record,
-                rekindle_types::dht_types::PROFILE_SUBKEY_ROUTE_BLOB,
-                &route_blob, Some(kp), crate::io::Confirm::Accepted,
-            ).await?;
             // Publish X25519 DH public key for group DM MEK wrapping
             let x25519_seed = self.io.x25519_identity_seed()?;
             let x25519_pub = rekindle_identity::x25519_public_from_raw_seed(&x25519_seed)
@@ -61,12 +58,6 @@ impl ChatService {
                 "profile reopened + route + X25519 pub published"
             );
         }
-
-        // Reopen mailbox and publish route
-        let _ = self.io.open_and_write(
-            &identity.mailbox_dht_key, 0, &route_blob,
-            None, crate::io::Confirm::Accepted,
-        ).await;
 
         // Reopen friend inbox + watch
         let fi_kp = self.vault.load_key(

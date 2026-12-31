@@ -186,8 +186,8 @@ impl Transport for VeilidTransport {
 
     fn evict_stale_mesh_members(&self) { self.node.mesh_manager().evict_all_stale(); }
 
-    async fn send_file(&self, peer_key: &str, path: &std::path::Path, media_type: &str) -> TransportResult<[u8; 16]> {
-        self.node.bulk_sender().send_file(peer_key, path, media_type).await
+    async fn send_file(&self, own_key: &str, peer_key: &str, path: &std::path::Path, media_type: &str) -> TransportResult<[u8; 16]> {
+        self.node.bulk_sender().send_file(own_key, peer_key, path, media_type).await
             .map(|p| p.transfer_id)
             .map_err(|e| TransportError::Internal(format!("{e}")))
     }

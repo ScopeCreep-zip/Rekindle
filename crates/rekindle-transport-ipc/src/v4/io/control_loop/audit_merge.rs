@@ -34,19 +34,19 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 
 use crate::v4::audit::chain::{AuditChain, LinkInput, Position, Rekey, Statement, UnannouncedEpoch};
 use crate::v4::io::encode::EpochKeys;
-use crate::v4::audit::checkpoint::{CheckpointConfig, CheckpointTracker};
+use crate::v4::audit::checkpoint::CheckpointTracker;
 use crate::v4::bulk::counters::BulkCounters;
 use crate::v4::bulk::recv::Pipeline;
 use crate::v4::clock::Instant;
 use crate::v4::codec::audit::checkpoint as checkpoint_codec;
 use crate::v4::audit::gap::Gap;
 use crate::v4::audit::replay::Sent;
+use crate::v4::config::SessionConfig;
 use crate::v4::codec::audit::gap as gap_codec;
 use crate::v4::codec::audit::replay as replay_codec;
 use crate::v4::io::encode::FrameEncoder;
@@ -190,8 +190,7 @@ impl AuditMerge {
         rx: mpsc::Receiver<ChainInput>,
         outbound_chain: AuditChain,
         inbound_chain: AuditChain,
-        max_stall: Duration,
-        checkpoints: CheckpointConfig,
+        config: &SessionConfig,
         session: SessionStateHandle,
         lane_channels: LaneChannels,
         encoder: Arc<FrameEncoder>,
@@ -200,14 +199,22 @@ impl AuditMerge {
         sealing: Pipeline,
         counters: Arc<BulkCounters>,
     ) -> Self {
+        let (max_stall, memory) = (config.deadlines.reorder_stall, &config.audit_memory);
         Self {
             rx,
+            // What this end holds of its own packets is what its sealing
+            // workers finish out of order, a few packets; one not held
+            // could be had from nowhere. So it is not limited here.
             outbound: Ordered { chain: outbound_chain, reorder: AuditReorderBuffer::with_label("audit-merge-outbound", max_stall) },
-            inbound: Ordered { chain: inbound_chain, reorder: AuditReorderBuffer::with_label("audit-merge-inbound", max_stall) },
-            cadence: CheckpointTracker::new(checkpoints),
+            // One of the peer's not held is asked for again.
+            inbound: Ordered {
+                chain: inbound_chain,
+                reorder: AuditReorderBuffer::with_label("audit-merge-inbound", max_stall).within(memory),
+            },
+            cadence: CheckpointTracker::new(config.checkpoint_config),
             own_checkpoints: HashSet::new(),
             waiting: Vec::new(),
-            sent: Sent::default(),
+            sent: Sent::new(memory),
             session,
             lane_channels,
             encoder,
@@ -324,6 +331,7 @@ impl AuditMerge {
             }
             ChainInput::PeerChained { below } => {
                 self.sent.release_below(below);
+                self.outbound.chain.settled(below);
                 Ok(())
             }
             ChainInput::Rekey { outbound, inbound, encoder, installed } => {
@@ -413,12 +421,19 @@ impl AuditMerge {
     /// whatever frame carried the statement.
     fn compare(&mut self, of: Direction, statement: Statement) -> Result<(), ChainFailure> {
         let chain = match of {
-            Direction::Inbound => &self.inbound.chain,
-            Direction::Outbound => &self.outbound.chain,
+            Direction::Inbound => &mut self.inbound.chain,
+            Direction::Outbound => &mut self.outbound.chain,
         };
         let next_seq = statement.next_seq;
         match chain.link_at(next_seq) {
             Position::Link(ours) if ours == statement.link => {
+                // The peer states what it sends in checkpoints alone, each
+                // at or beyond the one before. What it receives it states
+                // from several lanes, in no one order: `PeerChained` says
+                // when those are past.
+                if of == Direction::Inbound {
+                    chain.settled(next_seq);
+                }
                 self.counters.event(&self.counters.audit_checkpoints_verified);
                 Ok(())
             }

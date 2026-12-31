@@ -10,8 +10,9 @@
 //! The peer reports in every PING and PONG (`remote_next_seq`) the
 //! sequence below which it has chained everything; no gap it names can lie
 //! below it, so the inputs below it are let go ([`Sent::release_below`]).
-//! No more are kept than one gap can name (`audit::gap::MAX_GAP_SEQS`); a
-//! gap naming one let go is unfillable.
+//! No more are kept than one gap can name (`audit::gap::MAX_GAP_SEQS`), nor
+//! than the process has room for (`audit::memory`): the oldest is let go
+//! for a newer one. A gap naming one let go is unfillable.
 //!
 //! A replay is taken on its sender's word, as every frame of the session
 //! is: the frame carrying it is authenticated, and the inputs are not
@@ -22,9 +23,13 @@
 //! for at once.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
+
+use rekindle_transport_buff::{make_room, release_unused};
 
 use super::chain::LinkInput;
 use super::gap::{Gap, MAX_GAP_SEQS};
+use super::memory::{AuditMemory, Share};
 
 /// Sequences a gap names that are no longer kept: the peer's gap cannot
 /// be filled.
@@ -40,32 +45,42 @@ fn count(inputs: usize) -> u64 {
 
 /// The link inputs of the packets this end has chained outbound and the
 /// peer may still name in a gap, in sequence order with none skipped.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Sent {
     /// The sequence of the oldest input kept; of the next to be chained
     /// when none is.
     first: u64,
     inputs: VecDeque<LinkInput>,
+    share: Share,
 }
 
 impl Sent {
+    /// Nothing sent yet; what is kept counts against `memory`.
+    #[must_use]
+    pub fn new(memory: &Arc<AuditMemory>) -> Self {
+        Self { first: 0, inputs: VecDeque::new(), share: Share::of::<LinkInput>(memory) }
+    }
+
     /// The packet `link` describes was chained, next in order.
     pub fn chained(&mut self, link: LinkInput) {
         if self.inputs.is_empty() {
             self.first = link.session_seq;
         }
         debug_assert_eq!(link.session_seq, self.first + count(self.inputs.len()), "a chain advances one sequence at a time");
-        if self.inputs.len() == MAX_GAP_SEQS {
+        if self.inputs.len() == MAX_GAP_SEQS || !make_room(&mut self.inputs, |entries| self.share.grow_to(entries)) {
             self.inputs.pop_front();
             self.first += 1;
         }
         self.inputs.push_back(link);
     }
 
-    /// Let go of every input below `next_seq`: the peer has chained them.
+    /// Let go of every input below `next_seq`, and of the memory a burst
+    /// of them took: the peer has chained them.
     pub fn release_below(&mut self, next_seq: u64) {
         let released = usize::try_from(next_seq.saturating_sub(self.first)).unwrap_or(usize::MAX).min(self.inputs.len());
         self.inputs.drain(..released);
+        release_unused(&mut self.inputs);
+        self.share.shrink_to(self.inputs.capacity());
         self.first += count(released);
     }
 
@@ -116,7 +131,12 @@ mod tests {
     }
 
     fn sent(seqs: std::ops::Range<u64>) -> Sent {
-        let mut sent = Sent::default();
+        sent_within(seqs, u64::MAX)
+    }
+
+    /// `seqs` sent by an end whose process has `bytes` for its queues.
+    fn sent_within(seqs: std::ops::Range<u64>, bytes: u64) -> Sent {
+        let mut sent = Sent::new(&AuditMemory::new(bytes.try_into().unwrap()));
         seqs.map(link).for_each(|link| sent.chained(link));
         sent
     }
@@ -147,6 +167,46 @@ mod tests {
         assert!(sent.is_empty());
         sent.chained(link(10));
         assert_eq!(replayed(&sent, 10, 10), Ok(vec![10]));
+    }
+
+    #[test]
+    fn the_oldest_is_let_go_when_the_process_has_no_room() {
+        use crate::v4::audit::memory::OWN;
+
+        let sent = sent_within(0..100, 1);
+        assert_eq!(sent.len(), OWN);
+        let oldest = 100 - u64::try_from(OWN).unwrap();
+        assert_eq!(replayed(&sent, oldest, oldest), Ok(vec![oldest]));
+        assert_eq!(replayed(&sent, oldest - 1, oldest), Err(Unfillable { missing_seqs: vec![oldest - 1] }));
+    }
+
+    #[test]
+    fn the_memory_of_a_burst_is_let_go_with_its_inputs() {
+        let kept = u64::try_from(MAX_GAP_SEQS).unwrap();
+        let mut sent = sent(0..kept);
+        let full = sent.inputs.capacity();
+        sent.release_below(kept - 1);
+        assert_eq!(sent.len(), 1);
+        assert!(sent.inputs.capacity() < full / 4, "{} entries kept for one input", sent.inputs.capacity());
+        assert_eq!(replayed(&sent, kept - 1, kept - 1), Ok(vec![kept - 1]));
+    }
+
+    #[test]
+    fn what_is_counted_is_what_is_allocated() {
+        use crate::v4::audit::memory::OWN;
+
+        let memory = AuditMemory::new(std::num::NonZeroU64::MAX);
+        let mut sent = Sent::new(&memory);
+        let allocated = |sent: &Sent| u64::try_from((sent.inputs.capacity() - OWN) * size_of::<LinkInput>()).unwrap();
+        for seq in 0..1_000 {
+            sent.chained(link(seq));
+            assert_eq!(memory.held(), allocated(&sent));
+        }
+        for below in [300, 900, 1_000] {
+            sent.release_below(below);
+            assert_eq!(memory.held(), allocated(&sent));
+        }
+        assert_eq!(memory.held(), 0);
     }
 
     #[test]
