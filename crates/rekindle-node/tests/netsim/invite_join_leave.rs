@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::LifecycleRequest;
+use rekindle_ipc::protocol::{community::lifecycle, LifecycleRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 
 use crate::community::Community;
@@ -14,9 +14,9 @@ use crate::harness::eventually;
 async fn members(community: &Community, i: usize) -> Vec<String> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityMembers {
+            LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .ok()
@@ -45,9 +45,9 @@ async fn invite_join_leave() {
 
     community.nodes[1]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("the leave commits");
@@ -61,7 +61,7 @@ async fn invite_join_leave() {
     );
     let listed = community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityList,
+            LifecycleRequest::CommunityList(lifecycle::CommunityList),
         )))
         .await;
     assert!(
@@ -70,15 +70,15 @@ async fn invite_join_leave() {
     );
     let views = community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     assert_eq!(views.as_array().map(Vec::len), Some(0), "{views}");
     let refused = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityMembers {
+            LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect_err("the leaver's records of the community are gone");

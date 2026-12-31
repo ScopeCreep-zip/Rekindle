@@ -9,7 +9,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelRequest, CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::members, ChannelRequest, CommunityRequest, IpcRequest,
+    MemberRequest,
+};
 use rekindle_types::subscription_events::{GovernanceEvent, MembershipEvent, SubscriptionEvent};
 
 use crate::community::Community;
@@ -94,12 +97,12 @@ async fn a_timeout_and_its_lifting_reach_every_member_once() {
     ];
     members(
         &community,
-        MemberRequest::Timeout {
+        MemberRequest::Timeout(members::Timeout {
             community: community.anchor.clone(),
             target_pseudonym: bea.clone(),
             duration_seconds: 3600,
             reason: Some(REASON.into()),
-        },
+        }),
     )
     .await;
     settle(&community, both, |e| timed_out(e, &bea)).await;
@@ -118,10 +121,10 @@ async fn a_timeout_and_its_lifting_reach_every_member_once() {
     }
     members(
         &community,
-        MemberRequest::TimeoutRemove {
+        MemberRequest::TimeoutRemove(members::TimeoutRemove {
             community: community.anchor.clone(),
             target_pseudonym: bea.clone(),
-        },
+        }),
     )
     .await;
     settle(&community, both, |e| timeout_removed(e, &bea)).await;
@@ -156,14 +159,14 @@ async fn an_overwrite_is_one_channel_and_one_member_permission_change() {
     ];
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelOverwriteSet {
+            ChannelRequest::ChannelOverwriteSet(channels::ChannelOverwriteSet {
                 community: community.anchor.clone(),
                 channel_id: general.clone(),
                 target_type: "member".into(),
                 target_id: bea.clone(),
                 allow: 0,
                 deny: SEND_MESSAGES,
-            },
+            }),
         )))
         .await;
     settle(&community, both, |e| channel_changed(e, &general)).await;

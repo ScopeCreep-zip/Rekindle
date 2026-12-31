@@ -1,7 +1,7 @@
 //! Render community roles and the Host's permission catalogue.
 
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{host, IpcRequest};
 use rekindle_types::display::RoleDisplay;
 use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
 
@@ -9,7 +9,7 @@ use crate::helpers;
 use crate::output::{format, table, OutputMode};
 
 pub(super) async fn permissions(client: &DaemonClient, mode: OutputMode) -> anyhow::Result<()> {
-    let value = helpers::send(client, IpcRequest::PermissionCatalogue).await?;
+    let value = helpers::send(client, IpcRequest::from(host::PermissionCatalogue)).await?;
     let catalogue: PermissionCatalogue = serde_json::from_value(value)?;
     if mode.is_structured() {
         return format::print_structured(&catalogue, mode);

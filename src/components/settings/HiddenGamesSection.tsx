@@ -2,6 +2,7 @@ import { type Component, createMemo, createSignal, For, onMount, Show } from "so
 import type { HiddenGameView } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
 import type { GameTotalView } from "../../ipc/commands/dto";
+import { errorMessage } from "../../utils/error";
 
 /// The hide list (plan E7.2): games never shown to anyone, picked from the
 /// games we have played. The Host owns the list; each change answers with
@@ -16,11 +17,11 @@ const HiddenGamesSection: Component = () => {
     commands
       .getHiddenGames()
       .then(setHidden)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorMessage(e)));
     commands
       .getGameTotals()
       .then(setPlayed)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorMessage(e)));
   });
 
   const hideable = createMemo(() =>
@@ -33,7 +34,7 @@ const HiddenGamesSection: Component = () => {
       setHidden(await run());
       setPick(null);
     } catch (e) {
-      setError(`Hidden games not changed: ${String(e)}`);
+      setError(`Hidden games not changed: ${errorMessage(e)}`);
     }
   }
 

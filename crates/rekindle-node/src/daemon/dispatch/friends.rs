@@ -10,11 +10,12 @@ use rekindle_ipc::protocol::friend::{
     RetryHandshake, RotationAccept, RotationDecline, SafetyNumber, SetNickname, TokenRotate,
     Unblock,
 };
-use rekindle_ipc::protocol::{FriendRequest, Handle, IpcResponse, Lane, Refusal, Request};
+use rekindle_ipc::protocol::{Answer, FriendRequest, Handle, IpcResponse, Refusal};
 use rekindle_transport::operations::friend::{self as ops, FriendError};
 use rekindle_types::dto::friends::FriendGroupCreated;
 
-use super::{state_error, DaemonContext};
+use super::DaemonContext;
+use crate::daemon::dispatch::StateServes;
 use crate::daemon::DaemonState;
 use crate::host::adapters::friends::{holds, HostFriends};
 use crate::host::gate::Acknowledged;
@@ -33,29 +34,6 @@ pub(super) fn refusal(e: &FriendError) -> Refusal {
     Refusal::new(code, e.to_string())
 }
 
-/// `result` as a response, for a request that is not yet a type with an
-/// answer of its own: reading, the prekey status and the game invite.
-/// Nothing ties `T` to the request here, which is the defect
-/// [`Handle`] removes; each caller goes as its domain is declared the way
-/// the friend requests are. An action answers `null`, never an object made
-/// up for it.
-pub(super) fn untyped<T: serde::Serialize>(result: Result<T, FriendError>) -> IpcResponse {
-    match result {
-        Ok(value) => IpcResponse::ok(&value),
-        Err(e) => refusal(&e).into(),
-    }
-}
-
-/// The refusal of a request the Host's state cannot serve: a query needs a
-/// queryable state; a write, an operational one.
-pub(super) fn refused_in(state: DaemonState, lane: Lane) -> Option<IpcResponse> {
-    if lane == Lane::Query {
-        (!state.can_query()).then(|| state_error(state, "query"))
-    } else {
-        (!state.can_write()).then(|| state_error(state, "write"))
-    }
-}
-
 /// Route one friend request: the router's one arm for the domain.
 pub(crate) async fn route(
     ctx: &DaemonContext,
@@ -63,8 +41,8 @@ pub(crate) async fn route(
     request: FriendRequest,
     acknowledged: Acknowledged,
 ) -> IpcResponse {
-    if let Some(refused) = refused_in(state, request.lane()) {
-        return refused;
+    if let Err(refused) = state.serves(request.lane()) {
+        return refused.into();
     }
     let friends = Friends {
         ctx,
@@ -83,9 +61,6 @@ struct Friends<'a> {
     /// acknowledges the change with its own write.
     acknowledged: Acknowledged,
 }
-
-/// What a handler of `R` returns.
-pub(super) type Answer<R> = Result<<R as Request>::Answer, Refusal>;
 
 /// `result` as a request's answer.
 pub(super) fn answered<T>(result: Result<T, FriendError>) -> Result<T, Refusal> {

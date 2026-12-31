@@ -4,9 +4,7 @@
 use std::sync::Arc;
 
 use rekindle_client::attach;
-use rekindle_ipc::protocol::{
-    CommunityRequest, IpcRequest, PinRequest, RichRequest, WorkspaceRequest,
-};
+use rekindle_ipc::protocol::{community::pins, community::rich, workspace, IpcRequest};
 use rekindle_types::history_place::HistoryPlace;
 use rekindle_types::subscription_events::ConversationRef;
 use rekindle_workspace::session::{Op, SessionName};
@@ -414,8 +412,7 @@ impl App {
                 }
             }
             Asking::NewSession => self.named(Asking::NewSession, text, |app, name| {
-                let request = WorkspaceRequest::Create { name };
-                app.ask(IpcRequest::Workspace(request), After::Session);
+                app.ask(workspace::Create { name }.into(), After::Session);
             }),
             Asking::RenameSession => self.named(Asking::RenameSession, text, |app, name| {
                 app.change(Change::Session(Op::Rename(name)));
@@ -436,12 +433,11 @@ impl App {
             }
             Asking::Attach(of) => {
                 if let ConversationRef::Channel { community, channel } = of {
-                    let request = PinRequest::AttachmentUpload {
+                    let request = IpcRequest::from(pins::AttachmentUpload {
                         community,
                         channel_id: channel,
                         path: full_path(text),
-                    };
-                    let request = IpcRequest::Community(CommunityRequest::Pins(request));
+                    });
                     self.ask(request, After::Say(words::FILE_ON_ITS_WAY));
                 }
             }
@@ -509,17 +505,14 @@ impl App {
             return;
         };
         let after = After::Post(community.clone());
-        let request = RichRequest::CreateForumPost {
+        let request = IpcRequest::from(rich::CreateForumPost {
             community,
             channel_id: channel,
             title: title.trim().to_owned(),
             forum_tag: None,
             body: body.trim().to_owned(),
-        };
-        self.ask(
-            IpcRequest::Community(CommunityRequest::Rich(request)),
-            after,
-        );
+        });
+        self.ask(request, after);
     }
 }
 

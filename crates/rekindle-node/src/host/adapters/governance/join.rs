@@ -7,8 +7,9 @@
 //! online"). A join the inviter refuses is never announced or gossiped.
 //! Nothing petitions anyone: admission is self-sovereign.
 
-use rekindle_governance_runtime::GovernanceRuntimeError;
+use rekindle_governance_runtime::{CardText, GovernanceRuntimeError};
 use rekindle_types::dto::community::CommunityJoined;
+use rekindle_types::dto::community_profile::ProfileField;
 use rekindle_types::invite::InviteLink;
 use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
 
@@ -28,7 +29,7 @@ impl JoinLocks {
 }
 
 impl HostGovernance {
-    /// Join the community `link` opens.
+    /// Join the community `link` opens, to go by `display_name` there.
     ///
     /// # Errors
     /// The join stages failed (an expired, banned or full invite, the DHT),
@@ -36,6 +37,7 @@ impl HostGovernance {
     pub(crate) async fn join(
         &self,
         link: &InviteLink,
+        display_name: Option<&str>,
     ) -> Result<CommunityJoined, super::join_bootstrap::JoinFailure> {
         let id = link.anchor.as_str().to_owned();
         // Idempotent (RV4 review M1, RV7 M3): a join answered `Pending`,
@@ -56,6 +58,10 @@ impl HostGovernance {
             return Err("The previous leave is still completing.".to_owned().into());
         }
         if let Some(joined) = self.already_joined(&id).await {
+            if let Some(name) = display_name {
+                self.set_display_name(&id, ProfileField::Set(name.to_owned()))
+                    .await?;
+            }
             return Ok(joined);
         }
         let deadline =
@@ -125,11 +131,19 @@ impl HostGovernance {
         rekindle_governance_runtime::rebuild_governance(self, &id).await;
         self.mirror_own_chain(&id, &outcome, deadline).await?;
         let joined_queued = self
-            .publish_joined_record(&id, &outcome, deadline)
+            .publish_joined_record(&id, &outcome, display_name, deadline)
             .await
             .map_err(|e| format!("community joined, member record not published: {e}"))?;
         self.store_own_member_row(&id, &pseudonym, joined_at)
             .await?;
+        // Every later write of our card starts from what it says now.
+        if let (Some(name), Some(me)) = (display_name, super::ops::pseudonym_of(&pseudonym)) {
+            let card = CardText {
+                display_name: Some(name.trim().to_owned()),
+                ..CardText::default()
+            };
+            self.note_member_card_impl(&id, &me, card);
+        }
         // Our `MemberJoined` is on `M` (or queued there): tell the inviter (it verifies and merges it), then continue
         // the walk from its frontier. The invite carries no community key
         // (D11): the inviter pushes it by `MekTransfer` once it merged our
@@ -369,6 +383,7 @@ impl HostGovernance {
         &self,
         community: &str,
         outcome: &rekindle_governance_runtime::join_flow::JoinStagesOutcome,
+        display_name: Option<&str>,
         deadline: tokio::time::Instant,
     ) -> Result<bool, String> {
         use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
@@ -381,6 +396,7 @@ impl HostGovernance {
             pseudonym: &outcome.identity.pseudonym_signing,
         };
         let profile = OwnProfile {
+            display_name: display_name.map(|name| name.trim().to_owned()),
             status: self.identity_status(),
             beat_seq: self
                 .next_beat_seq(community)

@@ -110,6 +110,7 @@ Commands are registered in `src-tauri/src/invoke.rs` via
 | Module | Approx commands | Highlights |
 | -------- | --------- | ----------- |
 | `auth.rs` | 6 | `create_identity`, `login`, `logout`, `list_identities`, `delete_identity`, `get_identity` |
+| `factors.rs` | 7 | `unlock_by_factor`, `list_factors`, `enrol_ssh_key`, `revoke_ssh_key`, `enrol_keyring`, `revoke_keyring`, `forget_keyring` |
 | `chat.rs` | 5 | `send_message`, `outbox_retry`, `outbox_discard`, `send_typing`, `get_message_history` |
 | `reading.rs` | 3 | `mark_read`, `mark_unread`, `get_unread_counts`, for channels, threads, DMs and groups alike |
 | `friends.rs` | 23 | Add / remove / accept / reject, groups, invites, block / unblock |
@@ -202,7 +203,6 @@ high-level layout:
 | MEK | `services/mek_adapter.rs` | Wires `rekindle-mek-rotation` |
 | DHT publish | `services/dht_publish_service.rs` | Periodic profile re-publish |
 | Event resume | `services/event_resume_runtime.rs` | Phase 10 reconnect replay |
-| Window | `services/window_runtime.rs` | Window lifecycle handlers |
 
 ### Veilid Dispatch Loop
 

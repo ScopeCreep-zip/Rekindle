@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rekindle_ipc::message::NodeTime;
-use rekindle_ipc::protocol::{ChangeAnswer, IpcRequest, SessionEntry, WorkspaceRequest};
+use rekindle_ipc::protocol::{workspace, ChangeAnswer};
 use rekindle_types::subscription_events::{StreamFrame, SubscriptionEvent, WorkspaceEvent};
 use rekindle_workspace::layout::PaneId;
 use rekindle_workspace::session::{Revision, SessionId};
@@ -309,8 +309,8 @@ impl Attached {
         let attempt = self.attachment.attempt();
         self.changing = true;
         self.jobs.spawn(async move {
-            let request = WorkspaceRequest::Change { session, change };
-            Done::Changed(attempt, ask(&client, request).await)
+            let request = workspace::Change { session, change };
+            Done::Changed(attempt, client.ask(request).await)
         });
     }
 
@@ -425,14 +425,14 @@ async fn steps(
         Some(session) => session,
         None => first_session(&client).await.map_err(reading)?,
     };
-    ask(&client, WorkspaceRequest::Get { session })
+    client
+        .ask(workspace::Get { session })
         .await
         .map_err(reading)
 }
 
 async fn first_session(client: &DaemonClient) -> Result<SessionId, ClientError> {
-    let sessions: Vec<SessionEntry> = ask(client, WorkspaceRequest::List).await?;
-    sessions
+    (client.ask(workspace::List).await?)
         .into_iter()
         .find(|session| !session.deleted)
         .map(|session| session.id)
@@ -440,7 +440,7 @@ async fn first_session(client: &DaemonClient) -> Result<SessionId, ClientError> 
 }
 
 async fn read(client: &DaemonClient, attempt: Attempt, session: SessionId) -> Event {
-    match ask(client, WorkspaceRequest::Get { session }).await {
+    match client.ask(workspace::Get { session }).await {
         Ok(workspace) => Event::Current(attempt, workspace),
         Err(e) => refusal(&e).map_or(Event::Failed(attempt, Stage::ReadingSession), |refused| {
             Event::Refused(attempt, refused)
@@ -452,19 +452,12 @@ async fn read(client: &DaemonClient, attempt: Attempt, session: SessionId) -> Ev
 async fn until_let_in(client: &DaemonClient, attempt: Attempt) -> Event {
     loop {
         tokio::time::sleep(UNLOCK_POLL).await;
-        match ask::<Vec<SessionEntry>>(client, WorkspaceRequest::List).await {
+        match client.ask(workspace::List).await {
             Ok(_) => return Event::Unlocked(attempt),
             Err(ClientError::ConnectionLost { .. }) => return Event::Lost(attempt),
             Err(_) => {}
         }
     }
-}
-
-async fn ask<T: serde::de::DeserializeOwned>(
-    client: &DaemonClient,
-    request: WorkspaceRequest,
-) -> Result<T, ClientError> {
-    client.ask_as(IpcRequest::Workspace(request)).await
 }
 
 /// What the Host's answer means for the attachment; `None` when trying again

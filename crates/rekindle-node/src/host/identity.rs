@@ -55,9 +55,9 @@ pub enum IdentityError {
     Exists,
     #[error("wrong passphrase")]
     WrongPassphrase,
-    /// An SSH key that is not enrolled, or a signature that is not its answer.
-    #[error("that SSH key does not open this identity")]
-    KeyRefused,
+    /// A factor that is not enrolled, or a secret that is not its own.
+    #[error("that SSH key or keyring does not open this identity")]
+    FactorRefused,
     /// The armed duress passphrase (plan E7.1): the caller wipes the root
     /// and answers nothing further.
     #[error("duress passphrase")]
@@ -113,7 +113,7 @@ fn map_open(e: rekindle_vault::VaultError) -> IdentityError {
     match e {
         rekindle_vault::VaultError::WrongPassphrase => IdentityError::WrongPassphrase,
         rekindle_vault::VaultError::Duress => IdentityError::Duress,
-        rekindle_vault::VaultError::NoSuchKey => IdentityError::KeyRefused,
+        rekindle_vault::VaultError::NoSuchFactor => IdentityError::FactorRefused,
         rekindle_vault::VaultError::NotFound | rekindle_vault::VaultError::HeaderMissing => {
             IdentityError::NotFound
         }
@@ -142,7 +142,7 @@ pub fn factors(root: &DataRoot, public_key: &str) -> Result<Factors, IdentityErr
         rekindle_vault::header::read(&root.identity_vault(public_key)).map_err(map_open)?;
     Ok(Factors {
         challenge: header.challenge(),
-        ssh_keys: header.key_ids().copied().collect(),
+        enrolled: header.factors().collect(),
     })
 }
 
@@ -191,7 +191,7 @@ fn counted<T>(
             attempts.fail(&key, now_ms);
             Err(match proof {
                 UnlockProof::Passphrase(_) => IdentityError::WrongPassphrase,
-                UnlockProof::SshKey { .. } => IdentityError::KeyRefused,
+                UnlockProof::Factor { .. } => IdentityError::FactorRefused,
             })
         }
         Err(e) => Err(map_open(e)),

@@ -7,8 +7,10 @@
 
 use std::time::Duration;
 
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, LifecycleRequest, MemberRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse};
-use rekindle_ipc::protocol::{LifecycleRequest, MemberRequest};
 use rekindle_netsim::Fault;
 
 use crate::community::Community;
@@ -47,9 +49,9 @@ async fn reviewed_from_cache(node: &crate::harness::SimNode, anchor: &str) {
     let anchor = anchor.to_string();
     let leave = node
         .answer(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: anchor.clone(),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -58,7 +60,7 @@ async fn reviewed_from_cache(node: &crate::harness::SimNode, anchor: &str) {
     );
     let update = node
         .answer(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleUpdate {
+            MemberRequest::RoleUpdate(members::RoleUpdate {
                 community: anchor,
                 role_id: "00".repeat(16),
                 name: Some("Everyone".into()),
@@ -69,7 +71,7 @@ async fn reviewed_from_cache(node: &crate::harness::SimNode, anchor: &str) {
                 mentionable: None,
                 self_assignable: None,
                 exclusion_group: rekindle_types::governance::ExclusionGroupEdit::Unchanged,
-            },
+            }),
         )))
         .await;
     assert!(

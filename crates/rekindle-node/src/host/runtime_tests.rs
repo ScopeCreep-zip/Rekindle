@@ -1,6 +1,6 @@
 //! The host over a temp root with no node (plan D3.1).
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{presence, IpcRequest, IpcResponse};
 
 use super::*;
 use crate::host::fixture::temp_root;
@@ -103,8 +103,10 @@ mod withdrawal;
 
 // The offline Host and its seeds live in the public test fixture (plan
 // GI3), which the desktop's relay tests call too.
-use crate::host::test_fixtures::offline_host_with;
-pub(crate) use crate::host::test_fixtures::{create_ann, offline_host, seed_registry_community};
+use crate::host::test_fixtures::{ask, offline_host_with};
+pub(crate) use crate::host::test_fixtures::{
+    create_ann, load_membership, offline_host, seed_registry_community,
+};
 
 fn status_of(response: &IpcResponse) -> Option<u32> {
     match response {
@@ -443,25 +445,9 @@ async fn a_status_picked_while_detached_is_kept() {
         .transition(DaemonState::Detached)
         .unwrap();
 
-    let set = host
-        .call(
-            Caller::shell(),
-            IpcRequest::PresenceSet {
-                status: SessionStatus::Away,
-            },
-        )
-        .await;
-    assert!(
-        status_of(&set).is_none(),
-        "a detached status is taken: {set:?}"
-    );
-    let got = host.call(Caller::shell(), IpcRequest::PresenceGet).await;
-    let IpcResponse::Ok { data, .. } = got else {
-        panic!("{got:?}")
-    };
-    let view: rekindle_types::dto::presence::OwnPresenceView =
-        serde_json::from_value(data).unwrap();
-    assert_eq!(view.status, SessionStatus::Away);
+    let status = SessionStatus::Away;
+    ask(&host, presence::Set { status }).await;
+    assert_eq!(ask(&host, presence::Get).await.status, status);
 }
 
 /// A rename made while the node is detached is taken (walk 23 B12): the
@@ -477,18 +463,10 @@ async fn a_rename_while_detached_is_kept() {
         .transition(DaemonState::Detached)
         .unwrap();
 
-    let set = host
-        .call(
-            Caller::shell(),
-            IpcRequest::ProfileSetNickname {
-                display_name: "Ann Two".into(),
-            },
-        )
-        .await;
-    assert!(
-        status_of(&set).is_none(),
-        "a detached rename is taken: {set:?}"
-    );
+    let rename = rekindle_ipc::protocol::profile::SetNickname {
+        display_name: "Ann Two".into(),
+    };
+    assert_eq!(ask(&host, rename).await, "Ann Two");
     let name = (host.ctx.session.read().as_ref()).map(|s| s.identity.display_name.clone());
     assert_eq!(name.as_deref(), Some("Ann Two"));
 }

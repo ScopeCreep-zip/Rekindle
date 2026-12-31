@@ -130,7 +130,10 @@ pub enum Asked {
     /// Give the node the keyboard.
     Focus(NodeId),
     /// A request through the door, and where its one answer goes.
-    Request(door::Request, tokio::sync::oneshot::Sender<door::Answer>),
+    Request(
+        door::Request,
+        tokio::sync::oneshot::Sender<door::DoorAnswer>,
+    ),
 }
 
 /// The number of a node, the same for the same path of keys in every frame.

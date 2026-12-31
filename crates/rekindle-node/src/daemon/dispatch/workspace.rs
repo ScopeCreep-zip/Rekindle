@@ -1,35 +1,76 @@
 //! The user's sessions, answered from the Host's one copy (`host::workspace`).
 
-use rekindle_ipc::protocol::{IpcResponse, WorkspaceRequest};
+use std::future::{ready, Future};
+
+use rekindle_ipc::protocol::workspace::{Change, Create, Delete, Get, List, Reopen};
+use rekindle_ipc::protocol::{Answer, Handle, IpcResponse, WorkspaceRequest};
 use rekindle_ipc::ConnId;
 
-use super::{state_error, DaemonContext};
+use super::DaemonContext;
+use crate::daemon::dispatch::StateServes;
 use crate::daemon::DaemonState;
-use crate::host::workspace::SessionError;
 
-/// Answer one request about sessions, which came over `conn`.
-pub(crate) fn handle(
+/// Route one request about sessions, which came over `conn`: the router's one
+/// arm for the domain. Sessions need an unlocked identity, never the network.
+pub(crate) async fn route(
     ctx: &DaemonContext,
     state: DaemonState,
     request: WorkspaceRequest,
     conn: ConnId,
 ) -> IpcResponse {
-    // Sessions need an unlocked identity, never the network.
-    if !state.can_query() {
-        return state_error(state, "query");
-    }
-    match request {
-        WorkspaceRequest::List => IpcResponse::ok(&ctx.sessions()),
-        WorkspaceRequest::Create { name } => answer(ctx.create_session(name)),
-        WorkspaceRequest::Get { session } => answer(ctx.workspace(&session)),
-        WorkspaceRequest::Change { session, change } => {
-            answer(ctx.change_session(&session, change, conn))
-        }
-        WorkspaceRequest::Delete { session } => answer(ctx.delete_session(&session)),
-        WorkspaceRequest::Reopen { session } => answer(ctx.reopen_session(&session)),
+    match state.queryable() {
+        Ok(()) => request.route(&Sessions { ctx, conn }).await,
+        Err(refused) => refused.into(),
     }
 }
 
-fn answer<T: serde::Serialize>(result: Result<T, SessionError>) -> IpcResponse {
-    result.map_or_else(IpcResponse::from, |value| IpcResponse::ok(&value))
+/// What answers every request about sessions.
+struct Sessions<'a> {
+    ctx: &'a DaemonContext,
+    conn: ConnId,
+}
+
+impl Handle<List> for Sessions<'_> {
+    fn handle(&self, _: List) -> impl Future<Output = Answer<List>> + Send {
+        ready(Ok(self.ctx.sessions()))
+    }
+}
+
+impl Handle<Create> for Sessions<'_> {
+    fn handle(&self, request: Create) -> impl Future<Output = Answer<Create>> + Send {
+        ready(self.ctx.create_session(request.name).map_err(Into::into))
+    }
+}
+
+impl Handle<Get> for Sessions<'_> {
+    fn handle(&self, request: Get) -> impl Future<Output = Answer<Get>> + Send {
+        ready(self.ctx.workspace(&request.session).map_err(Into::into))
+    }
+}
+
+impl Handle<Change> for Sessions<'_> {
+    fn handle(&self, request: Change) -> impl Future<Output = Answer<Change>> + Send {
+        let changed = (self.ctx).change_session(&request.session, request.change, self.conn);
+        ready(changed.map_err(Into::into))
+    }
+}
+
+impl Handle<Delete> for Sessions<'_> {
+    fn handle(&self, request: Delete) -> impl Future<Output = Answer<Delete>> + Send {
+        ready(
+            self.ctx
+                .delete_session(&request.session)
+                .map_err(Into::into),
+        )
+    }
+}
+
+impl Handle<Reopen> for Sessions<'_> {
+    fn handle(&self, request: Reopen) -> impl Future<Output = Answer<Reopen>> + Send {
+        ready(
+            self.ctx
+                .reopen_session(&request.session)
+                .map_err(Into::into),
+        )
+    }
 }

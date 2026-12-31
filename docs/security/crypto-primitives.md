@@ -443,9 +443,12 @@ SHA256(concatenated)` will move to a true binary Merkle tree
 - **Vault key split**: `derive_key` of the vault's random master key under
   `rekindle-vault-{sqlcipher,entry,app-db}-v1` (§9).
 - **Vault header**: the keys that lock each keyslot, `derive_key` of the
-  Argon2id output (`VAULT_PASSPHRASE_WRAP_KEY`) and of `salt ‖ signature`
-  (`VAULT_SSH_WRAP_KEY`); the challenge an SSH key signs
-  (`VAULT_SSH_CHALLENGE`, of the salt); the header's keyed MAC
+  Argon2id output (`VAULT_PASSPHRASE_WRAP_KEY`) and of `salt ‖ name ‖
+  secret` for any other factor (`VAULT_FACTOR_WRAP_KEY`), whose secret is an
+  SSH key's signature or 32 random bytes the platform's keyring keeps; the
+  challenge an SSH key signs (`VAULT_SSH_CHALLENGE`, of the salt), which
+  also names the keyring's entry (`VAULT_KEYRING_ENTRY`); the header's keyed
+  MAC
   (`VAULT_HEADER_MAC_KEY`, of the master key); and the key that seals a
   replaced master key until its data has moved
   (`VAULT_PREVIOUS_WRAP_KEY`, of the new master key). The master key is

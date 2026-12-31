@@ -13,7 +13,9 @@
 use std::num::NonZeroUsize;
 
 use rekindle_governance_runtime::deps::GovernanceOpStore as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::Fault;
 use rekindle_records::chain::GAP_READS;
 use rekindle_types::dht_layout::member_record::{FRONTIER, GOV_HEAD};
@@ -38,7 +40,10 @@ async fn a_fresh_invite_is_known_to_an_immediate_join() {
         let link = community.invite().await;
         let joined = community.nodes[1]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityJoin { invite: link },
+                LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                    invite: link,
+                    display_name: None,
+                }),
             )))
             .await;
         if let Err(refusal) = joined {
@@ -89,7 +94,10 @@ async fn a_fresh_invite_is_found_after_a_lagging_gov_head_read() {
     let invite = InviteLink::parse(&link).expect("a minted invite link");
     let joined = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     if let Err(refusal) = joined {
@@ -118,7 +126,10 @@ async fn a_fresh_invite_reports_incomplete_history_when_gov_head_stays_behind() 
     let count = NonZeroUsize::new(1 + GAP_READS).unwrap();
     let link = mint_with_lagging_gov_head(&mut community, count).await;
     let join = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityJoin { invite: link },
+        LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+            invite: link,
+            display_name: None,
+        }),
     ));
     let refusal = community.nodes[1]
         .call(join.clone())
@@ -156,7 +167,10 @@ async fn a_stale_frontier_read_does_not_refuse_a_fresh_invite() {
         let link = community.invite().await;
         let joined = community.nodes[1]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityJoin { invite: link },
+                LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                    invite: link,
+                    display_name: None,
+                }),
             )))
             .await;
         if let Err(refusal) = joined {

@@ -15,7 +15,7 @@ use std::time::Duration;
 use rekindle_client::fmt::{format_duration_ago, format_uptime, server_refusal};
 use rekindle_client::infoview::{self, InfoviewLine};
 use rekindle_client::{ClientError, DaemonClient};
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{game, host, IpcRequest};
 use rekindle_types::dto::infoview::{InfoviewSubject, InfoviewView, TUI_WINDOW};
 use rekindle_types::dto::presence::GameTotalView;
 use rekindle_types::game_server::{JoinSource, ServerAddress};
@@ -300,11 +300,14 @@ fn read_address(text: &str) -> Result<ServerAddress, String> {
 }
 
 fn launch(game_id: u32, server: Option<ServerAddress>, source: JoinSource) -> Does {
-    Does::Ask(Box::new(IpcRequest::GameLaunch {
-        game_id,
-        server,
-        source,
-    }))
+    Does::Ask(Box::new(
+        game::Launch {
+            game_id,
+            server,
+            source,
+        }
+        .into(),
+    ))
 }
 
 async fn infoview(
@@ -312,7 +315,7 @@ async fn infoview(
     subject: InfoviewSubject,
 ) -> Result<InfoviewView, ClientError> {
     client
-        .ask_as(IpcRequest::InfoviewGet {
+        .ask(host::InfoviewGet {
             subject,
             window: TUI_WINDOW.to_owned(),
         })

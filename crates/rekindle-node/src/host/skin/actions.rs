@@ -11,7 +11,8 @@
 use std::collections::BTreeMap;
 
 use rekindle_ipc::protocol::{
-    group_dm, lobby, IpcRequest, IpcResponse, ServersRequest, SkinRequest, TransferRequest,
+    game, group_dm, host, lobby, presence, servers, transfer, voice, IpcRequest, Refusal,
+    ServersRequest, SkinRequest, TransferRequest,
 };
 use rekindle_types::dto::local_search::LocalSearchScope;
 use rekindle_types::dto::skin_action::{EngineView, MenuRegistry, SkinAction as A};
@@ -197,8 +198,8 @@ pub(crate) struct Selected<'a> {
 /// on the server their presence shares, launched by the one launch path
 /// (`GameLaunch`, TrustChanging for a peer's address). Refused with the
 /// Host's own `not_joinable` reason, the check the `Join` capability makes.
-fn join_friend(friend: &str, game: Option<&GameInfoState>) -> Result<Mapped, IpcResponse> {
-    let refused = |why: String| IpcResponse::error(409, format!("JoinFriend: {friend} {why}"));
+fn join_friend(friend: &str, game: Option<&GameInfoState>) -> Result<Mapped, Refusal> {
+    let refused = |why: String| Refusal::new(409, format!("JoinFriend: {friend} {why}"));
     let game = game.ok_or_else(|| refused("is in no game".into()))?;
     let server = game.server_address.as_deref();
     if let Some(reason) = crate::host::journal_entry::not_joinable(Some(game.game_id), server) {
@@ -208,30 +209,31 @@ fn join_friend(friend: &str, game: Option<&GameInfoState>) -> Result<Mapped, Ipc
         .map(ServerAddress::parse)
         .and_then(Result::ok)
         .ok_or_else(|| refused("shares no server".into()))?;
-    Ok(Mapped::Request(Box::new(IpcRequest::GameLaunch {
+    let launch = game::Launch {
         game_id: game.game_id,
         server: Some(server),
         source: JoinSource::FriendPresence,
-    })))
+    };
+    Ok(Mapped::Request(Box::new(launch.into())))
 }
 
 /// `AddServer` (SK2-G §3): the selected server into our favourites, the
 /// existing `FavouriteServerAdd` (labelled later from the Servers view).
-fn add_server(server: Option<&(u32, String)>) -> Result<Mapped, IpcResponse> {
+fn add_server(server: Option<&(u32, String)>) -> Result<Mapped, Refusal> {
     let (game_id, address) = server.ok_or_else(|| {
-        IpcResponse::error(
+        Refusal::new(
             409,
             "AddServer acts on the selected server: none is selected",
         )
     })?;
     let server = ServerAddress::parse(address)
-        .map_err(|e| IpcResponse::error(400, format!("AddServer: {address}: {e}")))?;
+        .map_err(|e| Refusal::new(400, format!("AddServer: {address}: {e}")))?;
     Ok(Mapped::Request(Box::new(IpcRequest::Servers(
-        ServersRequest::FavouriteAdd {
+        ServersRequest::FavouriteAdd(servers::FavouriteAdd {
             game_id: *game_id,
             server,
             label: String::new(),
-        },
+        }),
     ))))
 }
 
@@ -242,11 +244,7 @@ fn add_server(server: Option<&(u32, String)>) -> Result<Mapped, IpcResponse> {
 /// # Errors
 /// 409 for a selection-dependent action while nothing it acts on is
 /// selected.
-pub(crate) fn map(
-    action: &A,
-    selected: Selected<'_>,
-    reads: &Reads,
-) -> Result<Mapped, IpcResponse> {
+pub(crate) fn map(action: &A, selected: Selected<'_>, reads: &Reads) -> Result<Mapped, Refusal> {
     let Selected {
         friend,
         transfer,
@@ -268,7 +266,7 @@ pub(crate) fn map(
     let panel = |p| shell(ShellOp::OpenPanel(p));
     let selected = || {
         friend.map(str::to_owned).ok_or_else(|| {
-            IpcResponse::error(
+            Refusal::new(
                 409,
                 format!("{action:?} acts on the selected friend: none is selected"),
             )
@@ -276,7 +274,7 @@ pub(crate) fn map(
     };
     let transfer_selected = || {
         transfer.cloned().ok_or_else(|| {
-            IpcResponse::error(
+            Refusal::new(
                 409,
                 format!("{action:?} acts on the selected transfer: none is selected"),
             )
@@ -289,19 +287,19 @@ pub(crate) fn map(
         // a reveal; "Search for Files" lists our transfers.
         A::StartDownload => {
             let (attachment_id, target) = transfer_selected()?;
-            transfer_request(TransferRequest::Start {
+            transfer_request(TransferRequest::Start(transfer::Start {
                 attachment_id,
                 target,
                 dest: None,
-            })
+            }))
         }
-        A::StopDownload => transfer_request(TransferRequest::Stop {
+        A::StopDownload => transfer_request(TransferRequest::Stop(transfer::Stop {
             attachment_id: transfer_selected()?.0,
-        }),
-        A::OpenDownload => transfer_request(TransferRequest::Open {
+        })),
+        A::OpenDownload => transfer_request(TransferRequest::Open(transfer::Open {
             attachment_id: transfer_selected()?.0,
-        }),
-        A::DownloadInfo => transfer_request(TransferRequest::List),
+        })),
+        A::DownloadInfo => transfer_request(TransferRequest::List(transfer::List)),
         // SK2-G §8: the local search, scoped by the window's view.
         A::SearchFor => match search {
             Some(scope) => shell(ShellOp::OpenSearch {
@@ -313,11 +311,9 @@ pub(crate) fn map(
             rekindle_ipc::protocol::identity::Logout,
         )))),
         A::RefreshServer => Ok(Request(Box::new(IpcRequest::Servers(
-            ServersRequest::Refresh,
+            ServersRequest::Refresh(servers::Refresh),
         )))),
-        A::SetStatus(status) => Ok(Request(Box::new(IpcRequest::PresenceSet {
-            status: *status,
-        }))),
+        A::SetStatus(status) => Ok(Request(Box::new(presence::Set { status: *status }.into()))),
         // Leave acts on the window's call (`reads.in_call`): a group
         // window's own (whose Cancel and End end our ring), a chat
         // window's 1:1; anywhere else it is the community voice channel's.
@@ -326,10 +322,10 @@ pub(crate) fn map(
         {
             rooms::leave(reads.in_call.as_ref())
         }
-        A::LeaveVoiceChat | A::LeaveGroupVoiceChat => Ok(Request(Box::new(IpcRequest::VoiceLeave))),
-        A::LaunchUrl(u) => Ok(Request(Box::new(IpcRequest::LinkOpen {
+        A::LeaveVoiceChat | A::LeaveGroupVoiceChat => Ok(Request(Box::new(voice::Leave.into()))),
+        A::LaunchUrl(u) => Ok(Request(Box::new(IpcRequest::from(host::LinkOpen {
             url: u.url.clone(),
-        }))),
+        })))),
         // Selection-dependent shell operations.
         A::ChatFriend | A::SendMessage => shell(ShellOp::OpenChat {
             friend: selected()?,
@@ -366,7 +362,7 @@ pub(crate) fn map(
         A::VoiceChat => {
             selected()?;
             reads.ringing_call.clone().map_or_else(
-                || Err(IpcResponse::error(409, "No call from them is ringing.")),
+                || Err(Refusal::new(409, "No call from them is ringing.")),
                 |call_id| shell(ShellOp::Call(CallOp::Answer { call_id })),
             )
         }
@@ -468,7 +464,7 @@ pub(crate) fn map(
         // (plan E7.2 G-item A); refused while there is neither.
         A::ShowVoiceWindow => reads.show_call.clone().map_or_else(
             || {
-                Err(IpcResponse::error(
+                Err(Refusal::new(
                     409,
                     "There's no call or voice session to show.",
                 ))
@@ -531,7 +527,7 @@ pub(crate) fn resolve(
     skin: &super::SkinState,
     reads: &Reads,
     request: IpcRequest,
-) -> Result<Resolved, IpcResponse> {
+) -> Result<Resolved, Refusal> {
     let Some((window, action)) = pressed(&request) else {
         return Ok(Resolved::Other(request));
     };

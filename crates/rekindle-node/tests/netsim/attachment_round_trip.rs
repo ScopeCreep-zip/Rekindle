@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, PinRequest};
+use rekindle_ipc::protocol::{community::pins, CommunityRequest, IpcRequest, PinRequest};
 
 use crate::community::Community;
 use crate::harness::eventually;
@@ -35,11 +35,11 @@ async fn attachment_round_trip() {
 
     let channel = community.general_id(0).await;
     let uploaded = community.nodes[0]
-        .call(pins(PinRequest::AttachmentUpload {
+        .call(pins(PinRequest::AttachmentUpload(pins::AttachmentUpload {
             community: community.anchor.clone(),
             channel_id: channel.clone(),
             path: source.display().to_string(),
-        }))
+        })))
         .await
         .expect("ann attaches the file");
     let attachment_id = uploaded.as_str().expect("an attachment id").to_owned();
@@ -50,12 +50,14 @@ async fn attachment_round_trip() {
     let last = std::cell::RefCell::new(None);
     let saved = eventually(&community.sim, LIMIT, || async {
         let answer = reader
-            .call(pins(PinRequest::AttachmentDownload {
-                community: community.anchor.clone(),
-                channel_id: channel.clone(),
-                attachment_id: attachment_id.clone(),
-                path: target.display().to_string(),
-            }))
+            .call(pins(PinRequest::AttachmentDownload(
+                pins::AttachmentDownload {
+                    community: community.anchor.clone(),
+                    channel_id: channel.clone(),
+                    attachment_id: attachment_id.clone(),
+                    path: target.display().to_string(),
+                },
+            )))
             .await;
         let done = answer.is_ok();
         *last.borrow_mut() = answer.err();

@@ -6,7 +6,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, PinRequest, TransferRequest};
+use rekindle_ipc::protocol::{
+    community::pins, transfer, CommunityRequest, IpcRequest, PinRequest, TransferRequest,
+};
 use rekindle_types::dto::skin_run::{ShellOp, SkinRun};
 use rekindle_types::dto::transfer::{TransferRow, TransferState, TransferTarget};
 use rekindle_types::subscription_events::{SubscriptionEvent, TransferEvent};
@@ -34,11 +36,11 @@ async fn attach(community: &Community, dir: &tempfile::TempDir) -> (String, Tran
     std::fs::write(&source, file_bytes()).expect("the file to attach");
     let uploaded = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Pins(
-            PinRequest::AttachmentUpload {
+            PinRequest::AttachmentUpload(pins::AttachmentUpload {
                 community: community.anchor.clone(),
                 channel_id: community.general_id(0).await,
                 path: source.display().to_string(),
-            },
+            }),
         )))
         .await;
     let id = uploaded.as_str().expect("an attachment id").to_owned();
@@ -50,11 +52,11 @@ async fn attach(community: &Community, dir: &tempfile::TempDir) -> (String, Tran
 }
 
 fn start(id: &str, target: &TransferTarget, dest: Option<String>) -> IpcRequest {
-    transfer(TransferRequest::Start {
+    transfer(TransferRequest::Start(transfer::Start {
         attachment_id: id.to_owned(),
         target: target.clone(),
         dest,
-    })
+    }))
 }
 
 /// A progress event of `id` past `at_least` chunks and short of the end.
@@ -76,9 +78,12 @@ fn below(events: &Events, id: &str, chunks: u32) -> usize {
 }
 
 async fn row(community: &Community, i: usize, id: &str) -> TransferRow {
-    let rows: Vec<TransferRow> =
-        serde_json::from_value(community.nodes[i].ok(transfer(TransferRequest::List)).await)
-            .expect("transfer rows");
+    let rows: Vec<TransferRow> = serde_json::from_value(
+        community.nodes[i]
+            .ok(transfer(TransferRequest::List(transfer::List)))
+            .await,
+    )
+    .expect("transfer rows");
     rows.into_iter()
         .find(|r| r.attachment_id == id)
         .expect("the transfer is listed")
@@ -145,9 +150,9 @@ async fn a_stopped_transfer_resumes_from_its_checkpoint() {
         for _ in 0..2_400 {
             if midway(&seen, &id, 2) {
                 return bea
-                    .call(transfer(TransferRequest::Stop {
+                    .call(transfer(TransferRequest::Stop(transfer::Stop {
                         attachment_id: id.clone(),
-                    }))
+                    })))
                     .await;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;

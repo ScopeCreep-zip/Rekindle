@@ -335,6 +335,7 @@ impl AppState {
             lifecycle: Arc::clone(&self.lifecycle),
             communities: Arc::clone(&self.communities),
             files: Arc::clone(&self.files),
+            network_strength: Some(Arc::clone(&self.network_strength)),
         }
     }
 

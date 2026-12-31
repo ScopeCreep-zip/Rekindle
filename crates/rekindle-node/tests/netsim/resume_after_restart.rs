@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::ChannelRequest;
+use rekindle_ipc::protocol::{community::channels, ChannelRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
@@ -32,7 +32,7 @@ async fn a_member_resumes_its_community_after_a_restart() {
         .await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "news".into(),
                 kind: "text".into(),
@@ -40,7 +40,7 @@ async fn a_member_resumes_its_community_after_a_restart() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     community

@@ -3,7 +3,6 @@
 //! the Host mints a new question's or option's id (plan E7.15 S3).
 
 use rekindle_governance_runtime::GovernanceRuntimeError;
-use rekindle_transport::session::CommunityMembership;
 use rekindle_types::dto::onboarding::{
     OnboardingConfigEdit, OnboardingOptionEdit, OnboardingQuestionEdit, WelcomeChannelEntryDto,
     WelcomeScreenDto,
@@ -12,7 +11,7 @@ use rekindle_types::governance::{
     MAX_ONBOARDING_QUESTIONS, MAX_ONBOARDING_WELCOME_CHARS, MAX_WELCOME_SCREEN_CHANNELS,
 };
 
-use super::{create_ann, offline_host, seed_registry_community};
+use super::{create_ann, load_membership, offline_host, seed_registry_community};
 use crate::host::adapters::governance::onboarding::OnboardingRefusal;
 
 fn question(_: usize) -> OnboardingQuestionEdit {
@@ -32,23 +31,6 @@ fn channel() -> WelcomeChannelEntryDto {
         description: "Chat with everyone".into(),
         emoji: None,
     }
-}
-
-/// Ann's membership of `c1`, so a write takes its next Lamport clock.
-pub(super) fn load_membership(host: &crate::host::Host) {
-    let membership = CommunityMembership {
-        anchor: "c1".into(),
-        pseudonym_key: "cd".repeat(32),
-        registry_key: "registry".into(),
-        slot_index: 0,
-        community_name: "C".into(),
-        slot_seed: None,
-        segment_index: None,
-        mek_generation: 0,
-    };
-    let mut session = host.ctx.session.write();
-    let session = session.as_mut().expect("Ann is unlocked");
-    session.communities.insert("c1".into(), membership);
 }
 
 /// The field a refusal names, after checking it answers 400.

@@ -100,19 +100,21 @@ async fn group_request(client: &DaemonClient, cmd: &GroupCmd) -> anyhow::Result<
 
 /// `friend list`: the buddy list, filtered by status.
 async fn list(client: &DaemonClient, status: Option<&str>, mode: OutputMode) -> anyhow::Result<()> {
-    let value = helpers::send(client, IpcRequest::from(friend::List)).await?;
-    if mode.is_structured() {
-        return format::print_structured(&value, mode);
-    }
+    let mut value = helpers::send(client, IpcRequest::from(friend::List)).await?;
     let text = |f: &serde_json::Value, key: &str| {
         f.get(key)
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string()
     };
+    if let (Some(status), Some(friends)) = (status, value.as_array_mut()) {
+        friends.retain(|f| status == "all" || text(f, "status") == status);
+    }
+    if mode.is_structured() {
+        return format::print_structured(&value, mode);
+    }
     let rows = value.as_array().map_or_default(|arr| {
         arr.iter()
-            .filter(|f| status.is_none_or(|s| s == "all" || text(f, "status") == s))
             .map(|f| {
                 let name = f
                     .get("nickname")

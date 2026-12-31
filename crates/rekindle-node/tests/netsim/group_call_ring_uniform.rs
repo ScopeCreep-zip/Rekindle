@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{friend, GroupCallRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, group_calls, GroupCallRequest, IpcRequest};
 
 use super::{eventually, held_group, key, presentations};
 
@@ -109,7 +109,7 @@ async fn uniform_offer_reply_bytes() {
     }
 
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Invisible,
         })
         .await;
@@ -129,10 +129,12 @@ async fn uniform_offer_reply_bytes() {
         }
     }
     nodes[1]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::MuteCaller {
-            peer: caller_key.clone(),
-            duration_ms: 60_000,
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::MuteCaller(
+            group_calls::MuteCaller {
+                peer: caller_key.clone(),
+                duration_ms: 60_000,
+            },
+        )))
         .await;
     let muted = create(8, 32_000);
     let id = muted.binding.call_id.clone();

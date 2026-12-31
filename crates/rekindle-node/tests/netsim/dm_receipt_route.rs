@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, ReadingRequest};
+use rekindle_ipc::protocol::reading;
 use rekindle_netsim::{Fault, RELEASES_PEER_ROUTE};
 use rekindle_records::port::RouteClass;
 use rekindle_types::message::{SendState, DM_ACK_DELAY_MAX_MS};
@@ -46,12 +46,14 @@ async fn befriended(seed: u64, bob_receipts: bool) -> (rekindle_netsim::Netsim, 
     }
     befriend(&sim, &nodes[0], &nodes[1]).await;
     nodes[0]
-        .ok(IpcRequest::SetReadReceiptsEnabled { enabled: true })
+        .ask(rekindle_ipc::protocol::preferences::SetReadReceiptsEnabled { enabled: true })
         .await;
     nodes[1]
-        .ok(IpcRequest::SetReadReceiptsEnabled {
-            enabled: bob_receipts,
-        })
+        .ask(
+            rekindle_ipc::protocol::preferences::SetReadReceiptsEnabled {
+                enabled: bob_receipts,
+            },
+        )
         .await;
     let bob_key = key(&nodes[1]);
     send(&nodes[0], &bob_key, "warm up").await;
@@ -101,10 +103,10 @@ async fn mark_read(bob: &SimNode, alice_key: &str, body: &str) {
         author: row.sender_id,
         message_id: row.message_id.expect("a received DM has a client id"),
     });
-    bob.ok(IpcRequest::Reading(ReadingRequest::MarkRead {
+    bob.ask(reading::MarkRead {
         conversation: ConversationRef::dm(alice_key),
         seen: Seen::Messages(seen.collect()),
-    }))
+    })
     .await;
 }
 
@@ -225,7 +227,7 @@ async fn a_new_route_sends_no_read_position_that_was_never_sent() {
         "Bob received and acknowledged the message"
     );
     mark_read(bob, &alice_key, body).await;
-    bob.ok(IpcRequest::SetReadReceiptsEnabled { enabled: true })
+    bob.ask(rekindle_ipc::protocol::preferences::SetReadReceiptsEnabled { enabled: true })
         .await;
 
     sim.fault(Fault::RouteDeath { node: alice.index });

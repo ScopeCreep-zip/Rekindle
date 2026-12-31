@@ -2,7 +2,7 @@
 //! id, and a timer of at most four weeks (Signal's presets or a custom
 //! value).
 
-use rekindle_ipc::protocol::{disappearing, DisappearingRequest, IpcResponse};
+use rekindle_ipc::protocol::{disappearing, DisappearingRequest, Refusal};
 
 use super::group_dm::group_id;
 use super::{public_key, Checked};
@@ -24,7 +24,7 @@ pub(super) fn check(request: &DisappearingRequest) -> Checked {
             seconds,
         }) => {
             if !rekindle_types::disappearing::valid(*seconds) {
-                return Err(IpcResponse::error(400, "the timer is at most four weeks"));
+                return Err(Refusal::new(400, "the timer is at most four weeks"));
             }
             conversation(id)
         }

@@ -5,7 +5,7 @@
 
 use rekindle_client::infoview::{lines, InfoviewLine};
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{host, IpcRequest};
 use rekindle_types::dto::infoview::{InfoviewView, CLI_WINDOW};
 
 use crate::cli::InfoviewCmd;
@@ -13,10 +13,10 @@ use crate::output::{format, OutputMode};
 
 /// The request `cmd` sends (no subcommand: our own page).
 pub fn request(cmd: Option<&InfoviewCmd>) -> IpcRequest {
-    IpcRequest::InfoviewGet {
+    IpcRequest::from(host::InfoviewGet {
         subject: InfoviewCmd::subject(cmd),
         window: CLI_WINDOW.to_owned(),
-    }
+    })
 }
 
 /// Send `cmd`'s request and print the Host's view.

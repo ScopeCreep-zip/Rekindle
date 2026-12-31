@@ -179,6 +179,8 @@ fn login_window_is_pre_auth_only() {
         // The login window's event stream; its audience is lifecycle
         // transitions only (`event_dispatch::WebviewEvent::audience`).
         "subscribe_events",
+        // Login by an enrolled SSH key or the keyring.
+        "unlock_by_factor",
     ]
     .iter()
     .map(|c| allow_permission(c))

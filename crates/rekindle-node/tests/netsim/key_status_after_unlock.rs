@@ -11,7 +11,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, CommunityRequest, IpcRequest, LifecycleRequest,
+    MemberRequest,
+};
 use rekindle_types::dto::community::KeyState;
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
 
@@ -36,7 +39,7 @@ async fn community_generation(community: &Community, i: usize) -> u64 {
 async fn shown_state(community: &Community, i: usize) -> String {
     let views = community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     views
@@ -69,11 +72,11 @@ async fn a_member_locked_through_a_rotation_waits_for_the_key_then_reads_the_gap
         .await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea,
                 reason: None,
-            },
+            }),
         )))
         .await;
     for i in [0, 2, 3] {

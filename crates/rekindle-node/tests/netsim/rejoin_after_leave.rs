@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
-use rekindle_ipc::protocol::LifecycleRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::lifecycle, LifecycleRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::member_record;
 use rekindle_types::id::PseudonymKey;
@@ -23,9 +23,9 @@ const LIMIT: Duration = Duration::from_secs(180);
 async fn members(community: &Community, i: usize) -> Vec<String> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityMembers {
+            LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .ok()
@@ -163,9 +163,9 @@ async fn community_rejoin_recovers_from_first_mirror_write_offline() {
 async fn leave(community: &Community, i: usize, who: &str) {
     community.nodes[i]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("the leave commits");
@@ -229,11 +229,11 @@ async fn a_kick_right_after_a_rejoin_heads_the_current_slot_and_keeps_the_old() 
     );
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: None,
-            },
+            }),
         )))
         .await;
     for reader in [0, 2] {

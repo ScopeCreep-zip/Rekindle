@@ -2,7 +2,7 @@
 //! friend's page never lists communities (threat model I8, I11).
 
 use rekindle_governance_runtime::GovernanceRuntimeError;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::attention::Unread;
 use rekindle_types::dto::friends::{group_label, Friend};
 use rekindle_types::dto::infoview::{
@@ -36,7 +36,7 @@ pub(super) async fn view(
     ctx: &DaemonContext,
     subject: &InfoviewSubject,
     shown: Shown,
-) -> Result<InfoviewView, IpcResponse> {
+) -> Result<InfoviewView, Refusal> {
     let sections = match subject {
         // `super::resolved` never yields `Selection`.
         InfoviewSubject::Own | InfoviewSubject::Selection => own(ctx).await?,
@@ -54,7 +54,7 @@ pub(super) async fn view(
 /// Our own page: the feed, our communities, friends in game. IV3's
 /// `InstalledGamesGet` (`wt/iv3`) adds the installed games after these at
 /// merge.
-async fn own(ctx: &DaemonContext) -> Result<Vec<InfoviewSection>, IpcResponse> {
+async fn own(ctx: &DaemonContext) -> Result<Vec<InfoviewSection>, Refusal> {
     Ok(vec![
         activity(ctx).await?,
         communities(ctx).await?,
@@ -64,12 +64,12 @@ async fn own(ctx: &DaemonContext) -> Result<Vec<InfoviewSection>, IpcResponse> {
     ])
 }
 
-async fn activity(ctx: &DaemonContext) -> Result<InfoviewSection, IpcResponse> {
+async fn activity(ctx: &DaemonContext) -> Result<InfoviewSection, Refusal> {
     let (db, owner) = (ctx.require_db()?, ctx.require_owner()?);
     let mut rows = db
         .call(move |conn| rekindle_db::repo::activity::page(conn, &owner, None, FEED + 1))
         .await
-        .map_err(|e| IpcResponse::error(500, format!("activity feed not read: {e}")))?;
+        .map_err(|e| Refusal::new(500, format!("activity feed not read: {e}")))?;
     let more_rows = rows.len() > usize::from(FEED);
     rows.truncate(usize::from(FEED));
     let more = more_rows
@@ -85,12 +85,12 @@ async fn activity(ctx: &DaemonContext) -> Result<InfoviewSection, IpcResponse> {
 }
 
 /// Our communities, each with what is unread in its channels.
-async fn communities(ctx: &DaemonContext) -> Result<InfoviewSection, IpcResponse> {
+async fn communities(ctx: &DaemonContext) -> Result<InfoviewSection, Refusal> {
     let (db, owner) = (ctx.require_db()?, ctx.require_owner()?);
     let waiting = db
         .call(move |conn| rekindle_db::repo::read_positions::waiting(conn, &owner))
         .await
-        .map_err(|e| IpcResponse::error(500, format!("unread counts not read: {e}")))?;
+        .map_err(|e| Refusal::new(500, format!("unread counts not read: {e}")))?;
     let mut rows = Vec::new();
     for overview in crate::daemon::dispatch::community::overviews(ctx)? {
         let unread: Unread = waiting
@@ -125,7 +125,7 @@ async fn communities(ctx: &DaemonContext) -> Result<InfoviewSection, IpcResponse
 /// enters them so (`src/components/community/CreateEventModal.tsx:75`,
 /// `Math.floor(d.getTime() / 1000)`) and the community window compares
 /// them so (`src/windows/community_window/state.ts:191`).
-async fn events(ctx: &DaemonContext, anchor: &str) -> Result<Vec<EventInfo>, IpcResponse> {
+async fn events(ctx: &DaemonContext, anchor: &str) -> Result<Vec<EventInfo>, Refusal> {
     match adapter(ctx).events(anchor).await {
         Ok(mut events) => {
             let now = ctx.clock.now_ms() / 1000;
@@ -149,7 +149,7 @@ fn accepted(f: &FriendState) -> bool {
 fn playing(
     ctx: &DaemonContext,
     keep: impl Fn(&FriendState) -> bool,
-) -> Result<Vec<InfoviewPlayingRow>, IpcResponse> {
+) -> Result<Vec<InfoviewPlayingRow>, Refusal> {
     let mut rows = ctx.require_session(|s| {
         s.friends
             .values()
@@ -196,10 +196,10 @@ async fn friend(
     ctx: &DaemonContext,
     key: &str,
     shown: Shown,
-) -> Result<Vec<InfoviewSection>, IpcResponse> {
+) -> Result<Vec<InfoviewSection>, Refusal> {
     let state = ctx
         .require_session(|s| s.friends.get(key).cloned())?
-        .ok_or_else(|| IpcResponse::error(404, "not a friend"))?;
+        .ok_or_else(|| Refusal::new(404, "not a friend"))?;
     let (db, owner) = (ctx.require_db()?, ctx.require_owner()?);
     let peer = key.to_owned();
     let (blocked, bio) = db
@@ -210,7 +210,7 @@ async fn friend(
             ))
         })
         .await
-        .map_err(|e| IpcResponse::error(500, format!("friend not read: {e}")))?;
+        .map_err(|e| Refusal::new(500, format!("friend not read: {e}")))?;
     let chat = (shown == Shown::Apart).then(|| InfoviewAction::OpenChat {
         public_key: key.to_owned(),
     });
@@ -232,7 +232,7 @@ async fn friend(
 }
 
 /// A friend group's members (design §2.8), online first.
-fn group(ctx: &DaemonContext, group_id: Option<i64>) -> Result<InfoviewSection, IpcResponse> {
+fn group(ctx: &DaemonContext, group_id: Option<i64>) -> Result<InfoviewSection, Refusal> {
     ctx.require_session(|s| {
         let mut members: Vec<&FriendState> = s
             .friends
@@ -253,16 +253,16 @@ fn group(ctx: &DaemonContext, group_id: Option<i64>) -> Result<InfoviewSection, 
 }
 
 /// A group DM's name and roster, using the same labels as the group chat.
-async fn group_dm(ctx: &DaemonContext, group_id: &str) -> Result<InfoviewSection, IpcResponse> {
+async fn group_dm(ctx: &DaemonContext, group_id: &str) -> Result<InfoviewSection, Refusal> {
     if group_id.len() != 32 || !group_id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(IpcResponse::error(400, "invalid group id"));
+        return Err(Refusal::new(400, "invalid group id"));
     }
     ctx.require_owner()?;
     let host = crate::host::adapters::friends::HostFriends::of(ctx);
     let group = rekindle_transport::operations::group_dm::find(&host, group_id)
         .await
-        .map_err(|e| IpcResponse::error(500, format!("group not read: {e}")))?
-        .ok_or_else(|| IpcResponse::error(404, "not in that group"))?;
+        .map_err(|e| Refusal::new(500, format!("group not read: {e}")))?
+        .ok_or_else(|| Refusal::new(404, "not in that group"))?;
     Ok(InfoviewSection::GroupDmMembers {
         name: group.name,
         members: group.members,
@@ -273,12 +273,12 @@ async fn group_dm(ctx: &DaemonContext, group_id: &str) -> Result<InfoviewSection
 async fn community_page(
     ctx: &DaemonContext,
     community: &str,
-) -> Result<Vec<InfoviewSection>, IpcResponse> {
+) -> Result<Vec<InfoviewSection>, Refusal> {
     let anchor = ctx.resolve_community(community)?.anchor;
     let overview = crate::daemon::dispatch::community::overviews(ctx)?
         .into_iter()
         .find(|o| o.anchor == anchor)
-        .ok_or_else(|| IpcResponse::error(404, "not a member"))?;
+        .ok_or_else(|| Refusal::new(404, "not a member"))?;
     let mut sections = vec![InfoviewSection::CommunityHeader {
         anchor: anchor.clone(),
         name: overview.name,
@@ -337,10 +337,10 @@ const PINS: usize = 10;
 
 /// The community's pinned messages across the channels we may view, newest
 /// pin first. A channel we may not view adds none.
-async fn pinned(ctx: &DaemonContext, anchor: &str) -> Result<InfoviewSection, IpcResponse> {
+async fn pinned(ctx: &DaemonContext, anchor: &str) -> Result<InfoviewSection, Refusal> {
     let host = adapter(ctx);
     let mut pins = Vec::new();
-    for channel in crate::daemon::dispatch::channel::channel_overviews(ctx, anchor) {
+    for channel in host.channel_overviews(anchor) {
         match host.channel_pins(anchor, &channel.id).await {
             Ok(found) => pins.extend(found),
             Err(

@@ -10,15 +10,16 @@
 //! every identity on it (`identity::wipe_now`).
 
 use rekindle_ipc::protocol::quick_wipe::{Arm, Disarm, Trigger};
-use rekindle_ipc::protocol::{Handle, IpcResponse, QuickWipeRequest, Refusal, Request};
+use rekindle_ipc::protocol::{Answer, Handle, IpcResponse, Lane, QuickWipeRequest, Refusal};
 use rekindle_vault::duress::DuressPair;
 use rekindle_vault::VaultHandle;
 
+use crate::daemon::dispatch::StateServes;
 use crate::daemon::DaemonState;
 use crate::host::identity::IdentityError;
 
 use super::identity::{refused, wipe_now, WRONG_PASSPHRASE};
-use super::{state_error, DaemonContext};
+use super::DaemonContext;
 
 /// Route one quick-wipe request: the router's one arm for the domain.
 pub(crate) async fn route(
@@ -35,15 +36,11 @@ struct QuickWipe<'a> {
     state: DaemonState,
 }
 
-type Answer<R> = Result<<R as Request>::Answer, Refusal>;
-
 impl QuickWipe<'_> {
     /// The unlocked identity's key, in a state that takes a write.
     fn owner(&self) -> Result<String, Refusal> {
-        if !self.state.can_write() {
-            return Err(Refusal::of(state_error(self.state, "write")));
-        }
-        self.ctx.require_owner().map_err(Refusal::of)
+        self.state.serves(Lane::Write)?;
+        self.ctx.require_owner()
     }
 
     /// The quick wipe's new state for every frontend: the desktop registers
@@ -83,7 +80,7 @@ pub(crate) async fn on_duress(ctx: &DaemonContext) -> Refusal {
 impl Handle<Arm> for QuickWipe<'_> {
     async fn handle(&self, r: Arm) -> Answer<Arm> {
         let owner = self.owner()?;
-        let db = self.ctx.require_db().map_err(Refusal::of)?;
+        let db = self.ctx.require_db()?;
         let ctx = self.ctx;
         let (root, pk, vault) = (ctx.root.clone(), owner.clone(), ctx.vault.clone());
         let duress = r.duress_passphrase;
@@ -128,7 +125,7 @@ impl Handle<Arm> for QuickWipe<'_> {
 impl Handle<Disarm> for QuickWipe<'_> {
     async fn handle(&self, _: Disarm) -> Answer<Disarm> {
         let owner = self.owner()?;
-        let db = self.ctx.require_db().map_err(Refusal::of)?;
+        let db = self.ctx.require_db()?;
         let vault = self.ctx.vault.clone();
         rekindle_lifecycle::run_blocking(move || store_pair(&vault, &DuressPair::unarmed()))
             .await
@@ -147,7 +144,7 @@ impl Handle<Disarm> for QuickWipe<'_> {
 impl Handle<Trigger> for QuickWipe<'_> {
     async fn handle(&self, _: Trigger) -> Answer<Trigger> {
         let owner = self.owner()?;
-        let db = self.ctx.require_db().map_err(Refusal::of)?;
+        let db = self.ctx.require_db()?;
         let armed = db
             .call(move |conn| rekindle_db::repo::preferences::panic_shortcut(conn, &owner))
             .await

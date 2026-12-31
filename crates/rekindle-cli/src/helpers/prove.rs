@@ -64,13 +64,18 @@ pub fn offer_passphrase(passphrase: Zeroizing<String>) {
 /// # Errors
 /// The request failed or was refused, or the proof could not be given.
 pub async fn send(client: &DaemonClient, request: IpcRequest) -> anyhow::Result<serde_json::Value> {
+    run(client, request).await.map(|ran| ran.data)
+}
+
+/// [`send`], with all that the Host said of the run.
+async fn run(client: &DaemonClient, request: IpcRequest) -> anyhow::Result<Ran> {
     let mut answer = client.request_outcome(request).await;
     let mut reviewed = false;
     loop {
         match answer {
             Ok(ran) => {
                 render_reversibility(&ran, reviewed, client.now_ms());
-                return Ok(ran.data);
+                return Ok(ran);
             }
             Err(ClientError::IntentRequired(review)) => {
                 reviewed = true;
@@ -87,8 +92,7 @@ pub async fn send(client: &DaemonClient, request: IpcRequest) -> anyhow::Result<
 /// # Errors
 /// As [`send`], or this CLI and the Host were built from different sources.
 pub async fn ask<R: Request>(client: &DaemonClient, request: R) -> anyhow::Result<R::Answer> {
-    let answer = send(client, request.into()).await?;
-    serde_json::from_value(answer).context("an answer from Rekindle cannot be read")
+    Ok(run(client, request.into()).await?.answer::<R>()?)
 }
 
 /// Render `review` and obtain the proof it asks for.

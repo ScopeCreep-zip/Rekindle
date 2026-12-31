@@ -1,7 +1,6 @@
 //! The members on screen (plan E3.4 Q1): a Host call.
 
-use rekindle_ipc::protocol::UnreadRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::unread;
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -16,9 +15,9 @@ pub async fn set_members_on_screen(
     community_id: String,
     members: Vec<String>,
 ) -> Result<Done<()>, CommandError> {
-    let request = IpcRequest::Community(CommunityRequest::Unread(UnreadRequest::MembersOnScreen {
+    let request = unread::MembersOnScreen {
         community: community_id,
         members,
-    }));
-    host_call::call(&state, request).await
+    };
+    host_call::ask(&state, request).await
 }

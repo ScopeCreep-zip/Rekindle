@@ -1,10 +1,10 @@
 //! Finding a message in any conversation, and going to it. The Host searches
 //! what is stored on this device; nothing is asked of anybody.
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, PinRequest};
+use rekindle_client::Ran;
+use rekindle_ipc::protocol::{community::pins, IpcRequest};
 use rekindle_types::search::{
-    MessageSearch, SearchFilters, SearchHit, SearchResult, SearchScope, SearchSort,
-    MAX_SEARCH_LIMIT,
+    MessageSearch, SearchFilters, SearchHit, SearchScope, SearchSort, MAX_SEARCH_LIMIT,
 };
 use rekindle_types::subscription_events::ConversationRef;
 use rekindle_workspace::target::Target;
@@ -37,14 +37,13 @@ impl App {
             limit: MAX_SEARCH_LIMIT,
             offset: 0,
         };
-        let request = PinRequest::MessageSearch { request };
-        let request = IpcRequest::Community(CommunityRequest::Pins(request));
+        let request = IpcRequest::from(pins::MessageSearch { request });
         self.ask_social(request, After::Found);
     }
 
     /// Offer what the Host found, the newest first.
-    pub(super) fn found(&mut self, answer: serde_json::Value) {
-        let Ok(found) = serde_json::from_value::<SearchResult>(answer) else {
+    pub(super) fn found(&mut self, ran: Ran) {
+        let Ok(found) = ran.answer::<pins::MessageSearch>() else {
             self.say(Level::Warning, words::FOUND_UNREADABLE);
             return;
         };

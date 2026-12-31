@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use rekindle_ipc::protocol::{
-    ChannelMessageRequest, CommunityRequest, IpcRequest, LifecycleRequest,
+    community::lifecycle, community::messages, ChannelMessageRequest, CommunityRequest, IpcRequest,
+    LifecycleRequest,
 };
 use rekindle_netsim::Netsim;
 
@@ -46,12 +47,12 @@ impl Community {
         }
         let created = nodes[0]
             .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityCreate {
+                LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
                     name: COMMUNITY_NAME.into(),
                     description: String::new(),
                     approval_required: false,
                     co_creators: Vec::new(),
-                },
+                }),
             )))
             .await;
         let anchor = created["anchor"]
@@ -81,11 +82,11 @@ impl Community {
     pub async fn invite_for(&mut self, uses: u32) -> String {
         let invite = self.nodes[0]
             .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::InviteCreate {
+                LifecycleRequest::InviteCreate(lifecycle::InviteCreate {
                     community: self.anchor.clone(),
                     max_uses: uses,
                     expires_seconds: None,
-                },
+                }),
             )))
             .await;
         self.link = invite["url"].as_str().expect("an invite link").to_string();
@@ -95,15 +96,23 @@ impl Community {
     /// Node `i` joins through `link`, and lists the community and holds
     /// its key.
     pub async fn join_with(&self, i: usize, link: String) {
+        self.join_as(i, link, None).await;
+    }
+
+    /// [`join_with`](Self::join_with), to go by `name` there.
+    pub async fn join_as(&self, i: usize, link: String, name: Option<&str>) {
         self.nodes[i]
             .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityJoin { invite: link },
+                LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                    invite: link,
+                    display_name: name.map(str::to_owned),
+                }),
             )))
             .await;
         let listed = eventually(&self.sim, Duration::from_secs(60), || async {
             self.nodes[i]
                 .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityList,
+                    LifecycleRequest::CommunityList(lifecycle::CommunityList),
                 )))
                 .await
                 .is_ok_and(|v| v.to_string().contains(&self.anchor))
@@ -125,7 +134,7 @@ impl Community {
         // while the name names one: a shared name names none.
         let listed = self.nodes[i]
             .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityList,
+                LifecycleRequest::CommunityList(lifecycle::CommunityList),
             )))
             .await;
         let named: Vec<&str> = listed.as_array().map_or_else(Vec::new, |all| {
@@ -141,9 +150,9 @@ impl Community {
         }
         let by_name = self.nodes[i]
             .ok(IpcRequest::Community(CommunityRequest::Messages(
-                ChannelMessageRequest::MekList {
+                ChannelMessageRequest::MekList(messages::MekList {
                     community: COMMUNITY_NAME.into(),
-                },
+                }),
             )))
             .await;
         assert_eq!(
@@ -157,9 +166,9 @@ impl Community {
     pub async fn mek_list(&self, i: usize) -> serde_json::Value {
         self.nodes[i]
             .ok(IpcRequest::Community(CommunityRequest::Messages(
-                ChannelMessageRequest::MekList {
+                ChannelMessageRequest::MekList(messages::MekList {
                     community: self.anchor.clone(),
-                },
+                }),
             )))
             .await
     }
@@ -168,9 +177,9 @@ impl Community {
     pub async fn info(&self, i: usize) -> serde_json::Value {
         self.nodes[i]
             .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityInfo {
+                LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo {
                     anchor: self.anchor.clone(),
-                },
+                }),
             )))
             .await
     }
@@ -197,13 +206,13 @@ impl Community {
     pub async fn post(&self, i: usize, body: &str) -> Result<serde_json::Value, Refused> {
         self.nodes[i]
             .call(IpcRequest::Community(CommunityRequest::Messages(
-                ChannelMessageRequest::ChannelSend {
+                ChannelMessageRequest::ChannelSend(messages::ChannelSend {
                     community: self.anchor.clone(),
                     channel: "general".into(),
                     body: body.into(),
                     reply_to: None,
                     draft: None,
-                },
+                }),
             )))
             .await
     }

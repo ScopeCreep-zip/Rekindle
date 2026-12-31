@@ -5,6 +5,7 @@ pub mod chat;
 pub mod community;
 pub mod dm;
 pub mod event;
+pub mod factors;
 pub mod friends;
 pub mod game;
 pub mod group_dm;

@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{friend, IpcRequest};
+use rekindle_ipc::protocol::{friend, presence, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::presence::SessionStatus;
 use rekindle_types::subscription_events::{
@@ -61,7 +61,7 @@ async fn a_coalesced_hint_still_shows_a_subkey_reported_before() {
     let profile = profile_key(&nodes[0]).await;
     let events = nodes[1].events().await;
     nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Away,
         })
         .await;
@@ -79,15 +79,15 @@ async fn a_coalesced_hint_still_shows_a_subkey_reported_before() {
         "Lev's Veilid still holds Kim's status as reported and unread: {:?}",
         sim.unread_marks(1, &profile)
     );
-    let game = IpcRequest::GamePresenceSet {
+    let game = IpcRequest::from(presence::GameSet {
         game_name: "CS2".into(),
         game_id: Some(7),
         elapsed_seconds: 0,
         server_address: None,
-    };
-    let busy = IpcRequest::PresenceSet {
+    });
+    let busy = IpcRequest::from(presence::Set {
         status: SessionStatus::Busy,
-    };
+    });
     let coalesced = sim.coalesced_pushes(1, &profile);
     tokio::join!(nodes[0].ok(game), nodes[0].ok(busy));
     assert!(
@@ -158,7 +158,7 @@ async fn a_change_missed_in_a_sleep_arrives_by_the_fallback_inspection() {
         asleep: true,
     });
     nodes[0]
-        .ok(IpcRequest::ProfileSetNickname {
+        .ask(rekindle_ipc::protocol::profile::SetNickname {
             display_name: "Kimberly".into(),
         })
         .await;

@@ -54,8 +54,7 @@ use rekindle_types::epoch::StreamPlace;
 use rekindle_types::hybrid_time::{HybridTime, ReceivedTime, TimeScope};
 use rekindle_types::id::{ChannelId, PseudonymKey};
 
-use crate::host::adapters::governance::slot_heads::outbox_head_digest;
-
+use super::departed_posts::{at_head, AtHead};
 use super::ingest::{Ingested, ReceivedAt, ReceivedPost};
 use super::received::OutboxHead;
 use super::HostChannel;
@@ -175,6 +174,9 @@ impl HostChannel {
         if known_head > 0 {
             self.close_outbox_gap(community_id, author, known_head)
                 .await;
+            // The chain reaches the departure's head, so it now shows
+            // whether the head keeps what we stored while it did not.
+            self.drop_posts_past_departure(community_id, author).await;
         }
         applied
     }
@@ -239,23 +241,7 @@ impl HostChannel {
             .and_then(|heads| heads.get(member_record).cloned())
             .unwrap_or_default();
         for (seq, digest) in heads.into_iter().rev() {
-            let wanted = u64::from(seq);
-            // A head the closest replicas have not caught up to is read
-            // from the replicas that hold it (D23 gap read).
-            let read = rekindle_records::chain::read_log_reaching(
-                port,
-                member_record,
-                OUTBOX,
-                wanted.saturating_sub(1),
-                wanted,
-            )
-            .await;
-            let at_head =
-                (read.ok()).and_then(|read| read.entries.into_iter().find(|e| e.seq == wanted));
-            let reproduced = at_head.is_some_and(|entry| {
-                outbox_head_digest(member_record, seq, &entry.ciphertext) == digest
-            });
-            if reproduced {
+            if at_head(port, member_record, seq, digest).await == AtHead::Named {
                 return Standing::Departed(Some(OutboxHead {
                     member_record: member_record.to_owned(),
                     seq,

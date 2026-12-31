@@ -2,8 +2,7 @@
 //! answered by the Host's governance adapter
 //! (`rekindle-node`'s `host/adapters/governance/onboarding.rs`).
 
-use rekindle_ipc::protocol::SettingsRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::settings;
 use rekindle_types::dto::onboarding::{
     OnboardingConfigDto, OnboardingConfigEdit, WelcomeScreenDto,
 };
@@ -19,10 +18,10 @@ pub async fn get_onboarding_config(
     state: State<'_, SharedState>,
     community_id: String,
 ) -> Result<Done<OnboardingConfigDto>, CommandError> {
-    let request = CommunityRequest::Settings(SettingsRequest::OnboardingConfigGet {
+    let request = settings::OnboardingConfigGet {
         community: community_id,
-    });
-    host_call::call(&state, IpcRequest::Community(request)).await
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -31,11 +30,11 @@ pub async fn set_onboarding_config(
     community_id: String,
     config: OnboardingConfigEdit,
 ) -> Result<Done<()>, CommandError> {
-    let request = CommunityRequest::Settings(SettingsRequest::OnboardingConfigSet {
+    let request = settings::OnboardingConfigSet {
         community: community_id,
         config,
-    });
-    host_call::call(&state, IpcRequest::Community(request)).await
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -43,10 +42,10 @@ pub async fn get_welcome_screen(
     state: State<'_, SharedState>,
     community_id: String,
 ) -> Result<Done<WelcomeScreenDto>, CommandError> {
-    let request = CommunityRequest::Settings(SettingsRequest::WelcomeScreenGet {
+    let request = settings::WelcomeScreenGet {
         community: community_id,
-    });
-    host_call::call(&state, IpcRequest::Community(request)).await
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -55,11 +54,11 @@ pub async fn set_welcome_screen(
     community_id: String,
     screen: WelcomeScreenDto,
 ) -> Result<Done<()>, CommandError> {
-    let request = CommunityRequest::Settings(SettingsRequest::WelcomeScreenSet {
+    let request = settings::WelcomeScreenSet {
         community: community_id,
         screen,
-    });
-    host_call::call(&state, IpcRequest::Community(request)).await
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -69,12 +68,12 @@ pub async fn submit_onboarding_answers(
     answers: Vec<OnboardingAnswer>,
     acknowledged_rules: bool,
 ) -> Result<Done<()>, CommandError> {
-    let request = CommunityRequest::Settings(SettingsRequest::OnboardingSubmit {
+    let request = settings::OnboardingSubmit {
         community: community_id,
         answers,
         acknowledged_rules,
-    });
-    host_call::call(&state, IpcRequest::Community(request)).await
+    };
+    host_call::ask(&state, request).await
 }
 
 #[tauri::command]
@@ -82,8 +81,8 @@ pub async fn mark_onboarding_complete(
     state: State<'_, SharedState>,
     community_id: String,
 ) -> Result<Done<()>, CommandError> {
-    let request = CommunityRequest::Settings(SettingsRequest::OnboardingComplete {
+    let request = settings::OnboardingComplete {
         community: community_id,
-    });
-    host_call::call(&state, IpcRequest::Community(request)).await
+    };
+    host_call::ask(&state, request).await
 }

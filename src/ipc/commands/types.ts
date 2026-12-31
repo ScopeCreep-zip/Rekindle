@@ -407,8 +407,6 @@ export interface NetworkStatus {
   routePaused: RoutePauseCause | null;
   /** Our own routes down while the Host retries (plan F9-A): since when (epoch ms) and why, per class, or null. */
   ownRouteDown: Record<OwnRouteClass, { sinceMs: number; reason: string } | null>;
-  profileDhtKey: string | null;
-  friendListDhtKey: string | null;
 }
 
 // Architecture §21 — scheduled-event metadata.

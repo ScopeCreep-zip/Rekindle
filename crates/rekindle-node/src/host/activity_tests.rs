@@ -2,7 +2,8 @@
 //! kind the ingest stores, the presence hook, purge on unfriend and block,
 //! and the "Keep an activity log" setting.
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::preferences::SetKeepActivityLog;
+use rekindle_ipc::protocol::{host, IpcRequest, IpcResponse};
 use rekindle_ipc::Caller;
 use rekindle_presence::{FriendPresenceDeps, GameInfoSnapshot};
 use rekindle_types::activity::ActivityListItem;
@@ -12,14 +13,15 @@ use rekindle_types::subscription_events::{FriendEvent, SubscriptionEvent};
 use super::activity::{seen_of, store};
 use super::adapters::friends::HostFriends;
 use super::direct_tests::ann;
-use super::game_totals_tests::{open_session, run};
+use super::game_totals_tests::open_session;
+use super::test_fixtures::ask;
 use super::Host;
 
 async fn feed(host: &Host) -> Vec<ActivityListItem> {
-    let request = IpcRequest::ActivityList {
+    let request = IpcRequest::from(host::ActivityList {
         before: None,
         limit: 100,
-    };
+    });
     match rekindle_ipc::HostApi::call(host, Caller::shell(), request).await {
         IpcResponse::Ok { data, .. } => serde_json::from_value(data).unwrap(),
         other => panic!("{other:?}"),
@@ -213,14 +215,12 @@ async fn turning_the_log_off_clears_it_and_stores_nothing_until_on() {
     change(&host, base.clone(), next.clone()).await;
     assert_eq!(feed(&host).await.len(), 1);
 
-    let (answer, _) = run(&host, IpcRequest::SetKeepActivityLog { enabled: false }).await;
-    assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
+    ask(&host, SetKeepActivityLog { enabled: false }).await;
     assert_eq!(feed(&host).await.len(), 0, "off clears the feed");
     change(&host, next.clone(), base.clone()).await;
     assert_eq!(feed(&host).await.len(), 0, "off stores nothing");
 
-    let (answer, _) = run(&host, IpcRequest::SetKeepActivityLog { enabled: true }).await;
-    assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
+    ask(&host, SetKeepActivityLog { enabled: true }).await;
     change(&host, base, next).await;
     assert_eq!(names(&feed(&host).await), ["startedGame"]);
 }

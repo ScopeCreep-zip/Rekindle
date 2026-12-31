@@ -6,7 +6,7 @@ use crate::protocol::{
 use crate::wire_tests::history_cursor;
 
 pub(super) fn channel_request_samples() -> Vec<ChannelRequest> {
-    samples!(ChannelRequest {
+    requests!(ChannelRequest in community::channels {
         ChannelList { community: "community".into() },
         ChannelCreate {
             community: "community".into(),
@@ -92,7 +92,7 @@ pub(super) fn channel_request_samples() -> Vec<ChannelRequest> {
 }
 
 pub(super) fn channel_message_request_samples() -> Vec<ChannelMessageRequest> {
-    samples!(ChannelMessageRequest {
+    requests!(ChannelMessageRequest in community::messages {
         ChannelSend {
             community: "community".into(),
             channel: "channel".into(),
@@ -156,8 +156,18 @@ pub(super) fn channel_message_request_samples() -> Vec<ChannelMessageRequest> {
     })
 }
 
+fn message_search() -> MessageSearch {
+    MessageSearch {
+        query: "message".into(),
+        filters: SearchFilters::default(),
+        sort: SearchSort::Relevance,
+        limit: 25,
+        offset: 0,
+    }
+}
+
 pub(super) fn pin_request_samples() -> Vec<PinRequest> {
-    samples!(PinRequest {
+    requests!(PinRequest in community::pins {
         ChannelPins {
             community: "community".into(),
             channel_id: "channel-id".into(),
@@ -204,13 +214,13 @@ pub(super) fn pin_request_samples() -> Vec<PinRequest> {
             attachment_id: "attachment-id".into(),
         },
         MessageSearch {
-            request: MessageSearch { query: "message".into(), filters: SearchFilters::default(), sort: SearchSort::Relevance, limit: 25, offset: 0 },
+            request: message_search(),
         },
     })
 }
 
 pub(super) fn rich_request_samples() -> Vec<RichRequest> {
-    samples!(RichRequest {
+    requests!(RichRequest in community::rich {
         ReactionAdd {
             community: "community".into(),
             channel_id: "channel-id".into(),
@@ -299,7 +309,7 @@ pub(super) fn rich_request_samples() -> Vec<RichRequest> {
 }
 
 pub(super) fn unread_request_samples() -> Vec<UnreadRequest> {
-    samples!(UnreadRequest {
+    requests!(UnreadRequest in community::unread {
         MembersOnScreen {
             community: "community".into(),
             members: vec!["one".into(), "two".into()],

@@ -3,16 +3,15 @@
 use rekindle_client::fmt::{abbreviate_key, format_timestamp};
 use rekindle_client::{ClientError, DaemonClient};
 use rekindle_ipc::protocol::{
-    CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest, SettingsRequest,
+    community::lifecycle, community::members, community::settings, host, IpcRequest,
 };
-use rekindle_types::display::{CommunityDetail, RoleDisplay};
+use rekindle_types::display::RoleDisplay;
 use rekindle_types::dto::infoview::InfoviewSubject;
 use rekindle_types::dto::permission_catalogue::PermissionCatalogue;
-use rekindle_types::presence::{PresencePolicyField, PresenceSharingPolicy, ShareScope};
+use rekindle_types::presence::{PresencePolicyField, ShareScope};
 
 use super::{ago, infoview, Contents};
 use crate::overlay::picker::{Choice, Does};
-use crate::store::fetch::lifecycle;
 use crate::text::Safe;
 
 pub(super) async fn member(
@@ -20,10 +19,10 @@ pub(super) async fn member(
     community: &str,
     pseudonym: &str,
 ) -> Result<Contents, ClientError> {
-    let members: Vec<rekindle_types::dto::community::CommunityMemberView> = client
-        .ask_as(lifecycle(LifecycleRequest::CommunityMembers {
+    let members = client
+        .ask(lifecycle::CommunityMembers {
             anchor: community.to_owned(),
-        }))
+        })
         .await?;
     let Some(member) = members
         .into_iter()
@@ -57,29 +56,25 @@ pub(super) async fn member(
         )],
     );
     page.heading("Moderation");
-    let ask = |request: MemberRequest| {
-        Does::Ask(Box::new(IpcRequest::Community(CommunityRequest::Members(
-            request,
-        ))))
-    };
+    let ask = |request: IpcRequest| Does::Ask(Box::new(request));
     let of = || (community.to_owned(), pseudonym.to_owned());
     let (community, target_pseudonym) = of();
-    let kick = ask(MemberRequest::Kick {
+    let kick = ask(IpcRequest::from(members::Kick {
         community,
         target_pseudonym,
         reason: None,
-    });
+    }));
     let (community, target_pseudonym) = of();
-    let ban = ask(MemberRequest::Ban {
+    let ban = ask(IpcRequest::from(members::Ban {
         community,
         target_pseudonym,
         reason: None,
-    });
+    }));
     let (community, target_pseudonym) = of();
-    let block = ask(MemberRequest::MemberBlock {
+    let block = ask(IpcRequest::from(members::MemberBlock {
         community,
         target_pseudonym,
-    });
+    }));
     for (label, means, denied, does) in [
         (
             "Hide messages from this member",
@@ -109,19 +104,17 @@ pub(super) async fn community(
     client: &DaemonClient,
     anchor: &str,
 ) -> Result<Contents, ClientError> {
-    let detail: CommunityDetail = client
-        .ask_as(lifecycle(LifecycleRequest::CommunityInfo {
+    let detail = client
+        .ask(lifecycle::CommunityInfo {
             anchor: anchor.to_owned(),
-        }))
+        })
         .await?;
-    let policy: PresenceSharingPolicy = client
-        .ask_as(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunityGetPresencePolicy {
-                community: anchor.to_owned(),
-            },
-        )))
+    let policy = client
+        .ask(settings::CommunityGetPresencePolicy {
+            community: anchor.to_owned(),
+        })
         .await?;
-    let catalogue: PermissionCatalogue = client.ask_as(IpcRequest::PermissionCatalogue).await?;
+    let catalogue = client.ask(host::PermissionCatalogue).await?;
     let subject = InfoviewSubject::Community {
         community: anchor.to_owned(),
     };
@@ -156,16 +149,11 @@ pub(super) async fn community(
         ),
     ] {
         let in_force = policy.share_location == scope;
-        let request = SettingsRequest::CommunitySetPresencePolicyField {
+        let request = IpcRequest::from(settings::CommunitySetPresencePolicyField {
             community: anchor.to_owned(),
             field: PresencePolicyField::ShareLocation(scope),
-        };
-        page.option(
-            label,
-            Some(means),
-            in_force,
-            IpcRequest::Community(CommunityRequest::Settings(request)),
-        );
+        });
+        page.option(label, Some(means), in_force, request);
     }
 
     page.heading("Roles");
@@ -188,7 +176,7 @@ pub(super) async fn community(
             Ok(Does::Copy(detail.our_pseudonym.clone())),
         )],
     );
-    let leave = lifecycle(LifecycleRequest::CommunityLeave {
+    let leave = IpcRequest::from(lifecycle::CommunityLeave {
         anchor: anchor.to_owned(),
     });
     page.operation(

@@ -4,7 +4,7 @@
 //! on `VerifiedKeyChanged` until the user acknowledges it.
 
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::{friend, FriendRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, FriendRequest, Refusal};
 use rekindle_transport::operations::friend::verification;
 use rekindle_types::intent::{Fact, IntentKind, Notifies, Reversibility, Subject};
 
@@ -21,11 +21,11 @@ pub(super) async fn selection(
     ctx: &DaemonContext,
     request: &FriendRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
         FriendRequest::AddFromCode(friend::AddFromCode { code, .. }) => {
             let code = rekindle_types::friend_code::FriendCode::parse(code)
-                .map_err(|e| IpcResponse::error(400, e.to_string()))?;
+                .map_err(|e| Refusal::new(400, e.to_string()))?;
             s.subject = person(ctx, code.public_key.as_str()).await?;
             s.facts.push(Fact::PresenceVisible);
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::CancelRequest);
@@ -34,10 +34,10 @@ pub(super) async fn selection(
         FriendRequest::AddFromInvite(friend::AddFromInvite { invite }) => {
             let blob =
                 rekindle_transport::operations::friend::open_invite(invite, ctx.clock.now_ms())
-                    .map_err(|e| IpcResponse::error(400, e.to_string()))?;
+                    .map_err(|e| Refusal::new(400, e.to_string()))?;
             let fingerprint = hex::decode(&blob.public_key)
                 .map(|key| rekindle_crypto::identity::key_fingerprint(&key))
-                .map_err(|e| IpcResponse::error(400, format!("invite key: {e}")))?;
+                .map_err(|e| Refusal::new(400, format!("invite key: {e}")))?;
             // The inviter's name is theirs to choose: shown, never alone.
             s.subject = Subject::Person {
                 local_nickname: None,
@@ -136,9 +136,7 @@ pub(super) async fn selection(
                     &HostFriends::of(ctx),
                     public_key,
                 )
-                .ok_or_else(|| {
-                    IpcResponse::error(404, "no session reset from this friend is pending")
-                })?;
+                .ok_or_else(|| Refusal::new(404, "no session reset from this friend is pending"))?;
             s.facts.push(Fact::SafetyNumber { safety_number });
             s.notifies = Notifies::Subject;
             if matches!(
@@ -175,7 +173,7 @@ pub(super) async fn selection(
                     public_key,
                 )
                 .ok_or_else(|| {
-                    IpcResponse::error(404, "no identity rotation from this friend is pending")
+                    Refusal::new(404, "no identity rotation from this friend is pending")
                 })?;
             s.facts.push(Fact::SafetyNumberChanged {
                 old_safety_number,
@@ -243,7 +241,7 @@ pub(super) async fn selection(
 pub(super) async fn key_change(
     ctx: &DaemonContext,
     peer: &str,
-) -> Result<Option<rekindle_types::intent::Escalation>, IpcResponse> {
+) -> Result<Option<rekindle_types::intent::Escalation>, Refusal> {
     if ctx.require_owner().is_err() {
         return Ok(None);
     }
@@ -275,10 +273,10 @@ fn rotated_person(old: Subject, new: &[u8; 32]) -> Subject {
 /// A person: the fingerprint of the key acted on, which is the confirm
 /// token (`Subject::typed_name`); our nickname and their display name are
 /// labels shown beside it, never alone and never typed (finding 79).
-pub(super) async fn person(ctx: &DaemonContext, public_key: &str) -> Result<Subject, IpcResponse> {
+pub(super) async fn person(ctx: &DaemonContext, public_key: &str) -> Result<Subject, Refusal> {
     let fingerprint = hex::decode(public_key)
         .map(|bytes| rekindle_crypto::identity::key_fingerprint(&bytes))
-        .map_err(|e| IpcResponse::error(400, format!("public key: {e}")))?;
+        .map_err(|e| Refusal::new(400, format!("public key: {e}")))?;
     let (Ok(owner), Ok(db)) = (ctx.require_owner(), ctx.require_db()) else {
         return Ok(Subject::Person {
             local_nickname: None,
@@ -302,23 +300,19 @@ pub(super) async fn person(ctx: &DaemonContext, public_key: &str) -> Result<Subj
 /// `new_key`, the rotation key a request names, when it is `peer`'s
 /// pending rotation; a rotation replaced since is a conflict, and its own
 /// review is the one held (finding 79 review, M2).
-fn reviewed_rotation(
-    ctx: &DaemonContext,
-    peer: &str,
-    new_key: &str,
-) -> Result<[u8; 32], IpcResponse> {
+fn reviewed_rotation(ctx: &DaemonContext, peer: &str, new_key: &str) -> Result<[u8; 32], Refusal> {
     let named = rekindle_types::key_format::public_key_hex(new_key)
-        .map_err(|e| IpcResponse::error(400, format!("new key: {e}")))?
+        .map_err(|e| Refusal::new(400, format!("new key: {e}")))?
         .to_bytes();
     match rekindle_transport::operations::friend::identity_rotation::pending_key(
         &HostFriends::of(ctx),
         peer,
     ) {
-        None => Err(IpcResponse::error(
+        None => Err(Refusal::new(
             404,
             "no identity rotation from this friend is pending",
         )),
-        Some(pending) if pending != named => Err(IpcResponse::error(
+        Some(pending) if pending != named => Err(Refusal::new(
             409,
             "the identity rotation changed since it was reviewed: review the new one",
         )),

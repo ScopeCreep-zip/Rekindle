@@ -4,7 +4,7 @@ use rekindle_types::subscription_events::ConversationRef;
 use super::*;
 
 fn save(text: &str, caret: u32) -> Checked {
-    check(&DraftRequest::Save {
+    check(&DraftRequest::from(drafts::Save {
         conversation: ConversationRef::group(&"ab".repeat(16)),
         from: 0,
         draft: Draft {
@@ -12,7 +12,7 @@ fn save(text: &str, caret: u32) -> Checked {
             caret,
             reply_to: None,
         },
-    })
+    }))
 }
 
 #[test]

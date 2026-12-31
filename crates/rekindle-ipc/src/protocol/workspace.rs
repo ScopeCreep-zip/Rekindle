@@ -1,40 +1,17 @@
 //! The user's sessions, carried as `IpcRequest::Workspace`. The Host holds
 //! them; a terminal shows one and asks for changes to it. Which client asks
 //! is known from its connection, never from what it says.
+//!
+//! Every id and name is checked as it is decoded. What is on the user's
+//! screen is nobody else's, so no agent asks.
 
 use rekindle_types::subscription_events::ConversationRef;
 use rekindle_workspace::layout::PaneId;
 use rekindle_workspace::session::{Revision, SessionId, SessionName};
-use rekindle_workspace::workspace::{Change, Workspace};
+use rekindle_workspace::workspace::{Change as WorkspaceChange, Workspace};
 use serde::{Deserialize, Serialize};
 
-use crate::message::SecurityLevel;
-use crate::protocol::Lane;
-
-/// A request about sessions. Every id and name is checked as it is decoded.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum WorkspaceRequest {
-    /// Every session, oldest first, the deleted ones that can still be
-    /// opened again among them (`Vec<SessionEntry>`).
-    #[serde(rename = "WorkspaceList")]
-    List,
-    /// Make a session with only its home tab (`SessionEntry`).
-    #[serde(rename = "WorkspaceCreate")]
-    Create { name: SessionName },
-    /// The session as it is now (`Workspace`): on attaching, and after a
-    /// missed revision.
-    #[serde(rename = "WorkspaceGet")]
-    Get { session: SessionId },
-    /// Change what is open or where it is placed (`ChangeAnswer`).
-    #[serde(rename = "WorkspaceChange")]
-    Change { session: SessionId, change: Change },
-    /// Delete a session. It can be opened again for a while.
-    #[serde(rename = "WorkspaceDelete")]
-    Delete { session: SessionId },
-    /// Open a deleted session again (`SessionEntry`).
-    #[serde(rename = "WorkspaceReopen")]
-    Reopen { session: SessionId },
-}
+use super::request::{domain, request};
 
 /// A session in the list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,7 +26,7 @@ pub struct SessionEntry {
     pub shows: Vec<ConversationRef>,
 }
 
-/// The answer to `WorkspaceChange`. The event for the same revision is this
+/// The answer to [`Change`]. The event for the same revision is this
 /// client's own change coming back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,16 +36,58 @@ pub struct ChangeAnswer {
     pub opened: Vec<PaneId>,
 }
 
-impl WorkspaceRequest {
-    pub(crate) fn class(&self) -> (&'static str, Lane, SecurityLevel) {
-        let (name, lane) = match self {
-            Self::List => ("WorkspaceList", Lane::Query),
-            Self::Create { .. } => ("WorkspaceCreate", Lane::Write),
-            Self::Get { .. } => ("WorkspaceGet", Lane::Query),
-            Self::Change { .. } => ("WorkspaceChange", Lane::Write),
-            Self::Delete { .. } => ("WorkspaceDelete", Lane::Write),
-            Self::Reopen { .. } => ("WorkspaceReopen", Lane::Write),
-        };
-        (name, lane, SecurityLevel::Authenticated)
+request! {
+    /// Every session, oldest first, the deleted ones that can still be
+    /// opened again among them.
+    #[derive(Debug)]
+    List,
+    "WorkspaceList", Query, Authenticated, None => Vec<SessionEntry>
+}
+
+request! {
+    /// Make a session with only its home tab.
+    #[derive(Debug)]
+    Create { name: SessionName },
+    "WorkspaceCreate", Write, Authenticated, None => SessionEntry
+}
+
+request! {
+    /// The session as it is now: on attaching, and after a missed revision.
+    #[derive(Debug)]
+    Get { session: SessionId },
+    "WorkspaceGet", Query, Authenticated, None => Workspace
+}
+
+request! {
+    /// Change what is open or where it is placed.
+    #[derive(Debug)]
+    Change { session: SessionId, change: WorkspaceChange },
+    "WorkspaceChange", Write, Authenticated, None => ChangeAnswer
+}
+
+request! {
+    /// Delete a session. It can be opened again for a while.
+    #[derive(Debug)]
+    Delete { session: SessionId },
+    "WorkspaceDelete", Write, Authenticated, None => ()
+}
+
+request! {
+    /// Open a deleted session again.
+    #[derive(Debug)]
+    Reopen { session: SessionId },
+    "WorkspaceReopen", Write, Authenticated, None => SessionEntry
+}
+
+domain! {
+    /// A request about sessions. The order is the wire: a request is added
+    /// at the end.
+    WorkspaceRequest in Workspace {
+        List,
+        Create,
+        Get,
+        Change,
+        Delete,
+        Reopen,
     }
 }

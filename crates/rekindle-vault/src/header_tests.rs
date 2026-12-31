@@ -4,7 +4,12 @@ fn fresh() -> VaultHeader {
     let made = VaultHeader::create(rekindle_test_fixtures::PASSPHRASE).unwrap();
     let mut header = made.header;
     header
-        .add_key([1; 32], &[2; 64], &made.master, &made.sealing)
+        .add_factor(
+            FactorId::SshKey([1; 32]),
+            &[2; 64],
+            &made.master,
+            &made.sealing,
+        )
         .unwrap();
     header
 }

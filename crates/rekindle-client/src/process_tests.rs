@@ -37,7 +37,12 @@ fn only_rekindled_is_the_daemon() {
         .arg("60")
         .spawn()
         .expect("a process");
-    assert!(is_daemon(child.id()));
+    // The system names a process a moment after it is started.
+    let began = std::time::Instant::now();
+    while !is_daemon(child.id()) {
+        assert!(began.elapsed().as_secs() < 10, "it goes by its name");
+        std::thread::yield_now();
+    }
     child.kill().expect("it is ours");
     child.wait().expect("its end");
 }

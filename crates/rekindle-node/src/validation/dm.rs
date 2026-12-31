@@ -1,6 +1,6 @@
 //! Direct messages (plan E2.3).
 
-use rekindle_ipc::protocol::{dm, DmRequest, IpcResponse};
+use rekindle_ipc::protocol::{dm, DmRequest, Refusal};
 
 use super::{message_body, opt, page, public_key, Checked};
 
@@ -9,7 +9,7 @@ pub(super) fn client_id(id: &str) -> Checked {
     if id.len() == 36 && uuid::Uuid::parse_str(id).is_ok() {
         Ok(())
     } else {
-        Err(IpcResponse::error(400, "invalid message id: want a UUID"))
+        Err(Refusal::new(400, "invalid message id: want a UUID"))
     }
 }
 

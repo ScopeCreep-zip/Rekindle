@@ -5,16 +5,17 @@
 //! (`rekindle_ipc::protocol::Request::Answer`).
 
 use rekindle_ipc::protocol::{
-    disappearing, dm as direct, group_dm as group, lobby, outbox, DisappearingRequest, DmRequest,
-    GroupDmRequest, Handle, IpcResponse, Lane, LobbyRequest, OutboxRequest, Refusal,
+    disappearing, dm as direct, group_dm as group, lobby, outbox, Answer, DisappearingRequest,
+    DmRequest, GroupDmRequest, Handle, IpcResponse, Lane, LobbyRequest, OutboxRequest, Refusal,
 };
 use rekindle_transport::operations::dm::NewText;
 use rekindle_transport::operations::group_dm::lobby::LobbyStep;
 use rekindle_transport::operations::{dm, group_dm};
 use rekindle_types::subscription_events::ConversationContext;
 
-use super::friends::{answered, refused_in, Answer};
+use super::friends::answered;
 use super::DaemonContext;
+use crate::daemon::dispatch::StateServes;
 use crate::daemon::DaemonState;
 use crate::host::adapters::friends::HostFriends;
 use crate::host::gate::Acknowledged;
@@ -35,15 +36,13 @@ fn direct(
     state: DaemonState,
     lane: Lane,
     acknowledged: Acknowledged,
-) -> Result<Direct<'_>, IpcResponse> {
-    match refused_in(state, lane) {
-        Some(refused) => Err(refused),
-        None => Ok(Direct {
-            ctx,
-            host: HostFriends::of(ctx),
-            acknowledged,
-        }),
-    }
+) -> Result<Direct<'_>, Refusal> {
+    state.serves(lane)?;
+    Ok(Direct {
+        ctx,
+        host: HostFriends::of(ctx),
+        acknowledged,
+    })
 }
 
 /// Route one direct-message request: the router's one arm for the domain.
@@ -55,7 +54,7 @@ pub(crate) async fn messages(
 ) -> IpcResponse {
     match direct(ctx, state, request.lane(), acknowledged) {
         Ok(handler) => request.route(&handler).await,
-        Err(refused) => refused,
+        Err(refused) => refused.into(),
     }
 }
 
@@ -68,7 +67,7 @@ pub(crate) async fn outbox(
 ) -> IpcResponse {
     match direct(ctx, state, request.lane(), acknowledged) {
         Ok(handler) => request.route(&handler).await,
-        Err(refused) => refused,
+        Err(refused) => refused.into(),
     }
 }
 
@@ -80,7 +79,7 @@ pub(crate) async fn timer(
 ) -> IpcResponse {
     match direct(ctx, state, request.lane(), Acknowledged::NOTHING) {
         Ok(handler) => request.route(&handler).await,
-        Err(refused) => refused,
+        Err(refused) => refused.into(),
     }
 }
 
@@ -93,7 +92,7 @@ pub(crate) async fn group(
 ) -> IpcResponse {
     match direct(ctx, state, request.lane(), acknowledged) {
         Ok(handler) => request.route(&handler).await,
-        Err(refused) => refused,
+        Err(refused) => refused.into(),
     }
 }
 
@@ -105,7 +104,7 @@ pub(crate) async fn lobby(
 ) -> IpcResponse {
     match direct(ctx, state, request.lane(), Acknowledged::NOTHING) {
         Ok(handler) => request.route(&handler).await,
-        Err(refused) => refused,
+        Err(refused) => refused.into(),
     }
 }
 
@@ -251,7 +250,7 @@ impl Direct<'_> {
 
 impl Handle<lobby::Host> for Direct<'_> {
     async fn handle(&self, r: lobby::Host) -> Answer<lobby::Host> {
-        let game_id = crate::host::lobby::own_game(self.ctx).map_err(Refusal::of)?;
+        let game_id = crate::host::lobby::own_game(self.ctx)?;
         answered(group_dm::lobby::open(&self.host, &r.group_id, game_id).await)
     }
 }
@@ -276,8 +275,7 @@ impl Handle<lobby::Close> for Direct<'_> {
 
 impl Handle<lobby::Launch> for Direct<'_> {
     async fn handle(&self, r: lobby::Launch) -> Answer<lobby::Launch> {
-        let server =
-            crate::host::lobby::launch_server(self.ctx, r.server.as_ref()).map_err(Refusal::of)?;
+        let server = crate::host::lobby::launch_server(self.ctx, r.server.as_ref())?;
         self.step(&r.group_id, &r.lobby_id, LobbyStep::Launch(server))
             .await
     }

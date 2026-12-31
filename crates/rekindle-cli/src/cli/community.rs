@@ -21,8 +21,9 @@ pub enum CommunityCmd {
         /// Community description.
         #[arg(long)]
         description: Option<String>,
-        /// Community icon image path.
-        #[arg(long)]
+        /// Community icon: a .png, .jpg, .jpeg or .gif file. Not with
+        /// `--co-creator`: that community does not exist until each answers.
+        #[arg(long, conflicts_with = "co_creators")]
         icon: Option<PathBuf>,
         /// Require an approval before a joiner counts as a member.
         ///
@@ -71,7 +72,8 @@ pub enum CommunityCmd {
         /// Invite code or anchor key.
         #[arg(long, short = 'i')]
         invite: String,
-        /// Override display name for this community.
+        /// The name to go by there. Without one, members see your short key
+        /// fingerprint: your own name is never sent.
         #[arg(long)]
         display_name: Option<String>,
     },

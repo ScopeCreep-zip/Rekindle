@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::daemon::DaemonState;
 use crate::host::shell_hooks::EndReason;
-use rekindle_ipc::protocol::{IpcResponse, Refusal};
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::dto::identity::IdentityView;
 use rekindle_types::unlock::UnlockProof;
 
@@ -65,7 +65,7 @@ pub(crate) async fn unlock(
 pub(crate) async fn daemon_overlays(
     ctx: &DaemonContext,
     unlock_scope: &Arc<rekindle_lifecycle::SessionScope>,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     let Some((transport, session)) = unlocked_memberships(ctx) else {
         return Ok(());
     };
@@ -86,10 +86,7 @@ pub(crate) async fn daemon_overlays(
     let started = sub_mgr.start_maintenance_loop();
     if let Err(closed) = started {
         sub_mgr.shutdown().await;
-        return Err(IpcResponse::error(
-            500,
-            format!("unlock interrupted: {closed}"),
-        ));
+        return Err(Refusal::new(500, format!("unlock interrupted: {closed}")));
     }
     tracing::info!(
         communities = session.communities.len(),
@@ -143,7 +140,7 @@ pub(crate) async fn daemon_teardown(ctx: &DaemonContext) {
     // Our voice session ends with the unlock (the quit's `Offline` beat
     // says no channel); the next unlock starts in none.
     if let Some(session) = ctx.own_voice.leave() {
-        tracing::info!(community = %session.community_id, "voice session ended at the lock");
+        tracing::info!(community = %session.community, "voice session ended at the lock");
     }
     let subscriptions = ctx.subscriptions.write().take();
     if let Some(subscriptions) = subscriptions {
@@ -170,7 +167,7 @@ pub(crate) fn shutdown(ctx: &DaemonContext) -> Result<(), Refusal> {
     if ctx.shutdown.is_requested() {
         return Ok(());
     }
-    transition(ctx, DaemonState::ShuttingDown).map_err(Refusal::of)?;
+    transition(ctx, DaemonState::ShuttingDown)?;
     ctx.shutdown.request(ExitReason::Requested);
     Ok(())
 }
@@ -188,9 +185,9 @@ pub(crate) async fn lock(
     reason: EndReason,
 ) -> Result<(), Refusal> {
     if state != DaemonState::Locked {
-        transition(ctx, DaemonState::Locking).map_err(Refusal::of)?;
+        transition(ctx, DaemonState::Locking)?;
         crate::host::unlock::teardown(ctx, reason).await;
-        transition(ctx, DaemonState::Locked).map_err(Refusal::of)?;
+        transition(ctx, DaemonState::Locked)?;
     }
     Ok(())
 }
@@ -232,7 +229,6 @@ async fn attach_client(
             session.identity.public_key_hex.clone(),
             session.identity.display_name.clone(),
         )
-    })
-    .map_err(Refusal::of)?
+    })?
     .map_err(|e| super::identity::refused(&e))
 }

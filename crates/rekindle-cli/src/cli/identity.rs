@@ -47,15 +47,11 @@ pub struct StatusArgs {
     #[arg(long, num_args = 0..=1, default_missing_value = "all")]
     pub doctor: Option<String>,
 
-    /// Doctor output format: text, json.
-    #[arg(long, requires = "doctor")]
-    pub output: Option<String>,
-
-    /// Set exit code from doctor results (10/11/12).
-    #[arg(long, requires = "doctor")]
+    /// Exit with 1 when a doctor check warns, 2 when one fails.
+    #[arg(long, requires = "doctor", conflicts_with = "watch")]
     pub exit_code: bool,
 
-    /// Continuous status refresh (2s interval).
+    /// Show it again every 2 seconds until Ctrl-C.
     #[arg(long)]
     pub watch: bool,
 }
@@ -89,15 +85,33 @@ pub enum SshCmd {
     },
 }
 
+/// `rekindle identity keyring`.
+#[derive(Subcommand)]
+pub enum KeyringCmd {
+    /// Let this system's keyring open the unlocked identity. Whoever can use
+    /// the keyring while it is unlocked can then unlock Rekindle.
+    Enroll {
+        /// Read the passphrase from this file (`-` for stdin).
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
+
+    /// Whether the keyring opens the unlocked identity.
+    Status,
+
+    /// Revoke the keyring.
+    Revoke {
+        /// Read the passphrase from this file (`-` for stdin).
+        #[arg(long)]
+        passphrase_file: Option<PathBuf>,
+    },
+}
+
 /// Identity management subcommands.
 #[derive(Subcommand)]
 pub enum IdentityCmd {
     /// Show local identity (pubkey, display name, DHT keys).
-    Show {
-        /// Output as JSON for scripting.
-        #[arg(long)]
-        json: bool,
-    },
+    Show,
 
     /// The identities on this device.
     List,
@@ -132,6 +146,11 @@ pub enum IdentityCmd {
     /// SSH keys that open the unlocked identity without its passphrase.
     #[command(subcommand)]
     Ssh(SshCmd),
+
+    /// This system's keyring, which opens the unlocked identity without its
+    /// passphrase.
+    #[command(subcommand)]
+    Keyring(KeyringCmd),
 
     /// Delete an identity from this device (the host asks for its
     /// passphrase).

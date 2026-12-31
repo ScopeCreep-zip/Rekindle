@@ -4,12 +4,14 @@
 
 use rekindle_governance::validate::bounds;
 use rekindle_ipc::protocol::{
-    ActivityRequest, AuditRequest, ExpressionRequest, PinRequest, SettingsRequest, UnreadRequest,
+    community::activities, community::audit, community::settings, ActivityRequest, AuditRequest,
+    ExpressionRequest, PinRequest, SettingsRequest, UnreadRequest,
 };
 use rekindle_ipc::protocol::{
+    community::channels, community::lifecycle, community::members, community::messages,
     ChannelMessageRequest, ChannelRequest, LifecycleRequest, MemberRequest, RichRequest,
 };
-use rekindle_ipc::protocol::{CommunityRequest, IpcResponse};
+use rekindle_ipc::protocol::{CommunityRequest, Refusal};
 use rekindle_types::governance::ExclusionGroupEdit;
 use rekindle_types::invite::InviteLink;
 use rekindle_types::key_format::{self, MAX_NOTE_LEN};
@@ -51,44 +53,50 @@ pub(super) fn check(request: &CommunityRequest) -> Checked {
 /// `check` for the community lifecycle and invite requests.
 pub(super) fn check_lifecycle(request: &LifecycleRequest) -> Checked {
     match request {
-LifecycleRequest::CommunityList
-        | LifecycleRequest::CoCreationSnapshot
-        | LifecycleRequest::CommunityViews
-        | LifecycleRequest::CommunityDeviceReEnrol {} => Ok(()),
-LifecycleRequest::CommunityCreate {
+LifecycleRequest::CommunityList(lifecycle::CommunityList)
+        | LifecycleRequest::CoCreationSnapshot(lifecycle::CoCreationSnapshot)
+        | LifecycleRequest::CommunityViews(lifecycle::CommunityViews)
+        | LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol) => Ok(()),
+LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
             name: community_name,
             description,
             approval_required: _,
             co_creators,
-        } => {
+        }) => {
             name(community_name, "community")?;
             co_creators.iter().try_for_each(|k| super::public_key(k, "co-creator key"))?;
             bounds::description(description)
                 .map(drop)
                 .map_err(|e| reject("description", &e))
         }
-LifecycleRequest::CreatorRemove { anchor, identity } => {
+LifecycleRequest::CreatorRemove(lifecycle::CreatorRemove { anchor, identity }) => {
             community(anchor)?;
             super::public_key(identity, "co-creator key")
         }
-LifecycleRequest::CommunityJoin { invite } => InviteLink::parse(invite).map(drop).map_err(|e| {
-            IpcResponse::error(
-                400,
-                format!(
-                    "join requires a full invite link \
-                     (rekindle://invite/{{anchor}}/{{secrets_record_key}}/{{invite_code}}/{{invite_op}}/{{invite_op_seq}}/{{frontier_seq}}): {e}"
-                ),
-            )
-        }),
-LifecycleRequest::CommunityDeviceEnrol { anchor } | LifecycleRequest::CommunityLeave { anchor } | LifecycleRequest::CommunityForget { anchor } | LifecycleRequest::CommunityInfo { anchor } | LifecycleRequest::CommunityMembers { anchor } | LifecycleRequest::CommunityPendingMembers { anchor } | LifecycleRequest::CommunityCreateCancel { anchor } | LifecycleRequest::CreatorInviteAnswer { anchor, accept: _ } | LifecycleRequest::CommunitySuccessors { anchor } | LifecycleRequest::CommunityWithdrawTransfer { anchor }
-| LifecycleRequest::CommunityAcceptTransfer { anchor } => community(anchor),
-LifecycleRequest::CommunityUpdateInfo {
+LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+            invite,
+            display_name,
+        }) => {
+            opt(display_name.as_deref(), super::community_profile::card_name)?;
+            InviteLink::parse(invite).map(drop).map_err(|e| {
+                Refusal::new(
+                    400,
+                    format!(
+                        "join requires a full invite link \
+                         (rekindle://invite/{{anchor}}/{{secrets_record_key}}/{{invite_code}}/{{invite_op}}/{{invite_op_seq}}/{{frontier_seq}}): {e}"
+                    ),
+                )
+            })
+        }
+LifecycleRequest::CommunityDeviceEnrol(lifecycle::CommunityDeviceEnrol { anchor }) | LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave { anchor }) | LifecycleRequest::CommunityForget(lifecycle::CommunityForget { anchor }) | LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo { anchor }) | LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers { anchor }) | LifecycleRequest::CommunityPendingMembers(lifecycle::CommunityPendingMembers { anchor }) | LifecycleRequest::CommunityCreateCancel(lifecycle::CommunityCreateCancel { anchor }) | LifecycleRequest::CreatorInviteAnswer(lifecycle::CreatorInviteAnswer { anchor, accept: _ }) | LifecycleRequest::CommunitySuccessors(lifecycle::CommunitySuccessors { anchor }) | LifecycleRequest::CommunityWithdrawTransfer(lifecycle::CommunityWithdrawTransfer { anchor })
+| LifecycleRequest::CommunityAcceptTransfer(lifecycle::CommunityAcceptTransfer { anchor }) => community(anchor),
+LifecycleRequest::CommunityUpdateInfo(lifecycle::CommunityUpdateInfo {
             anchor,
             name: community_name,
             description,
             icon_hash,
             banner_hash,
-        } => {
+        }) => {
             community(anchor)?;
             opt(community_name.as_deref(), |n| name(n, "community"))?;
             opt(description.as_deref(), |d| {
@@ -99,75 +107,75 @@ LifecycleRequest::CommunityUpdateInfo {
             opt(icon_hash.as_deref(), |h| blob_hash(h, "icon hash"))?;
             opt(banner_hash.as_deref(), |h| blob_hash(h, "banner hash"))
         }
-LifecycleRequest::CommunityApprove {
+LifecycleRequest::CommunityApprove(lifecycle::CommunityApprove {
             anchor,
             member_pseudonym,
-        } => {
+        }) => {
             community(anchor)?;
             pseudonym(member_pseudonym, "member pseudonym")
         }
-LifecycleRequest::CommunityReject {
+LifecycleRequest::CommunityReject(lifecycle::CommunityReject {
             anchor,
             member_pseudonym,
             reason,
-        } => {
+        }) => {
             community(anchor)?;
             pseudonym(member_pseudonym, "member pseudonym")?;
             text(reason, MAX_NOTE_LEN, "reason")
         }
-LifecycleRequest::CommunityPublishSuccessor { anchor, continuing } => {
+LifecycleRequest::CommunityPublishSuccessor(lifecycle::CommunityPublishSuccessor { anchor, continuing }) => {
             community(anchor)?;
             let keys = continuing.as_deref().unwrap_or_default();
             let max = rekindle_codec::successor_invites::ENTRIES_PER_PAGE
                 * rekindle_codec::successor_invites::MAX_PAGES;
             if keys.len() > max {
-                return Err(IpcResponse::error(400, format!("over {max} continuing members")));
+                return Err(Refusal::new(400, format!("over {max} continuing members")));
             }
             keys.iter().try_for_each(|k| pseudonym(k, "continuing member"))
         }
-        LifecycleRequest::CommunityDeviceRetire { anchor, device_key } => {
+        LifecycleRequest::CommunityDeviceRetire(lifecycle::CommunityDeviceRetire { anchor, device_key }) => {
             community(anchor)?;
             public_key(device_key, "device key")
         }
-LifecycleRequest::CommunityDeviceReadmit {
+LifecycleRequest::CommunityDeviceReadmit(lifecycle::CommunityDeviceReadmit {
             anchor,
             member,
             device_key,
-        } => {
+        }) => {
             community(anchor)?;
             pseudonym(member, "member pseudonym")?;
             public_key(device_key, "device key")
         }
-LifecycleRequest::CommunityFollowSuccessor { anchor, new_anchor } => {
+LifecycleRequest::CommunityFollowSuccessor(lifecycle::CommunityFollowSuccessor { anchor, new_anchor }) => {
             community(anchor)?;
             community(new_anchor)
         }
-LifecycleRequest::CommunityOfferTransfer {
+LifecycleRequest::CommunityOfferTransfer(lifecycle::CommunityOfferTransfer {
             anchor,
             transfer_to,
-        } => {
+        }) => {
             community(anchor)?;
             pseudonym(transfer_to, "transfer recipient pseudonym")
         }
-LifecycleRequest::CommunityAnswerSuccessorLink { anchor, request } => {
+LifecycleRequest::CommunityAnswerSuccessorLink(lifecycle::CommunityAnswerSuccessorLink { anchor, request }) => {
             community(anchor)?;
             pseudonym(request, "link request op hash")
         }
-LifecycleRequest::InviteList { community: c }
+LifecycleRequest::InviteList(lifecycle::InviteList { community: c })
         // Role ids, invite use counts and expiries are governance rules,
         // checked where the op is validated.
-| LifecycleRequest::InviteCreate {
+| LifecycleRequest::InviteCreate(lifecycle::InviteCreate {
             community: c,
             max_uses: _,
             expires_seconds: _,
-        } => community(c),
-LifecycleRequest::InviteRevoke {
+        }) => community(c),
+LifecycleRequest::InviteRevoke(lifecycle::InviteRevoke {
             community: c,
             invite_code,
-        } => {
+        }) => {
             community(c)?;
             key_format::hex16_id(invite_code).map(drop).map_err(|e| {
-                IpcResponse::error(
+                Refusal::new(
                     400,
                     format!(
                         "invalid invite id: {e} — revoke takes the 16-byte invite id from \
@@ -182,73 +190,77 @@ LifecycleRequest::InviteRevoke {
 /// `check` for the profile, policy and onboarding requests.
 pub(super) fn check_settings(request: &SettingsRequest) -> Checked {
     match request {
-        SettingsRequest::CommunityUpdateProfile {
+        SettingsRequest::CommunityUpdateProfile(settings::CommunityUpdateProfile {
             community: key,
             patch,
-        } => {
+        }) => {
             community(key)?;
             super::community_profile::patch(patch)
         }
-        SettingsRequest::CommunitySetDisplayName {
+        SettingsRequest::CommunitySetDisplayName(settings::CommunitySetDisplayName {
             community: key,
             display_name,
-        } => {
+        }) => {
             community(key)?;
             super::community_profile::display_name(display_name)
         }
-        SettingsRequest::CommunityPolicyGet { community: key }
-        | SettingsRequest::CommunityGetPresencePolicy { community: key }
-        | SettingsRequest::CommunitySetPresencePolicyField { community: key, .. }
-        | SettingsRequest::CommunitySetPresencePolicy { community: key, .. } => community(key),
-        SettingsRequest::CommunitySetAvatar {
+        SettingsRequest::CommunityPolicyGet(settings::CommunityPolicyGet { community: key })
+        | SettingsRequest::CommunityGetPresencePolicy(settings::CommunityGetPresencePolicy {
+            community: key,
+        })
+        | SettingsRequest::CommunitySetPresencePolicyField(
+            settings::CommunitySetPresencePolicyField { community: key, .. },
+        )
+        | SettingsRequest::CommunitySetPresencePolicy(settings::CommunitySetPresencePolicy {
+            community: key,
+            ..
+        }) => community(key),
+        SettingsRequest::CommunitySetAvatar(settings::CommunitySetAvatar {
             community: key,
             image,
             kind: _,
-        }
-        | SettingsRequest::CommunitySetBanner {
+        })
+        | SettingsRequest::CommunitySetBanner(settings::CommunitySetBanner {
             community: key,
             image,
             kind: _,
-        } => {
+        }) => {
             community(key)?;
             if image.is_empty() || image.len() > MAX_PICTURE_UPLOAD_BYTES {
-                return Err(IpcResponse::error(
+                return Err(Refusal::new(
                     400,
                     format!("a picture is 1 to {MAX_PICTURE_UPLOAD_BYTES} bytes"),
                 ));
             }
             Ok(())
         }
-        SettingsRequest::CommunityAvatarGet {
+        SettingsRequest::CommunityAvatarGet(settings::CommunityAvatarGet {
             community: key,
             hash,
-        } => {
+        }) => {
             community(key)?;
             if is_picture_hash(hash) {
                 Ok(())
             } else {
-                Err(IpcResponse::error(
+                Err(Refusal::new(
                     400,
                     "a picture hash is 64 lowercase hex digits",
                 ))
             }
         }
-        SettingsRequest::CommunityPolicySet {
+        SettingsRequest::CommunityPolicySet(settings::CommunityPolicySet {
             community: key,
             policy_text,
             max_joins_per_interval,
             join_interval_seconds,
-        } => {
+        }) => {
             community(key)?;
             if *max_joins_per_interval == 0 || *join_interval_seconds == 0 {
-                return Err(IpcResponse::error(
-                    400,
-                    "the raid thresholds must be above 0",
-                ));
+                return Err(Refusal::new(400, "the raid thresholds must be above 0"));
             }
             opt(policy_text.as_deref(), |t| {
                 if t.chars().count() > MAX_POLICY_TEXT_CHARS {
-                    Err(IpcResponse::error(
+                    Err(Refusal::new(
                         400,
                         format!("policy text exceeds {MAX_POLICY_TEXT_CHARS} characters"),
                     ))
@@ -257,61 +269,59 @@ pub(super) fn check_settings(request: &SettingsRequest) -> Checked {
                 }
             })
         }
-        SettingsRequest::OnboardingConfigGet { .. }
-        | SettingsRequest::OnboardingConfigSet { .. }
-        | SettingsRequest::WelcomeScreenGet { .. }
-        | SettingsRequest::WelcomeScreenSet { .. }
-        | SettingsRequest::OnboardingSubmit { .. }
-        | SettingsRequest::OnboardingComplete { .. } => super::community_onboarding::check(request),
+        SettingsRequest::OnboardingConfigGet(_)
+        | SettingsRequest::OnboardingConfigSet(_)
+        | SettingsRequest::WelcomeScreenGet(_)
+        | SettingsRequest::WelcomeScreenSet(_)
+        | SettingsRequest::OnboardingSubmit(_)
+        | SettingsRequest::OnboardingComplete(_) => super::community_onboarding::check(request),
     }
 }
 
 /// `check` for the channel and category requests.
 pub(super) fn check_channels(request: &ChannelRequest) -> Checked {
     match request {
-        ChannelRequest::ChannelList { community: c } => community(c),
-        ChannelRequest::ChannelCreate { .. }
-        | ChannelRequest::ChannelDelete { .. }
-        | ChannelRequest::ChannelUpdate { .. }
-        | ChannelRequest::ChannelRename { .. }
-        | ChannelRequest::ChannelMove { .. }
-        | ChannelRequest::ChannelReorder { .. }
-        | ChannelRequest::ChannelSetTopic { .. }
-        | ChannelRequest::ChannelSetSlowmode { .. }
-        | ChannelRequest::ChannelSetForumTags { .. }
-        | ChannelRequest::ChannelOverwriteSet { .. }
-        | ChannelRequest::ChannelOverwriteDelete { .. }
-        | ChannelRequest::CategoryCreate { .. }
-        | ChannelRequest::CategoryDelete { .. }
-        | ChannelRequest::CategoryRename { .. }
-        | ChannelRequest::CategoryReorder { .. } => super::channels::check_channels(request),
+        ChannelRequest::ChannelList(channels::ChannelList { community: c }) => community(c),
+        ChannelRequest::ChannelCreate(_)
+        | ChannelRequest::ChannelDelete(_)
+        | ChannelRequest::ChannelUpdate(_)
+        | ChannelRequest::ChannelRename(_)
+        | ChannelRequest::ChannelMove(_)
+        | ChannelRequest::ChannelReorder(_)
+        | ChannelRequest::ChannelSetTopic(_)
+        | ChannelRequest::ChannelSetSlowmode(_)
+        | ChannelRequest::ChannelSetForumTags(_)
+        | ChannelRequest::ChannelOverwriteSet(_)
+        | ChannelRequest::ChannelOverwriteDelete(_)
+        | ChannelRequest::CategoryCreate(_)
+        | ChannelRequest::CategoryDelete(_)
+        | ChannelRequest::CategoryRename(_)
+        | ChannelRequest::CategoryReorder(_) => super::channels::check_channels(request),
     }
 }
 
 /// `check` for the channel message and channel key requests.
 pub(super) fn check_messages(request: &ChannelMessageRequest) -> Checked {
     match request {
-        ChannelMessageRequest::MekList { community: c } => community(c),
-        ChannelMessageRequest::ChannelSend { .. }
-        | ChannelMessageRequest::ChannelMessages { .. }
-        | ChannelMessageRequest::ChannelMessageEdit { .. }
-        | ChannelMessageRequest::ChannelMessageDelete { .. }
-        | ChannelMessageRequest::ChannelMessageForward { .. }
-        | ChannelMessageRequest::ChannelMessageAdminDelete { .. }
-        | ChannelMessageRequest::ChannelMessageBulkDelete { .. }
-        | ChannelMessageRequest::ChannelTyping { .. }
-        | ChannelMessageRequest::ChannelSetActive { .. } => {
-            super::channels::check_messages(request)
-        }
-        ChannelMessageRequest::MekRotate {
+        ChannelMessageRequest::MekList(messages::MekList { community: c }) => community(c),
+        ChannelMessageRequest::ChannelSend(_)
+        | ChannelMessageRequest::ChannelMessages(_)
+        | ChannelMessageRequest::ChannelMessageEdit(_)
+        | ChannelMessageRequest::ChannelMessageDelete(_)
+        | ChannelMessageRequest::ChannelMessageForward(_)
+        | ChannelMessageRequest::ChannelMessageAdminDelete(_)
+        | ChannelMessageRequest::ChannelMessageBulkDelete(_)
+        | ChannelMessageRequest::ChannelTyping(_)
+        | ChannelMessageRequest::ChannelSetActive(_) => super::channels::check_messages(request),
+        ChannelMessageRequest::MekRotate(messages::MekRotate {
             community: c,
             channel: ch,
-        }
-        | ChannelMessageRequest::MekRequest {
+        })
+        | ChannelMessageRequest::MekRequest(messages::MekRequest {
             community: c,
             channel: ch,
             generation: _,
-        } => {
+        }) => {
             community(c)?;
             key_scope(ch)
         }
@@ -326,8 +336,10 @@ pub(super) fn check_unread(request: &UnreadRequest) -> Checked {
 /// `check` for the audit and notification default requests.
 pub(super) fn check_audit(request: &AuditRequest) -> Checked {
     match request {
-        AuditRequest::NotificationDefaultGet { community: key } => community(key),
-        request @ (AuditRequest::AuditLog { .. } | AuditRequest::NotificationDefaultSet { .. }) => {
+        AuditRequest::NotificationDefaultGet(audit::NotificationDefaultGet { community: key }) => {
+            community(key)
+        }
+        request @ (AuditRequest::AuditLog(_) | AuditRequest::NotificationDefaultSet(_)) => {
             audit_fields(request)
         }
     }
@@ -336,65 +348,69 @@ pub(super) fn check_audit(request: &AuditRequest) -> Checked {
 /// `check` for the event and game server requests.
 pub(super) fn check_activities(request: &ActivityRequest) -> Checked {
     match request {
-        ActivityRequest::GameServerList { community: key } => community(key),
-        ActivityRequest::EventList { .. }
-        | ActivityRequest::EventAttendees { .. }
-        | ActivityRequest::EventCreate { .. }
-        | ActivityRequest::EventEdit { .. }
-        | ActivityRequest::EventCancel { .. }
-        | ActivityRequest::EventDelete { .. }
-        | ActivityRequest::EventRsvp { .. } => super::community_events::check(request),
-        request @ (ActivityRequest::GameServerAdd { .. }
-        | ActivityRequest::GameServerRemove { .. }) => game_server_fields(request),
+        ActivityRequest::GameServerList(activities::GameServerList { community: key }) => {
+            community(key)
+        }
+        ActivityRequest::EventList(_)
+        | ActivityRequest::EventAttendees(_)
+        | ActivityRequest::EventCreate(_)
+        | ActivityRequest::EventEdit(_)
+        | ActivityRequest::EventCancel(_)
+        | ActivityRequest::EventDelete(_)
+        | ActivityRequest::EventRsvp(_) => super::community_events::check(request),
+        request @ (ActivityRequest::GameServerAdd(_) | ActivityRequest::GameServerRemove(_)) => {
+            game_server_fields(request)
+        }
     }
 }
 
 /// `check` for the role and moderation requests.
 pub(super) fn check_members(request: &MemberRequest) -> Checked {
     match request {
-        MemberRequest::AutomodRules { community: key } => community(key),
-        request @ (MemberRequest::MemberBlock { .. }
-        | MemberRequest::MemberUnblock { .. }
-        | MemberRequest::MemberBlockList { .. }) => block_fields(request),
-        request @ (MemberRequest::AutomodRuleSet { .. }
-        | MemberRequest::AutomodRuleDelete { .. }) => automod_fields(request),
-        MemberRequest::RoleList { community: c }
-        | MemberRequest::BanList { community: c }
-        | MemberRequest::ModReportList { community: c } => community(c),
-        MemberRequest::RoleDelete {
-            community: c,
-            role_id,
+        MemberRequest::AutomodRules(members::AutomodRules { community: key }) => community(key),
+        request @ (MemberRequest::MemberBlock(_)
+        | MemberRequest::MemberUnblock(_)
+        | MemberRequest::MemberBlockList(_)) => block_fields(request),
+        request @ (MemberRequest::AutomodRuleSet(_) | MemberRequest::AutomodRuleDelete(_)) => {
+            automod_fields(request)
         }
-        | MemberRequest::RoleSelfAssign {
+        MemberRequest::RoleList(members::RoleList { community: c })
+        | MemberRequest::BanList(members::BanList { community: c })
+        | MemberRequest::ModReportList(members::ModReportList { community: c }) => community(c),
+        MemberRequest::RoleDelete(members::RoleDelete {
             community: c,
             role_id,
-        }
-        | MemberRequest::RoleSelfUnassign {
+        })
+        | MemberRequest::RoleSelfAssign(members::RoleSelfAssign {
             community: c,
             role_id,
-        } => {
+        })
+        | MemberRequest::RoleSelfUnassign(members::RoleSelfUnassign {
+            community: c,
+            role_id,
+        }) => {
             community(c)?;
             role_id_field(role_id)
         }
-        MemberRequest::RoleCreate {
+        MemberRequest::RoleCreate(members::RoleCreate {
             community: c,
             name: role_name,
             exclusion_group,
             ..
-        } => {
+        }) => {
             community(c)?;
             name(role_name, "role")?;
             opt(exclusion_group.as_deref(), |g| {
                 text(g, MAX_EXCLUSION_GROUP_LEN, "exclusion group")
             })
         }
-        MemberRequest::RoleUpdate {
+        MemberRequest::RoleUpdate(members::RoleUpdate {
             community: c,
             role_id,
             name: new_name,
             exclusion_group,
             ..
-        } => {
+        }) => {
             community(c)?;
             role_id_field(role_id)?;
             opt(new_name.as_deref(), |n| name(n, "role"))?;
@@ -403,55 +419,55 @@ pub(super) fn check_members(request: &MemberRequest) -> Checked {
                 ExclusionGroupEdit::Unchanged | ExclusionGroupEdit::Clear => Ok(()),
             }
         }
-        MemberRequest::RoleAssign {
+        MemberRequest::RoleAssign(members::RoleAssign {
             community: c,
             member_pseudonym,
             role_id,
-        }
-        | MemberRequest::RoleUnassign {
+        })
+        | MemberRequest::RoleUnassign(members::RoleUnassign {
             community: c,
             member_pseudonym,
             role_id,
-        } => {
+        }) => {
             community(c)?;
             role_id_field(role_id)?;
             pseudonym(member_pseudonym, "member pseudonym")
         }
-        MemberRequest::Unban {
+        MemberRequest::Unban(members::Unban {
             community: c,
             target_pseudonym,
-        }
-        | MemberRequest::TimeoutRemove {
+        })
+        | MemberRequest::TimeoutRemove(members::TimeoutRemove {
             community: c,
             target_pseudonym,
-        } => {
+        }) => {
             community(c)?;
             pseudonym(target_pseudonym, "target pseudonym")
         }
-        MemberRequest::Kick {
+        MemberRequest::Kick(members::Kick {
             community: c,
             target_pseudonym,
             reason,
-        }
-        | MemberRequest::Ban {
+        })
+        | MemberRequest::Ban(members::Ban {
             community: c,
             target_pseudonym,
             reason,
-        } => {
+        }) => {
             community(c)?;
             pseudonym(target_pseudonym, "target pseudonym")?;
             opt(reason.as_deref(), |r| text(r, MAX_NOTE_LEN, "reason"))
         }
-        MemberRequest::Timeout {
+        MemberRequest::Timeout(members::Timeout {
             community: c,
             target_pseudonym,
             duration_seconds,
             reason,
-        } => {
+        }) => {
             community(c)?;
             pseudonym(target_pseudonym, "target pseudonym")?;
             if !bounds::timeout_ok(*duration_seconds) {
-                return Err(IpcResponse::error(
+                return Err(Refusal::new(
                     400,
                     format!(
                         "timeout must be 1-{MAX_TIMEOUT_SECONDS} seconds, got {duration_seconds}"
@@ -466,46 +482,46 @@ pub(super) fn check_members(request: &MemberRequest) -> Checked {
 /// `check` for the pin and search requests.
 pub(super) fn check_pins(request: &PinRequest) -> Checked {
     match request {
-        request @ (PinRequest::ChannelPins { .. }
-        | PinRequest::MessagePin { .. }
-        | PinRequest::MessageUnpin { .. }
-        | PinRequest::AttachmentPin { .. }
-        | PinRequest::AttachmentUpload { .. }
-        | PinRequest::AttachmentDownload { .. }
-        | PinRequest::AttachmentInfo { .. }
-        | PinRequest::VoiceMessageSend { .. }
-        | PinRequest::VoiceMessageAudio { .. }
-        | PinRequest::MessageSearch { .. }) => super::pins::check(request),
+        request @ (PinRequest::ChannelPins(_)
+        | PinRequest::MessagePin(_)
+        | PinRequest::MessageUnpin(_)
+        | PinRequest::AttachmentPin(_)
+        | PinRequest::AttachmentUpload(_)
+        | PinRequest::AttachmentDownload(_)
+        | PinRequest::AttachmentInfo(_)
+        | PinRequest::VoiceMessageSend(_)
+        | PinRequest::VoiceMessageAudio(_)
+        | PinRequest::MessageSearch(_)) => super::pins::check(request),
     }
 }
 
 /// `check` for the reaction, thread and poll requests.
 pub(super) fn check_rich(request: &RichRequest) -> Checked {
     match request {
-        RichRequest::ReactionAdd { .. }
-        | RichRequest::ReactionRemove { .. }
-        | RichRequest::ThreadCreate { .. }
-        | RichRequest::ThreadArchive { .. }
-        | RichRequest::ThreadUnarchive { .. }
-        | RichRequest::ThreadList { .. }
-        | RichRequest::ThreadListActive { .. }
-        | RichRequest::ThreadMessages { .. }
-        | RichRequest::ThreadSend { .. }
-        | RichRequest::CreateForumPost { .. }
-        | RichRequest::PollCreate { .. }
-        | RichRequest::PollVote { .. }
-        | RichRequest::PollClose { .. }
-        | RichRequest::PollResults { .. } => super::rich_messaging::check(request),
+        RichRequest::ReactionAdd(_)
+        | RichRequest::ReactionRemove(_)
+        | RichRequest::ThreadCreate(_)
+        | RichRequest::ThreadArchive(_)
+        | RichRequest::ThreadUnarchive(_)
+        | RichRequest::ThreadList(_)
+        | RichRequest::ThreadListActive(_)
+        | RichRequest::ThreadMessages(_)
+        | RichRequest::ThreadSend(_)
+        | RichRequest::CreateForumPost(_)
+        | RichRequest::PollCreate(_)
+        | RichRequest::PollVote(_)
+        | RichRequest::PollClose(_)
+        | RichRequest::PollResults(_) => super::rich_messaging::check(request),
     }
 }
 
 /// `check` for the expression requests.
 pub(super) fn check_expressions(request: &ExpressionRequest) -> Checked {
     match request {
-        request @ (ExpressionRequest::EmojiUpload { .. }
-        | ExpressionRequest::StickerUpload { .. }
-        | ExpressionRequest::ExpressionDelete { .. }
-        | ExpressionRequest::Expressions { .. }) => super::expressions::check(request),
+        request @ (ExpressionRequest::EmojiUpload(_)
+        | ExpressionRequest::StickerUpload(_)
+        | ExpressionRequest::ExpressionDelete(_)
+        | ExpressionRequest::Expressions(_)) => super::expressions::check(request),
     }
 }
 
@@ -518,7 +534,7 @@ fn blob_hash(hash: &str, what: &str) -> Checked {
     {
         Ok(())
     } else {
-        Err(IpcResponse::error(
+        Err(Refusal::new(
             400,
             format!("invalid {what}: 64 lowercase hex"),
         ))

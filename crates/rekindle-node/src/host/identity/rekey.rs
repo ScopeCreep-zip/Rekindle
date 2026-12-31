@@ -1,7 +1,7 @@
 //! Finishing a replacement of the identity vault's master key.
 //!
 //! Taking a factor away gives the vault a new master key
-//! (`rekindle_vault::VaultStore::revoke_key`). Two more things hang on the old
+//! (`rekindle_vault::VaultStore::revoke_factor`). Two more things hang on the old
 //! one: this device's vault, whose key anyone inside the identity vault could
 //! read, and the identity's database, whose key is derived from the master
 //! key. This is the one place that moves both and then tells the vault it is

@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::governance::AutoModAction;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
@@ -33,11 +33,11 @@ async fn banned_post_not_backfilled() {
     });
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Ban {
+            MemberRequest::Ban(members::Ban {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: None,
-            },
+            }),
         )))
         .await;
     for reader in [0, 2] {
@@ -77,7 +77,7 @@ async fn automod_blur_carried_on_event() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::AutomodRuleSet {
+            MemberRequest::AutomodRuleSet(members::AutomodRuleSet {
                 community: community.anchor.clone(),
                 rule_id: None,
                 name: "spoilers".into(),
@@ -85,7 +85,7 @@ async fn automod_blur_carried_on_event() {
                 keywords: vec!["spoiler".into()],
                 regex_patterns: Vec::new(),
                 action: AutoModAction::BlurContent,
-            },
+            }),
         )))
         .await;
     tokio::time::sleep(Duration::from_secs(60)).await;

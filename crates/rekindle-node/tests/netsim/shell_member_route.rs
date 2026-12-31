@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::member_record::FRONTIER;
 
@@ -95,11 +95,11 @@ async fn kick(community: &Community, target: usize) {
     let target_pseudonym = community.pseudonym(target).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym,
                 reason: None,
-            },
+            }),
         )))
         .await;
 }

@@ -1,12 +1,12 @@
 import { type Component, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { commands } from "../../ipc/commands";
-import { isCommandError } from "../../ipc/commands/dto";
 import type {
   SkinDraft,
   SkinDraftReport,
   SkinPairCheck,
   TokenValue,
 } from "../../ipc/commands/dto_skin_draft";
+import { errorMessage } from "../../utils/error";
 import SkinEditorMeta from "./SkinEditorMeta";
 import SkinRegionImport from "./SkinRegionImport";
 
@@ -22,11 +22,6 @@ function colour(value: string): TokenValue {
 }
 
 const ratio = (x100: number): string => `${(x100 / 100).toFixed(2)}:1`;
-
-function message(e: unknown): string {
-  if (isCommandError(e) && e.type === "failed") return e.data.message;
-  return e instanceof Error ? e.message : String(e);
-}
 
 /** The id of the live-apply stylesheet, in this window's document only. */
 const DRAFT_STYLE = "skin-draft-tokens";
@@ -69,7 +64,7 @@ const SkinEditor: Component = () => {
       // `<link>` (the same `@layer skin`) however late `useSkin` adds it.
       document.head.append(style);
     } catch (e) {
-      if (mine === sequence) setError(message(e));
+      if (mine === sequence) setError(errorMessage(e));
     }
   }
 
@@ -77,7 +72,7 @@ const SkinEditor: Component = () => {
     try {
       await check(await commands.skinDraftStart(null));
     } catch (e) {
-      setError(message(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -90,7 +85,7 @@ const SkinEditor: Component = () => {
     try {
       setSchemaSaved(await commands.exportSkinSchema());
     } catch (e) {
-      setError(message(e));
+      setError(errorMessage(e));
     }
   }
 
@@ -100,7 +95,7 @@ const SkinEditor: Component = () => {
     try {
       setExported(await commands.exportSkinDraft(d));
     } catch (e) {
-      setError(message(e));
+      setError(errorMessage(e));
     }
   }
 

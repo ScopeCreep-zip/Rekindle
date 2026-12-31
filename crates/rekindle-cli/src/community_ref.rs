@@ -1,7 +1,9 @@
 //! Resolve terminal community and channel references against the Host's lists.
 
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_types::display::{CommunityDetail, CommunityOverview};
 use rekindle_utils::text::sanitize_for_display;
 
@@ -11,7 +13,9 @@ use crate::helpers;
 pub async fn list(client: &DaemonClient) -> anyhow::Result<serde_json::Value> {
     helpers::send(
         client,
-        IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::CommunityList)),
+        IpcRequest::Community(CommunityRequest::Lifecycle(
+            LifecycleRequest::CommunityList(lifecycle::CommunityList),
+        )),
     )
     .await
 }
@@ -35,7 +39,7 @@ pub async fn detail(client: &DaemonClient, given: &str) -> anyhow::Result<Commun
     let value = helpers::send(
         client,
         IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityInfo { anchor },
+            LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo { anchor }),
         )),
     )
     .await?;

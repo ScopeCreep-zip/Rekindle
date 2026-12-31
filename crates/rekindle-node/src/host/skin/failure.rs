@@ -17,7 +17,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::dto::skin_library::SkinApplyFailure;
 use rekindle_types::subscription_events::{SubscriptionEvent, SystemEvent};
 
@@ -86,13 +86,13 @@ pub(crate) async fn report(
     window: String,
     skin: Option<String>,
     cause: SkinApplyFailure,
-) -> Result<String, IpcResponse> {
+) -> Result<String, Refusal> {
     let skin = match skin {
         Some(skin) => skin,
         None if matches!(cause, SkinApplyFailure::LoadTimeout { .. }) => {
             super::serve::resolved(ctx).await?
         }
-        None => return Err(IpcResponse::error(400, "skin failure has no skin id")),
+        None => return Err(Refusal::new(400, "skin failure has no skin id")),
     };
     // Every reporting window shows the Host's words for its failure.
     let notice = cause.notice();

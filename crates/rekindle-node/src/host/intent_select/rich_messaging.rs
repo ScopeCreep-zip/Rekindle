@@ -3,8 +3,8 @@
 //! reaches.
 
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::IpcResponse;
-use rekindle_ipc::protocol::RichRequest;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_ipc::protocol::{community::rich, RichRequest};
 use rekindle_types::intent::{IntentKind, Reversibility, Subject};
 
 use super::community::{channel_name, community, members};
@@ -19,64 +19,64 @@ pub(super) fn selection(
     ctx: &DaemonContext,
     request: &RichRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     let (target, channel) = match request {
-        RichRequest::ReactionAdd {
+        RichRequest::ReactionAdd(rich::ReactionAdd {
             community,
             channel_id,
             ..
-        }
-        | RichRequest::ReactionRemove {
+        })
+        | RichRequest::ReactionRemove(rich::ReactionRemove {
             community,
             channel_id,
             ..
-        }
-        | RichRequest::ThreadCreate {
+        })
+        | RichRequest::ThreadCreate(rich::ThreadCreate {
             community,
             channel_id,
             ..
-        }
-        | RichRequest::CreateForumPost {
+        })
+        | RichRequest::CreateForumPost(rich::CreateForumPost {
             community,
             channel_id,
             ..
-        }
-        | RichRequest::PollCreate {
+        })
+        | RichRequest::PollCreate(rich::PollCreate {
             community,
             channel_id,
             ..
-        }
-        | RichRequest::PollVote {
+        })
+        | RichRequest::PollVote(rich::PollVote {
             community,
             channel_id,
             ..
-        }
-        | RichRequest::PollClose {
+        })
+        | RichRequest::PollClose(rich::PollClose {
             community,
             channel_id,
             ..
-        } => (community.clone(), channel_id.clone()),
-        RichRequest::ThreadArchive {
+        }) => (community.clone(), channel_id.clone()),
+        RichRequest::ThreadArchive(rich::ThreadArchive {
             community: c,
             thread_id,
-        }
-        | RichRequest::ThreadUnarchive {
+        })
+        | RichRequest::ThreadUnarchive(rich::ThreadUnarchive {
             community: c,
             thread_id,
-        }
-        | RichRequest::ThreadSend {
+        })
+        | RichRequest::ThreadSend(rich::ThreadSend {
             community: c,
             thread_id,
             ..
-        } => {
+        }) => {
             let (id, _) = community(ctx, c)?;
             let parent = HostChannel::new(ctx)
                 .thread_parent(&id, thread_id)
-                .map_err(|_| IpcResponse::error(404, "thread not found"))?;
+                .map_err(|_| Refusal::new(404, "thread not found"))?;
             (c.clone(), parent)
         }
         other => {
-            return Err(IpcResponse::error(
+            return Err(Refusal::new(
                 500,
                 format!("{} is not a reaction, thread or poll write", other.name()),
             ));
@@ -90,13 +90,13 @@ pub(super) fn selection(
     };
     s.notifies = members(ctx, &id);
     match request {
-        RichRequest::ReactionAdd { .. } => {
+        RichRequest::ReactionAdd(_) => {
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::RemoveReaction);
         }
-        RichRequest::ReactionRemove { .. } => {
+        RichRequest::ReactionRemove(_) => {
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::AddReaction);
         }
-        RichRequest::ThreadArchive { .. } => {
+        RichRequest::ThreadArchive(_) => {
             s.reversibility = Reversibility::ReversibleByInverse(IntentKind::UnarchiveThread);
         }
         _ => {}

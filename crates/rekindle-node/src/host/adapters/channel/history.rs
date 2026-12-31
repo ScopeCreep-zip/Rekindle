@@ -197,7 +197,9 @@ pub(crate) fn stored_view(
 ) -> ChannelMessageView {
     let is_own = row.sender_key == own_key || row.sender_key == pseudonym;
     let attachment = (row.attachment_json.as_deref())
-        .and_then(|json| serde_json::from_str::<rekindle_files::AttachmentRecordJson>(json).ok())
+        .and_then(|json| {
+            serde_json::from_str::<rekindle_types::attachment::AttachmentRecordJson>(json).ok()
+        })
         .map(|record| MessageAttachment {
             downloaded: record.local_path.is_some(),
             attachment_id: record.attachment_id,

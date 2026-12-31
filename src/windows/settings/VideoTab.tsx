@@ -2,6 +2,7 @@ import { type Component, createSignal, onMount, Show } from "solid-js";
 import DeviceRadioGroup from "../../components/common/DeviceRadioGroup";
 import { useMediaDevicePreferences } from "../../hooks/useMediaDevicePreferences";
 import { commands } from "../../ipc/commands";
+import { errorMessage } from "../../utils/error";
 
 /** One camera choice: the webview deviceId when the webview path lists
  *  it, and the label both paths resolve by. */
@@ -27,7 +28,7 @@ const VideoTab: Component = () => {
     // A failure is reported, not read as "no native capture": a missing
     // grant once made this window fall back silently (plan C7.28).
     const nativeAvailable = await commands.nativeVideoCaptureAvailable().catch((e: unknown) => {
-      setVideoEnumError(`Could not check for native camera capture: ${String(e)}`);
+      setVideoEnumError(`Could not check for native camera capture: ${errorMessage(e)}`);
       return null;
     });
     if (nativeAvailable === null) return;
@@ -42,7 +43,7 @@ const VideoTab: Component = () => {
             .map((label) => ({ deviceId: null, label }))
         );
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = errorMessage(e);
         setVideoEnumError(msg);
         void commands.reportMediaCaptureError("settings-enumerate", msg);
       }
@@ -57,7 +58,7 @@ const VideoTab: Component = () => {
         track.stop();
       });
     } catch (e) {
-      const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      const msg = e instanceof Error ? `${e.name}: ${e.message}` : errorMessage(e);
       setVideoEnumError(msg);
       void commands.reportMediaCaptureError("settings-enumerate", msg);
     }

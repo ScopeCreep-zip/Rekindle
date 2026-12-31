@@ -7,8 +7,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
-use rekindle_client::ClientError;
-use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, DraftRequest, IpcRequest};
+use rekindle_client::{ClientError, Ran};
+use rekindle_ipc::protocol::{community::messages, drafts, IpcRequest};
 use rekindle_types::draft::{Draft, STALE};
 use rekindle_types::key_format::MAX_MESSAGE_LEN;
 use rekindle_types::subscription_events::ConversationRef;
@@ -307,15 +307,15 @@ impl Composers {
         if !draft.is_sendable() {
             return Vec::new();
         }
-        let request = ChannelMessageRequest::ChannelMessageEdit {
+        let request = IpcRequest::from(messages::ChannelMessageEdit {
             channel: channel.clone(),
             message_id: edit.message.clone(),
             body: draft.text.clone(),
-        };
+        });
         vec![Wanted::Ask(Box::new(Ask {
             of: of.clone(),
             asked: Asked::Edit,
-            request: IpcRequest::Community(CommunityRequest::Messages(request)),
+            request,
         }))]
     }
 
@@ -330,13 +330,13 @@ impl Composers {
         &mut self,
         of: &ConversationRef,
         asked: Asked,
-        answer: Result<serde_json::Value, ClientError>,
+        answer: Result<Ran, ClientError>,
     ) -> Vec<Wanted> {
         let Some(open) = self.open.get_mut(of) else {
             return Vec::new();
         };
-        let answer = match answer {
-            Ok(answer) => answer,
+        let ran = match answer {
+            Ok(ran) => ran,
             Err(ClientError::Daemon { code, message, .. }) => {
                 return match asked {
                     Asked::Edit => vec![Wanted::Explain(message)],
@@ -370,10 +370,10 @@ impl Composers {
                 }
                 Some(ComposerEvent::Sent)
             }
-            Asked::Save => serde_json::from_value(answer)
+            Asked::Save => (ran.answer::<drafts::Save>())
                 .map(ComposerEvent::Saved)
                 .ok(),
-            Asked::Read => serde_json::from_value(answer).map(ComposerEvent::Read).ok(),
+            Asked::Read => (ran.answer::<drafts::Get>()).map(ComposerEvent::Read).ok(),
         };
         // An answer that cannot be read says nothing: the draft does.
         self.step(of, event.unwrap_or(ComposerEvent::Unanswered))
@@ -402,7 +402,7 @@ impl Composers {
                     ComposerEffect::Explain(why) => return Wanted::Explain(why),
                     ComposerEffect::Save { from, draft } => (
                         Asked::Save,
-                        IpcRequest::Draft(DraftRequest::Save {
+                        IpcRequest::from(drafts::Save {
                             conversation: conversation.clone(),
                             from,
                             draft,
@@ -410,7 +410,7 @@ impl Composers {
                     ),
                     ComposerEffect::Read => (
                         Asked::Read,
-                        IpcRequest::Draft(DraftRequest::Get {
+                        IpcRequest::from(drafts::Get {
                             conversation: conversation.clone(),
                         }),
                     ),

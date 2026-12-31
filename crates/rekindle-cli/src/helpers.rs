@@ -8,6 +8,7 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
+use rekindle_types::image_kind::ImageKind;
 
 /// The identity registry, in the data root's `state` directory
 /// (`rekindle_utils::paths::DataRoot`). Resolved only; the daemon writes it.
@@ -123,6 +124,31 @@ pub fn read_text(path: &Path) -> anyhow::Result<zeroize::Zeroizing<String>> {
             .with_context(|| format!("cannot read {}", path.display()))?;
     }
     Ok(text)
+}
+
+/// The largest picture file read: the bus's frame.
+const MAX_PICTURE_FILE: u64 = rekindle_ipc::framing::MAX_APP_FRAME as u64;
+
+/// The picture in `file` and the kind its extension declares; the Host
+/// decodes it as that kind only.
+///
+/// # Errors
+/// The file is too large, is not named as a picture, or cannot be read.
+pub fn read_picture(file: &Path) -> anyhow::Result<(Vec<u8>, ImageKind)> {
+    let shown = file.display();
+    let kind = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(ImageKind::from_extension)
+        .with_context(|| format!("{shown} is not a .png, .jpg, .jpeg or .gif file"))?;
+    let size = std::fs::metadata(file)
+        .with_context(|| format!("cannot open {shown}"))?
+        .len();
+    if size > MAX_PICTURE_FILE {
+        anyhow::bail!("{shown} is {size} bytes; at most {MAX_PICTURE_FILE}");
+    }
+    let image = std::fs::read(file).with_context(|| format!("cannot read {shown}"))?;
+    Ok((image, kind))
 }
 
 /// Read a passphrase (clig.dev: never from a flag value or the

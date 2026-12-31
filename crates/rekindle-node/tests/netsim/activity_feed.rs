@@ -5,7 +5,7 @@
 //! sender (design §3.3): a friend not sharing their totals gives no
 //! `FirstPlayed`, only the game they show.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{game, host};
 use rekindle_types::activity::{ActivityKind, ActivityListItem};
 
 use rekindle_netsim::Netsim;
@@ -20,13 +20,11 @@ const NEW: u32 = 7;
 const SETTLE: std::time::Duration = std::time::Duration::from_secs(60);
 
 async fn feed(node: &SimNode) -> Vec<ActivityListItem> {
-    let page = node
-        .ok(IpcRequest::ActivityList {
-            before: None,
-            limit: 100,
-        })
-        .await;
-    serde_json::from_value(page).expect("an activity page")
+    node.ask(host::ActivityList {
+        before: None,
+        limit: 100,
+    })
+    .await
 }
 
 fn started(items: &[ActivityListItem], friend: &str, game: u32) -> usize {
@@ -50,7 +48,7 @@ fn any_first_played(items: &[ActivityListItem]) -> bool {
 }
 
 async fn play(node: &SimNode, game: u32) {
-    node.ok(IpcRequest::GamePresenceSet {
+    node.ask(rekindle_ipc::protocol::presence::GameSet {
         game_name: format!("game {game}"),
         game_id: Some(game),
         elapsed_seconds: 0,
@@ -111,15 +109,15 @@ async fn a_started_game_is_one_entry_and_a_first_time_is_also_first_played() {
     let rae = key(&nodes[0]);
     seed_played(&nodes[0]).await;
     nodes[0]
-        .ok(IpcRequest::SetShareGameTotals { enabled: true })
+        .ask(rekindle_ipc::protocol::preferences::SetShareGameTotals { enabled: true })
         .await;
     let totals_arrived = || async {
         let totals = nodes[1]
-            .ok(IpcRequest::FriendGameTotalsGet {
+            .ask(game::FriendTotalsGet {
                 public_key: rae.clone(),
             })
             .await;
-        totals.as_array().is_some_and(|t| !t.is_empty())
+        !totals.is_empty()
     };
     assert!(
         eventually(&sim, LIMIT, totals_arrived).await,
@@ -135,7 +133,9 @@ async fn a_started_game_is_one_entry_and_a_first_time_is_also_first_played() {
         "a game not in Rae's totals is a first time: {items:?}"
     );
 
-    nodes[0].ok(IpcRequest::GamePresenceClear).await;
+    nodes[0]
+        .ask(rekindle_ipc::protocol::presence::GameClear)
+        .await;
     play(&nodes[0], PLAYED).await;
     let items = feed_after_start(&sim, &nodes[1], &rae, PLAYED).await;
     assert_eq!(

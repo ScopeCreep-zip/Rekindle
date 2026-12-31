@@ -15,7 +15,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::member_record::KEY_DROP;
 
@@ -45,7 +47,10 @@ async fn a_post_before_the_key_waits_and_is_written_when_the_key_lands() {
     });
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     let key = community.anchor.clone();
@@ -53,7 +58,7 @@ async fn a_post_before_the_key_waits_and_is_written_when_the_key_lands() {
         eventually(&community.sim, Duration::from_secs(60), || async {
             community.nodes[1]
                 .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityList,
+                    LifecycleRequest::CommunityList(lifecycle::CommunityList),
                 )))
                 .await
                 .is_ok_and(|v| v.to_string().contains(&key))

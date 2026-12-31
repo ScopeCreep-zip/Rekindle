@@ -5,18 +5,13 @@
 
 use std::path::PathBuf;
 
-use rekindle_files::AttachmentRecordJson;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, PinRequest};
+use rekindle_ipc::protocol::community::pins;
+use rekindle_types::attachment::AttachmentRecordJson;
 use rekindle_types::dto::{CommandError, Done};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::state::SharedState;
-
-/// A pin-domain request as an `IpcRequest`.
-pub fn pins(request: PinRequest) -> IpcRequest {
-    IpcRequest::Community(CommunityRequest::Pins(request))
-}
 
 /// Run a native file dialog and wait for its answer without blocking an
 /// async worker (the dialog callback fires on the UI thread).
@@ -91,13 +86,13 @@ async fn record(
     channel: &str,
     attachment: &str,
 ) -> Result<AttachmentRecordJson, CommandError> {
-    let found: Done<Option<AttachmentRecordJson>> = crate::host_call::call(
+    let found = crate::host_call::ask(
         state,
-        pins(PinRequest::AttachmentInfo {
+        pins::AttachmentInfo {
             community: community.to_owned(),
             channel_id: channel.to_owned(),
             attachment_id: attachment.to_owned(),
-        }),
+        },
     )
     .await?;
     found.value.ok_or(CommandError::Failed {
@@ -126,13 +121,13 @@ pub async fn upload_with_dialog(
             undo: None,
         });
     };
-    let done: Done<String> = crate::host_call::call(
+    let done = crate::host_call::ask(
         state,
-        pins(PinRequest::AttachmentUpload {
+        pins::AttachmentUpload {
             community,
             channel_id: channel,
             path: path_string(path)?,
-        }),
+        },
     )
     .await?;
     Ok(Done {
@@ -163,14 +158,14 @@ pub async fn download_with_dialog(
             undo: None,
         });
     };
-    let done: Done<()> = crate::host_call::call(
+    let done = crate::host_call::ask(
         state,
-        pins(PinRequest::AttachmentDownload {
+        pins::AttachmentDownload {
             community,
             channel_id: channel,
             attachment_id: attachment,
             path: path_string(path)?,
-        }),
+        },
     )
     .await?;
     Ok(Done {

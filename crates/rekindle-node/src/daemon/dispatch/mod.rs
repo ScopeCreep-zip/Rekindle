@@ -10,59 +10,38 @@
 //! - `mod.rs`       — DaemonContext, dispatch() router, shared helpers
 //! - `lifecycle.rs` — Status, Unlock, Lock, Shutdown
 //! - `identity.rs`  — IdentityCreate, Show, Export, Rotate, Destroy, Wipe
-//! - `community.rs` — CommunityCreate, Join, Leave, List, Info
-//! - `channel.rs`   — ChannelList, Create, Delete, Update, Send, History
+//! - `community/`   — `CommunityRequest`: communities, their channels,
+//!   messages, members, roles, moderation, invites, settings and keys
 //! - `friends.rs`   — `FriendRequest`: friends, session resets, verification
 //! - `direct.rs`    — Dm*, group DMs, lobbies, the outbox, disappearing timers
-//! - `governance.rs` — Role*, moderation (Kick/Ban/Unban/Timeout), invites
-//! - `keys.rs`      — Mek*
-//! - `own.rs`       — our presence, profile, game, audit log, links
-//! - `voice.rs`     — VoiceJoin, VoiceLeave
-//! - `admin.rs`     — Agent*, Policy, Subscribe, Unsubscribe, Network*
+//! - `presence.rs`, `profile.rs`, `preferences.rs`, `games.rs` — what is
+//!   this identity's own, a domain each
+//! - `host.rs`      — `HostRequest`: the activity feed, Infoviews, the local
+//!   search, the audit log, links, the network, the agents and the policy
+//! - `voice.rs`     — our own voice session
 
-mod admin;
-mod attachments;
-mod audit;
-mod automod;
-pub(crate) mod channel;
-mod channel_admin;
-pub(crate) mod channel_message;
-mod channel_message_ops;
 pub(crate) mod community;
-mod community_profile;
 pub(crate) mod context;
 mod direct;
 mod drafts;
-mod events;
-mod expressions;
 mod factors;
 mod following;
 mod friends;
-mod game_servers;
-pub(crate) mod governance;
+mod games;
+mod group_calls;
+mod host;
 mod identity;
 mod in_flight;
-mod keys;
 mod lifecycle;
-mod local_search;
-mod member_block;
-mod onboarding;
-mod own;
-mod own_activity;
-pub(crate) mod own_favourite_servers;
-mod own_game;
-mod own_game_invite;
-mod own_game_launch;
-mod own_idle;
-mod pins;
+mod preferences;
+mod presence;
+mod profile;
 mod quick_wipe;
 mod reading;
-mod rich_messaging;
 mod router;
 pub(crate) mod shell;
 mod status;
 mod transfers;
-mod unread;
 mod voice;
 mod workspace;
 
@@ -75,7 +54,7 @@ use rekindle_transport::{crypto::mek::MekCache, Session, TransportNode};
 use crate::state::signing_key::SigningKeyHandle;
 use rekindle_ipc::registry::ClearanceRegistry;
 
-pub(crate) use context::{runtime_refused, state_error, transition};
+pub(crate) use context::{runtime_refused, state_error, transition, StateServes};
 pub(crate) use lifecycle::{daemon_overlays, daemon_release_communities, daemon_teardown};
 pub use router::dispatch;
 
@@ -429,4 +408,3 @@ impl DaemonContext {
 pub(crate) async fn quick_wipe_on_duress(ctx: &DaemonContext) -> rekindle_ipc::protocol::Refusal {
     quick_wipe::on_duress(ctx).await
 }
-mod group_calls;

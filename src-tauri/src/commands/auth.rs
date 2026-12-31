@@ -2,7 +2,7 @@
 //! unlock, logout and delete through its one pipeline and intent gate, and
 //! answers the DTOs every frontend renders.
 
-use rekindle_ipc::protocol::{identity, node, IpcRequest};
+use rekindle_ipc::protocol::{host, identity, node};
 use rekindle_types::dto::identity::{IdentityShown, IdentitySummary, IdentityView};
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::passphrase::Passphrase;
@@ -89,7 +89,7 @@ pub async fn delete_identity(
     .await
 }
 
-/// This device's prekey record and its upkeep (`IpcRequest::PrekeyStatus`,
+/// This device's prekey record and its upkeep (`host::PrekeyStatus`,
 /// plan E2.4): the record key, the signed prekey's and last-resort key's
 /// ids and ages, the fresh and consumed slots, and the published head's
 /// component sizes, as the CLI's `keys prekeys status` shows them. Debug
@@ -99,20 +99,20 @@ pub async fn delete_identity(
 pub async fn pqxdh_bundle_info(
     state: State<'_, SharedState>,
 ) -> Result<Done<rekindle_types::dto::identity::PrekeyStatus>, CommandError> {
-    host_call::call(&state, IpcRequest::PrekeyStatus).await
+    host_call::ask(&state, host::PrekeyStatus).await
 }
 
 /// Verify the identity's tamper-evident audit log end to end
-/// (`IpcRequest::AuditVerify`); a broken chain also raises the tamper alert.
+/// (`host::AuditVerify`); a broken chain also raises the tamper alert.
 #[tauri::command]
 pub async fn audit_verify(
     state: State<'_, SharedState>,
 ) -> Result<Done<rekindle_types::dto::audit::AuditVerified>, CommandError> {
-    host_call::call(&state, IpcRequest::AuditVerify).await
+    host_call::ask(&state, host::AuditVerify).await
 }
 
 /// Ask where to save the audit log's entries after `since`, then have the
-/// Host write them there (`IpcRequest::AuditExport`, a Protected action
+/// Host write them there (`host::AuditExport`, a Protected action
 /// the intent dialog proves): the path and entry count, or `None` if the
 /// user cancelled the save dialog.
 #[tauri::command]
@@ -131,7 +131,7 @@ pub async fn audit_export(
         });
     };
     let done: Done<rekindle_types::dto::audit::AuditExported> =
-        host_call::call(&state, IpcRequest::AuditExport { since, path }).await?;
+        host_call::ask(&state, host::AuditExport { since, path }).await?;
     Ok(Done {
         value: Some(done.value),
         undo: done.undo,

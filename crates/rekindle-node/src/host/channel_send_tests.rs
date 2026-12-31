@@ -4,9 +4,8 @@
 
 use rekindle_channel::error::ChannelError;
 use rekindle_governance::state::GovernanceState;
-use rekindle_ipc::protocol::{DraftRequest, IpcRequest, IpcResponse};
-use rekindle_ipc::HostApi as _;
-use rekindle_types::draft::{Draft, DraftSaved, StoredDraft};
+use rekindle_ipc::protocol::drafts;
+use rekindle_types::draft::{Draft, DraftSaved};
 use rekindle_types::hybrid_time::HybridTime;
 use rekindle_types::message::SendState;
 use rekindle_types::own_post::{OwnPost, ShownPost};
@@ -15,6 +14,7 @@ use rekindle_types::subscription_events::ConversationRef;
 use super::{create_ann, meta, offline_host, seed_governance, seed_registry_community};
 use super::{signed_chain, CREATOR_RECORD};
 use crate::host::adapters::channel::{refusal, HostChannel};
+use crate::host::test_fixtures::ask;
 use crate::host::Host;
 
 const SEND_CHANNEL: &str = "0123456789abcdef0123456789abcdef";
@@ -67,13 +67,6 @@ async fn add_channel(
     );
 }
 
-fn code(response: &rekindle_ipc::IpcResponse) -> u32 {
-    match response {
-        rekindle_ipc::IpcResponse::Error { code, .. } => *code,
-        other => panic!("not a refusal: {other:?}"),
-    }
-}
-
 async fn stored_rows(host: &Host, owner: &str) -> usize {
     let owner = owner.to_string();
     let db = host.ctx.db.current().unwrap();
@@ -102,7 +95,7 @@ async fn a_send_without_send_messages_is_refused() {
         matches!(refused, ChannelError::PermissionDenied(_)),
         "{refused:?}"
     );
-    assert_eq!(code(&refusal(&refused)), 403);
+    assert_eq!(refusal(&refused, "channel send").code, 403);
     assert_eq!(stored_rows(&host, &owner).await, 0, "nothing is stored");
     host.shutdown().await.unwrap();
 }
@@ -119,20 +112,12 @@ async fn a_send_inside_the_slowmode_is_refused() {
     let refused = rekindle_channel::enforce_slowmode_with_bypass(&channel, "c1", SEND_CHANNEL, now)
         .unwrap_err();
     assert!(refused.to_string().contains("slowmode active"), "{refused}");
-    assert_eq!(code(&refusal(&refused)), 429);
+    assert_eq!(refusal(&refused, "channel send").code, 429);
     let later = now + 31_000;
     assert!(
         rekindle_channel::enforce_slowmode_with_bypass(&channel, "c1", SEND_CHANNEL, later).is_ok()
     );
     host.shutdown().await.unwrap();
-}
-
-/// `request`'s answer, which the Host does not refuse.
-async fn ok<T: serde::de::DeserializeOwned>(host: &Host, request: IpcRequest) -> T {
-    match host.call(rekindle_ipc::Caller::shell(), request).await {
-        IpcResponse::Ok { data, .. } => serde_json::from_value(data).unwrap(),
-        other => panic!("refused: {other:?}"),
-    }
 }
 
 /// We created `c1`: its certificate, its first op and what they merge to.
@@ -167,7 +152,7 @@ async fn a_reply_typed_as_a_draft_is_sent_once() {
         .message_id;
 
     let conversation = ConversationRef::channel("c1", SEND_CHANNEL);
-    let save = DraftRequest::Save {
+    let save = drafts::Save {
         conversation: conversation.clone(),
         from: 0,
         draft: Draft {
@@ -176,7 +161,7 @@ async fn a_reply_typed_as_a_draft_is_sent_once() {
             reply_to: Some(parent.clone()),
         },
     };
-    let DraftSaved::At(revision) = ok(&host, IpcRequest::Draft(save)).await else {
+    let DraftSaved::At(revision) = ask(&host, save).await else {
         panic!("nothing else typed there");
     };
     let send = || {
@@ -185,11 +170,13 @@ async fn a_reply_typed_as_a_draft_is_sent_once() {
     };
     let reply = send().await.unwrap().message_id;
     let repeated = send().await.unwrap_err();
-    assert_eq!(code(&refusal(&repeated)), rekindle_types::draft::STALE);
+    assert_eq!(
+        refusal(&repeated, "channel send").code,
+        rekindle_types::draft::STALE
+    );
     assert_eq!(stored_rows(&host, &owner).await, 2);
 
-    let get = DraftRequest::Get { conversation };
-    let left: StoredDraft = ok(&host, IpcRequest::Draft(get)).await;
+    let left = ask(&host, drafts::Get { conversation }).await;
     assert_eq!((left.draft.is_empty(), left.revision), (true, revision + 1));
     let stored = channel
         .find_channel_message_by_id(SEND_CHANNEL, &reply)

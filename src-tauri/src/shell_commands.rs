@@ -1,6 +1,6 @@
 //! The port ledger (plan E1, recipe step 6): every Tauri command in
 //! `invoke.rs` is in exactly one table. `HOST_CALLS` reach the Host through
-//! `HostApi` (`host_call::call`); `SHELL_LOCAL` is the shell's own (windows,
+//! `HostApi` (`host_call::ask`); `SHELL_LOCAL` is the shell's own (windows,
 //! the tray, OS dialogs, the OS opener and launcher, deep-link reception,
 //! autostart, the event subscription); `PENDING_PORT` (in `pending`) names
 //! the step that moves each remaining command onto the Host. F1 requires
@@ -29,9 +29,17 @@ pub const HOST_CALLS: &[(&str, HostCall)] = &[
     ("logout", HostCall::Request("Logout")),
     ("list_identities", HostCall::Request("IdentityList")),
     ("delete_identity", HostCall::Request("IdentityDelete")),
+    ("unlock_by_factor", HostCall::Request("Unlock")),
+    ("list_factors", HostCall::Request("FactorList")),
+    ("enrol_ssh_key", HostCall::Request("FactorEnrol")),
+    ("revoke_ssh_key", HostCall::Request("FactorRevoke")),
+    ("enrol_keyring", HostCall::Request("FactorEnrol")),
+    ("revoke_keyring", HostCall::Request("FactorRevoke")),
+    ("forget_keyring", HostCall::Request("FactorQuery")),
     ("audit_verify", HostCall::Request("AuditVerify")),
     ("audit_export", HostCall::Request("AuditExport")),
     ("lifecycle_current", HostCall::Request("Status")),
+    ("get_network_status", HostCall::Request("NetworkStatus")),
     ("send_channel_message", HostCall::Request("ChannelSend")),
     (
         "edit_channel_message",

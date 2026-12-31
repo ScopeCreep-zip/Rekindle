@@ -1,52 +1,16 @@
+use rekindle_types::dto::community_profile::{CommunityProfilePatch, ProfileField};
 use rekindle_types::presence::{LastSeenPrecision, PresencePolicyField, ShareScope};
+use uuid::Uuid;
 
-use super::SettingsRequest;
+use super::{
+    CommunityGetPresencePolicy, CommunitySetDisplayName, CommunitySetPresencePolicyField,
+    CommunityUpdateProfile,
+};
 use crate::framing::{decode_frame, encode_frame};
-use crate::protocol::{CommunityRequest, IpcRequest, Lane};
+use crate::message::{Message, MessageContext, SecurityLevel};
+use crate::protocol::{BusPayload, IpcRequest, Lane};
 
-#[test]
-fn location_policy_requests_round_trip_on_the_bus() {
-    let read = IpcRequest::Community(CommunityRequest::Settings(
-        SettingsRequest::CommunityGetPresencePolicy {
-            community: "group".into(),
-        },
-    ));
-    assert!(matches!(
-        decode_frame::<IpcRequest>(&encode_frame(&read).unwrap()).unwrap(),
-        IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunityGetPresencePolicy { community }
-        )) if community == "group"
-    ));
-    assert_eq!(read.lane(), Lane::Query);
-
-    for field in [
-        PresencePolicyField::ShareOnline(true),
-        PresencePolicyField::ShareLocation(ShareScope::Members),
-        PresencePolicyField::ShareActivity(ShareScope::None),
-        PresencePolicyField::LastSeen(LastSeenPrecision::Exact),
-    ] {
-        let write = IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunitySetPresencePolicyField {
-                community: "group".into(),
-                field,
-            },
-        ));
-        assert!(matches!(
-            decode_frame::<IpcRequest>(&encode_frame(&write).unwrap()).unwrap(),
-            IpcRequest::Community(CommunityRequest::Settings(
-                SettingsRequest::CommunitySetPresencePolicyField { community, field: actual }
-            )) if community == "group" && actual == field
-        ));
-        assert_eq!(write.lane(), Lane::Write);
-    }
-}
-
-fn round_trip_profile_request(request: SettingsRequest) {
-    use crate::message::{Message, MessageContext, SecurityLevel};
-    use crate::protocol::BusPayload;
-    use uuid::Uuid;
-
-    let request = IpcRequest::Community(CommunityRequest::Settings(request));
+fn round_trips(request: IpcRequest) {
     let expected = serde_json::to_value(&request).unwrap();
     let message = Message::new(
         &MessageContext::new(Uuid::nil()),
@@ -62,22 +26,42 @@ fn round_trip_profile_request(request: SettingsRequest) {
 }
 
 #[test]
-fn set_name_round_trips_on_the_bus() {
-    use rekindle_types::dto::community_profile::ProfileField;
+fn location_policy_requests_round_trip_on_the_bus() {
+    let read = IpcRequest::from(CommunityGetPresencePolicy {
+        community: "group".into(),
+    });
+    assert_eq!(read.lane(), Lane::Query);
+    round_trips(read);
 
+    for field in [
+        PresencePolicyField::ShareOnline(true),
+        PresencePolicyField::ShareLocation(ShareScope::Members),
+        PresencePolicyField::ShareActivity(ShareScope::None),
+        PresencePolicyField::LastSeen(LastSeenPrecision::Exact),
+    ] {
+        let write = IpcRequest::from(CommunitySetPresencePolicyField {
+            community: "group".into(),
+            field,
+        });
+        assert_eq!(write.lane(), Lane::Write);
+        round_trips(write);
+    }
+}
+
+#[test]
+fn set_name_round_trips_on_the_bus() {
     for display_name in [ProfileField::Set("MacUser".into()), ProfileField::Clear] {
-        round_trip_profile_request(SettingsRequest::CommunitySetDisplayName {
+        let set = CommunitySetDisplayName {
             community: "XPlat Hall".into(),
             display_name,
-        });
+        };
+        round_trips(set.into());
     }
 }
 
 #[test]
 fn profile_patch_round_trips_on_the_bus() {
-    use rekindle_types::dto::community_profile::{CommunityProfilePatch, ProfileField};
-
-    round_trip_profile_request(SettingsRequest::CommunityUpdateProfile {
+    let update = CommunityUpdateProfile {
         community: "XPlat Hall".into(),
         patch: CommunityProfilePatch {
             bio: ProfileField::Set("Hello".into()),
@@ -86,5 +70,6 @@ fn profile_patch_round_trips_on_the_bus() {
             badges: ProfileField::Set(vec!["example".into()]),
             ..CommunityProfilePatch::default()
         },
-    });
+    };
+    round_trips(update.into());
 }

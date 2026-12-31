@@ -47,7 +47,7 @@ async fn a_lobby_is_opened_joined_launched_and_closed_for_every_member() {
     let (sim, mut nodes) = start(3, 161).await;
     let gid = three_members(&sim, &mut nodes).await;
     nodes[0]
-        .ok(IpcRequest::GamePresenceSet {
+        .ask(rekindle_ipc::protocol::presence::GameSet {
             game_name: "Team Fortress 2".into(),
             game_id: Some(4181),
             elapsed_seconds: 0,

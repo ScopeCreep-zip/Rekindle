@@ -1,6 +1,7 @@
 import { type Component, createMemo, createSignal, For, Show } from "solid-js";
 import { handleSubmitOnboarding } from "../../actions/community.actions";
 import type { OnboardingAnswer, OnboardingConfig } from "../../ipc/commands/dto";
+import { errorMessage } from "../../utils/error";
 import LoadingButton from "../common/LoadingButton";
 import Modal from "../common/Modal";
 
@@ -108,7 +109,7 @@ const OnboardingWizard: Component<OnboardingWizardProps> = (props) => {
         props.onComplete();
       }
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setSubmitting(false);
     }

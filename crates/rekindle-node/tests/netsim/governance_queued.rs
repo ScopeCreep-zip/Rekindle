@@ -9,13 +9,13 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
+use rekindle_ipc::protocol::community::{lifecycle, members, messages, settings};
 use rekindle_ipc::protocol::{
-    ChannelMessageRequest, CommunityRequest, IpcRequest, LifecycleRequest,
+    CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest, SettingsRequest,
 };
-use rekindle_ipc::protocol::{MemberRequest, SettingsRequest};
 use rekindle_netsim::{Fault, Writes};
 
-use crate::community::Community;
+use crate::community::{Community, COMMUNITY_NAME};
 use crate::harness::eventually;
 use crate::invite_unpublished::creator_record;
 use crate::onboarding::{first_option_answer, prompt};
@@ -36,7 +36,7 @@ async fn onboarding_answers_never_wait_on_the_network() {
     let key = community.anchor.clone();
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: key.clone(),
                 name: "raiders".into(),
                 permissions: 0,
@@ -45,25 +45,25 @@ async fn onboarding_answers_never_wait_on_the_network() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::OnboardingConfigSet {
+            SettingsRequest::OnboardingConfigSet(settings::OnboardingConfigSet {
                 community: key.clone(),
                 config: prompt(&role_id),
-            },
+            }),
         )))
         .await;
     assert!(
         eventually(&community.sim, Duration::from_secs(60), || async {
             community.nodes[1]
                 .ok(IpcRequest::Community(CommunityRequest::Settings(
-                    SettingsRequest::OnboardingConfigGet {
+                    SettingsRequest::OnboardingConfigGet(settings::OnboardingConfigGet {
                         community: key.clone(),
-                    },
+                    }),
                 )))
                 .await["questions"]
                 .as_array()
@@ -76,11 +76,11 @@ async fn onboarding_answers_never_wait_on_the_network() {
     creator_cannot_land(&community);
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::OnboardingSubmit {
+            SettingsRequest::OnboardingSubmit(settings::OnboardingSubmit {
                 community: key.clone(),
                 answers: vec![first_option_answer(&community, 1, &key).await],
                 acknowledged_rules: false,
-            },
+            }),
         )))
         .await;
     // The creator's handler answered without the landing: its own state
@@ -108,7 +108,7 @@ async fn generations(community: &Community) -> Vec<u64> {
     for node in &community.nodes {
         let views = node
             .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityViews,
+                LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
             )))
             .await;
         out.push(
@@ -143,14 +143,14 @@ async fn a_manual_rotation_never_waits_and_every_reader_accepts_its_bump() {
         "every member starts at the origin key's generation"
     );
     creator_cannot_land(&community);
-    for _ in 0..2 {
+    // By its anchor, then by its name: the queue takes the anchor, and a name
+    // that reached it unresolved rotated nothing.
+    for named in [community.anchor.as_str(), COMMUNITY_NAME] {
         community.nodes[0]
-            .ok(IpcRequest::Community(CommunityRequest::Messages(
-                ChannelMessageRequest::MekRotate {
-                    community: community.anchor.clone(),
-                    channel: String::new(),
-                },
-            )))
+            .ask(messages::MekRotate {
+                community: named.to_owned(),
+                channel: String::new(),
+            })
             .await;
     }
     // The author applies its own bump at once (lead ruling 2026-11-26

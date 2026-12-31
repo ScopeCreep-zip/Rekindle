@@ -351,7 +351,7 @@ impl HostGovernance {
         let written = created.is_ok();
         match created {
             Ok(created) => {
-                self.activate_created(&created.anchor).await;
+                self.activate(&created.anchor);
                 self.send_join_links(&created.anchor, &joiners).await;
             }
             Err(e) => {

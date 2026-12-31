@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rekindle_db::repo::workspaces::{self as repo, Loaded, NewCopy};
-use rekindle_ipc::protocol::{ChangeAnswer, IpcResponse, SessionEntry};
+use rekindle_ipc::protocol::{ChangeAnswer, Refusal, SessionEntry};
 use rekindle_ipc::ConnId;
 use rekindle_lifecycle::SessionScope;
 use rekindle_types::subscription_events::{
@@ -53,7 +53,7 @@ pub(crate) enum SessionError {
     Refused(#[from] Refused),
 }
 
-impl From<SessionError> for IpcResponse {
+impl From<SessionError> for Refusal {
     fn from(error: SessionError) -> Self {
         let code = match error {
             SessionError::NoSuchSession => 404,
@@ -63,7 +63,7 @@ impl From<SessionError> for IpcResponse {
             | SessionError::TooMany
             | SessionError::Refused(_) => 409,
         };
-        Self::error(code, error.to_string())
+        Self::new(code, error.to_string())
     }
 }
 

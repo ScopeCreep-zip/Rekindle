@@ -1,38 +1,54 @@
 //! What the user has read, in a conversation of any kind: each request runs
 //! `rekindle_transport::operations::reading` over the Host.
 
-use rekindle_ipc::protocol::{IpcResponse, ReadingRequest};
+use rekindle_ipc::protocol::reading::{MarkRead, MarkUnread, UnreadList};
+use rekindle_ipc::protocol::{Answer, Handle, IpcResponse, ReadingRequest};
 use rekindle_transport::operations::reading;
 
-use super::{friends, state_error, DaemonContext};
+use super::friends::answered;
+use super::DaemonContext;
+use crate::daemon::dispatch::StateServes;
 use crate::daemon::DaemonState;
 use crate::host::adapters::friends::HostFriends;
 
-/// Answer one reading request.
-pub(crate) async fn handle(
+/// Route one reading request: the router's one arm for the domain. It
+/// changes only what is stored here, so it needs no network.
+pub(crate) async fn route(
     ctx: &DaemonContext,
     state: DaemonState,
     request: ReadingRequest,
 ) -> IpcResponse {
-    // It changes only what is stored here, so it needs no network.
-    if !state.can_query() {
-        return state_error(state, "query");
+    match state.queryable() {
+        Ok(()) => {
+            let host = HostFriends::of(ctx);
+            request.route(&Reading { ctx, host }).await
+        }
+        Err(refused) => refused.into(),
     }
-    let host = HostFriends::of(ctx);
-    let done = match request {
-        ReadingRequest::MarkRead { conversation, seen } => {
-            match ctx.resolve_conversation(conversation) {
-                Ok(conversation) => reading::mark_read(&host, &conversation, &seen).await,
-                Err(refused) => return refused,
-            }
-        }
-        ReadingRequest::MarkUnread { conversation, from } => {
-            match ctx.resolve_conversation(conversation) {
-                Ok(conversation) => reading::mark_unread(&host, &conversation, &from).await,
-                Err(refused) => return refused,
-            }
-        }
-        ReadingRequest::UnreadList => return friends::untyped(reading::unread(&host).await),
-    };
-    friends::untyped(done)
+}
+
+/// What answers every reading request.
+struct Reading<'a> {
+    ctx: &'a DaemonContext,
+    host: HostFriends,
+}
+
+impl Handle<MarkRead> for Reading<'_> {
+    async fn handle(&self, request: MarkRead) -> Answer<MarkRead> {
+        let conversation = self.ctx.resolve_conversation(request.conversation)?;
+        answered(reading::mark_read(&self.host, &conversation, &request.seen).await)
+    }
+}
+
+impl Handle<MarkUnread> for Reading<'_> {
+    async fn handle(&self, request: MarkUnread) -> Answer<MarkUnread> {
+        let conversation = self.ctx.resolve_conversation(request.conversation)?;
+        answered(reading::mark_unread(&self.host, &conversation, &request.from).await)
+    }
+}
+
+impl Handle<UnreadList> for Reading<'_> {
+    async fn handle(&self, _: UnreadList) -> Answer<UnreadList> {
+        answered(reading::unread(&self.host).await)
+    }
 }

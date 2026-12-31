@@ -55,7 +55,7 @@ async fn holds_review(sim: &Netsim, events: &crate::harness::Events) -> bool {
 }
 
 /// `rekindle keys prekeys status` and the debug `pqxdh_bundle_info` both
-/// send `IpcRequest::PrekeyStatus`: on an unlocked host it reads a full
+/// send `host::PrekeyStatus`: on an unlocked host it reads a full
 /// record — 100 fresh slots, the record the profile's device list names,
 /// and this device's id.
 #[tokio::test(flavor = "current_thread", start_paused = true)]

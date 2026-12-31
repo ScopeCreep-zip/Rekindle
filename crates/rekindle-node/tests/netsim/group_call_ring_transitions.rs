@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use rekindle_codec::capnp_codec::direct::{DirectBody, DmFrame, DmTypeId, GroupCallMember};
-use rekindle_ipc::protocol::{friend, GroupCallRequest, IpcRequest};
+use rekindle_ipc::protocol::{friend, group_calls, GroupCallRequest, IpcRequest};
 use rekindle_netsim::Fault;
 use rekindle_transport::operations::dm::{self, ring as transport};
 use rekindle_types::dto::group_ring::GroupRingLegState;
@@ -36,9 +36,11 @@ fn left(events: &Events, id: &str, member: &str) -> usize {
 }
 
 async fn join(node: &SimNode, id: &str) {
-    node.ok(IpcRequest::GroupCall(GroupCallRequest::Join {
-        call_id: id.to_owned(),
-    }))
+    node.ok(IpcRequest::GroupCall(GroupCallRequest::Join(
+        group_calls::Join {
+            call_id: id.to_owned(),
+        },
+    )))
     .await;
 }
 
@@ -110,9 +112,11 @@ async fn authenticated_leave_before_accept_keeps_the_leg_left() {
         .await
     );
     nodes[1]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-            call_id: id.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+            group_calls::End {
+                call_id: id.clone(),
+            },
+        )))
         .await;
     assert!(
         eventually(&sim, Duration::from_secs(8), || async {
@@ -188,9 +192,11 @@ async fn lost_participant_join_and_leave_notices_are_retried() {
         matches: |bytes| has_kind(bytes, DmTypeId::GroupCallParticipantLeft),
     });
     nodes[1]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-            call_id: id.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+            group_calls::End {
+                call_id: id.clone(),
+            },
+        )))
         .await;
     assert!(
         eventually(&sim, Duration::from_secs(8), || async {
@@ -255,7 +261,7 @@ async fn accept_after_expiry_uses_the_callers_retry_grace() {
     let bea = nodes[1].frontend_events();
     let cat = nodes[2].frontend_events();
     for node in &nodes[1..] {
-        node.ok(IpcRequest::PresenceSet {
+        node.ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Invisible,
         })
         .await;
@@ -295,9 +301,11 @@ async fn accept_after_expiry_uses_the_callers_retry_grace() {
     .await
     .expect("the first leg reached the ring deadline");
     assert!(nodes[2]
-        .call(IpcRequest::GroupCall(GroupCallRequest::Join {
-            call_id: id.clone(),
-        }))
+        .call(IpcRequest::GroupCall(GroupCallRequest::Join(
+            group_calls::Join {
+                call_id: id.clone(),
+            }
+        )))
         .await
         .is_err());
 
@@ -377,9 +385,11 @@ async fn accept_after_expiry_uses_the_callers_retry_grace() {
     assert_eq!(leg_states[1].state, GroupRingLegState::NotReached);
 
     nodes[0]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-            call_id: id.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+            group_calls::End {
+                call_id: id.clone(),
+            },
+        )))
         .await;
     assert!(
         eventually(&sim, Duration::from_secs(8), || async {
@@ -424,9 +434,11 @@ async fn participant_notice_retry_rechecks_the_call_after_end() {
         .await
     );
     nodes[0]
-        .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-            call_id: id.clone(),
-        }))
+        .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+            group_calls::End {
+                call_id: id.clone(),
+            },
+        )))
         .await;
     assert!(!nodes[0].host.owns_group_ring(&id).await);
     retry.send(()).unwrap();
@@ -516,9 +528,11 @@ async fn ending_or_invalidating_a_call_retires_all_pending_participant_controls(
             assert_eq!(controls().await.len(), 0);
         } else {
             nodes[0]
-                .ok(IpcRequest::GroupCall(GroupCallRequest::End {
-                    call_id: id.clone(),
-                }))
+                .ok(IpcRequest::GroupCall(GroupCallRequest::End(
+                    group_calls::End {
+                        call_id: id.clone(),
+                    },
+                )))
                 .await;
             let terminal = controls().await;
             assert_eq!(terminal.len(), 2);

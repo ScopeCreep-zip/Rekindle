@@ -8,8 +8,10 @@ use rekindle_types::display::{Check, StatusSnapshot};
 use rekindle_types::subscription_events::ConversationRef;
 
 use crate::daemon::DaemonState;
-use rekindle_ipc::protocol::node::{Shutdown, Status, Wipe};
-use rekindle_ipc::protocol::{Handle, IpcResponse, NodeRequest, Refusal, Request};
+use rekindle_ipc::protocol::node::{Attach, Detach, Shutdown, Status, Wipe};
+use rekindle_ipc::protocol::{Answer, Handle, IpcResponse, NodeRequest, Refusal};
+use rekindle_transport::error::TransportError;
+use rekindle_transport::AttachmentState;
 
 use super::DaemonContext;
 
@@ -28,8 +30,6 @@ struct Node<'a> {
     ctx: &'a DaemonContext,
     state: DaemonState,
 }
-
-type Answer<R> = Result<<R as Request>::Answer, Refusal>;
 
 /// The complete snapshot: compact status, subscription health and every
 /// diagnostic check. A renderer decides how much to show.
@@ -53,6 +53,30 @@ impl Handle<Wipe> for Node<'_> {
     async fn handle(&self, _: Wipe) -> Answer<Wipe> {
         super::identity::wipe_now(self.ctx, self.state).await
     }
+}
+
+impl Handle<Attach> for Node<'_> {
+    async fn handle(&self, _: Attach) -> Answer<Attach> {
+        let transport = self.ctx.require_transport()?;
+        transport.attach().await.map_err(|e| network_refused(&e))
+    }
+}
+
+impl Handle<Detach> for Node<'_> {
+    async fn handle(&self, _: Detach) -> Answer<Detach> {
+        let transport = self.ctx.require_transport()?;
+        transport.detach().await.map_err(|e| network_refused(&e))
+    }
+}
+
+/// Why the node did not go on or off the network: the desktop's network is
+/// the desktop's (409), and the rest is the network's own refusal.
+fn network_refused(e: &TransportError) -> Refusal {
+    let code = match e {
+        TransportError::NetworkNotOwned => 409,
+        _ => 500,
+    };
+    Refusal::new(code, e.to_string())
 }
 
 /// How many channels and DMs have an unread message; none while locked.
@@ -111,8 +135,6 @@ fn snapshot(
     prekeys: Option<Check>,
     (unread_channels, unread_dms): (usize, usize),
 ) -> StatusSnapshot {
-    use rekindle_types::display::CircuitSummary;
-
     let session_guard = ctx.session.read();
     let session = session_guard.as_ref();
 
@@ -138,19 +160,7 @@ fn snapshot(
     drop(sub_guard);
 
     // Network detail
-    let circuit_summary = transport.map_or(
-        CircuitSummary {
-            total: 0,
-            healthy: 0,
-            degraded: 0,
-            circuit_open: 0,
-        },
-        |t| {
-            let peers = t.peers();
-            let reg = peers.read();
-            reg.circuit_summary()
-        },
-    );
+    let circuit_summary = transport.map_or_default(|t| t.peers().read().circuit_summary());
 
     // Diagnostic checks
     let mut checks = build_checks(ctx, state, transport, session);
@@ -162,9 +172,10 @@ fn snapshot(
         has_identity: crate::host::identity::list(&ctx.root).is_ok_and(|e| !e.is_empty()),
         identity_public_key: session.map(|s| s.identity.public_key_hex.clone()),
         identity_display_name: session.map(|s| s.identity.display_name.clone()),
-        attachment: snap
-            .as_ref()
-            .map_or("unknown".into(), |s| s.attachment.clone()),
+        attachment: snap.as_ref().map_or_else(
+            || AttachmentState::Detached.to_string(),
+            |s| s.attachment.clone(),
+        ),
         is_attached: snap.as_ref().is_some_and(|s| s.is_attached),
         public_internet_ready: snap.as_ref().is_some_and(|s| s.public_internet_ready),
         uptime_secs: snap.as_ref().map_or(0, |s| s.uptime_secs),
@@ -193,6 +204,23 @@ fn snapshot(
         }),
         circuit_summary,
         checks,
+    }
+}
+
+/// `transport.attachment`: how well the node is attached.
+fn attachment_check(state: AttachmentState) -> Check {
+    let (id, category, value) = ("transport.attachment", "transport", state.as_str());
+    match state {
+        AttachmentState::AttachedStrong
+        | AttachmentState::FullyAttached
+        | AttachmentState::OverAttached => Check::pass(id, category, value),
+        AttachmentState::AttachedWeak
+        | AttachmentState::AttachedFair
+        | AttachmentState::AttachedGood => Check::warn(id, category, value),
+        AttachmentState::Detached | AttachmentState::Attaching | AttachmentState::Detaching => {
+            Check::fail(id, category, value)
+                .with_description("not attached to Veilid network — check internet connectivity")
+        }
     }
 }
 
@@ -245,16 +273,7 @@ fn build_checks(
     if let Some(t) = transport {
         let snap = t.status_snapshot();
 
-        checks.push(match snap.attachment.as_str() {
-            "FullyAttached" | "AttachedStrong" => {
-                Check::pass("transport.attachment", "transport", &snap.attachment)
-            }
-            "AttachedGood" | "AttachedWeak" => {
-                Check::warn("transport.attachment", "transport", &snap.attachment)
-            }
-            _ => Check::fail("transport.attachment", "transport", &snap.attachment)
-                .with_description("not attached to Veilid network — check internet connectivity"),
-        });
+        checks.push(attachment_check(t.shared().attachment_state()));
 
         checks.push(if snap.public_internet_ready {
             Check::pass("transport.public_internet", "transport", "true")
@@ -476,3 +495,7 @@ fn fmt_uptime(secs: u64) -> String {
     let days = hours / 24;
     format!("{days}d {}h", hours % 24)
 }
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod tests;

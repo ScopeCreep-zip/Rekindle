@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, PinRequest};
+use rekindle_ipc::protocol::{community::pins, IpcRequest, PinRequest};
 use rekindle_netsim::Fault;
 
 use crate::community::Community;
@@ -23,11 +23,11 @@ async fn upload(community: &Community, dir: &std::path::Path) -> Option<String> 
     std::fs::write(&source, vec![7u8; 70_000]).expect("the file to attach");
     let channel = community.general_id(0).await;
     let uploaded = community.nodes[0]
-        .call(pins(PinRequest::AttachmentUpload {
+        .call(pins(PinRequest::AttachmentUpload(pins::AttachmentUpload {
             community: community.anchor.clone(),
             channel_id: channel,
             path: source.display().to_string(),
-        }))
+        })))
         .await;
     uploaded.ok().and_then(|v| v.as_str().map(str::to_owned))
 }
@@ -44,12 +44,14 @@ async fn downloads(community: &Community, i: usize, id: &str, dir: &std::path::P
     let channel = community.general_id(i).await;
     eventually(&community.sim, LIMIT, || async {
         community.nodes[i]
-            .call(pins(PinRequest::AttachmentDownload {
-                community: community.anchor.clone(),
-                channel_id: channel.clone(),
-                attachment_id: id.to_owned(),
-                path: target.display().to_string(),
-            }))
+            .call(pins(PinRequest::AttachmentDownload(
+                pins::AttachmentDownload {
+                    community: community.anchor.clone(),
+                    channel_id: channel.clone(),
+                    attachment_id: id.to_owned(),
+                    path: target.display().to_string(),
+                },
+            )))
             .await
             .is_ok()
     })

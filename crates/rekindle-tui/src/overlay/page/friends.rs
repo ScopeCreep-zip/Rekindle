@@ -2,10 +2,9 @@
 
 use rekindle_client::fmt::{abbreviate_key, format_timestamp, not_joinable};
 use rekindle_client::{ClientError, DaemonClient};
-use rekindle_ipc::protocol::{friend, IpcRequest};
+use rekindle_ipc::protocol::{friend, game, IpcRequest};
 use rekindle_types::dto::friends::{BlockedUser, Friend, OutgoingInvite, PendingRequest};
 use rekindle_types::dto::infoview::InfoviewSubject;
-use rekindle_types::dto::presence::GameTotalView;
 use rekindle_types::friend::FriendshipState;
 use rekindle_types::game_server::JoinSource;
 use rekindle_types::presence::SessionStatus;
@@ -192,8 +191,8 @@ pub(super) async fn friend(client: &DaemonClient, key: &str) -> Result<Contents,
         public_key: key.to_owned(),
     };
     let view = infoview(client, subject).await?;
-    let totals: Vec<GameTotalView> = client
-        .ask_as(IpcRequest::FriendGameTotalsGet {
+    let totals = client
+        .ask(game::FriendTotalsGet {
             public_key: key.to_owned(),
         })
         .await?;

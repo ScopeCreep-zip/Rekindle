@@ -7,7 +7,9 @@
 
 use std::sync::Arc;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_node::host::adapters::governance::projection::GovernanceProjected;
 use rekindle_node::host::{EndReason, OwnRecordKeys, ShellHooks, UnlockedView};
 
@@ -83,12 +85,12 @@ async fn a_shell_join_hands_the_records_to_the_shell() {
     }
     let created = nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityCreate {
+            LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
                 name: COMMUNITY_NAME.into(),
                 description: String::new(),
                 approval_required: false,
                 co_creators: Vec::new(),
-            },
+            }),
         )))
         .await;
     let anchor = created["anchor"].as_str().expect("an anchor").to_owned();
@@ -102,7 +104,10 @@ async fn a_shell_join_hands_the_records_to_the_shell() {
     assert_eq!(shell.0.lock().len(), 0, "{:?}", shell.0.lock());
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     // Handed over by the join itself, before it answers: no unlock or

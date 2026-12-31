@@ -270,6 +270,10 @@ pub enum IntentKind {
     // Routine: Session (daemon)
     Lock,
     Shutdown,
+    /// Put the node back on the network.
+    AttachNetwork,
+    /// Take the node off the network and keep it running.
+    DetachNetwork,
     // Routine: Daemon administration (daemon)
     PolicyReload,
     // Routine: Community content you create (daemon)
@@ -337,11 +341,11 @@ pub enum IntentKind {
     SetLoginSkin,
     /// Remove a package from the library.
     RemoveSkin,
-    /// Let an SSH key open the identity: whoever can use the key, or an
-    /// agent that holds it, can then unlock without the passphrase.
-    EnrolSshKey,
-    /// Revoke an SSH key.
-    RevokeSshKey,
+    /// Let an SSH key or the keyring open the identity: whoever can use it
+    /// can then unlock without the passphrase.
+    EnrolFactor,
+    /// Revoke a factor.
+    RevokeFactor,
 }
 
 impl IntentKind {
@@ -444,6 +448,8 @@ impl IntentKind {
             | Self::Logout
             | Self::Lock
             | Self::Shutdown
+            | Self::AttachNetwork
+            | Self::DetachNetwork
             | Self::PolicyReload
             | Self::UpdateChannel
             | Self::RenameGroupDm
@@ -568,8 +574,8 @@ impl IntentKind {
             | Self::ViewRecoveryMaterial
             | Self::ArmQuickWipe
             | Self::DisarmQuickWipe
-            | Self::EnrolSshKey
-            | Self::RevokeSshKey => IntentClass::Protected,
+            | Self::EnrolFactor
+            | Self::RevokeFactor => IntentClass::Protected,
         }
     }
 }

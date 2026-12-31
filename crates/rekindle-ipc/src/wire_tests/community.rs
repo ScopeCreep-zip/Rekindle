@@ -47,6 +47,13 @@ fn new_event() -> NewEvent {
     }
 }
 
+fn event_edit() -> EventEdit {
+    EventEdit {
+        title: Some("Renamed meetup".into()),
+        ..EventEdit::default()
+    }
+}
+
 fn onboarding_config() -> OnboardingConfigEdit {
     OnboardingConfigEdit {
         enabled: true,
@@ -102,7 +109,7 @@ pub(super) fn community_request_samples() -> Vec<CommunityRequest> {
 }
 
 fn activity_request_samples() -> Vec<ActivityRequest> {
-    samples!(ActivityRequest {
+    requests!(ActivityRequest in community::activities {
         EventList { community: "community".into() },
         EventAttendees {
             community: "community".into(),
@@ -115,7 +122,7 @@ fn activity_request_samples() -> Vec<ActivityRequest> {
         EventEdit {
             community: "community".into(),
             event_id: "event-id".into(),
-            edit: EventEdit { title: Some("Renamed meetup".into()), ..EventEdit::default() },
+            edit: event_edit(),
         },
         EventCancel {
             community: "community".into(),
@@ -145,7 +152,7 @@ fn activity_request_samples() -> Vec<ActivityRequest> {
 }
 
 fn audit_request_samples() -> Vec<AuditRequest> {
-    samples!(AuditRequest {
+    requests!(AuditRequest in community::audit {
         AuditLog {
             community: "community".into(),
             before_timestamp: Some(7),
@@ -160,7 +167,7 @@ fn audit_request_samples() -> Vec<AuditRequest> {
 }
 
 fn expression_request_samples() -> Vec<ExpressionRequest> {
-    samples!(ExpressionRequest {
+    requests!(ExpressionRequest in community::expressions {
         EmojiUpload {
             community: "community".into(),
             name: "name".into(),
@@ -183,7 +190,7 @@ fn expression_request_samples() -> Vec<ExpressionRequest> {
 }
 
 fn lifecycle_request_samples() -> Vec<LifecycleRequest> {
-    samples!(LifecycleRequest {
+    requests!(LifecycleRequest in community::lifecycle {
         CommunityCreate {
             name: "name".into(),
             description: "description".into(),
@@ -199,7 +206,7 @@ fn lifecycle_request_samples() -> Vec<LifecycleRequest> {
             anchor: "anchor".into(),
             accept: true,
         },
-        CommunityJoin { invite: "invite".into() },
+        CommunityJoin { invite: "invite".into(), display_name: None },
         CommunityLeave { anchor: "anchor".into() },
         CommunityForget { anchor: "anchor".into() },
         CoCreationSnapshot,
@@ -248,7 +255,7 @@ fn lifecycle_request_samples() -> Vec<LifecycleRequest> {
             device_key: "device-key".into(),
         },
         CommunityDeviceEnrol { anchor: "anchor".into() },
-        CommunityDeviceReEnrol {},
+        CommunityDeviceReEnrol,
         CommunityDeviceReadmit {
             anchor: "anchor".into(),
             member: "member".into(),
@@ -268,7 +275,7 @@ fn lifecycle_request_samples() -> Vec<LifecycleRequest> {
 }
 
 fn member_request_samples() -> Vec<MemberRequest> {
-    samples!(MemberRequest {
+    requests!(MemberRequest in community::members {
         RoleList { community: "community".into() },
         RoleCreate {
             community: "community".into(),
@@ -367,7 +374,7 @@ fn member_request_samples() -> Vec<MemberRequest> {
 }
 
 fn settings_request_samples() -> Vec<SettingsRequest> {
-    samples!(SettingsRequest {
+    requests!(SettingsRequest in community::settings {
         CommunityUpdateProfile {
             community: "community".into(),
             patch: CommunityProfilePatch { bio: ProfileField::Set("Bio".into()), pronouns: ProfileField::Clear, ..CommunityProfilePatch::default() },

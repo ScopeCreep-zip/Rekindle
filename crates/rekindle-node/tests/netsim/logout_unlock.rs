@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{profile, IpcRequest};
 
 use crate::community::Community;
 use crate::harness::{eventually, PASSPHRASE};
@@ -48,9 +48,9 @@ async fn logout_right_after_unlock_leaves_the_next_unlock_whole() {
     assert!(
         eventually(&community.sim, Duration::from_secs(120), || async {
             member
-                .call(IpcRequest::ProfileSetNickname {
+                .call(IpcRequest::from(profile::SetNickname {
                     display_name: "renamed".into(),
-                })
+                }))
                 .await
                 .is_ok()
         })

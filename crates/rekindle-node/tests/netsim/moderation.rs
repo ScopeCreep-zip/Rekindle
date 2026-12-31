@@ -5,7 +5,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, community::messages, ChannelMessageRequest,
+    LifecycleRequest, MemberRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use serde_json::Value;
 
@@ -16,9 +19,9 @@ use crate::harness::eventually;
 pub(crate) async fn listed(community: &Community, i: usize, pseudonym: &str) -> Option<Value> {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityMembers {
+            LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .as_array()
@@ -59,11 +62,11 @@ async fn ban_removes_member() {
     );
     let refused = community.nodes[2]
         .call(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Ban {
+            MemberRequest::Ban(members::Ban {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: None,
-            },
+            }),
         )))
         .await
         .expect_err("a member without BAN_MEMBERS is refused");
@@ -71,11 +74,11 @@ async fn ban_removes_member() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Ban {
+            MemberRequest::Ban(members::Ban {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: Some("spam".into()),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -87,9 +90,9 @@ async fn ban_removes_member() {
     );
     let bans = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::BanList {
+            MemberRequest::BanList(members::BanList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -114,12 +117,12 @@ async fn timeout_expires() {
     );
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Timeout {
+            MemberRequest::Timeout(members::Timeout {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 duration_seconds: 120,
                 reason: None,
-            },
+            }),
         )))
         .await;
     let until = listed(&community, 0, &bea).await.expect("listed")["timeoutUntil"].as_u64();
@@ -152,11 +155,11 @@ async fn kick_removes_member_and_refuses_its_key_request() {
     );
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: None,
-            },
+            }),
         )))
         .await;
     for reader in [0, 2] {
@@ -176,11 +179,11 @@ async fn kick_removes_member_and_refuses_its_key_request() {
     // responder answers it.
     let _ = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::MekRequest {
+            ChannelMessageRequest::MekRequest(messages::MekRequest {
                 community: community.anchor.clone(),
                 channel: general,
                 generation: 0,
-            },
+            }),
         )))
         .await;
     community.sim.quiesce().await;

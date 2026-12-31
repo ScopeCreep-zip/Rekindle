@@ -26,21 +26,19 @@ export const governanceCommands = {
 
   // Reactions
   addReaction: (communityId: string, channelId: string, messageId: string, emoji: string) =>
-    hostInvoke<unknown>("add_reaction", { communityId, channelId, messageId, emoji }).then(
+    hostInvoke<null>("add_reaction", { communityId, channelId, messageId, emoji }).then(
       () => undefined
     ),
   removeReaction: (communityId: string, channelId: string, messageId: string, emoji: string) =>
-    hostInvoke<unknown>("remove_reaction", { communityId, channelId, messageId, emoji }).then(
+    hostInvoke<null>("remove_reaction", { communityId, channelId, messageId, emoji }).then(
       () => undefined
     ),
 
   // Pins
   pinMessage: (communityId: string, channelId: string, messageId: string) =>
-    hostInvoke<unknown>("pin_message", { communityId, channelId, messageId }).then(() => undefined),
+    hostInvoke<null>("pin_message", { communityId, channelId, messageId }).then(() => undefined),
   unpinMessage: (communityId: string, channelId: string, messageId: string) =>
-    hostInvoke<unknown>("unpin_message", { communityId, channelId, messageId }).then(
-      () => undefined
-    ),
+    hostInvoke<null>("unpin_message", { communityId, channelId, messageId }).then(() => undefined),
   getChannelPins: (communityId: string, channelId: string) =>
     hostInvoke<{ messageId: string; channelId: string; pinnedBy: string; pinnedAt: number }[]>(
       "get_channel_pins",
@@ -93,7 +91,7 @@ export const governanceCommands = {
       expiresInSeconds: expiresInSeconds ?? null,
     }),
   revokeCommunityInvite: (communityId: string, inviteId: string) =>
-    hostInvoke<unknown>("revoke_community_invite", { communityId, inviteId }),
+    hostInvoke<null>("revoke_community_invite", { communityId, inviteId }),
   listCommunityInvites: (communityId: string) =>
     hostInvoke<InviteDto[]>("list_community_invites", { communityId }),
 
@@ -154,7 +152,7 @@ export const governanceCommands = {
      */
     exclusionGroup?: ExclusionGroupEdit
   ) =>
-    hostInvoke<unknown>("edit_role", {
+    hostInvoke<null>("edit_role", {
       communityId,
       roleId,
       name,
@@ -167,29 +165,29 @@ export const governanceCommands = {
       exclusionGroup: exclusionGroup ?? "unchanged",
     }),
   deleteRole: (communityId: string, roleId: string) =>
-    hostInvoke<unknown>("delete_role", { communityId, roleId }),
+    hostInvoke<null>("delete_role", { communityId, roleId }),
   assignRole: (communityId: string, pseudonymKey: string, roleId: string) =>
-    hostInvoke<unknown>("assign_role", { communityId, pseudonymKey, roleId }),
+    hostInvoke<null>("assign_role", { communityId, pseudonymKey, roleId }),
   unassignRole: (communityId: string, pseudonymKey: string, roleId: string) =>
-    hostInvoke<unknown>("unassign_role", { communityId, pseudonymKey, roleId }),
+    hostInvoke<null>("unassign_role", { communityId, pseudonymKey, roleId }),
   selfAssignRole: (communityId: string, roleId: string) =>
-    hostInvoke<unknown>("self_assign_role", { communityId, roleId }),
+    hostInvoke<null>("self_assign_role", { communityId, roleId }),
   selfUnassignRole: (communityId: string, roleId: string) =>
-    hostInvoke<unknown>("self_unassign_role", { communityId, roleId }),
+    hostInvoke<null>("self_unassign_role", { communityId, roleId }),
   timeoutMember: (
     communityId: string,
     pseudonymKey: string,
     durationSeconds: number,
     reason: string | null
   ) =>
-    hostInvoke<unknown>("timeout_member", {
+    hostInvoke<null>("timeout_member", {
       communityId,
       pseudonymKey,
       durationSeconds,
       reason,
     }).then(() => undefined),
   removeTimeout: (communityId: string, pseudonymKey: string) =>
-    hostInvoke<unknown>("remove_timeout", { communityId, pseudonymKey }).then(() => undefined),
+    hostInvoke<null>("remove_timeout", { communityId, pseudonymKey }).then(() => undefined),
   setChannelOverwrite: (
     communityId: string,
     channelId: string,
@@ -214,7 +212,7 @@ export const governanceCommands = {
   ) =>
     hostInvoke<void>("delete_channel_overwrite", { communityId, channelId, targetType, targetId }),
   setSlowmode: (communityId: string, channelId: string, seconds: number) =>
-    hostInvoke<unknown>("set_slowmode", { communityId, channelId, seconds }).then(() => undefined),
+    hostInvoke<null>("set_slowmode", { communityId, channelId, seconds }).then(() => undefined),
 
   // Threads
   /**
@@ -284,9 +282,9 @@ export const governanceCommands = {
       before: before ?? null,
     }),
   archiveThread: (communityId: string, threadId: string) =>
-    hostInvoke<unknown>("archive_thread", { communityId, threadId }).then(() => undefined),
+    hostInvoke<null>("archive_thread", { communityId, threadId }).then(() => undefined),
   unarchiveThread: (communityId: string, threadId: string) =>
-    hostInvoke<unknown>("unarchive_thread", { communityId, threadId }).then(() => undefined),
+    hostInvoke<null>("unarchive_thread", { communityId, threadId }).then(() => undefined),
 
   // Community Events (architecture §21)
   createEvent: (communityId: string, request: CreateEventRequest) =>

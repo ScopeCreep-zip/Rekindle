@@ -17,7 +17,10 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, CommunityRequest, IpcRequest, LifecycleRequest,
+    MemberRequest,
+};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::member_record;
 use rekindle_types::id::PseudonymKey;
@@ -75,7 +78,10 @@ async fn kick_and_rejoin(community: &mut Community, apart: &[usize]) -> Rejoined
     });
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     community.sim.fault(Fault::Unanswered {
@@ -105,11 +111,11 @@ async fn kick_and_rejoin(community: &mut Community, apart: &[usize]) -> Rejoined
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: None,
-            },
+            }),
         )))
         .await;
     assert!(

@@ -1,7 +1,7 @@
 //! Automation uses a separate credential; only the Host authorizes its scopes.
 
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{host, IpcRequest};
 
 use crate::cli::AgentCmd;
 use crate::output::{self, OutputMode};
@@ -27,13 +27,13 @@ pub async fn dispatch(
             name,
             public_key,
             capability,
-        } => IpcRequest::AgentRegister {
+        } => IpcRequest::from(host::AgentRegister {
             public_key: public_key.clone(),
             name: name.clone(),
             agent_type: rekindle_ipc::message::AgentType::Bot,
             capabilities: capability.clone(),
-        },
-        AgentCmd::Revoke { name } => IpcRequest::AgentRevoke { name: name.clone() },
+        }),
+        AgentCmd::Revoke { name } => IpcRequest::from(host::AgentRevoke { name: name.clone() }),
     };
     crate::helpers::send_and_print(client, request, mode).await
 }

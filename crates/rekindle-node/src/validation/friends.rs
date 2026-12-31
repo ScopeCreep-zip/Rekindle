@@ -1,6 +1,6 @@
 //! Friends, session resets and verification (plans E2.1, E2.3).
 
-use rekindle_ipc::protocol::{friend, FriendRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, FriendRequest, Refusal};
 use rekindle_types::key_format::{MAX_INVITE_ID_LEN, MAX_NOTE_LEN};
 
 use super::{name, opt, public_key, text, Checked};
@@ -10,7 +10,7 @@ use super::{name, opt, public_key, text, Checked};
 fn friend_invite(link: &str) -> Checked {
     let max = rekindle_types::invite::MAX_FRIEND_INVITE_URL_LEN;
     if link.is_empty() || link.len() > max {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!("invalid invite: must be 1-{max} bytes, got {}", link.len()),
         ));
@@ -32,7 +32,7 @@ pub(super) fn check(request: &FriendRequest) -> Checked {
         | FriendRequest::GroupDelete(friend::GroupDelete { group_id: _ }) => Ok(()),
         FriendRequest::AddFromCode(friend::AddFromCode { code, message }) => {
             rekindle_types::friend_code::FriendCode::parse(code)
-                .map_err(|e| IpcResponse::error(400, e.to_string()))?;
+                .map_err(|e| Refusal::new(400, e.to_string()))?;
             text(message, MAX_NOTE_LEN, "message")
         }
         FriendRequest::SetNickname(friend::SetNickname {

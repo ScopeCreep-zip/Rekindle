@@ -2,7 +2,8 @@
 
 use rekindle_codec::member_record::BeatState;
 use rekindle_ipc::protocol::{
-    ChannelMessageRequest, CommunityRequest, IpcRequest, LifecycleRequest, SettingsRequest,
+    community::lifecycle, community::messages, community::settings, ChannelMessageRequest,
+    CommunityRequest, IpcRequest, LifecycleRequest, SettingsRequest,
 };
 use rekindle_types::dto::community::CommunityMemberView;
 use rekindle_types::presence::{
@@ -18,10 +19,12 @@ use crate::harness::eventually;
 
 fn field_request(community: &str, field: PresencePolicyField) -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Settings(
-        SettingsRequest::CommunitySetPresencePolicyField {
-            community: community.to_owned(),
-            field,
-        },
+        SettingsRequest::CommunitySetPresencePolicyField(
+            settings::CommunitySetPresencePolicyField {
+                community: community.to_owned(),
+                field,
+            },
+        ),
     ))
 }
 
@@ -32,9 +35,9 @@ async fn set_field(c: &Community, node: usize, field: PresencePolicyField) {
 async fn policy(c: &Community, node: usize) -> PresenceSharingPolicy {
     let data = c.nodes[node]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunityGetPresencePolicy {
+            SettingsRequest::CommunityGetPresencePolicy(settings::CommunityGetPresencePolicy {
                 community: COMMUNITY_NAME.into(),
-            },
+            }),
         )))
         .await;
     serde_json::from_value(data).expect("presence policy DTO")
@@ -43,9 +46,9 @@ async fn policy(c: &Community, node: usize) -> PresenceSharingPolicy {
 async fn served_row(c: &Community, reader: usize, member: &str) -> Option<CommunityMemberView> {
     let rows = c.nodes[reader]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityMembers {
+            LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                 anchor: c.anchor.clone(),
-            },
+            }),
         )))
         .await;
     serde_json::from_value::<Vec<CommunityMemberView>>(rows)
@@ -57,11 +60,11 @@ async fn served_row(c: &Community, reader: usize, member: &str) -> Option<Commun
 async fn focus(c: &Community, node: usize, community: &str, channel: Option<&str>) {
     c.nodes[node]
         .ok(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelSetActive {
+            ChannelMessageRequest::ChannelSetActive(messages::ChannelSetActive {
                 community: community.into(),
                 channel: channel.map(str::to_owned),
                 kind: "text".into(),
-            },
+            }),
         )))
         .await;
 }

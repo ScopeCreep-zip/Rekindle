@@ -14,10 +14,10 @@ use tokio::sync::mpsc;
 use rekindle_ipc::client::BusClient;
 use rekindle_ipc::message::{fresh_id, NodeTime, SecurityLevel};
 use rekindle_ipc::protocol::{
-    friend, CommunityRequest, DmRequest, FriendRequest, GroupCallRequest, GroupDmRequest,
-    IdentityRequest, IpcRequest, IpcResponse, NodeRequest, OutboxRequest, Request,
+    friend, ChannelMessageRequest, CommunityRequest, DmRequest, FriendRequest, GroupCallRequest,
+    GroupDmRequest, IdentityRequest, IpcRequest, IpcResponse, Lane, NodeRequest, OutboxRequest,
+    PinRequest, Request,
 };
-use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
 use rekindle_ipc::IpcError;
 use rekindle_types::intent::{IntentId, IntentProof, Reversibility};
 use rekindle_types::subscription_events::{Cursor, StreamFrame, SubscriptionFilter};
@@ -37,6 +37,20 @@ pub struct Ran {
     pub reversibility: Option<Reversibility>,
     /// How to take the action back while the offer lasts (`IpcRequest::Undo`).
     pub undo: Option<rekindle_types::intent::UndoOffer>,
+}
+
+impl Ran {
+    /// The answer to the `R` that ran, at once or once its review was
+    /// committed. Its type is the request's own ([`Request::Answer`]), so it
+    /// cannot be read as another.
+    ///
+    /// # Errors
+    /// [`ClientError::Protocol`] when this client and the Host were built
+    /// from different sources.
+    pub fn answer<R: Request>(self) -> Result<R::Answer, ClientError> {
+        serde_json::from_value(self.data)
+            .map_err(|_| ClientError::Protocol("an answer from Rekindle cannot be read"))
+    }
 }
 
 /// A connection to the daemon.
@@ -199,34 +213,12 @@ impl DaemonClient {
         self.request_outcome(request).await.map(|ran| ran.data)
     }
 
-    /// Send `request` and read its answer. The answer's type is the
-    /// request's own ([`Request::Answer`]), so it cannot be read as another.
+    /// Send `request` and read its answer.
     ///
     /// # Errors
-    /// As [`Self::request_outcome`], and [`ClientError::Protocol`] when this
-    /// client and the Host were built from different sources.
+    /// As [`Self::request_outcome`] and [`Ran::answer`].
     pub async fn ask<R: Request>(&self, request: R) -> Result<R::Answer, ClientError> {
-        let answer = self.request_ok(request.into()).await?;
-        serde_json::from_value(answer)
-            .map_err(|_| ClientError::Protocol("an answer from Rekindle cannot be read"))
-    }
-
-    /// Send a request that is not yet a type with an answer of its own,
-    /// and read its answer as the `T` the caller names. Nothing checks that
-    /// `T` is what the Host answers: each caller moves to [`Self::ask`] as
-    /// its request's domain is declared the way the friend requests are,
-    /// and this goes with the last one.
-    ///
-    /// # Errors
-    /// As [`Self::request_outcome`], and [`ClientError::Protocol`] when the
-    /// answer is not a `T`.
-    pub async fn ask_as<T: serde::de::DeserializeOwned>(
-        &self,
-        request: IpcRequest,
-    ) -> Result<T, ClientError> {
-        let answer = self.request_ok(request).await?;
-        serde_json::from_value(answer)
-            .map_err(|_| ClientError::Protocol("an answer from Rekindle cannot be read"))
+        self.request_outcome(request.into()).await?.answer::<R>()
     }
 
     /// Send a request and unwrap a successful answer with how it can be
@@ -336,9 +328,7 @@ fn request_timeout(request: &IpcRequest) -> Duration {
             GroupDmRequest::Create(_) | GroupDmRequest::Accept(_) | GroupDmRequest::Send(_),
         )
         | IpcRequest::GroupCall(
-            GroupCallRequest::Join { .. }
-            | GroupCallRequest::Decline { .. }
-            | GroupCallRequest::End { .. },
+            GroupCallRequest::Join(_) | GroupCallRequest::Decline(_) | GroupCallRequest::End(_),
         ) => LONG_TIMEOUT,
         IpcRequest::Community(request) if !community_local_read(request) => LONG_TIMEOUT,
         _ => DEFAULT_TIMEOUT,
@@ -350,59 +340,16 @@ fn request_timeout(request: &IpcRequest) -> Duration {
 /// our member record, up to the Host's `NETWORK_ANSWER_DEADLINE` (plan
 /// E3.2 S6b), and a send, a fetch or an upload waits on Veilid.
 fn community_local_read(request: &CommunityRequest) -> bool {
-    use rekindle_ipc::protocol::{
-        ActivityRequest, AuditRequest, ChannelRequest, ExpressionRequest, MemberRequest,
-        PinRequest, RichRequest, SettingsRequest,
-    };
-    matches!(
-        request,
-        CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityList
-                | LifecycleRequest::CommunityViews
-                | LifecycleRequest::CommunityMembers { .. }
-                | LifecycleRequest::CommunityInfo { .. }
-                | LifecycleRequest::CommunityPendingMembers { .. }
-                | LifecycleRequest::InviteList { .. }
-        ) | CommunityRequest::Settings(
-            SettingsRequest::CommunityAvatarGet { .. }
-                | SettingsRequest::CommunityPolicyGet { .. }
-                | SettingsRequest::OnboardingConfigGet { .. }
-                | SettingsRequest::WelcomeScreenGet { .. }
-        ) | CommunityRequest::Channels(ChannelRequest::ChannelList { .. })
-            | CommunityRequest::Messages(
-                ChannelMessageRequest::ChannelTyping { .. }
-                    | ChannelMessageRequest::ChannelSetActive { .. }
-                    | ChannelMessageRequest::MekList { .. }
-            )
-            | CommunityRequest::Unread(_)
-            | CommunityRequest::Audit(
-                AuditRequest::AuditLog { .. } | AuditRequest::NotificationDefaultGet { .. }
-            )
-            | CommunityRequest::Activities(
-                ActivityRequest::EventList { .. }
-                    | ActivityRequest::EventAttendees { .. }
-                    | ActivityRequest::GameServerList { .. }
-            )
-            | CommunityRequest::Members(
-                MemberRequest::RoleList { .. }
-                    | MemberRequest::MemberBlockList { .. }
-                    | MemberRequest::BanList { .. }
-                    | MemberRequest::AutomodRules { .. }
-                    | MemberRequest::ModReportList { .. }
-            )
-            | CommunityRequest::Pins(
-                PinRequest::ChannelPins { .. }
-                    | PinRequest::AttachmentInfo { .. }
-                    | PinRequest::MessageSearch { .. }
-            )
-            | CommunityRequest::Rich(
-                RichRequest::ThreadList { .. }
-                    | RichRequest::ThreadListActive { .. }
-                    | RichRequest::ThreadMessages { .. }
-                    | RichRequest::PollResults { .. }
-            )
-            | CommunityRequest::Expressions(ExpressionRequest::Expressions { .. })
-    )
+    match request {
+        // Our own presence, which the Host keeps and sends when it is due.
+        CommunityRequest::Messages(
+            ChannelMessageRequest::ChannelTyping(_) | ChannelMessageRequest::ChannelSetActive(_),
+        ) => true,
+        // Reads that fetch what we do not hold yet.
+        CommunityRequest::Messages(ChannelMessageRequest::ChannelMessages(_))
+        | CommunityRequest::Pins(PinRequest::VoiceMessageAudio(_)) => false,
+        request => request.lane() == Lane::Query,
+    }
 }
 
 #[cfg(test)]

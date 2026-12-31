@@ -5,7 +5,7 @@
 use rekindle_idempotency::intent_gate::Selection;
 use rekindle_ipc::protocol::{
     disappearing, group_dm as group_dm_request, lobby as lobby_request, DisappearingRequest,
-    GroupDmRequest, IpcResponse, LobbyRequest,
+    GroupDmRequest, LobbyRequest, Refusal,
 };
 use rekindle_transport::operations::group_dm;
 use rekindle_types::intent::{IntentKind, Notifies, Reversibility, Subject};
@@ -28,14 +28,14 @@ async fn group(
     ctx: &DaemonContext,
     group_id: &str,
     s: &mut Selection,
-) -> Result<Option<(String, usize)>, IpcResponse> {
+) -> Result<Option<(String, usize)>, Refusal> {
     if ctx.require_owner().is_err() {
         return Ok(None);
     }
     let view = group_dm::find(&HostFriends::of(ctx), group_id)
         .await
         .map_err(|e| unavailable("the group", e))?
-        .ok_or_else(|| IpcResponse::error(404, "no such group or invite"))?;
+        .ok_or_else(|| Refusal::new(404, "no such group or invite"))?;
     let others = view.members.len().saturating_sub(1);
     s.subject = Subject::Named {
         name: view.name.clone(),
@@ -57,7 +57,7 @@ pub(super) async fn selection(
     ctx: &DaemonContext,
     request: &GroupDmRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     let group_id = match request {
         GroupDmRequest::Create(group_dm_request::Create { name, members, .. }) => {
             s.subject = Subject::Named { name: name.clone() };
@@ -121,7 +121,7 @@ pub(super) async fn lobby(
     ctx: &DaemonContext,
     request: &LobbyRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     let group_id = match request {
         // Not an intent: the gate never selects it.
         LobbyRequest::Get(_) => return Ok(()),
@@ -168,7 +168,7 @@ pub(super) async fn timer(
     ctx: &DaemonContext,
     request: &DisappearingRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
         // Not an intent: the gate never selects it.
         DisappearingRequest::Get(_) => {}

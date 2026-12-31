@@ -22,6 +22,15 @@ pub enum TransportError {
     #[error("attach failed: {reason}")]
     AttachFailed { reason: String },
 
+    /// The network was started by someone else, who alone attaches and
+    /// detaches it.
+    #[error("this node's network is another program's to attach and detach")]
+    NetworkNotOwned,
+
+    /// The node refused to leave the network.
+    #[error("detach failed: {reason}")]
+    DetachFailed { reason: String },
+
     /// Failed to shut down the transport node gracefully.
     #[error("shutdown failed: {reason}")]
     ShutdownFailed { reason: String },

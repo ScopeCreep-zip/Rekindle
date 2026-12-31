@@ -14,7 +14,7 @@ use rekindle_types::search::{MessageSearch, SearchFilters, SearchSort};
 use super::*;
 
 fn search(query: String, limit: u32) -> PinRequest {
-    PinRequest::MessageSearch {
+    PinRequest::MessageSearch(pins::MessageSearch {
         request: MessageSearch {
             query,
             filters: SearchFilters::default(),
@@ -22,7 +22,7 @@ fn search(query: String, limit: u32) -> PinRequest {
             limit,
             offset: 0,
         },
-    }
+    })
 }
 
 #[test]
@@ -34,10 +34,12 @@ fn a_search_is_bounded() {
 
 #[test]
 fn an_attachment_pin_names_sixteen_bytes() {
-    let pin = |attachment_id: &str| PinRequest::AttachmentPin {
-        community: "VLD0:".to_owned() + &"A".repeat(43),
-        attachment_id: attachment_id.into(),
-        pinned: true,
+    let pin = |attachment_id: &str| {
+        PinRequest::AttachmentPin(pins::AttachmentPin {
+            community: "VLD0:".to_owned() + &"A".repeat(43),
+            attachment_id: attachment_id.into(),
+            pinned: true,
+        })
     };
     assert!(check(&pin("zz")).is_err());
     assert!(check(&pin(&"ab".repeat(15))).is_err());
@@ -46,29 +48,33 @@ fn an_attachment_pin_names_sixteen_bytes() {
 #[test]
 fn an_upload_or_download_names_an_absolute_path() {
     let community = "VLD0:".to_owned() + &"A".repeat(43);
-    let upload = |path: &str| PinRequest::AttachmentUpload {
-        community: community.clone(),
-        channel_id: "c".into(),
-        path: path.into(),
+    let upload = |path: &str| {
+        PinRequest::AttachmentUpload(pins::AttachmentUpload {
+            community: community.clone(),
+            channel_id: "c".into(),
+            path: path.into(),
+        })
     };
     assert!(check(&upload("/tmp/a.png")).is_ok());
     assert!(check(&upload("a.png")).is_err());
     assert!(check(&upload(&format!("/{}", "a".repeat(MAX_PATH_LEN)))).is_err());
-    let download = PinRequest::AttachmentDownload {
+    let download = PinRequest::AttachmentDownload(pins::AttachmentDownload {
         community: community.clone(),
         channel_id: "c".into(),
         attachment_id: "zz".into(),
         path: "/tmp/a.png".into(),
-    };
+    });
     assert!(check(&download).is_err());
 }
 
 #[test]
 fn a_voice_message_is_bounded() {
-    let voice = |pcm_bytes: usize| PinRequest::VoiceMessageSend {
-        community: "VLD0:".to_owned() + &"A".repeat(43),
-        channel_id: "c".into(),
-        pcm: vec![0; pcm_bytes],
+    let voice = |pcm_bytes: usize| {
+        PinRequest::VoiceMessageSend(pins::VoiceMessageSend {
+            community: "VLD0:".to_owned() + &"A".repeat(43),
+            channel_id: "c".into(),
+            pcm: vec![0; pcm_bytes],
+        })
     };
     // 16 kHz f32: 64 bytes a millisecond.
     assert!(check(&voice(64 * 1_000)).is_ok());

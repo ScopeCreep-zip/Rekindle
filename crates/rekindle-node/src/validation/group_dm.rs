@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use rekindle_ipc::protocol::{group_dm as group, GroupDmRequest, IpcResponse, LobbyRequest};
+use rekindle_ipc::protocol::{group_dm as group, GroupDmRequest, LobbyRequest, Refusal};
 use rekindle_types::group_dm::{MAX_MEMBERS, MAX_NAME_CHARS, MIN_MEMBERS};
 
 use super::dm::client_id;
@@ -19,7 +19,7 @@ pub(super) fn group_id(id: &str) -> Checked {
     if hex {
         Ok(())
     } else {
-        Err(IpcResponse::error(
+        Err(Refusal::new(
             400,
             "invalid group id: want 16 bytes as 32 lowercase hex",
         ))
@@ -30,7 +30,7 @@ pub(super) fn group_id(id: &str) -> Checked {
 fn group_name(name: &str) -> Checked {
     let chars = name.chars().count();
     if name.trim().is_empty() || chars > MAX_NAME_CHARS {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!("invalid group name: must be 1-{MAX_NAME_CHARS} characters, got {chars}"),
         ));
@@ -42,7 +42,7 @@ fn group_name(name: &str) -> Checked {
 /// [`MIN_MEMBERS`]-[`MAX_MEMBERS`] with us.
 fn create(name: &str, members: &[String], origin_peer: Option<&str>) -> Checked {
     if origin_peer.is_some_and(|peer| !members.iter().any(|m| m == peer)) {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             "invalid group: the chat it comes from must be a member's",
         ));
@@ -50,7 +50,7 @@ fn create(name: &str, members: &[String], origin_peer: Option<&str>) -> Checked 
     group_name(name)?;
     let (min, max) = (MIN_MEMBERS - 1, MAX_MEMBERS - 1);
     if members.len() < min || members.len() > max {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!(
                 "invalid group: pick {min}-{max} friends, got {}",
@@ -68,7 +68,7 @@ fn invite(id: &str, members: &[String]) -> Checked {
     group_id(id)?;
     let max = MAX_MEMBERS - 1;
     if members.is_empty() || members.len() > max {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!(
                 "invalid invite: pick 1-{max} friends, got {}",
@@ -85,10 +85,7 @@ fn distinct_keys(members: &[String]) -> Checked {
     for member in members {
         public_key(member, "member key")?;
         if !seen.insert(member.as_str()) {
-            return Err(IpcResponse::error(
-                400,
-                "invalid group: a member is named twice",
-            ));
+            return Err(Refusal::new(400, "invalid group: a member is named twice"));
         }
     }
     Ok(())

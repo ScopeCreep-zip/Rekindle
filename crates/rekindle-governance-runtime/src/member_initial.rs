@@ -24,7 +24,11 @@ pub(crate) async fn publish_initial_record<F>(
 where
     F: Future<Output = Result<(), String>>,
 {
-    let card = own_card(&OwnCardText::default(), hpke_secret)
+    let text = OwnCardText {
+        display_name: profile.display_name.clone(),
+        ..OwnCardText::default()
+    };
+    let card = own_card(&text, hpke_secret)
         .encode(own.scope(), own.pseudonym)
         .map_err(|e| format!("member card: {e}"))?;
     set(port, lease, member_record::CARD, card, true).await?;

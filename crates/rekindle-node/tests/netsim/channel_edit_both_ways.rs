@@ -6,7 +6,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{
+    community::messages, ChannelMessageRequest, CommunityRequest, IpcRequest,
+};
 
 use crate::community::Community;
 use crate::harness::{eventually, Refused};
@@ -22,15 +24,15 @@ async fn change(
     let channel = community.general_id(i).await;
     let message_id = message_id.to_owned();
     let request = match body {
-        Some(body) => ChannelMessageRequest::ChannelMessageEdit {
+        Some(body) => ChannelMessageRequest::ChannelMessageEdit(messages::ChannelMessageEdit {
             channel,
             message_id,
             body: body.into(),
-        },
-        None => ChannelMessageRequest::ChannelMessageDelete {
+        }),
+        None => ChannelMessageRequest::ChannelMessageDelete(messages::ChannelMessageDelete {
             channel,
             message_id,
-        },
+        }),
     };
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Messages(request)))

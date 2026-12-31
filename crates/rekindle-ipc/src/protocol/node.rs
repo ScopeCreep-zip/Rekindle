@@ -1,10 +1,10 @@
 //! What the node serves of itself, carried as `IpcRequest::Node`: its
-//! status, stopping it, and the factory reset, which empties it of every
-//! identity and stops it.
+//! status, stopping it, taking it off the network and back, and the factory
+//! reset, which empties it of every identity and stops it.
 //!
 //! Each request is a type here, with its answer, its name, its lane and who
 //! may send it stated once, beside it ([`Request`](super::Request)). No
-//! agent stops or empties the node.
+//! agent stops, detaches or empties the node.
 
 use rekindle_types::display::StatusSnapshot;
 
@@ -34,6 +34,22 @@ request! {
     "NodeWipe", Exclusive, Open, None => ()
 }
 
+request! {
+    /// Go back onto the network after a [`Detach`]. Attached already, it
+    /// succeeds. Answered once asked for: `Status` tells how it goes.
+    #[derive(Debug)]
+    Attach,
+    "NodeAttach", Write, Authenticated, None => ()
+}
+
+request! {
+    /// Leave the network and keep running: what is stored stays readable, and
+    /// what is sent waits. Detached already, it succeeds.
+    #[derive(Debug)]
+    Detach,
+    "NodeDetach", Write, Authenticated, None => ()
+}
+
 domain! {
     /// A request the node serves of itself. The order is the wire: a
     /// request is added at the end.
@@ -41,5 +57,7 @@ domain! {
         Status,
         Shutdown,
         Wipe,
+        Attach,
+        Detach,
     }
 }

@@ -75,6 +75,6 @@ pub use sanitize::sanitize_filename;
 pub use serve::serve_attachment_request;
 pub use upload::{
     guess_mime_type, send_voice_message_bytes, upload_bytes_as_attachment, upload_file,
-    AttachmentRecordJson, UploadRequest,
+    UploadRequest,
 };
 pub use verify::{verify_chunk, verify_merkle_root};

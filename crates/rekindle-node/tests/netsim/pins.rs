@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::PinRequest;
+use rekindle_ipc::protocol::{community::pins, PinRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::dto::community::PinnedMessageView;
 
@@ -17,10 +17,10 @@ const MESSAGE: &str = "pinned-message";
 async fn pins(node: &SimNode, community: &str) -> Vec<PinnedMessageView> {
     let listed = node
         .ok(IpcRequest::Community(CommunityRequest::Pins(
-            PinRequest::ChannelPins {
+            PinRequest::ChannelPins(pins::ChannelPins {
                 community: community.into(),
                 channel_id: CHANNEL.into(),
-            },
+            }),
         )))
         .await;
     serde_json::from_value(listed).expect("a pin list")
@@ -35,11 +35,11 @@ async fn pin_converges() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Pins(
-            PinRequest::MessagePin {
+            PinRequest::MessagePin(pins::MessagePin {
                 community: key.clone(),
                 channel_id: CHANNEL.into(),
                 message_id: MESSAGE.into(),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -60,11 +60,11 @@ async fn pin_converges() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Pins(
-            PinRequest::MessageUnpin {
+            PinRequest::MessageUnpin(pins::MessageUnpin {
                 community: key.clone(),
                 channel_id: CHANNEL.into(),
                 message_id: MESSAGE.into(),
-            },
+            }),
         )))
         .await;
     let gone = eventually(&community.sim, LIMIT, || async {

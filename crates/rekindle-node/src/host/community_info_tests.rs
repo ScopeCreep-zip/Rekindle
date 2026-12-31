@@ -146,7 +146,9 @@ async fn the_invite_list_is_in_id_order_with_our_counts() {
 /// screens can be compared out of band like a safety number.
 #[tokio::test]
 async fn the_invite_list_shows_the_fingerprint_the_joiners_review_names() {
-    use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
+    use rekindle_ipc::protocol::{
+        community::lifecycle, CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest,
+    };
     use rekindle_ipc::{Caller, HostApi};
     use rekindle_types::intent::Subject;
 
@@ -161,7 +163,10 @@ async fn the_invite_list_shows_the_fingerprint_the_joiners_review_names() {
     let list = host.governance().list_invites(KEYED_ANCHOR).await.unwrap();
     let url = list[0].url.clone().expect("our invite carries its link");
     let join = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityJoin { invite: url },
+        LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+            invite: url,
+            display_name: None,
+        }),
     ));
     let review = match host.call(Caller::shell(), join).await {
         IpcResponse::IntentRequired(review) => review,

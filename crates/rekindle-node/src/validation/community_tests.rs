@@ -1,8 +1,9 @@
 //! The community rules, through `validate_request`.
 
 use rekindle_ipc::protocol::{
-    ActivityRequest, ChannelMessageRequest, ChannelRequest, CommunityRequest, IpcRequest,
-    LifecycleRequest, MemberRequest, SettingsRequest,
+    community::activities, community::channels, community::lifecycle, community::members,
+    community::messages, community::settings, voice, ActivityRequest, ChannelMessageRequest,
+    ChannelRequest, CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest, SettingsRequest,
 };
 use rekindle_types::channel::MAX_SLOWMODE_SECONDS;
 use rekindle_types::key_format::MAX_NAME_LEN;
@@ -19,7 +20,9 @@ fn community_refs_take_a_key_or_a_name() {
         "日本語".into(),
     ] {
         assert!(!rejected(&IpcRequest::Community(
-            CommunityRequest::Channels(ChannelRequest::ChannelList { community: ok })
+            CommunityRequest::Channels(ChannelRequest::ChannelList(channels::ChannelList {
+                community: ok
+            }))
         )));
     }
     for bad in [
@@ -30,7 +33,9 @@ fn community_refs_take_a_key_or_a_name() {
         "a".repeat(MAX_NAME_LEN + 1),
     ] {
         assert!(rejected(&IpcRequest::Community(
-            CommunityRequest::Channels(ChannelRequest::ChannelList { community: bad })
+            CommunityRequest::Channels(ChannelRequest::ChannelList(channels::ChannelList {
+                community: bad
+            }))
         )));
     }
 }
@@ -39,13 +44,13 @@ fn community_refs_take_a_key_or_a_name() {
 fn channel_send_checks_ref_and_body() {
     let send = |channel: &str, body: &str| {
         IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelSend {
+            ChannelMessageRequest::ChannelSend(messages::ChannelSend {
                 community: "c".into(),
                 channel: channel.into(),
                 body: body.into(),
                 reply_to: None,
                 draft: None,
-            },
+            }),
         ))
     };
     assert!(!rejected(&send(HEX32, "hello")));
@@ -67,36 +72,36 @@ fn channel_send_checks_ref_and_body() {
 #[test]
 fn pseudonyms_and_ids_are_exact_hex() {
     assert!(!rejected(&IpcRequest::Community(
-        CommunityRequest::Members(MemberRequest::Kick {
+        CommunityRequest::Members(MemberRequest::Kick(members::Kick {
             community: "c".into(),
             target_pseudonym: HEX64.into(),
             reason: None,
-        })
+        }))
     )));
     assert!(rejected(&IpcRequest::Community(CommunityRequest::Members(
-        MemberRequest::Kick {
+        MemberRequest::Kick(members::Kick {
             community: "c".into(),
             target_pseudonym: "abcdef".into(),
             reason: None,
-        }
+        })
     ))));
-    assert!(!rejected(&IpcRequest::VoiceJoin {
+    assert!(!rejected(&IpcRequest::from(voice::Join {
         community: "c".into(),
         channel: HEX32.into(),
         muted: false,
         deafened: false
-    }));
-    assert!(rejected(&IpcRequest::VoiceJoin {
+    })));
+    assert!(rejected(&IpcRequest::from(voice::Join {
         community: "c".into(),
         channel: "general".into(),
         muted: false,
         deafened: false
-    }));
+    })));
     assert!(rejected(&IpcRequest::Community(
-        CommunityRequest::Lifecycle(LifecycleRequest::InviteRevoke {
+        CommunityRequest::Lifecycle(LifecycleRequest::InviteRevoke(lifecycle::InviteRevoke {
             community: "c".into(),
             invite_code: "raw-code".into()
-        })
+        }))
     )));
 }
 
@@ -104,10 +109,10 @@ fn pseudonyms_and_ids_are_exact_hex() {
 fn key_scope_is_empty_or_a_channel_id() {
     let rotate = |channel: &str| {
         IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::MekRotate {
+            ChannelMessageRequest::MekRotate(messages::MekRotate {
                 community: "c".into(),
                 channel: channel.into(),
-            },
+            }),
         ))
     };
     assert!(!rejected(&rotate("")));
@@ -119,37 +124,41 @@ fn key_scope_is_empty_or_a_channel_id() {
 fn numeric_bounds() {
     let history = |limit| {
         IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessages {
+            ChannelMessageRequest::ChannelMessages(messages::ChannelMessages {
                 channel: "general".into(),
                 limit,
                 before: None,
-            },
+            }),
         ))
     };
     assert!(rejected(&history(0)));
     assert!(!rejected(&history(MAX_PAGE)));
     assert!(rejected(&history(MAX_PAGE + 1)));
     let timeout = |duration_seconds| {
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::Timeout {
-            community: "c".into(),
-            target_pseudonym: HEX64.into(),
-            duration_seconds,
-            reason: None,
-        }))
+        IpcRequest::Community(CommunityRequest::Members(MemberRequest::Timeout(
+            members::Timeout {
+                community: "c".into(),
+                target_pseudonym: HEX64.into(),
+                duration_seconds,
+                reason: None,
+            },
+        )))
     };
     assert!(rejected(&timeout(0)));
     assert!(!rejected(&timeout(MAX_TIMEOUT_SECONDS)));
     assert!(rejected(&timeout(MAX_TIMEOUT_SECONDS + 1)));
     let create = |slowmode_seconds| {
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate {
-            community: "c".into(),
-            name: "general".into(),
-            kind: "text".into(),
-            category: None,
-            topic: Some("about\nthings".into()),
-            slowmode_seconds,
-            parent_voice_channel: None,
-        }))
+        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate(
+            channels::ChannelCreate {
+                community: "c".into(),
+                name: "general".into(),
+                kind: "text".into(),
+                category: None,
+                topic: Some("about\nthings".into()),
+                slowmode_seconds,
+                parent_voice_channel: None,
+            },
+        )))
     };
     assert!(!rejected(&create(MAX_SLOWMODE_SECONDS)));
     assert!(rejected(&create(MAX_SLOWMODE_SECONDS + 1)));
@@ -159,18 +168,20 @@ fn numeric_bounds() {
 /// (plan E3.0), the error texts stay the boundary's own.
 #[test]
 fn governance_bounds_keep_their_error_texts() {
-    let timeout = IpcRequest::Community(CommunityRequest::Members(MemberRequest::Timeout {
-        community: "c".into(),
-        target_pseudonym: HEX64.into(),
-        duration_seconds: 0,
-        reason: None,
-    }));
+    let timeout = IpcRequest::Community(CommunityRequest::Members(MemberRequest::Timeout(
+        members::Timeout {
+            community: "c".into(),
+            target_pseudonym: HEX64.into(),
+            duration_seconds: 0,
+            reason: None,
+        },
+    )));
     assert_eq!(
         message_of(&timeout),
         format!("timeout must be 1-{MAX_TIMEOUT_SECONDS} seconds, got 0")
     );
-    let channel =
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate {
+    let channel = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate(
+        channels::ChannelCreate {
             community: "c".into(),
             name: "general".into(),
             kind: "text".into(),
@@ -178,7 +189,8 @@ fn governance_bounds_keep_their_error_texts() {
             topic: None,
             slowmode_seconds: MAX_SLOWMODE_SECONDS + 1,
             parent_voice_channel: None,
-        }));
+        },
+    )));
     assert_eq!(
         message_of(&channel),
         format!(
@@ -187,12 +199,12 @@ fn governance_bounds_keep_their_error_texts() {
         )
     );
     let community = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityCreate {
+        LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
             name: "Rekindle".into(),
             description: "bell\u{7}".into(),
             approval_required: false,
             co_creators: Vec::new(),
-        },
+        }),
     ));
     assert!(message_of(&community).starts_with("invalid description: "));
 }
@@ -209,18 +221,18 @@ fn onboarding_and_welcome_fields_are_bounded() {
     };
     let config = |config: OnboardingConfigEdit| {
         IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::OnboardingConfigSet {
+            SettingsRequest::OnboardingConfigSet(settings::OnboardingConfigSet {
                 community: "c".into(),
                 config,
-            },
+            }),
         ))
     };
     let screen = |screen: WelcomeScreenDto| {
         IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::WelcomeScreenSet {
+            SettingsRequest::WelcomeScreenSet(settings::WelcomeScreenSet {
                 community: "c".into(),
                 screen,
-            },
+            }),
         ))
     };
     let step = GuideStepDto {
@@ -270,9 +282,10 @@ fn onboarding_and_welcome_fields_are_bounded() {
 #[test]
 fn join_requires_a_full_invite_link() {
     assert!(rejected(&IpcRequest::Community(
-        CommunityRequest::Lifecycle(LifecycleRequest::CommunityJoin {
-            invite: format!("VLD0:{B64}")
-        })
+        CommunityRequest::Lifecycle(LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+            invite: format!("VLD0:{B64}"),
+            display_name: None
+        }))
     )));
 }
 
@@ -280,12 +293,12 @@ fn join_requires_a_full_invite_link() {
 fn game_server_requests_take_a_label_an_address_and_an_id() {
     let add = |label: &str, address: &str, game_id: &str| {
         IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::GameServerAdd {
+            ActivityRequest::GameServerAdd(activities::GameServerAdd {
                 community: "My Community".into(),
                 game_id: game_id.into(),
                 label: label.into(),
                 address: address.into(),
-            },
+            }),
         ))
     };
     assert!(!rejected(&add("Friday CTF", "10.0.0.1:27015", "4100")));
@@ -309,19 +322,21 @@ fn game_server_requests_take_a_label_an_address_and_an_id() {
     )));
     let remove = |server_id: &str| {
         IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::GameServerRemove {
+            ActivityRequest::GameServerRemove(activities::GameServerRemove {
                 community: "My Community".into(),
                 server_id: server_id.into(),
-            },
+            }),
         ))
     };
     assert!(!rejected(&remove("gs_0123456789abcdef")));
     assert!(rejected(&remove("gs_0123")));
     assert!(rejected(&remove("0123456789abcdef")));
     assert!(!rejected(&IpcRequest::Community(
-        CommunityRequest::Activities(ActivityRequest::GameServerList {
-            community: format!("VLD0:{B64}")
-        })
+        CommunityRequest::Activities(ActivityRequest::GameServerList(
+            activities::GameServerList {
+                community: format!("VLD0:{B64}")
+            }
+        ))
     )));
 }
 
@@ -329,12 +344,14 @@ fn game_server_requests_take_a_label_an_address_and_an_id() {
 /// pseudonym; a longer report is refused, never cut.
 #[test]
 fn members_on_screen_are_capped_at_fifty_pseudonyms() {
-    use rekindle_ipc::protocol::UnreadRequest;
+    use rekindle_ipc::protocol::{community::unread, UnreadRequest};
     let report = |members: Vec<String>| {
-        IpcRequest::Community(CommunityRequest::Unread(UnreadRequest::MembersOnScreen {
-            community: "c".into(),
-            members,
-        }))
+        IpcRequest::Community(CommunityRequest::Unread(UnreadRequest::MembersOnScreen(
+            unread::MembersOnScreen {
+                community: "c".into(),
+                members,
+            },
+        )))
     };
     let keys = |n: usize| (0..n).map(|i| format!("{i:064x}")).collect::<Vec<_>>();
     assert!(!rejected(&report(keys(50))));

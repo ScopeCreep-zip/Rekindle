@@ -362,11 +362,7 @@ async fn portal_bind(
 /// `HostStopping { DataWiped }`.
 fn trigger_quick_wipe(scope: &Arc<SessionScope>, state: SharedState) {
     scope.spawn_or_drop("panic shortcut", async move {
-        let sent = crate::host_call::call::<serde_json::Value>(
-            &state,
-            rekindle_ipc::protocol::IpcRequest::from(rekindle_ipc::protocol::quick_wipe::Trigger),
-        )
-        .await;
+        let sent = crate::host_call::ask(&state, rekindle_ipc::protocol::quick_wipe::Trigger).await;
         if let Err(e) = sent {
             tracing::error!(error = %e, "the quick wipe was refused");
         }

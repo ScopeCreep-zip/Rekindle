@@ -3,7 +3,7 @@
 //! conversation id is refused before anything is read.
 
 use rekindle_db::repo::favourite_servers::{self, FavouriteServer};
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{host, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::dto::local_search::LocalSearchScope;
 
@@ -32,9 +32,11 @@ async fn the_host_answers_a_local_search_from_the_database() {
         })
         .await
         .unwrap();
-    let search = |scope, query: &str| IpcRequest::LocalSearch {
-        scope,
-        query: query.into(),
+    let search = |scope, query: &str| {
+        IpcRequest::from(host::LocalSearch {
+            scope,
+            query: query.into(),
+        })
     };
     let answer = host
         .call(Caller::shell(), search(LocalSearchScope::Servers, "clan"))

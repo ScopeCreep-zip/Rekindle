@@ -460,7 +460,7 @@ async fn a_logout_with_a_queued_message_reviews_its_pending_work() {
 #[tokio::test]
 async fn an_agent_is_refused_a_local_file() {
     use rekindle_ipc::message::AgentType;
-    use rekindle_ipc::protocol::{AgentCapability, CommunityRequest, PinRequest};
+    use rekindle_ipc::protocol::{community::pins, AgentCapability, CommunityRequest, PinRequest};
 
     let dir = tempfile::tempdir().unwrap();
     let (host, _) = host_with_identity(&dir).await;
@@ -481,17 +481,17 @@ async fn an_agent_is_refused_a_local_file() {
     let community = "VLD0:".to_owned() + &"A".repeat(43);
     let pins = |request| IpcRequest::Community(CommunityRequest::Pins(request));
     for request in [
-        PinRequest::AttachmentUpload {
+        PinRequest::AttachmentUpload(pins::AttachmentUpload {
             community: community.clone(),
             channel_id: "c".into(),
             path: "/etc/hosts".into(),
-        },
-        PinRequest::AttachmentDownload {
+        }),
+        PinRequest::AttachmentDownload(pins::AttachmentDownload {
             community: community.clone(),
             channel_id: "c".into(),
             attachment_id: "ab".repeat(16),
             path: "/tmp/x".into(),
-        },
+        }),
     ] {
         let answer = host.call(agent.clone(), pins(request)).await;
         match &answer {
@@ -503,11 +503,11 @@ async fn an_agent_is_refused_a_local_file() {
             other => panic!("expected a refusal, got {other:?}"),
         }
     }
-    let info = PinRequest::AttachmentInfo {
+    let info = PinRequest::AttachmentInfo(pins::AttachmentInfo {
         community,
         channel_id: "c".into(),
         attachment_id: "ab".repeat(16),
-    };
+    });
     let answer = host.call(agent, pins(info)).await;
     assert!(
         !matches!(&answer, IpcResponse::Error { message, .. } if message.contains("capabilities")),

@@ -1,11 +1,12 @@
 //! The game stage's switch (plan E7.2): with detection off no scanner task
 //! exists, and `SetGameDetection` starts and stops it with no restart.
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{game, preferences, presence, IpcResponse};
 
 use super::start_if_enabled;
 use crate::host::direct_tests::ann;
 use crate::host::game_totals_tests::run;
+use crate::host::test_fixtures::ask;
 
 async fn set_detection(host: &crate::host::Host, owner: [u8; 32], on: bool) {
     let o = hex::encode(owner);
@@ -48,7 +49,7 @@ async fn set_game_detection_starts_and_stops_the_scanner_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let (host, _owner) = ann(&dir).await;
 
-    let (answer, class) = run(&host, IpcRequest::SetGameDetection { enabled: true }).await;
+    let (answer, class) = run(&host, preferences::SetGameDetection { enabled: true }).await;
     let IpcResponse::Ok { data, .. } = answer else {
         panic!("{answer:?}");
     };
@@ -60,11 +61,8 @@ async fn set_game_detection_starts_and_stops_the_scanner_at_once() {
     );
     assert!(host.ctx.game.is_scanning());
 
-    let (answer, _) = run(&host, IpcRequest::SetGameDetection { enabled: false }).await;
-    let IpcResponse::Ok { data, .. } = answer else {
-        panic!("{answer:?}");
-    };
-    assert_eq!(data["gameDetectionEnabled"], false);
+    let prefs = ask(&host, preferences::SetGameDetection { enabled: false }).await;
+    assert!(!prefs.game_detection_enabled);
     assert!(!host.ctx.game.is_scanning(), "stopped at once");
 }
 
@@ -105,7 +103,7 @@ async fn a_detected_game_is_shown_only_while_shared_and_not_hidden() {
     publisher.publish_game_status(Some(cs2())).await;
     assert_eq!(shown(&host), None, "sharing is off by default");
 
-    let (answer, class) = run(&host, IpcRequest::SetShareCurrentGame { enabled: true }).await;
+    let (answer, class) = run(&host, preferences::SetShareCurrentGame { enabled: true }).await;
     assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
     assert_eq!(
         class,
@@ -127,17 +125,13 @@ async fn a_detected_game_is_shown_only_while_shared_and_not_hidden() {
     assert_eq!(shown(&host), None, "a hidden game is never shown");
 
     // A game set by hand is not the detector's to clear.
-    let (answer, _) = run(
-        &host,
-        IpcRequest::GamePresenceSet {
-            game_name: "Quake".into(),
-            game_id: Some(12),
-            elapsed_seconds: 0,
-            server_address: None,
-        },
-    )
-    .await;
-    assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
+    let quake = presence::GameSet {
+        game_name: "Quake".into(),
+        game_id: Some(12),
+        elapsed_seconds: 0,
+        server_address: None,
+    };
+    ask(&host, quake).await;
     publisher.withdraw().await;
     assert_eq!(shown(&host), Some(12));
 }
@@ -148,13 +142,10 @@ async fn a_detected_game_is_shown_only_while_shared_and_not_hidden() {
 async fn the_hide_list_round_trips_through_the_host() {
     let dir = tempfile::tempdir().unwrap();
     let (host, _owner) = ann(&dir).await;
-    let (answer, _) = run(&host, IpcRequest::GameHide { game_id: 4181 }).await;
-    let IpcResponse::Ok { data, .. } = answer else {
-        panic!("{answer:?}");
-    };
-    assert_eq!(data[0]["gameId"], 4181);
-    assert_eq!(data[0]["gameName"], "Counter-Strike 2");
-    let (answer, class) = run(&host, IpcRequest::GameUnhide { game_id: 4181 }).await;
+    let hidden = ask(&host, game::Hide { game_id: 4181 }).await;
+    assert_eq!(hidden[0].game_id, 4181);
+    assert_eq!(hidden[0].game_name, "Counter-Strike 2");
+    let (answer, class) = run(&host, game::Unhide { game_id: 4181 }).await;
     let IpcResponse::Ok { data, .. } = answer else {
         panic!("{answer:?}");
     };
@@ -163,6 +154,6 @@ async fn the_hide_list_round_trips_through_the_host() {
         class,
         Some(rekindle_types::intent::IntentClass::TrustChanging)
     );
-    let (answer, _) = run(&host, IpcRequest::GameHide { game_id: 0 }).await;
+    let (answer, _) = run(&host, game::Hide { game_id: 0 }).await;
     assert!(matches!(answer, IpcResponse::Error { .. }), "{answer:?}");
 }

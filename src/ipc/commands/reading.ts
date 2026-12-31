@@ -6,10 +6,10 @@ import type { MessageRef, Seen } from "./types";
 
 export const readingCommands = {
   markRead: (conversation: ConversationRef, seen: Seen) =>
-    hostInvoke<unknown>("mark_read", { conversation, seen }),
+    hostInvoke<null>("mark_read", { conversation, seen }),
   /** Unread from the message `from` on. */
   markUnread: (conversation: ConversationRef, from: MessageRef) =>
-    hostInvoke<unknown>("mark_unread", { conversation, from }),
+    hostInvoke<null>("mark_unread", { conversation, from }),
   /** What is unread in every conversation that has something unread. */
   getUnreadCounts: () => hostInvoke<UnreadChanged[]>("get_unread_counts"),
 };

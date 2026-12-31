@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{friend, IpcRequest};
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::{Fault, Writes};
 use rekindle_types::presence::SessionStatus;
 use rekindle_types::subscription_events::{PresenceEvent, SubscriptionEvent};
@@ -36,7 +36,7 @@ async fn a_lost_presence_key_is_attempted_again_until_it_lands() {
     sim.fault(Fault::DropMessages { per_mille: 1000 });
     nodes[0].ask(friend::Remove { public_key: cy }).await;
     nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Away,
         })
         .await;

@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use rekindle_channel::error::ChannelError;
 use rekindle_channel::ChannelSendResult;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_lifecycle::{ScopeClosed, SessionScope};
 use rekindle_records::port::RecordPort;
 use rekindle_types::draft::SentDraft;
@@ -181,20 +181,32 @@ impl HostChannel {
     }
 }
 
-/// A send's refusal as the IPC reports it.
-pub(crate) fn refusal(error: &ChannelError) -> IpcResponse {
-    if let Some(removed) = removed_refusal(error, "channel send") {
-        return removed;
-    }
+/// `error`, which stopped `what`, as the request's refusal.
+pub(crate) fn refusal(error: &ChannelError, what: &str) -> Refusal {
+    let message = format!("{what}: {error}");
     let code = match error {
+        ChannelError::Removed { .. } => {
+            return Refusal::with_remediation(403, message, REMOVED_REMEDIATION)
+        }
         ChannelError::PermissionDenied(_) => 403,
         ChannelError::ChannelNotFound(_) | ChannelError::CommunityNotFound(_) => 404,
+        ChannelError::InvalidId(_)
+        | ChannelError::InvalidForumPost(_)
+        | ChannelError::ForumChannel => 400,
+        ChannelError::ChangeRefused(_) => 409,
+        ChannelError::BodyTooLarge { .. } | ChannelError::EntryTooLarge { .. } => 413,
+        ChannelError::SlowmodeActive { .. } => 429,
         ChannelError::StaleDraft => rekindle_types::draft::STALE,
-        ChannelError::Adapter(message) if message.starts_with("slowmode active") => 429,
-        ChannelError::Adapter(message) if message.starts_with("forum channels") => 400,
-        _ => 500,
+        ChannelError::IdentitySecretUnavailable
+        | ChannelError::PseudonymKeyMissing(_)
+        | ChannelError::MekMissing { .. }
+        | ChannelError::Encrypt(_)
+        | ChannelError::Decrypt(_)
+        | ChannelError::Encoding(_)
+        | ChannelError::Storage(_)
+        | ChannelError::Adapter(_) => 500,
     };
-    IpcResponse::error(code, format!("channel send: {error}"))
+    Refusal::new(code, message)
 }
 
 /// What a member removed from a community can do (plan E3.2 S9 R3-4,
@@ -202,13 +214,6 @@ pub(crate) fn refusal(error: &ChannelError) -> IpcResponse {
 /// CLI suggests for a bare 403.
 pub(crate) const REMOVED_REMEDIATION: &str =
     "you can rejoin with a new invite, or forget the community (rekindle community forget)";
-
-/// `error` as a 403 naming what to do, when it is our own removal.
-pub(crate) fn removed_refusal(error: &ChannelError, what: &str) -> Option<IpcResponse> {
-    matches!(error, ChannelError::Removed { .. }).then(|| {
-        IpcResponse::error_with_remediation(403, format!("{what}: {error}"), REMOVED_REMEDIATION)
-    })
-}
 
 /// What a post that waited past its deadline for its channel's key shows
 /// (plan E3.2 S7l, F9-1); Retry and Delete stay on it.

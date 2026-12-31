@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, SettingsRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::settings, CommunityRequest, IpcRequest, LifecycleRequest,
+    SettingsRequest,
+};
 use rekindle_netsim::Fault;
 use rekindle_records::port::RouteClass;
 use rekindle_types::dht_layout::member_record::{BEAT, CARD, GOV_HEAD, ROUTES};
@@ -60,7 +63,7 @@ async fn re_enrol_from_a_cloned_root_retires_the_original_key() {
     // the requested proof through the same gate as the CLI.
     let result = community.nodes[2]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityDeviceReEnrol {},
+            LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol),
         )))
         .await
         .unwrap();
@@ -229,10 +232,10 @@ async fn assert_copy_catches_up_without_publishing(
     assert_eq!(barrier.phase(), BarrierPhase::CatchingUp);
     let _profile = community.nodes[2]
         .answer(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunitySetDisplayName {
+            SettingsRequest::CommunitySetDisplayName(settings::CommunitySetDisplayName {
                 community: community.anchor.clone(),
                 display_name: ProfileField::Set("Pending copy".into()),
-            },
+            }),
         )))
         .await;
     assert_eq!(
@@ -386,11 +389,11 @@ async fn re_admit_original_and_test_routes(
     }
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityDeviceReadmit {
+            LifecycleRequest::CommunityDeviceReadmit(lifecycle::CommunityDeviceReadmit {
                 anchor: community.anchor.clone(),
                 member: author.to_hex(),
                 device_key: hex::encode(second_key),
-            },
+            }),
         )))
         .await;
     assert!(

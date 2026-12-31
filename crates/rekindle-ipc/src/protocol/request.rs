@@ -29,6 +29,13 @@ pub trait Request: Into<IpcRequest> + Send + 'static {
     /// What an agent needs to send it; `None` when no agent may.
     const AGENT: Option<AgentCapability>;
 
+    /// What an agent needs to send this one: [`Self::AGENT`], unless what it
+    /// is about decides.
+    #[must_use]
+    fn agent(&self) -> Option<AgentCapability> {
+        Self::AGENT
+    }
+
     /// The three facts every registry reads, together.
     #[must_use]
     fn class() -> (&'static str, Lane, SecurityLevel) {
@@ -55,29 +62,17 @@ impl Refusal {
             remediation: None,
         }
     }
-}
 
-impl Refusal {
-    /// The refusal `response` is. Host helpers shared with requests that
-    /// are not types yet (the state check, the identity errors) answer a
-    /// whole response; a handler passes theirs through here. They return
-    /// `Refusal` themselves once the last such request is a type, and this
-    /// goes then.
+    /// A refusal that says what the user can do.
     #[must_use]
-    pub fn of(response: IpcResponse) -> Self {
-        match response {
-            IpcResponse::Error {
-                code,
-                message,
-                remediation,
-            } => Self {
-                code,
-                message,
-                remediation,
-            },
-            IpcResponse::Ok { .. } | IpcResponse::IntentRequired(_) => {
-                Self::new(500, "a refusal was expected and another answer came")
-            }
+    pub fn with_remediation(
+        code: u32,
+        message: impl Into<String>,
+        remediation: impl Into<String>,
+    ) -> Self {
+        Self {
+            remediation: Some(remediation.into()),
+            ..Self::new(code, message)
         }
     }
 }
@@ -92,6 +87,9 @@ impl From<Refusal> for IpcResponse {
     }
 }
 
+/// What a handler of `R` returns.
+pub type Answer<R> = Result<<R as Request>::Answer, Refusal>;
+
 /// What answers `R`. The Host implements it once for each request of a
 /// domain; a domain's route calls it for every variant, so a request with
 /// no handler, or a handler that answers another type, does not compile.
@@ -100,7 +98,7 @@ pub trait Handle<R: Request> {
     ///
     /// # Errors
     /// The request was refused or failed.
-    fn handle(&self, request: R) -> impl Future<Output = Result<R::Answer, Refusal>> + Send;
+    fn handle(&self, request: R) -> impl Future<Output = Answer<R>> + Send;
 }
 
 /// `handler`'s answer to `request`, as the response the bus carries: the
@@ -139,6 +137,9 @@ pub fn read<R: Request>(response: IpcResponse) -> Result<R::Answer, NoAnswer> {
 /// A request that may carry a secret leaves `#[derive(Debug)]` out and
 /// writes its `Debug` by hand.
 ///
+/// When what a request is about decides what an agent needs to send it, a
+/// `|request|` after the answer says so ([`Request::agent`]).
+///
 /// Fields after a `;` are the Host's own: private, never on the wire
 /// (`#[serde(skip)]`), and absent (`Default`) in a request as a client
 /// sends it. Only code in the request's module can set one.
@@ -163,11 +164,14 @@ macro_rules! request {
         $(#[$meta:meta])*
         $name:ident { $($(#[$field_meta:meta])* $field:ident : $ty:ty),+ $(,)? },
         $wire:literal, $lane:ident, $clearance:ident, $agent:expr => $answer:ty
+        $(, |$request:ident| $needs:expr)? $(,)?
     ) => {
         $(#[$meta])*
         #[derive(Clone, serde::Serialize, serde::Deserialize)]
         pub struct $name { $($(#[$field_meta])* pub $field: $ty),+ }
-        request!(@facts $name, $wire, $lane, $clearance, $agent => $answer);
+        request!(
+            @facts $name, $wire, $lane, $clearance, $agent => $answer $(, |$request| $needs)?
+        );
     };
     (
         $(#[$meta:meta])*
@@ -179,7 +183,10 @@ macro_rules! request {
         pub struct $name;
         request!(@facts $name, $wire, $lane, $clearance, $agent => $answer);
     };
-    (@facts $name:ident, $wire:literal, $lane:ident, $clearance:ident, $agent:expr => $answer:ty) => {
+    (
+        @facts $name:ident, $wire:literal, $lane:ident, $clearance:ident, $agent:expr => $answer:ty
+        $(, |$request:ident| $needs:expr)?
+    ) => {
         impl $crate::protocol::Request for $name {
             type Answer = $answer;
             const NAME: &'static str = $wire;
@@ -187,10 +194,75 @@ macro_rules! request {
             const CLEARANCE: $crate::message::SecurityLevel =
                 $crate::message::SecurityLevel::$clearance;
             const AGENT: Option<$crate::protocol::AgentCapability> = $agent;
+            $(
+                fn agent(&self) -> Option<$crate::protocol::AgentCapability> {
+                    let $request = self;
+                    $needs
+                }
+            )?
         }
     };
 }
 pub(crate) use request;
+
+/// How long what a person wrote or picked is: all a log says of it.
+pub(crate) trait Length {
+    type Shown: std::fmt::Debug;
+    fn length(&self) -> Self::Shown;
+}
+
+impl Length for String {
+    type Shown = usize;
+    fn length(&self) -> usize {
+        self.len()
+    }
+}
+
+impl<T> Length for Vec<T> {
+    type Shown = usize;
+    fn length(&self) -> usize {
+        self.len()
+    }
+}
+
+impl<T: Length> Length for Option<T> {
+    type Shown = Option<T::Shown>;
+    fn length(&self) -> Self::Shown {
+        self.as_ref().map(Length::length)
+    }
+}
+
+impl<T: Length> Length for rekindle_types::dto::community_profile::ProfileField<T> {
+    type Shown = Option<T::Shown>;
+    fn length(&self) -> Self::Shown {
+        self.value().map(Length::length)
+    }
+}
+
+/// The `Debug` of requests that carry a name, a message, a path or a file:
+/// the fields before `;` as they are, each after it by its length alone,
+/// as `<field>_len`. A field in neither list is left out, and the output
+/// says that some are.
+///
+/// ```ignore
+/// redacted!(ChannelRename { community, channel_id; name });
+/// ```
+macro_rules! redacted {
+    ($($request:ident { $($shown:ident),* ; $($hidden:ident),* }),+ $(,)?) => {$(
+        impl std::fmt::Debug for $request {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(stringify!($request))
+                    $(.field(stringify!($shown), &self.$shown))*
+                    $(.field(
+                        concat!(stringify!($hidden), "_len"),
+                        &$crate::protocol::request::Length::length(&self.$hidden),
+                    ))*
+                    .finish_non_exhaustive()
+            }
+        }
+    )+};
+}
+pub(crate) use redacted;
 
 /// Declare a domain: the closed set of its requests, in wire order. It
 /// states no fact about any of them; each is read from the request's type.
@@ -198,8 +270,33 @@ pub(crate) use request;
 /// `domain!(FriendRequest in Friend { List, Accept })` makes the enum, its
 /// `name`, `lane`, `class` and `agent_capability`, its `route` to a handler
 /// of every request, and `From<each> for IpcRequest`.
+///
+/// `domain!(PinRequest in Community::Pins { … })` makes a domain of the
+/// community's: `IpcRequest::Community(CommunityRequest::Pins(…))`.
 macro_rules! domain {
+    ($(#[$meta:meta])* $domain:ident in Community::$variant:ident { $($request:ident),+ $(,)? }) => {
+        domain!(@set $(#[$meta])* $domain { $($request),+ });
+        $(
+            impl From<$request> for $crate::protocol::IpcRequest {
+                fn from(request: $request) -> Self {
+                    Self::Community($crate::protocol::CommunityRequest::$variant(
+                        $domain::$request(request),
+                    ))
+                }
+            }
+        )+
+    };
     ($(#[$meta:meta])* $domain:ident in $variant:ident { $($request:ident),+ $(,)? }) => {
+        domain!(@set $(#[$meta])* $domain { $($request),+ });
+        $(
+            impl From<$request> for $crate::protocol::IpcRequest {
+                fn from(request: $request) -> Self {
+                    Self::$variant($domain::$request(request))
+                }
+            }
+        )+
+    };
+    (@set $(#[$meta:meta])* $domain:ident { $($request:ident),+ }) => {
         $(#[$meta])*
         #[derive(Clone, serde::Serialize, serde::Deserialize)]
         pub enum $domain { $($request($request)),+ }
@@ -233,7 +330,7 @@ macro_rules! domain {
             #[must_use]
             pub fn agent_capability(&self) -> Option<$crate::protocol::AgentCapability> {
                 match self {
-                    $(Self::$request(_) => <$request as $crate::protocol::Request>::AGENT),+
+                    $(Self::$request(request) => $crate::protocol::Request::agent(request)),+
                 }
             }
 
@@ -261,12 +358,6 @@ macro_rules! domain {
             impl From<$request> for $domain {
                 fn from(request: $request) -> Self {
                     Self::$request(request)
-                }
-            }
-
-            impl From<$request> for $crate::protocol::IpcRequest {
-                fn from(request: $request) -> Self {
-                    Self::$variant($domain::$request(request))
                 }
             }
         )+

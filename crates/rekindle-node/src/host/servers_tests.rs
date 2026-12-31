@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse, ServersRequest};
+use rekindle_ipc::protocol::{servers, IpcRequest, IpcResponse, ServersRequest};
 use rekindle_ipc::Caller;
 use rekindle_types::dto::servers::{
     Joinability, ServerCategoryKind as Kind, ServerInfo, ServerRefusal, ServerRow, ServerVerdict,
@@ -34,15 +34,22 @@ async fn call(host: &Host, request: IpcRequest) -> serde_json::Value {
 }
 
 async fn view(host: &Host) -> ServersView {
-    serde_json::from_value(call(host, IpcRequest::Servers(ServersRequest::View)).await).unwrap()
+    serde_json::from_value(
+        call(
+            host,
+            IpcRequest::Servers(ServersRequest::View(servers::View)),
+        )
+        .await,
+    )
+    .unwrap()
 }
 
 async fn add_favourite(host: &Host) {
-    let add = IpcRequest::Servers(ServersRequest::FavouriteAdd {
+    let add = IpcRequest::Servers(ServersRequest::FavouriteAdd(servers::FavouriteAdd {
         game_id: CS2,
         server: ServerAddress::parse(FAV).unwrap(),
         label: "Scrims".into(),
-    });
+    }));
     call(host, add).await;
 }
 
@@ -120,10 +127,10 @@ async fn the_view_composes_favourites_recent_and_friends_with_their_verdicts() {
     );
 
     // Forgetting the visit empties Recent, which is still sent.
-    let remove = IpcRequest::Servers(ServersRequest::RecentRemove {
+    let remove = IpcRequest::Servers(ServersRequest::RecentRemove(servers::RecentRemove {
         game_id: CS2,
         server: ServerAddress::parse(FAV).unwrap(),
-    });
+    }));
     let after: ServersView = serde_json::from_value(call(&host, remove).await).unwrap();
     let recent = after
         .categories
@@ -170,10 +177,10 @@ async fn each_trigger_pushes_the_view_once_per_period() {
         1
     );
 
-    let remove = IpcRequest::Servers(ServersRequest::FavouriteRemove {
+    let remove = IpcRequest::Servers(ServersRequest::FavouriteRemove(servers::FavouriteRemove {
         game_id: CS2,
         server: ServerAddress::parse(FAV).unwrap(),
-    });
+    }));
     call(&host, remove).await;
     let seen = pushes(&mut stream, Duration::from_millis(900)).await;
     assert_eq!(seen.len(), 1, "a removed favourite pushes the view once");
@@ -229,7 +236,7 @@ fn opened(silent: &Silent) -> usize {
     silent.opened.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-const REFRESH: IpcRequest = IpcRequest::Servers(ServersRequest::Refresh);
+const REFRESH: IpcRequest = IpcRequest::Servers(ServersRequest::Refresh(servers::Refresh));
 
 /// `ServersRefresh` reviewed and acknowledged: its answer and the class.
 async fn refresh(host: &Host) -> (serde_json::Value, Option<IntentClass>) {
@@ -321,11 +328,11 @@ async fn the_refresh_review_names_each_server_it_will_ask() {
     for (game_id, address) in [(4100, "198.51.100.3:27015"), (4102, "198.51.100.4:27015")] {
         call(
             &host,
-            IpcRequest::Servers(ServersRequest::FavouriteAdd {
+            IpcRequest::Servers(ServersRequest::FavouriteAdd(servers::FavouriteAdd {
                 game_id,
                 server: ServerAddress::parse(address).unwrap(),
                 label: "Ours".into(),
-            }),
+            })),
         )
         .await;
     }

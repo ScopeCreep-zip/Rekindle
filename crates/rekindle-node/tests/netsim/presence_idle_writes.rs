@@ -8,7 +8,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 
 use crate::community::Community;
 
@@ -22,7 +24,7 @@ const IDLE_MINUTES: u64 = 10;
 async fn registry_key(community: &Community) -> String {
     let views = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     views

@@ -2,8 +2,8 @@
 //! action may run is [`Action::refusal`]; what is typed is the composer's.
 
 use rekindle_ipc::protocol::{
-    dm, group_dm, outbox, ChannelMessageRequest, CommunityRequest, FollowingRequest, IpcRequest,
-    PinRequest, ReadingRequest, RichRequest,
+    community::messages, community::pins, community::rich, dm, following, group_dm, outbox,
+    reading, IpcRequest,
 };
 use rekindle_types::draft::Draft;
 use rekindle_types::read_position::{MessageRef, Seen};
@@ -39,7 +39,7 @@ pub fn requests(
             .first()
             .and_then(|row| row.reference())
             .map(|from| {
-                IpcRequest::Reading(ReadingRequest::MarkUnread {
+                IpcRequest::from(reading::MarkUnread {
                     conversation: of.clone(),
                     from,
                 })
@@ -56,26 +56,22 @@ pub fn requests(
 pub fn send(of: ConversationRef, draft: Draft, revision: u64, also_to_channel: bool) -> IpcRequest {
     let (body, reply_to, draft) = (draft.text, draft.reply_to, Some(revision));
     match of {
-        ConversationRef::Channel { community, channel } => {
-            let request = ChannelMessageRequest::ChannelSend {
-                community,
-                channel,
-                body,
-                reply_to,
-                draft,
-            };
-            IpcRequest::Community(CommunityRequest::Messages(request))
+        ConversationRef::Channel { community, channel } => messages::ChannelSend {
+            community,
+            channel,
+            body,
+            reply_to,
+            draft,
         }
-        ConversationRef::Thread { community, thread } => {
-            let request = RichRequest::ThreadSend {
-                community,
-                thread_id: thread,
-                body,
-                also_to_channel,
-                draft,
-            };
-            IpcRequest::Community(CommunityRequest::Rich(request))
+        .into(),
+        ConversationRef::Thread { community, thread } => rich::ThreadSend {
+            community,
+            thread_id: thread,
+            body,
+            also_to_channel,
+            draft,
         }
+        .into(),
         ConversationRef::Dm { peer_key } => dm::Send {
             peer_key,
             body,
@@ -98,14 +94,12 @@ pub fn send(of: ConversationRef, draft: Draft, revision: u64, also_to_channel: b
 #[must_use]
 pub fn typing(of: &ConversationRef, typing: bool) -> Option<IpcRequest> {
     Some(match of.clone() {
-        ConversationRef::Channel { community, channel } => {
-            let request = ChannelMessageRequest::ChannelTyping {
-                community,
-                channel,
-                typing,
-            };
-            IpcRequest::Community(CommunityRequest::Messages(request))
+        ConversationRef::Channel { community, channel } => messages::ChannelTyping {
+            community,
+            channel,
+            typing,
         }
+        .into(),
         ConversationRef::Dm { peer_key } => dm::Typing { peer_key, typing }.into(),
         ConversationRef::GroupDm { group_id } => group_dm::Typing { group_id, typing }.into(),
         ConversationRef::Thread { .. } => return None,
@@ -119,7 +113,7 @@ pub fn seen(of: &ConversationRef, rows: &[MessageRef]) -> IpcRequest {
 }
 
 fn read(conversation: ConversationRef, seen: Seen) -> IpcRequest {
-    IpcRequest::Reading(ReadingRequest::MarkRead { conversation, seen })
+    reading::MarkRead { conversation, seen }.into()
 }
 
 /// Our own messages are deleted; what others wrote is removed.
@@ -134,33 +128,32 @@ fn delete(of: &ConversationRef, rows: &[&Message]) -> Vec<IpcRequest> {
             .collect()
     };
     let (channel, community) = (channel.clone(), community.clone());
-    let mut requests: Vec<ChannelMessageRequest> = ids(true)
+    let mut requests: Vec<IpcRequest> = ids(true)
         .into_iter()
-        .map(|message_id| ChannelMessageRequest::ChannelMessageDelete {
-            channel: channel.clone(),
-            message_id,
+        .map(|message_id| {
+            IpcRequest::from(messages::ChannelMessageDelete {
+                channel: channel.clone(),
+                message_id,
+            })
         })
         .collect();
     let mut theirs = ids(false);
     if theirs.len() > 1 {
-        requests.push(ChannelMessageRequest::ChannelMessageBulkDelete {
+        requests.push(IpcRequest::from(messages::ChannelMessageBulkDelete {
             community,
             channel,
             message_ids: theirs,
             reason: None,
-        });
+        }));
     } else if let Some(message_id) = theirs.pop() {
-        requests.push(ChannelMessageRequest::ChannelMessageAdminDelete {
+        requests.push(IpcRequest::from(messages::ChannelMessageAdminDelete {
             community,
             channel,
             message_id,
             reason: None,
-        });
+        }));
     }
     requests
-        .into_iter()
-        .map(|request| IpcRequest::Community(CommunityRequest::Messages(request)))
-        .collect()
 }
 
 fn pin(of: &ConversationRef, rows: &[&Message]) -> Option<IpcRequest> {
@@ -169,21 +162,19 @@ fn pin(of: &ConversationRef, rows: &[&Message]) -> Option<IpcRequest> {
     };
     let row = rows.last()?;
     let (community, channel_id, message_id) = (community.clone(), channel.clone(), row.id.clone()?);
-    Some(IpcRequest::Community(CommunityRequest::Pins(
-        if row.pinned {
-            PinRequest::MessageUnpin {
-                community,
-                channel_id,
-                message_id,
-            }
-        } else {
-            PinRequest::MessagePin {
-                community,
-                channel_id,
-                message_id,
-            }
-        },
-    )))
+    Some(if row.pinned {
+        IpcRequest::from(pins::MessageUnpin {
+            community,
+            channel_id,
+            message_id,
+        })
+    } else {
+        IpcRequest::from(pins::MessagePin {
+            community,
+            channel_id,
+            message_id,
+        })
+    })
 }
 
 fn follow(of: &ConversationRef, store: &Store) -> Option<IpcRequest> {
@@ -194,7 +185,7 @@ fn follow(of: &ConversationRef, store: &Store) -> Option<IpcRequest> {
         .followed
         .iter()
         .any(|held| held.community == *community && held.thread_id == *thread);
-    Some(IpcRequest::Following(FollowingRequest::ThreadFollow {
+    Some(IpcRequest::from(following::ThreadFollow {
         community: community.clone(),
         thread_id: thread.clone(),
         following: !follows,
@@ -218,21 +209,21 @@ pub fn react(
         .iter()
         .any(|group| group.emoji == emoji && group.reactors.contains(me));
     let (community, channel_id, message_id) = (community.clone(), channel.clone(), row.id.clone()?);
-    Some(IpcRequest::Community(CommunityRequest::Rich(if ours {
-        RichRequest::ReactionRemove {
+    Some(if ours {
+        IpcRequest::from(rich::ReactionRemove {
             community,
             channel_id,
             message_id,
             emoji,
-        }
+        })
     } else {
-        RichRequest::ReactionAdd {
+        IpcRequest::from(rich::ReactionAdd {
             community,
             channel_id,
             message_id,
             emoji,
-        }
-    })))
+        })
+    })
 }
 
 /// Open a thread about `row`, called by how it begins.
@@ -241,15 +232,15 @@ pub fn thread(of: &ConversationRef, row: &Message) -> Option<IpcRequest> {
     let ConversationRef::Channel { community, channel } = of else {
         return None;
     };
-    let request = RichRequest::ThreadCreate {
+    let request = IpcRequest::from(rich::ThreadCreate {
         community: community.clone(),
         channel_id: channel.clone(),
         name: None,
         starter: row.reference()?,
         forum_tag: None,
         auto_archive_seconds: None,
-    };
-    Some(IpcRequest::Community(CommunityRequest::Rich(request)))
+    });
+    Some(request)
 }
 
 /// Save the file of `row` at `path`.
@@ -258,11 +249,11 @@ pub fn download(of: &ConversationRef, row: &Message, path: String) -> Option<Ipc
     let ConversationRef::Channel { community, channel } = of else {
         return None;
     };
-    let request = PinRequest::AttachmentDownload {
+    let request = IpcRequest::from(pins::AttachmentDownload {
         community: community.clone(),
         channel_id: channel.clone(),
         attachment_id: row.file.as_ref()?.attachment_id.clone(),
         path,
-    };
-    Some(IpcRequest::Community(CommunityRequest::Pins(request)))
+    });
+    Some(request)
 }

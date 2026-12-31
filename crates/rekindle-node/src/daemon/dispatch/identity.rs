@@ -15,7 +15,7 @@ use crate::host::shell_hooks::EndReason;
 use rekindle_ipc::protocol::identity::{
     Create, Delete, Export, Import, List, Lock, Logout, Rotate, Show, Unlock,
 };
-use rekindle_ipc::protocol::{Handle, IdentityRequest, IpcResponse, Refusal, Request};
+use rekindle_ipc::protocol::{Answer, Handle, IdentityRequest, IpcResponse, Refusal};
 use rekindle_ipc::Caller;
 use rekindle_types::dto::identity::{
     IdentityExported, IdentityImported, IdentityRotated, IdentityShown, IdentitySummary,
@@ -43,41 +43,34 @@ struct Identities<'a> {
     caller: &'a Caller,
 }
 
-type Answer<R> = Result<<R as Request>::Answer, Refusal>;
-
-/// An identity failure as the IPC caller sees it: 404 unknown, 401 wrong
+/// An identity failure as every frontend is told it: 404 unknown, 401 wrong
 /// passphrase, 429 locked out (with the wait), 409 already here, 400 a
 /// damaged archive, 500 anything else.
-pub(crate) fn identity_error(e: &IdentityError) -> IpcResponse {
+pub(crate) fn refused(e: &IdentityError) -> Refusal {
     match e {
-        IdentityError::NotFound => IpcResponse::error_with_remediation(
+        IdentityError::NotFound => Refusal::with_remediation(
             404,
             "no such identity on this device",
             "list them with `rekindle identity list`",
         ),
-        IdentityError::WrongPassphrase => IpcResponse::error(401, WRONG_PASSPHRASE),
-        IdentityError::KeyRefused => IpcResponse::error(401, e.to_string()),
-        IdentityError::Locked { retry_after_ms } => IpcResponse::error(
+        IdentityError::WrongPassphrase => Refusal::new(401, WRONG_PASSPHRASE),
+        IdentityError::FactorRefused => Refusal::new(401, e.to_string()),
+        IdentityError::Locked { retry_after_ms } => Refusal::new(
             429,
             format!(
                 "too many wrong passphrases; try again in {} s",
                 retry_after_ms.div_ceil(1000)
             ),
         ),
-        IdentityError::Exists => IpcResponse::error(409, e.to_string()),
-        IdentityError::Corrupt(_) => IpcResponse::error(400, e.to_string()),
-        _ => IpcResponse::error(500, e.to_string()),
+        IdentityError::Exists => Refusal::new(409, e.to_string()),
+        IdentityError::Corrupt(_) => Refusal::new(400, e.to_string()),
+        _ => Refusal::new(500, e.to_string()),
     }
 }
 
 /// What a wrong passphrase is answered with, and so what the duress
 /// passphrase is answered with too.
 pub(crate) const WRONG_PASSPHRASE: &str = "Wrong passphrase";
-
-/// [`identity_error`], as a handler refuses.
-pub(crate) fn refused(e: &IdentityError) -> Refusal {
-    Refusal::of(identity_error(e))
-}
 
 /// An identity failure from a passphrase prompt: the duress passphrase
 /// wipes the root (`quick_wipe::on_duress`); anything else is [`refused`].
@@ -96,10 +89,7 @@ pub(crate) async fn failure(ctx: &DaemonContext, e: &IdentityError) -> Refusal {
 impl Handle<Create> for Identities<'_> {
     async fn handle(&self, r: Create) -> Answer<Create> {
         if self.state != DaemonState::Locked {
-            return Err(Refusal::of(state_error(
-                self.state,
-                "identity creation (lock first)",
-            )));
+            return Err(state_error(self.state, "identity creation (lock first)"));
         }
         let ctx = self.ctx;
         let created = host_identity::create(
@@ -198,10 +188,10 @@ fn held(key: &str) -> Option<String> {
 impl Handle<Export> for Identities<'_> {
     async fn handle(&self, r: Export) -> Answer<Export> {
         if !self.state.can_query() {
-            return Err(Refusal::of(state_error(self.state, "query")));
+            return Err(state_error(self.state, "query"));
         }
         let ctx = self.ctx;
-        let owner = ctx.require_owner().map_err(Refusal::of)?;
+        let owner = ctx.require_owner()?;
         match host_identity::export(
             &ctx.root,
             &ctx.identity_stores(),
@@ -252,10 +242,10 @@ impl Handle<Rotate> for Identities<'_> {
     async fn handle(&self, r: Rotate) -> Answer<Rotate> {
         let ctx = self.ctx;
         if !self.state.can_write() {
-            return Err(Refusal::of(state_error(self.state, "write")));
+            return Err(state_error(self.state, "write"));
         }
-        ctx.require_transport().map_err(Refusal::of)?;
-        let old_key = ctx.require_owner().map_err(Refusal::of)?;
+        ctx.require_transport()?;
+        let old_key = ctx.require_owner()?;
         // The passphrase first: no friend hears of a rotation that then fails.
         let proof = UnlockProof::Passphrase(r.passphrase);
         if let Err(e) = host_identity::verify(
@@ -333,7 +323,7 @@ impl Handle<Delete> for Identities<'_> {
     async fn handle(&self, r: Delete) -> Answer<Delete> {
         let ctx = self.ctx;
         if !self.state.can_write() && self.state != DaemonState::Locked {
-            return Err(Refusal::of(state_error(self.state, "delete")));
+            return Err(state_error(self.state, "delete"));
         }
         let unlocked = ctx
             .session
@@ -359,7 +349,7 @@ impl Handle<Delete> for Identities<'_> {
 /// stayed.
 pub(crate) async fn wipe_now(ctx: &DaemonContext, state: DaemonState) -> Result<(), Refusal> {
     if !state.can_write() && state != DaemonState::Locked {
-        return Err(Refusal::of(state_error(state, "wipe")));
+        return Err(state_error(state, "wipe"));
     }
     if state.can_write() {
         release_unlock(ctx, EndReason::Deleted).await?;
@@ -368,14 +358,14 @@ pub(crate) async fn wipe_now(ctx: &DaemonContext, state: DaemonState) -> Result<
         .map_err(|e| Refusal::new(500, format!("wipe incomplete: no runtime directory: {e}")))?;
     crate::host::wipe::sweep_root(&ctx.root, &bus_dir)
         .map_err(|e| Refusal::new(500, e.to_string()))?;
-    transition(ctx, DaemonState::ShuttingDown).map_err(Refusal::of)?;
+    transition(ctx, DaemonState::ShuttingDown)?;
     ctx.shutdown.request(ExitReason::DataWiped);
     Ok(())
 }
 
 /// Operational → Locking → Locked, releasing everything the unlock created.
 async fn release_unlock(ctx: &DaemonContext, reason: EndReason) -> Result<(), Refusal> {
-    transition(ctx, DaemonState::Locking).map_err(Refusal::of)?;
+    transition(ctx, DaemonState::Locking)?;
     crate::host::unlock::teardown(ctx, reason).await;
-    transition(ctx, DaemonState::Locked).map_err(Refusal::of)
+    transition(ctx, DaemonState::Locked)
 }

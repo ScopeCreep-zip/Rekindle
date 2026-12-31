@@ -6,7 +6,7 @@ use terminput::{KeyEvent, KeyEventKind};
 use tokio::time::Instant;
 
 use super::App;
-use crate::a11y::door::{Admitted, Answer, Refusal, Request};
+use crate::a11y::door::{Admitted, DoorAnswer, Refusal, Request};
 use crate::a11y::Asked;
 use crate::input::action::Action;
 use crate::input::key::{from_terminal, pressed, Key};
@@ -89,7 +89,7 @@ impl App {
                 match self.admit(&request) {
                     Ok(()) => self.answering.push((answer, made_at)),
                     // Whoever asked may be gone: then nobody is refused.
-                    Err(refusal) => drop(answer.send(Answer::Refused(refusal))),
+                    Err(refusal) => drop(answer.send(DoorAnswer::Refused(refusal))),
                 }
             }
         }
@@ -340,9 +340,9 @@ impl App {
         let now = self.published.revision();
         for (answer, made_at) in self.answering.drain(..) {
             let said = if now == made_at {
-                Answer::Unchanged
+                DoorAnswer::Unchanged
             } else {
-                Answer::Done { revision: now }
+                DoorAnswer::Done { revision: now }
             };
             // Whoever asked may be gone.
             drop(answer.send(said));

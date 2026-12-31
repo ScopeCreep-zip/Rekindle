@@ -13,11 +13,9 @@ use std::time::Duration;
 
 use rekindle_ipc::protocol::factor;
 use rekindle_types::domains;
-use rekindle_types::unlock::{EnrolledSshKey, Factors, SshKeyId, UnlockProof};
+use rekindle_types::unlock::{EnrolledFactor, FactorId, Factors, SshKeyId, UnlockProof};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use zeroize::Zeroizing;
-
-use crate::DaemonClient;
 
 const FAILURE: u8 = 5;
 const REQUEST_IDENTITIES: u8 = 11;
@@ -99,6 +97,12 @@ impl AgentKey {
         hasher.update(challenge);
         hasher.update(&bytes);
         Ok(hasher.finalize().into())
+    }
+
+    /// Whether it can open an identity: its signatures are the same each time.
+    #[must_use]
+    pub fn can_unlock(&self) -> bool {
+        self.signs_with().is_ok()
     }
 
     /// The algorithm its signatures have, and the flags that ask for it.
@@ -205,14 +209,14 @@ impl SshAgent {
     /// As [`Self::sign`].
     pub async fn prove(&mut self, factors: &Factors) -> Result<Option<UnlockProof>, AgentError> {
         // An agent is not even asked for its keys unless one could be of use.
-        if factors.ssh_keys.is_empty() {
+        if !any_enrolled(factors) {
             return Ok(None);
         }
         for key in self.keys().await? {
-            let id = key.id(&factors.challenge)?;
-            if factors.ssh_keys.contains(&id) {
-                let signature = self.sign(&key, &factors.challenge).await?;
-                return Ok(Some(UnlockProof::SshKey { id, signature }));
+            let id = FactorId::SshKey(key.id(&factors.challenge)?);
+            if factors.enrolled.contains(&id) {
+                let secret = self.sign(&key, &factors.challenge).await?;
+                return Ok(Some(UnlockProof::Factor { id, secret }));
             }
         }
         Ok(None)
@@ -227,18 +231,18 @@ impl SshAgent {
         &mut self,
         key: &AgentKey,
         factors: &Factors,
-    ) -> Result<factor::SshKeyEnrol, AgentError> {
-        let signature = self.sign(key, &factors.challenge).await?;
-        if self.sign(key, &factors.challenge).await? != signature {
+    ) -> Result<factor::Enrol, AgentError> {
+        let secret = self.sign(key, &factors.challenge).await?;
+        if self.sign(key, &factors.challenge).await? != secret {
             return Err(AgentError::Unsupported);
         }
         let public_key = key.key.to_openssh().map_err(|_| AgentError::Invalid)?;
-        Ok(factor::SshKeyEnrol {
-            key: EnrolledSshKey {
+        Ok(factor::Enrol {
+            factor: EnrolledFactor::SshKey {
                 id: key.id(&factors.challenge)?,
                 public_key,
             },
-            signature,
+            secret,
         })
     }
 
@@ -272,37 +276,62 @@ impl SshAgent {
     }
 }
 
-/// The proof by which the user's agent opens `identity`; `None` when it cannot:
-/// no key is enrolled, the agent holds none of them, or there is no agent.
+/// The proof by which the user's agent opens the identity `factors` are of;
+/// `None` when it cannot: no key is enrolled, the agent holds none of them, or
+/// there is no agent.
 ///
 /// # Errors
 /// The agent has a key that would open it and did not sign.
-pub async fn proof(
-    client: &DaemonClient,
-    identity: &str,
-) -> Result<Option<UnlockProof>, AgentError> {
-    let query = factor::Query {
-        identity: identity.to_owned(),
-    };
-    // A Host that does not say has no factor to offer: the passphrase is
-    // asked for, and its answer tells what is wrong.
-    let Ok(factors) = client.ask(query).await else {
-        return Ok(None);
-    };
-    if factors.ssh_keys.is_empty() {
+pub(crate) async fn proof(factors: &Factors) -> Result<Option<UnlockProof>, AgentError> {
+    if !any_enrolled(factors) {
         return Ok(None);
     }
     match SshAgent::connect().await {
-        Ok(mut agent) => agent.prove(&factors).await,
+        Ok(mut agent) => agent.prove(factors).await,
         Err(_) => Ok(None),
     }
 }
 
-/// The fingerprint of an enrolled key, as `ssh-add -l` shows it.
-#[must_use]
-pub fn fingerprint_of(key: &EnrolledSshKey) -> Option<String> {
-    let key = ssh_key::PublicKey::from_openssh(&key.public_key).ok()?;
-    Some(key.fingerprint(ssh_key::HashAlg::Sha256).to_string())
+fn any_enrolled(factors: &Factors) -> bool {
+    factors.enrolled.iter().any(|id| match id {
+        FactorId::SshKey(_) => true,
+        FactorId::Keyring => false,
+    })
+}
+
+/// An SSH key that opens the unlocked identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnrolledKey {
+    pub id: SshKeyId,
+    /// `SHA256:`, as `ssh-add -l` shows it.
+    pub fingerprint: String,
+    pub comment: String,
+    /// In OpenSSH's own form: algorithm, key, comment.
+    pub public_key: String,
+}
+
+/// The SSH keys among the `enrolled` factors.
+///
+/// # Errors
+/// [`AgentError::Invalid`] for one that is no public key.
+pub fn enrolled_keys(enrolled: Vec<EnrolledFactor>) -> Result<Vec<EnrolledKey>, AgentError> {
+    enrolled
+        .into_iter()
+        .filter_map(|factor| match factor {
+            EnrolledFactor::SshKey { id, public_key } => Some((id, public_key)),
+            EnrolledFactor::Keyring => None,
+        })
+        .map(|(id, public_key)| {
+            let key =
+                ssh_key::PublicKey::from_openssh(&public_key).map_err(|_| AgentError::Invalid)?;
+            Ok(EnrolledKey {
+                id,
+                fingerprint: key.fingerprint(ssh_key::HashAlg::Sha256).to_string(),
+                comment: key.comment().to_string(),
+                public_key,
+            })
+        })
+        .collect()
 }
 
 /// The body of `answer` when it is of `kind`.

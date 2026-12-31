@@ -6,7 +6,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::members, ChannelRequest, MemberRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::governance::AutoModAction;
 use rekindle_types::subscription_events::{ChannelMessageEvent, SubscriptionEvent};
@@ -50,11 +52,11 @@ async fn slowmode_refused() {
     let general = community.general_id(0).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelSetSlowmode {
+            ChannelRequest::ChannelSetSlowmode(channels::ChannelSetSlowmode {
                 community: community.anchor.clone(),
                 channel_id: general,
                 seconds: 60,
-            },
+            }),
         )))
         .await;
     tokio::time::sleep(Duration::from_secs(60)).await;
@@ -73,11 +75,11 @@ async fn banned_post_dropped() {
     let bea = community.pseudonym(1).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Ban {
+            MemberRequest::Ban(members::Ban {
                 community: community.anchor.clone(),
                 target_pseudonym: bea,
                 reason: None,
-            },
+            }),
         )))
         .await;
     tokio::time::sleep(Duration::from_secs(60)).await;
@@ -97,12 +99,12 @@ async fn timeout_expires_on_post() {
     let bea = community.pseudonym(1).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Timeout {
+            MemberRequest::Timeout(members::Timeout {
                 community: community.anchor.clone(),
                 target_pseudonym: bea,
                 duration_seconds: 240,
                 reason: None,
-            },
+            }),
         )))
         .await;
     tokio::time::sleep(Duration::from_secs(30)).await;
@@ -130,7 +132,7 @@ async fn automod_uncompilable_rule_refused() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     let refused = community.nodes[0]
         .call(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::AutomodRuleSet {
+            MemberRequest::AutomodRuleSet(members::AutomodRuleSet {
                 community: community.anchor.clone(),
                 rule_id: None,
                 name: "broken".into(),
@@ -138,7 +140,7 @@ async fn automod_uncompilable_rule_refused() {
                 keywords: Vec::new(),
                 regex_patterns: vec!["(".into()],
                 action: AutoModAction::BlockLocally,
-            },
+            }),
         )))
         .await
         .expect_err("an uncompilable rule is refused");

@@ -40,15 +40,7 @@ pub fn enforce_slowmode_with_bypass<D: ChannelMessagingDeps>(
     }
     let last_send = u64::try_from(channel.last_send_at_ms.unwrap_or(0)).unwrap_or(0);
     let now = u64::try_from(now_ms).unwrap_or(0);
-    slowmode_check(Some(seconds), last_send, now).map_err(|e| match e {
-        ChannelError::SlowmodeActive { wait_ms } => {
-            let remaining_secs = wait_ms.div_ceil(1000);
-            ChannelError::Adapter(format!(
-                "slowmode active — wait {remaining_secs}s before sending again"
-            ))
-        }
-        other => other,
-    })
+    slowmode_check(Some(seconds), last_send, now)
 }
 
 pub(crate) fn random_message_id(prefix: &str) -> String {
@@ -82,9 +74,7 @@ pub(crate) fn check_may_post<D: ChannelMessagingDeps>(
         .channel_info(community_id, channel_id)
         .ok_or_else(|| ChannelError::ChannelNotFound(channel_id.into()))?;
     if info.is_forum {
-        return Err(ChannelError::Adapter(
-            "forum channels accept posts only through thread creation".into(),
-        ));
+        return Err(ChannelError::ForumChannel);
     }
     deps.require_channel_permission(community_id, Some(channel_id), SEND_MESSAGES)?;
     enforce_slowmode_with_bypass(deps, community_id, channel_id, now_ms)

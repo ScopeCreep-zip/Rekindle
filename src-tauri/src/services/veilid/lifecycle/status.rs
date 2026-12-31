@@ -8,7 +8,7 @@ use rekindle_lifecycle::LifecycleState;
 /// What the general and the media route are doing (plan C7.9c, RV1g):
 /// the route facts a status indicator shows (`general_route` is the
 /// general route's state).
-pub fn route_status(state: &AppState) -> (RouteAvailability, RouteAvailability) {
+fn route_status(state: &AppState) -> (RouteAvailability, RouteAvailability) {
     use rekindle_records::port::RouteClass;
     let Some(routes) = state.own_routes.read().clone() else {
         return (RouteAvailability::Idle, RouteAvailability::Idle);
@@ -16,28 +16,6 @@ pub fn route_status(state: &AppState) -> (RouteAvailability, RouteAvailability) 
     let general = routes.state(RouteClass::General).borrow().availability();
     let media = routes.state(RouteClass::Media).borrow().availability();
     (general, media)
-}
-
-/// Which own route classes are down, and since when (plan RV1g), read
-/// from the route owner the Host's `RoutePort::own_down` follows; none
-/// with no node.
-pub fn route_down(state: &AppState) -> rekindle_types::subscription_events::OwnRouteDownSet {
-    state
-        .own_routes
-        .read()
-        .clone()
-        .map_or_default(|routes| routes.down().borrow().clone())
-}
-
-/// Why a route class is down with no new route (plan RV1), read from the
-/// route owner the Host's `RoutePort::own_paused` follows; `None` with no
-/// node.
-pub fn route_paused(
-    state: &AppState,
-) -> Option<rekindle_types::subscription_events::RoutePauseCause> {
-    let routes = state.own_routes.read().clone()?;
-    let cause = *routes.paused().borrow();
-    cause
 }
 
 /// Build and emit a network attachment event from current `NodeHandle` state.

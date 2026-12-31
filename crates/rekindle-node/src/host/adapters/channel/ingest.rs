@@ -525,9 +525,9 @@ impl HostChannel {
         // record the uploader stored; a later download fills its path.
         let attachment_json = (post.message.attachment.as_ref())
             .map(|offer| {
-                serde_json::to_string(&rekindle_files::AttachmentRecordJson::from_offer(
-                    offer, None,
-                ))
+                serde_json::to_string(
+                    &rekindle_types::attachment::AttachmentRecordJson::from_offer(offer, None),
+                )
             })
             .transpose()
             .map_err(stored)?;

@@ -2,7 +2,7 @@
 //! leaves this device for a server that then knows where it was asked
 //! from. Only the address the Host answers with is handed on.
 
-use rekindle_ipc::protocol::IpcRequest;
+use rekindle_ipc::protocol::{host, IpcRequest};
 
 use super::App;
 use crate::jobs::After;
@@ -38,7 +38,7 @@ impl App {
     /// Ask the Host to let `to` be opened. Its review comes back as any
     /// other does, and its refusal is said in its words.
     pub(super) fn ask_link(&mut self, to: String) {
-        self.ask(IpcRequest::LinkOpen { url: to }, After::Link);
+        self.ask(IpcRequest::from(host::LinkOpen { url: to }), After::Link);
     }
 
     /// The Host let `address` through: hand it to the system's opener.

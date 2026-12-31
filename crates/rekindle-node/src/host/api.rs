@@ -205,17 +205,10 @@ impl HostApi for super::Host {
         // the path and checks package access for shell and bus callers.
         super::skin::serve::file(&self.ctx, path)
             .await
-            .map_err(|error| match error {
-                IpcResponse::Error {
-                    code,
-                    message,
-                    remediation,
-                } => CommandError::Failed {
-                    code,
-                    message,
-                    remediation,
-                },
-                _ => CommandError::internal("Unexpected skin file response"),
+            .map_err(|refused| CommandError::Failed {
+                code: refused.code,
+                message: refused.message,
+                remediation: refused.remediation,
             })
     }
 

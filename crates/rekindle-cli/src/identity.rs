@@ -3,15 +3,16 @@
 
 use std::path::Path;
 
+use anyhow::Context as _;
 use base64::Engine as _;
 use rekindle_ipc::protocol::{identity, node, Request};
 
 use crate::cli::{ExportCmd, IdentityCmd, ImportCmd, InitArgs, UnlockArgs};
-use crate::error::{cmd, CliError};
+use crate::error::cmd;
 use crate::helpers::{self, ask_and_print as shown};
 use crate::output::format;
 use crate::output::OutputMode;
-use rekindle_client::{ssh_agent, DaemonClient};
+use rekindle_client::{unlock, DaemonClient};
 use rekindle_types::unlock::UnlockProof;
 
 /// Ask `request`, which answers nothing, and say `words` when it is done.
@@ -43,6 +44,15 @@ pub async fn cmd_init(
         return done(client, node::Wipe, mode, "Everything was deleted.").await;
     }
 
+    // Before anything is made: an identity whose backup then fails is one
+    // its owner may believe is backed up.
+    if let Some(path) = &args.export_identity {
+        anyhow::ensure!(
+            !path.try_exists()?,
+            "{} is already there; name a new file for the backup",
+            path.display()
+        );
+    }
     let display_name = helpers::resolve_display_name(args.display_name.as_deref())?;
     let passphrase = helpers::read_passphrase(
         "Passphrase for this identity",
@@ -60,6 +70,11 @@ pub async fn cmd_init(
     )
     .await?;
     format::step_done("daemon operational")?;
+    if let Some(path) = &args.export_identity {
+        export_with(client, path, &passphrase)
+            .await
+            .context("the identity was created, but its backup was not written")?;
+    }
 
     if mode.is_structured() {
         format::print_structured(&serde_json::to_value(&created)?, mode)
@@ -87,8 +102,8 @@ pub async fn cmd_init(
 }
 
 /// `unlock`: pick the identity (`--identity`, or the only one on the
-/// device) and open it: with the SSH agent when it holds an enrolled key,
-/// else with the passphrase. A passphrase file names its own factor.
+/// device) and open it: with the keyring or the SSH agent when one is
+/// enrolled, else with the passphrase. A passphrase file names its own factor.
 pub async fn cmd_unlock(
     args: &UnlockArgs,
     client: &DaemonClient,
@@ -98,17 +113,17 @@ pub async fn cmd_unlock(
         Some(identity) => identity.clone(),
         None => only_identity(client).await?,
     };
-    let by_agent = if args.passphrase_file.is_some() {
+    let by_factor = if args.passphrase_file.is_some() {
         None
     } else {
-        ssh_agent::proof(client, &identity)
+        unlock::proof(client, &identity)
             .await
             .unwrap_or_else(|why| {
                 format::eprint_line(&format!("{why}; using the passphrase"));
                 None
             })
     };
-    let proof = if let Some(proof) = by_agent {
+    let proof = if let Some(proof) = by_factor {
         proof
     } else {
         let file = args.passphrase_file.as_deref();
@@ -153,6 +168,15 @@ async fn export_identity(
     passphrase_file: Option<&Path>,
 ) -> anyhow::Result<()> {
     let passphrase = helpers::read_passphrase("Passphrase", passphrase_file)?;
+    export_with(client, path, &passphrase).await
+}
+
+/// [`export_identity`], its passphrase already read.
+async fn export_with(
+    client: &DaemonClient,
+    path: &Path,
+    passphrase: &zeroize::Zeroizing<String>,
+) -> anyhow::Result<()> {
     // The same passphrase is the Protected review's proof.
     helpers::offer_passphrase(passphrase.clone());
     let exported = helpers::ask(
@@ -190,7 +214,7 @@ async fn import_identity(
     .await
 }
 
-/// Write `bytes` to a new file at `path`, owner-only (it is an identity).
+/// Write `bytes` to a new file at `path`, owner-only.
 fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
@@ -214,9 +238,10 @@ pub async fn dispatch(
     mode: OutputMode,
 ) -> anyhow::Result<()> {
     match cmd {
-        IdentityCmd::Show { .. } => shown(client, identity::Show, mode).await,
+        IdentityCmd::Show => shown(client, identity::Show, mode).await,
         IdentityCmd::List => shown(client, identity::List, mode).await,
-        IdentityCmd::Ssh(cmd) => crate::ssh_keys::dispatch(cmd, client, mode).await,
+        IdentityCmd::Ssh(cmd) => crate::factors::ssh(cmd, client, mode).await,
+        IdentityCmd::Keyring(cmd) => crate::factors::keyring(cmd, client, mode).await,
         IdentityCmd::Rotate { passphrase_file } => {
             let passphrase = helpers::read_passphrase("Passphrase", passphrase_file.as_deref())?;
             // The same passphrase is the Protected review's proof.
@@ -258,9 +283,21 @@ pub async fn dispatch_export(
             path,
             passphrase_file,
         } => export_identity(client, path, passphrase_file.as_deref()).await,
-        ExportCmd::Friends { .. } => Err(unimplemented("export friends")),
-        ExportCmd::Communities { .. } => Err(unimplemented("export communities")),
+        ExportCmd::Friends { path } => {
+            let friends = helpers::ask(client, rekindle_ipc::protocol::friend::List).await?;
+            export_json(path, &friends)
+        }
+        ExportCmd::Communities { path } => {
+            export_json(path, &crate::community_ref::list(client).await?)
+        }
     }
+}
+
+/// Write `value` to a new file at `path`, owner-only: who we know, and
+/// where we meet, is ours to share.
+fn export_json<T: serde::Serialize + ?Sized>(path: &Path, value: &T) -> anyhow::Result<()> {
+    write_private(path, &serde_json::to_vec_pretty(value)?)?;
+    format::print_text(&format!("Exported to {}", path.display()))
 }
 
 pub async fn dispatch_import(
@@ -274,10 +311,4 @@ pub async fn dispatch_import(
             passphrase_file,
         } => import_identity(client, path, passphrase_file.as_deref(), mode).await,
     }
-}
-
-/// A command that exists but does nothing yet: exit `EX_UNAVAILABLE` (69)
-/// rather than pretend to succeed.
-pub fn unimplemented(what: &str) -> anyhow::Error {
-    anyhow::anyhow!(CliError::Unimplemented(what.to_owned()))
 }

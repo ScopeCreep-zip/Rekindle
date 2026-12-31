@@ -44,7 +44,7 @@ async fn a_status_change_arrives_by_watch_and_survives_a_watch_death() {
     let events = nodes[1].events().await;
 
     nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Away,
         })
         .await;
@@ -59,7 +59,7 @@ async fn a_status_change_arrives_by_watch_and_survives_a_watch_death() {
         key: code.profile_key,
     });
     nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Busy,
         })
         .await;
@@ -87,7 +87,7 @@ async fn a_change_missed_while_detached_is_recovered_on_reattach() {
         detached: true,
     });
     nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Busy,
         })
         .await;

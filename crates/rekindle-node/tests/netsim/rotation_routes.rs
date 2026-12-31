@@ -13,7 +13,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 
 use crate::community::Community;
 use crate::harness::{eventually, PASSPHRASE};
@@ -79,11 +79,11 @@ async fn a_rotation_after_an_unlock_reaches_members_outside_the_ring_by_m6() {
         .sum();
     rotator
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: kicked,
                 reason: None,
-            },
+            }),
         )))
         .await;
     for (n, i) in remaining.into_iter().enumerate() {

@@ -4,7 +4,7 @@
 //! the canonical package's BLAKE3). Whether the id names a built-in or a
 //! library row is the handler's check.
 
-use rekindle_ipc::protocol::{skin, IpcResponse, SkinRequest};
+use rekindle_ipc::protocol::{skin, Refusal, SkinRequest};
 use rekindle_skin::builtin;
 
 /// The prefix of a library package's id.
@@ -40,8 +40,8 @@ pub(crate) fn parse(id: &str) -> Option<SkinId<'_>> {
         .map(SkinId::Package)
 }
 
-fn refuse(what: &str) -> IpcResponse {
-    IpcResponse::error(400, format!("invalid skin id: {what}"))
+fn refuse(what: &str) -> Refusal {
+    Refusal::new(400, format!("invalid skin id: {what}"))
 }
 
 /// Each selection field within its bound: a key and an id are names, an
@@ -94,43 +94,37 @@ fn cause_fits(cause: &rekindle_types::dto::skin_library::SkinApplyFailure) -> bo
 /// # Errors
 /// A 400 naming the field; a 404 for a path the `skin://` scheme has no
 /// file at.
-pub(crate) fn check(request: &SkinRequest) -> Result<(), IpcResponse> {
+pub(crate) fn check(request: &SkinRequest) -> Result<(), Refusal> {
     match request {
         // A node id and a friend key are names, bounded like one.
-        SkinRequest::RunAction(skin::RunAction { node, .. }) if node.len() > 256 => Err(
-            IpcResponse::error(400, "skin node id longer than 256 bytes"),
-        ),
+        SkinRequest::RunAction(skin::RunAction { node, .. }) if node.len() > 256 => {
+            Err(Refusal::new(400, "skin node id longer than 256 bytes"))
+        }
         // A window label is a name too (lead decision 48).
         SkinRequest::RunAction(skin::RunAction { window, .. })
         | SkinRequest::SelectionSet(skin::SelectionSet { window, .. })
             if window.is_empty() || window.len() > 64 =>
         {
-            Err(IpcResponse::error(
-                400,
-                "skin window label not 1 to 64 bytes",
-            ))
+            Err(Refusal::new(400, "skin window label not 1 to 64 bytes"))
         }
         SkinRequest::ApplyFailed(skin::ApplyFailed { window, .. })
             if window.is_empty() || window.len() > 64 =>
         {
-            Err(IpcResponse::error(
-                400,
-                "skin window label not 1 to 64 bytes",
-            ))
+            Err(Refusal::new(400, "skin window label not 1 to 64 bytes"))
         }
         // `builtin:<id>`, `pkg:<hash>` or `dev:<hash>` (`SkinApplied::id`).
         SkinRequest::ApplyFailed(skin::ApplyFailed {
             skin: Some(skin), ..
         }) if skin.is_empty() || skin.len() > 128 => {
-            Err(IpcResponse::error(400, "skin id not 1 to 128 bytes"))
+            Err(Refusal::new(400, "skin id not 1 to 128 bytes"))
         }
         SkinRequest::ApplyFailed(skin::ApplyFailed { cause, .. }) if !cause_fits(cause) => Err(
-            IpcResponse::error(400, "a skin apply failure field is out of bounds"),
+            Refusal::new(400, "a skin apply failure field is out of bounds"),
         ),
         SkinRequest::SelectionSet(skin::SelectionSet {
             selection: Some(selection),
             ..
-        }) if !selection_fits(selection) => Err(IpcResponse::error(
+        }) if !selection_fits(selection) => Err(Refusal::new(
             400,
             "a selection field is longer than its bound",
         )),
@@ -149,11 +143,11 @@ pub(crate) fn check(request: &SkinRequest) -> Result<(), IpcResponse> {
         // else (`rekindle_skin::serve::parse_path`).
         SkinRequest::File(skin::File { path }) => rekindle_skin::serve::parse_path(path)
             .map(drop)
-            .ok_or_else(|| IpcResponse::error(404, "no such skin file")),
+            .ok_or_else(|| Refusal::new(404, "no such skin file")),
         SkinRequest::Import(skin::Import { bytes }) => {
             let max = rekindle_skin::limits::MAX_PACKAGE_BYTES;
             if bytes.is_empty() || bytes.len() as u64 > max {
-                return Err(IpcResponse::error(
+                return Err(Refusal::new(
                     400,
                     format!("invalid skin package: 1 to {max} bytes"),
                 ));
@@ -162,9 +156,7 @@ pub(crate) fn check(request: &SkinRequest) -> Result<(), IpcResponse> {
         }
         SkinRequest::Remove(skin::Remove { id }) => match parse(id) {
             Some(SkinId::Package(_)) => Ok(()),
-            Some(SkinId::Builtin(_)) => {
-                Err(IpcResponse::error(400, "a built-in skin cannot be removed"))
-            }
+            Some(SkinId::Builtin(_)) => Err(Refusal::new(400, "a built-in skin cannot be removed")),
             None => Err(refuse("expected pkg:<64 hex>")),
         },
         // Only a library skin is ever on trial.
@@ -187,7 +179,7 @@ pub(crate) fn check(request: &SkinRequest) -> Result<(), IpcResponse> {
     }
 }
 
-fn absolute(path: &str, what: &str) -> Result<(), IpcResponse> {
+fn absolute(path: &str, what: &str) -> Result<(), Refusal> {
     if path.is_empty() || !std::path::Path::new(path).is_absolute() {
         return Err(refuse(&format!("expected an absolute {what}")));
     }
@@ -198,14 +190,14 @@ fn absolute(path: &str, what: &str) -> Result<(), IpcResponse> {
 /// registry's regions, the manifest's licence text): the Host's report and
 /// the validator name every other rule. Its source is a skin id, and each
 /// imported region is a registry region read from an absolute path.
-fn draft_bounds(draft: &rekindle_types::dto::skin_draft::SkinDraft) -> Result<(), IpcResponse> {
+fn draft_bounds(draft: &rekindle_types::dto::skin_draft::SkinDraft) -> Result<(), Refusal> {
     let max = rekindle_skin::tokens::MAX_TOKENS;
     let texts = [&draft.name, &draft.author, &draft.description];
     if draft.tokens.len() as u64 > max
         || texts.iter().any(|t| t.len() > MAX_DRAFT_TEXT_BYTES)
         || draft.license.len() > MAX_LICENSE_BYTES
     {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!(
                 "invalid skin draft: at most {max} tokens, {MAX_DRAFT_TEXT_BYTES}-byte texts and a {MAX_LICENSE_BYTES}-byte licence"

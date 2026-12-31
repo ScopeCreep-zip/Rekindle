@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use rekindle_db::repo::messages::attachments;
-use rekindle_files::{AttachmentRecordJson, FilesError};
+use rekindle_files::FilesError;
+use rekindle_types::attachment::AttachmentRecordJson;
 
 use super::HostFiles;
 

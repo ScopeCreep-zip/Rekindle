@@ -7,7 +7,7 @@
 //! (`group_dms.origin_peer`).
 
 use rekindle_ipc::protocol::{
-    group_dm as group_request, lobby as lobby_request, IpcRequest, IpcResponse,
+    group_dm as group_request, lobby as lobby_request, IpcRequest, Refusal,
 };
 use rekindle_transport::operations::group_dm;
 use rekindle_types::dto::group_lobby::LobbyView;
@@ -56,7 +56,7 @@ fn is_room(action: &A) -> bool {
 ///
 /// # Errors
 /// 409 when no group is selected and no room is attached to the chat.
-pub(crate) fn enter(action: &A, rooms: &Rooms) -> Result<Mapped, IpcResponse> {
+pub(crate) fn enter(action: &A, rooms: &Rooms) -> Result<Mapped, Refusal> {
     let open = |group_id: &String| {
         Ok(Mapped::Run(SkinRun::Shell(ShellOp::OpenGroupChat {
             group_id: group_id.clone(),
@@ -74,7 +74,7 @@ pub(crate) fn enter(action: &A, rooms: &Rooms) -> Result<Mapped, IpcResponse> {
                 .into(),
             )))
         }
-        _ => Err(IpcResponse::error(
+        _ => Err(Refusal::new(
             409,
             format!("{action:?} acts on a selected room or the chat's room: there is none"),
         )),
@@ -89,9 +89,9 @@ pub(crate) fn enter(action: &A, rooms: &Rooms) -> Result<Mapped, IpcResponse> {
 /// A lobby action on the selected room's lobby (SK2-G §5): Join, Leave
 /// (the host's page is Xfire's "Stop Hosting", rt#780: `LobbyClose`) or
 /// Launch on our shown game's server.
-pub(crate) fn lobby(action: &A, rooms: &Rooms) -> Result<Mapped, IpcResponse> {
+pub(crate) fn lobby(action: &A, rooms: &Rooms) -> Result<Mapped, Refusal> {
     let (Some(Room::Joined(group_id)), Some(lobby)) = (&rooms.selected, &rooms.lobby) else {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             409,
             format!("{action:?} acts on a selected room's lobby: there is none"),
         ));
@@ -113,16 +113,16 @@ pub(crate) fn lobby(action: &A, rooms: &Rooms) -> Result<Mapped, IpcResponse> {
     Ok(Mapped::Request(Box::new(request)))
 }
 
-pub(crate) fn invite(rooms: &Rooms) -> Result<Mapped, IpcResponse> {
+pub(crate) fn invite(rooms: &Rooms) -> Result<Mapped, Refusal> {
     match &rooms.selected {
         Some(Room::Joined(group_id)) => Ok(Mapped::Run(SkinRun::Shell(ShellOp::InviteToRoom {
             group_id: group_id.clone(),
         }))),
-        Some(Room::Pending(_)) => Err(IpcResponse::error(
+        Some(Room::Pending(_)) => Err(Refusal::new(
             409,
             "InviteUsersToRoom: accept the invite first",
         )),
-        None => Err(IpcResponse::error(
+        None => Err(Refusal::new(
             409,
             "InviteUsersToRoom acts on a selected room: there is none",
         )),
@@ -139,7 +139,7 @@ pub(crate) async fn load(
     selections: &Selections,
     launchers: &super::actions::Launchers,
     request: &IpcRequest,
-) -> Result<Rooms, IpcResponse> {
+) -> Result<Rooms, Refusal> {
     let Some((window, action)) = super::actions::pressed(request) else {
         return Ok(Rooms::default());
     };
@@ -190,11 +190,11 @@ pub(crate) async fn load(
             })
         })
         .await
-        .map_err(|e| IpcResponse::error(500, format!("the rooms cannot be read: {e}")))?;
+        .map_err(|e| Refusal::new(500, format!("the rooms cannot be read: {e}")))?;
     rooms.lobby = row
         .map(|r| group_dm::lobby::view_of(r, &me))
         .transpose()
-        .map_err(|e| IpcResponse::error(500, format!("the room's lobby cannot be read: {e}")))?;
+        .map_err(|e| Refusal::new(500, format!("the room's lobby cannot be read: {e}")))?;
     Ok(rooms)
 }
 
@@ -203,7 +203,7 @@ pub(crate) async fn load(
 ///
 /// # Errors
 /// 409 when no group is selected, or the group has no call to join.
-pub(crate) fn join_group(group: Option<&GroupCall>) -> Result<Mapped, IpcResponse> {
+pub(crate) fn join_group(group: Option<&GroupCall>) -> Result<Mapped, Refusal> {
     match group {
         Some(GroupCall {
             group_id,
@@ -215,11 +215,8 @@ pub(crate) fn join_group(group: Option<&GroupCall>) -> Result<Mapped, IpcRespons
                 call_id: call_id.clone(),
             },
         )))),
-        Some(_) => Err(IpcResponse::error(
-            409,
-            "No call in this group is in progress.",
-        )),
-        None => Err(IpcResponse::error(
+        Some(_) => Err(Refusal::new(409, "No call in this group is in progress.")),
+        None => Err(Refusal::new(
             409,
             "GroupVoiceChat acts on the selected group: none is selected",
         )),
@@ -232,7 +229,7 @@ pub(crate) fn join_group(group: Option<&GroupCall>) -> Result<Mapped, IpcRespons
 ///
 /// # Errors
 /// 409 when the window is in no call, the reason its capability is off.
-pub(crate) fn leave(in_call: Option<&InCall>) -> Result<Mapped, IpcResponse> {
+pub(crate) fn leave(in_call: Option<&InCall>) -> Result<Mapped, Refusal> {
     let op = match in_call {
         Some(InCall::Group {
             group_id,
@@ -247,10 +244,10 @@ pub(crate) fn leave(in_call: Option<&InCall>) -> Result<Mapped, IpcResponse> {
             call_id: call_id.clone(),
         },
         Some(InCall::Group { call_id: None, .. }) => {
-            return Err(IpcResponse::error(409, "You're not in this group's call."));
+            return Err(Refusal::new(409, "You're not in this group's call."));
         }
         Some(InCall::Direct { call_id: None }) | None => {
-            return Err(IpcResponse::error(409, "You're not in a call with them."));
+            return Err(Refusal::new(409, "You're not in a call with them."));
         }
     };
     Ok(Mapped::Run(SkinRun::Shell(ShellOp::Call(op))))

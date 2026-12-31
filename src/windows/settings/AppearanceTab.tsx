@@ -11,18 +11,8 @@ import {
 } from "../../ipc/channels";
 import { commands } from "../../ipc/commands";
 import type { SkinEntry, SkinLibrary, SkinTrial } from "../../ipc/commands/dto";
-import { isCommandError } from "../../ipc/commands/dto";
-
-/** A Host refusal as the line the tab shows. */
-function refusal(e: unknown): string | null {
-  if (isCommandError(e)) {
-    if (e.type === "failed") return e.data.message;
-    // The user cancelled the review: nothing to show.
-    if (e.type === "cancelled") return null;
-  }
-  if (e instanceof Error) return e.message;
-  return String(e);
-}
+import { isCancelled } from "../../ipc/commands/dto";
+import { errorMessage } from "../../utils/error";
 
 /** Why a window could not show a skin, as one sentence (plan SK2-T1). */
 function failureText(f: SkinApplyFailed, name: string): string {
@@ -76,7 +66,8 @@ const AppearanceTab: Component = () => {
           : await commands.listSkins();
       if (mine === latest) apply(lib);
     } catch (e) {
-      if (mine === latest) setError(refusal(e));
+      // A cancelled review is the user's choice: nothing to show.
+      if (mine === latest) setError(isCancelled(e) ? null : errorMessage(e));
     }
   }
 

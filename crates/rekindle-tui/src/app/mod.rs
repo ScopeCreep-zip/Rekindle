@@ -52,7 +52,7 @@ use rekindle_workspace::workspace::{Change, Workspace};
 use tokio::sync::{oneshot, Notify};
 use tokio::time::Instant;
 
-use crate::a11y::door::{Answer, Published};
+use crate::a11y::door::{DoorAnswer, Published};
 
 use crate::frames::Frames;
 use crate::input::action::{Place as At, Snapshot};
@@ -86,8 +86,9 @@ pub struct App {
     store: Store,
     composers: Composers,
     login: Login,
-    /// The SSH agent may still open the identity this client starts with.
-    ask_agent: bool,
+    /// The keyring or the SSH agent may still open the identity this client
+    /// starts with.
+    ask_factors: bool,
     /// Offer automatic service recovery once per connection failure episode.
     restart_offered: bool,
     /// Where this terminal is in each session it showed.
@@ -139,7 +140,7 @@ pub struct App {
     published: Published,
     /// Requests that were acted on and are answered after the next frame,
     /// each with the revision it was made at.
-    answering: Vec<(oneshot::Sender<Answer>, u64)>,
+    answering: Vec<(oneshot::Sender<DoorAnswer>, u64)>,
     dragging: Option<Border>,
     enhanced_keyboard: bool,
     marks_pastes: bool,
@@ -204,7 +205,7 @@ impl App {
             store: Store::default(),
             composers: Composers::default(),
             login: Login::default(),
-            ask_agent: true,
+            ask_factors: true,
             restart_offered: false,
             views: HashMap::new(),
             jumps: Jumps::default(),

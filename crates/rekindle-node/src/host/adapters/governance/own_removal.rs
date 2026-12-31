@@ -400,14 +400,7 @@ impl HostGovernance {
     /// anti-entropy sweep, rebuild, catch-up).
     async fn restore_unremoved(&self, community_id: &str) {
         self.restore_stored_meks().await;
-        if self.ctx.shell.is_none() {
-            let membership =
-                (self.ctx.session.read().as_ref()).and_then(|s| s.community(community_id).cloned());
-            if let Some(membership) = membership {
-                crate::daemon::dispatch::community::activate_community(&self.ctx, &membership)
-                    .await;
-            }
-        }
+        self.activate(community_id);
         super::login_stage::bring_up(self, community_id).await;
         tracing::info!(community = %community_id, "community restored after a void removal");
     }

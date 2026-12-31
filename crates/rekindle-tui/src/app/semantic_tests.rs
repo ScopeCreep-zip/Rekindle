@@ -1,5 +1,5 @@
 use super::{panes, Driver, SAID};
-use crate::a11y::door::{Answer, What};
+use crate::a11y::door::{DoorAnswer, What};
 use crate::a11y::Asked;
 
 /// The terminal around the client can say that it waits for its person, and
@@ -51,7 +51,7 @@ async fn focusing_a_sidebar_item_selects_without_opening_and_activation_runs_onc
         )
         .await;
     assert!(
-        matches!(result, Answer::Done { .. } | Answer::Unchanged),
+        matches!(result, DoorAnswer::Done { .. } | DoorAnswer::Unchanged),
         "{result:?}"
     );
     ann.until("one conversation opens", |screen| panes(screen) == 1)
@@ -71,7 +71,7 @@ async fn focusing_a_sidebar_item_selects_without_opening_and_activation_runs_onc
             What::Text("unsent draft".to_owned()),
         )
         .await;
-    assert!(matches!(result, Answer::Done { .. }), "{result:?}");
+    assert!(matches!(result, DoorAnswer::Done { .. }), "{result:?}");
     let message = ann.node(&[" message ", SAID]);
     ann.ask.send(Asked::Focus(message)).expect("focus message");
     ann.until_tree("message owns input", |tree| {

@@ -11,7 +11,9 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::{Fault, Writes};
 
 use crate::community::Community;
@@ -28,9 +30,9 @@ async fn member_count(community: &Community, i: usize) -> u64 {
 async fn listed(community: &Community, i: usize) -> BTreeSet<String> {
     let members = community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityMembers {
+            LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     members
@@ -48,9 +50,10 @@ async fn a_single_use_invite_lists_one_of_two_racing_joiners() {
     let link = community.invite().await;
     let join = |i: usize| {
         community.nodes[i].call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin {
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
                 invite: link.clone(),
-            },
+                display_name: None,
+            }),
         )))
     };
     // Both redeem the one use before either join is merged anywhere.
@@ -78,9 +81,9 @@ async fn a_single_use_invite_lists_one_of_two_racing_joiners() {
                     eventually(&community.sim, Duration::from_secs(60), || async {
                         community.nodes[i]
                             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                                LifecycleRequest::CommunityInfo {
+                                LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo {
                                     anchor: community.anchor.clone(),
-                                },
+                                }),
                             )))
                             .await
                             .is_err()
@@ -160,7 +163,10 @@ async fn a_used_up_single_use_invite_is_refused_with_its_reason() {
     // The second joiner walks the inviter's frontier as the DHT holds it.
     let second = community.nodes[2]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     match &second {
@@ -174,9 +180,9 @@ async fn a_used_up_single_use_invite_is_refused_with_its_reason() {
         eventually(&community.sim, Duration::from_secs(60), || async {
             community.nodes[2]
                 .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                    LifecycleRequest::CommunityInfo {
+                    LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo {
                         anchor: community.anchor.clone(),
-                    },
+                    }),
                 )))
                 .await
                 .is_err()
@@ -218,7 +224,10 @@ async fn the_joiners_own_check_refuses_a_used_up_invite_with_its_reason() {
     tokio::time::sleep(rekindle_governance_runtime::anti_entropy::SWEEP_PERIOD).await;
     let second = community.nodes[2]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     match &second {
@@ -230,9 +239,9 @@ async fn the_joiners_own_check_refuses_a_used_up_invite_with_its_reason() {
     }
     let held = community.nodes[2]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityInfo {
+            LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     assert!(

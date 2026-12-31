@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceOpStore as _;
-use rekindle_ipc::protocol::MemberRequest;
+use rekindle_ipc::protocol::{community::members, MemberRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
@@ -17,9 +17,9 @@ use crate::moderation::listed;
 async fn listed_roles(community: &Community, i: usize) -> Vec<String> {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleList {
+            MemberRequest::RoleList(members::RoleList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .as_array()
@@ -45,7 +45,7 @@ async fn role_assign_converges() {
     ];
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: "raiders".into(),
                 permissions: 0,
@@ -54,7 +54,7 @@ async fn role_assign_converges() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
@@ -76,11 +76,11 @@ async fn role_assign_converges() {
     );
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleAssign {
+            MemberRequest::RoleAssign(members::RoleAssign {
                 community: community.anchor.clone(),
                 member_pseudonym: bea.clone(),
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await;
 
@@ -122,11 +122,11 @@ async fn role_assign_converges() {
     );
     let refused = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleAssign {
+            MemberRequest::RoleAssign(members::RoleAssign {
                 community: community.anchor.clone(),
                 member_pseudonym: cat.clone(),
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await
         .expect_err("a member without MANAGE_ROLES is refused");
@@ -150,11 +150,11 @@ async fn role_assign_converges() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleUnassign {
+            MemberRequest::RoleUnassign(members::RoleUnassign {
                 community: community.anchor.clone(),
                 member_pseudonym: bea.clone(),
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await;
     for reader in [1, 2] {

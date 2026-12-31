@@ -17,7 +17,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::lifecycle, ChannelRequest, LifecycleRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_netsim::{Fault, Records, Writes};
 use rekindle_types::dht_layout::{community_anchor, member_record};
@@ -39,9 +41,11 @@ pub(crate) fn creator_record(community: &Community) -> String {
 }
 
 fn invite_list(community: &Community) -> IpcRequest {
-    IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList {
-        community: community.anchor.clone(),
-    }))
+    IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteList(
+        lifecycle::InviteList {
+            community: community.anchor.clone(),
+        },
+    )))
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -54,11 +58,11 @@ async fn no_invite_link_until_its_op_is_on_the_dht() {
     });
     let refused = community.nodes[0]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::InviteCreate {
+            LifecycleRequest::InviteCreate(lifecycle::InviteCreate {
                 community: community.anchor.clone(),
                 max_uses: 1,
                 expires_seconds: None,
-            },
+            }),
         )))
         .await;
     let answer = format!("{refused:?}");
@@ -112,15 +116,17 @@ async fn a_governance_command_answers_pending_within_the_bound() {
         node: 0,
         of: Writes::Record(record),
     });
-    let create = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate {
-        community: community.anchor.clone(),
-        name: "queued".into(),
-        kind: "text".into(),
-        category: None,
-        topic: None,
-        slowmode_seconds: 0,
-        parent_voice_channel: None,
-    }));
+    let create = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate(
+        channels::ChannelCreate {
+            community: community.anchor.clone(),
+            name: "queued".into(),
+            kind: "text".into(),
+            category: None,
+            topic: None,
+            slowmode_seconds: 0,
+            parent_voice_channel: None,
+        },
+    )));
     let asked = tokio::time::Instant::now();
     let answer = community.nodes[0].call(create).await;
     let waited = asked.elapsed();
@@ -133,9 +139,11 @@ async fn a_governance_command_answers_pending_within_the_bound() {
     );
 
     community.sim.fault(Fault::Heal);
-    let list = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelList {
-        community: community.anchor.clone(),
-    }));
+    let list = IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelList(
+        channels::ChannelList {
+            community: community.anchor.clone(),
+        },
+    )));
     let landed = eventually(&community.sim, Duration::from_mins(15), || async {
         community.nodes[1]
             .call(list.clone())
@@ -177,7 +185,10 @@ async fn a_join_whose_member_joined_cannot_land_is_pending_and_idempotent() {
     });
     let link = community.invite().await;
     let join = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityJoin { invite: link },
+        LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+            invite: link,
+            display_name: None,
+        }),
     ));
     let events = community.nodes[1].events().await;
     let joined = community.nodes[1].ok(join.clone()).await;
@@ -211,7 +222,7 @@ async fn a_join_whose_member_joined_cannot_land_is_pending_and_idempotent() {
     );
     let listed = community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityList,
+            LifecycleRequest::CommunityList(lifecycle::CommunityList),
         )))
         .await;
     assert!(
@@ -222,9 +233,9 @@ async fn a_join_whose_member_joined_cannot_land_is_pending_and_idempotent() {
     community.sim.fault(Fault::Heal);
     let leave = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     assert!(

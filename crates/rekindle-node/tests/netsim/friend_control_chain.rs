@@ -47,7 +47,7 @@ async fn rae_ann_cy(seed: u64) -> (rekindle_netsim::Netsim, Vec<SimNode>) {
 /// Rae removes Cy, which rotates her presence key to Ann, and goes away.
 async fn rotate_and_go_away(rae: &SimNode, cy: String) {
     rae.ask(friend::Remove { public_key: cy }).await;
-    rae.ok(IpcRequest::PresenceSet {
+    rae.ask(rekindle_ipc::protocol::presence::Set {
         status: SessionStatus::Away,
     })
     .await;

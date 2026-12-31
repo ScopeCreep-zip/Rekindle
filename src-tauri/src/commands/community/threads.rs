@@ -1,7 +1,6 @@
 //! Threads (plan E3.1 E3), answered by the Host.
 
-use rekindle_ipc::protocol::RichRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::rich;
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -23,16 +22,16 @@ pub async fn create_thread(
     forum_tag: Option<String>,
     auto_archive_seconds: Option<u64>,
 ) -> Result<Done<String>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ThreadCreate {
+        rich::ThreadCreate {
             community: community_id,
             channel_id,
             name,
             starter,
             forum_tag,
             auto_archive_seconds,
-        })),
+        },
     )
     .await
 }
@@ -44,12 +43,12 @@ pub async fn get_channel_threads(
     community_id: String,
     channel_id: String,
 ) -> Result<Done<Vec<ThreadInfo>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ThreadList {
+        rich::ThreadList {
             community: community_id,
             channel_id,
-        })),
+        },
     )
     .await
 }
@@ -61,12 +60,12 @@ pub async fn get_active_threads(
     community_id: String,
     channel_id: String,
 ) -> Result<Done<Vec<ThreadInfo>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ThreadListActive {
+        rich::ThreadListActive {
             community: community_id,
             channel_id,
-        })),
+        },
     )
     .await
 }
@@ -81,15 +80,15 @@ pub async fn send_thread_message(
     body: String,
     also_to_channel: bool,
 ) -> Result<Done<ThreadReplyOutcome>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ThreadSend {
+        rich::ThreadSend {
             community: community_id,
             thread_id,
             body,
             also_to_channel,
             draft: None,
-        })),
+        },
     )
     .await
 }
@@ -105,15 +104,15 @@ pub async fn create_forum_post(
     forum_tag: Option<String>,
     body: String,
 ) -> Result<Done<ForumPostCreated>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::CreateForumPost {
+        rich::CreateForumPost {
             community: community_id,
             channel_id,
             title,
             forum_tag,
             body,
-        })),
+        },
     )
     .await
 }
@@ -128,14 +127,14 @@ pub async fn get_thread_messages(
     limit: u32,
     before: Option<HistoryCursor>,
 ) -> Result<Done<HistoryPage<ChannelMessageView>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ThreadMessages {
+        rich::ThreadMessages {
             community: community_id,
             thread_id,
             limit,
             before,
-        })),
+        },
     )
     .await
 }
@@ -146,13 +145,13 @@ pub async fn archive_thread(
     state: State<'_, SharedState>,
     community_id: String,
     thread_id: String,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ThreadArchive {
+        rich::ThreadArchive {
             community: community_id,
             thread_id,
-        })),
+        },
     )
     .await
 }
@@ -163,13 +162,13 @@ pub async fn unarchive_thread(
     state: State<'_, SharedState>,
     community_id: String,
     thread_id: String,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ThreadUnarchive {
+        rich::ThreadUnarchive {
             community: community_id,
             thread_id,
-        })),
+        },
     )
     .await
 }

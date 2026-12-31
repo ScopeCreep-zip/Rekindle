@@ -7,7 +7,8 @@ use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
 use rekindle_governance_runtime::device_signer::{own_op_record, OpSigner};
 use rekindle_governance_runtime::op_log::{self, Deps, OpFate};
 use rekindle_ipc::protocol::{
-    ChannelRequest, CommunityRequest, IpcRequest, MemberRequest, RichRequest,
+    community::channels, community::members, community::rich, ChannelRequest, CommunityRequest,
+    IpcRequest, MemberRequest, RichRequest,
 };
 use rekindle_netsim::{Fault, Writes};
 use rekindle_secrets::ed25519_dalek::SigningKey;
@@ -40,12 +41,12 @@ async fn judged_row(community: &Community, id: &str, thread: Option<&str>) -> Op
     };
     let page = community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadMessages {
+            RichRequest::ThreadMessages(rich::ThreadMessages {
                 community: community.anchor.clone(),
                 thread_id: thread_id.into(),
                 limit: 100,
                 before: None,
-            },
+            }),
         )))
         .await;
     (messages(&page).into_iter()).find(|row| row["serverMessageId"] == id)
@@ -92,7 +93,7 @@ async fn a_channel_post_is_judged_before_or_after_the_role_revocation() {
     let bea = community.pseudonym(1).await;
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: anchor.clone(),
                 name: "writers".into(),
                 permissions: SEND_MESSAGES,
@@ -101,7 +102,7 @@ async fn a_channel_post_is_judged_before_or_after_the_role_revocation() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role = role.as_str().unwrap().to_owned();
@@ -111,24 +112,24 @@ async fn a_channel_post_is_judged_before_or_after_the_role_revocation() {
     ] {
         community.nodes[0]
             .ok(IpcRequest::Community(CommunityRequest::Channels(
-                ChannelRequest::ChannelOverwriteSet {
+                ChannelRequest::ChannelOverwriteSet(channels::ChannelOverwriteSet {
                     community: anchor.clone(),
                     channel_id: channel.clone(),
                     target_type: "role".into(),
                     target_id: target,
                     allow,
                     deny,
-                },
+                }),
             )))
             .await;
     }
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleAssign {
+            MemberRequest::RoleAssign(members::RoleAssign {
                 community: anchor.clone(),
                 member_pseudonym: bea.clone(),
                 role_id: role.clone(),
-            },
+            }),
         )))
         .await;
     assert!(community.holds_role(1, &role).await);
@@ -149,11 +150,11 @@ async fn a_channel_post_is_judged_before_or_after_the_role_revocation() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleUnassign {
+            MemberRequest::RoleUnassign(members::RoleUnassign {
                 community: anchor.clone(),
                 member_pseudonym: bea.clone(),
                 role_id: role.clone(),
-            },
+            }),
         )))
         .await;
     let role_key = RoleId::from_hex(&role).unwrap();
@@ -231,7 +232,7 @@ async fn held_post_publishes_history_rows(thread: bool, seed: u64) {
         let starter = community.post(0, "start a thread").await.unwrap();
         let created = community.nodes[0]
             .ok(IpcRequest::Community(CommunityRequest::Rich(
-                RichRequest::ThreadCreate {
+                RichRequest::ThreadCreate(rich::ThreadCreate {
                     community: anchor.clone(),
                     channel_id: channel.clone(),
                     name: Some("Admission".into()),
@@ -241,7 +242,7 @@ async fn held_post_publishes_history_rows(thread: bool, seed: u64) {
                     },
                     forum_tag: None,
                     auto_archive_seconds: None,
-                },
+                }),
             )))
             .await;
         let thread_id = created.as_str().expect("a thread id").to_owned();
@@ -249,12 +250,12 @@ async fn held_post_publishes_history_rows(thread: bool, seed: u64) {
             eventually(&community.sim, LIMIT, || async {
                 community.nodes[1]
                     .call(IpcRequest::Community(CommunityRequest::Rich(
-                        RichRequest::ThreadMessages {
+                        RichRequest::ThreadMessages(rich::ThreadMessages {
                             community: anchor.clone(),
                             thread_id: thread_id.clone(),
                             limit: 100,
                             before: None,
-                        },
+                        }),
                     )))
                     .await
                     .is_ok()
@@ -301,13 +302,13 @@ async fn held_post_publishes_history_rows(thread: bool, seed: u64) {
     let posted = if let Some(thread_id) = &thread_id {
         community.nodes[0]
             .ok(IpcRequest::Community(CommunityRequest::Rich(
-                RichRequest::ThreadSend {
+                RichRequest::ThreadSend(rich::ThreadSend {
                     community: anchor.clone(),
                     thread_id: thread_id.clone(),
                     body: "body waits for its signed cut".into(),
                     also_to_channel: false,
                     draft: None,
-                },
+                }),
             )))
             .await
     } else {
@@ -370,14 +371,14 @@ async fn webdriver_post_skips_the_author_gate_but_the_reader_refuses_it() {
     let channel = community.general_id(0).await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelOverwriteSet {
+            ChannelRequest::ChannelOverwriteSet(channels::ChannelOverwriteSet {
                 community: community.anchor.clone(),
                 channel_id: channel.clone(),
                 target_type: "role".into(),
                 target_id: RoleId::EVERYONE.to_hex(),
                 allow: 0,
                 deny: SEND_MESSAGES,
-            },
+            }),
         )))
         .await;
     let author = &community.nodes[1];
@@ -432,11 +433,11 @@ async fn webdriver_governance_hold_makes_a_live_post_pending_until_release() {
         .await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelSetTopic {
+            ChannelRequest::ChannelSetTopic(channels::ChannelSetTopic {
                 community: anchor.clone(),
                 channel_id: community.general_id(0).await,
                 topic: "creates a new governance head".into(),
-            },
+            }),
         )))
         .await;
 

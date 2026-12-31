@@ -4,7 +4,7 @@ use rekindle_types::intent::{kind_of, IntentClass, IntentId, IntentOutcome};
 use rekindle_types::subscription_events::{FriendEvent, NetworkEvent, SubscriptionEvent};
 
 use super::{action, actions, events, named, request, shape, ApiError, Shape, API_VERSION};
-use crate::protocol::IpcRequest;
+use crate::protocol::{presence, IpcRequest, PresenceRequest};
 
 /// The Host's gate refuses a request without a row in the intent table, and
 /// a name that two requests share could reach only one of them.
@@ -122,8 +122,8 @@ fn a_name_says_what_it_is_about_and_what_it_does() {
 fn fields_reach_the_request() {
     let input = Some(r#"{"message":"back at three"}"#);
     assert!(matches!(
-        request("host.presence_set_message", input),
-        Ok(IpcRequest::PresenceSetMessage { message }) if message == "back at three"
+        request("presence.set_message", input),
+        Ok(IpcRequest::Presence(PresenceRequest::SetMessage(presence::SetMessage { message }))) if message == "back at three"
     ));
 }
 
@@ -141,7 +141,7 @@ fn an_input_that_does_not_fit_is_refused_without_repeating_it() {
     }
     let extra = Some(r#"{"message":"a","colour":"b"}"#);
     assert!(matches!(
-        request("host.presence_set_message", extra).err(),
+        request("presence.set_message", extra).err(),
         Some(ApiError::UnknownField {
             takes: ["message"],
             ..
@@ -149,21 +149,21 @@ fn an_input_that_does_not_fit_is_refused_without_repeating_it() {
     ));
     let to_nothing = Some(r#"{"message":"a"}"#);
     assert!(matches!(
-        request("host.presence_get", to_nothing).err(),
+        request("presence.get", to_nothing).err(),
         Some(ApiError::UnknownField { takes: [], .. })
     ));
     assert!(matches!(
-        request("host.presence_set_message", None).err(),
+        request("presence.set_message", None).err(),
         Some(ApiError::Input { absent, .. }) if absent == ["message"]
     ));
     // Serde's own words would quote the value.
     let wrong = Some(r#"{"minutes":"hunter2"}"#);
-    let refused = request("host.set_auto_away", wrong).err();
+    let refused = request("preferences.set_auto_away", wrong).err();
     let said = refused.expect("not a number").to_string();
     assert!(!said.contains("hunter2"), "{said}");
     for not_an_object in ["", "[1]", "{} {}", "\"a\""] {
         assert!(
-            request("host.presence_get", Some(not_an_object)).is_err(),
+            request("presence.get", Some(not_an_object)).is_err(),
             "{not_an_object:?}"
         );
     }

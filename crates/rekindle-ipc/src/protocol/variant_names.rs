@@ -2,7 +2,7 @@
 //! That each has a row and is the only one of its name is checked over the
 //! list itself, in `crate::api`.
 
-use super::{CommunityRequest, IpcRequest, LifecycleRequest};
+use super::IpcRequest;
 
 #[test]
 fn a_domain_keeps_the_names_its_requests_had() {
@@ -13,7 +13,7 @@ fn a_domain_keeps_the_names_its_requests_had() {
     };
     assert_eq!(
         named("Factor"),
-        ["FactorQuery", "SshKeyEnrol", "SshKeyList", "SshKeyRevoke"]
+        ["FactorQuery", "FactorEnrol", "FactorList", "FactorRevoke"]
     );
     assert_eq!(
         named("Identity"),
@@ -30,7 +30,20 @@ fn a_domain_keeps_the_names_its_requests_had() {
             "IdentityDelete",
         ]
     );
-    assert_eq!(named("Node"), ["Status", "Shutdown", "NodeWipe"]);
+    assert_eq!(
+        named("Node"),
+        ["Status", "Shutdown", "NodeWipe", "NodeAttach", "NodeDetach"]
+    );
+    assert_eq!(
+        named("Voice"),
+        [
+            "VoiceJoin",
+            "VoiceLeave",
+            "VoiceStatus",
+            "VoiceSetMuted",
+            "VoiceSetDeafened",
+        ]
+    );
     assert_eq!(
         named("QuickWipe"),
         ["QuickWipeArm", "QuickWipeDisarm", "QuickWipeTrigger"]
@@ -77,8 +90,7 @@ fn a_domain_keeps_the_names_its_requests_had() {
 
 #[test]
 fn a_community_leaf_keeps_its_name() {
-    let request =
-        IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::CommunityList));
+    let request = IpcRequest::from(super::community::lifecycle::CommunityList);
     assert_eq!(request.name(), "CommunityList");
     assert_eq!(request.lane(), super::Lane::Query);
 }

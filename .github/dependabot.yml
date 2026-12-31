@@ -196,6 +196,7 @@ updates:
       - dependency-name: "jni-sys-macros"
       - dependency-name: "js-sys"
       - dependency-name: "keyring-manager"
+        versions: [">0.10.0, <0.11.0"]
       - dependency-name: "keyvaluedb"
       - dependency-name: "keyvaluedb-memorydb"
       - dependency-name: "keyvaluedb-sqlite"

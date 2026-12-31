@@ -6,7 +6,7 @@
 //! and is refused.
 
 use rekindle_secrets::locked::LockedBox;
-use rekindle_types::unlock::{EnrolledSshKey, UnlockProof};
+use rekindle_types::unlock::{EnrolledFactor, FactorId, SshKeyId, UnlockProof};
 use zeroize::Zeroizing;
 
 use super::VaultStore;
@@ -14,8 +14,7 @@ use crate::duress::DuressPair;
 use crate::header::{self, VaultHeader};
 use crate::{VaultError, VaultKey};
 
-/// The master key of the vault `header` belongs to, by `proof`. An SSH key's
-/// proof is the signature it gave [`VaultHeader::challenge`].
+/// The master key of the vault `header` belongs to, by `proof`.
 pub(super) fn master_key(
     proof: &UnlockProof,
     header: &VaultHeader,
@@ -31,7 +30,7 @@ pub(super) fn master_key(
             }
             master
         }
-        UnlockProof::SshKey { id, signature } => header.open_with_signature(id, signature),
+        UnlockProof::Factor { id, secret } => header.open_with_factor(id, secret),
     }
 }
 
@@ -80,20 +79,25 @@ impl VaultStore {
         Ok(changed)
     }
 
-    /// Let the SSH key `key` open this vault, by `signature`, its answer to
-    /// [`VaultHeader::challenge`].
+    /// Let `factor` open this vault, by its `secret`.
     ///
     /// # Errors
-    /// [`VaultError::TooManyKeys`], or the header or vault was not written.
-    pub fn enrol_key(&self, key: &EnrolledSshKey, signature: &[u8]) -> Result<(), VaultError> {
+    /// [`VaultError::TooManyFactors`], or the header or vault was not written.
+    pub fn enrol_factor(&self, factor: &EnrolledFactor, secret: &[u8]) -> Result<(), VaultError> {
         let sealing = self.sealing_key()?;
         // The name goes first: one without a factor is never listed.
-        self.put(&name_of(&key.id), key.public_key.as_bytes())?;
+        match factor {
+            EnrolledFactor::SshKey { id, public_key } => {
+                self.put(&name_of(id), public_key.as_bytes())?;
+            }
+            EnrolledFactor::Keyring => {}
+        }
+        let id = factor.id();
         self.change_keyslots(|header, master| {
-            header.add_key(key.id, signature, master, &sealing)?;
+            header.add_factor(id, secret, master, &sealing)?;
             // Known to work before it is written.
             VaultHeader::decode(&header.encode())?
-                .open_with_signature(&key.id, signature)
+                .open_with_factor(&id, secret)
                 .map(drop)
         })
     }
@@ -110,21 +114,25 @@ impl VaultStore {
         Ok(Zeroizing::new(key))
     }
 
-    /// The SSH keys that open this vault, in the order they were enrolled.
+    /// The factors that open this vault beside its passphrase, in the order
+    /// they were enrolled.
     ///
     /// # Errors
     /// SQLite or AEAD.
-    pub fn enrolled_keys(&self) -> Result<Vec<EnrolledSshKey>, VaultError> {
-        let ids: Vec<[u8; 32]> = match self.keyslots.lock().as_ref() {
-            Some(keyslots) => keyslots.header.key_ids().copied().collect(),
+    pub fn enrolled_factors(&self) -> Result<Vec<EnrolledFactor>, VaultError> {
+        let ids: Vec<FactorId> = match self.keyslots.lock().as_ref() {
+            Some(keyslots) => keyslots.header.factors().collect(),
             None => Vec::new(),
         };
         ids.into_iter()
-            .map(|id| {
-                let name = self.get(&name_of(&id))?.ok_or(VaultError::Damaged)?;
-                let public_key =
-                    String::from_utf8(name.to_vec()).map_err(|_| VaultError::Damaged)?;
-                Ok(EnrolledSshKey { id, public_key })
+            .map(|id| match id {
+                FactorId::SshKey(id) => {
+                    let name = self.get(&name_of(&id))?.ok_or(VaultError::Damaged)?;
+                    let public_key =
+                        String::from_utf8(name.to_vec()).map_err(|_| VaultError::Damaged)?;
+                    Ok(EnrolledFactor::SshKey { id, public_key })
+                }
+                FactorId::Keyring => Ok(EnrolledFactor::Keyring),
             })
             .collect()
     }
@@ -142,7 +150,8 @@ impl VaultStore {
     }
 }
 
-pub(super) fn name_of(id: &[u8; 32]) -> VaultKey {
+/// Where the vault keeps the public key of the SSH key `id`.
+pub(super) fn name_of(id: &SshKeyId) -> VaultKey {
     VaultKey::SshKeyName {
         id: hex::encode(id),
     }

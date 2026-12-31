@@ -12,7 +12,7 @@ use std::time::Duration;
 use rekindle_governance::checksum::roster_checksum;
 use rekindle_governance_runtime::deps::GovernanceOpStore as _;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::governance::OpHash;
 use rekindle_types::permissions::KICK_MEMBERS;
 
@@ -32,7 +32,7 @@ async fn members_holding_one_op_set_have_equal_roster_and_role_hashes() {
     let bea = community.pseudonym(1).await;
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: "mod".into(),
                 permissions: KICK_MEMBERS,
@@ -41,17 +41,17 @@ async fn members_holding_one_op_set_have_equal_roster_and_role_hashes() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleAssign {
+            MemberRequest::RoleAssign(members::RoleAssign {
                 community: community.anchor.clone(),
                 member_pseudonym: bea,
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await;
     assert!(

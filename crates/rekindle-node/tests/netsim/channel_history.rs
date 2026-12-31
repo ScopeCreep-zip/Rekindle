@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{
+    community::channels, community::messages, ChannelMessageRequest, ChannelRequest,
+    CommunityRequest, IpcRequest,
+};
 
 use crate::community::Community;
 use crate::harness::{eventually, Refused};
@@ -12,9 +15,9 @@ impl Community {
     pub async fn general_id(&self, i: usize) -> String {
         let channels = self.nodes[i]
             .call(IpcRequest::Community(CommunityRequest::Channels(
-                ChannelRequest::ChannelList {
+                ChannelRequest::ChannelList(channels::ChannelList {
                     community: self.anchor.clone(),
-                },
+                }),
             )))
             .await
             .expect("channel list");
@@ -37,11 +40,11 @@ impl Community {
         limit: u32,
     ) -> Result<serde_json::Value, Refused> {
         let channel = self.general_id(i).await;
-        let request = ChannelMessageRequest::ChannelMessages {
+        let request = ChannelMessageRequest::ChannelMessages(messages::ChannelMessages {
             channel,
             limit,
             before,
-        };
+        });
         self.nodes[i]
             .call(IpcRequest::Community(CommunityRequest::Messages(request)))
             .await
@@ -65,11 +68,11 @@ impl Community {
         eventually(&self.sim, limit, || async {
             self.nodes[i]
                 .call(IpcRequest::Community(CommunityRequest::Messages(
-                    ChannelMessageRequest::ChannelMessages {
+                    ChannelMessageRequest::ChannelMessages(messages::ChannelMessages {
                         channel: channel.clone(),
                         limit: 100,
                         before: None,
-                    },
+                    }),
                 )))
                 .await
                 .is_ok_and(|v| v.to_string().contains(body))

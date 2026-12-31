@@ -302,7 +302,8 @@ pub const SCHEMA: &str = include_str!("../schema/001_init.sql");
 /// entry a received channel post was read from, so the posts past a departure's head are found
 /// locally when the departure merges.
 /// 184: `followed_threads.followed`, whose name is no SQL keyword.
-pub const SCHEMA_VERSION: i64 = 184;
+/// 185: vault header version 5, whose keyslots name the kind of their factor.
+pub const SCHEMA_VERSION: i64 = 185;
 
 /// Opening the database failed.
 #[derive(Debug, thiserror::Error)]

@@ -2,8 +2,8 @@
 //! an invite to one. The Host reviews and does each; what is here gathers
 //! what it needs and goes on to what it made.
 
-use rekindle_ipc::protocol::{disappearing, friend, group_dm, IpcRequest, LifecycleRequest};
-use rekindle_types::dto::community::{CommunityCreated, CommunityInviteCreated, CommunityJoined};
+use rekindle_client::Ran;
+use rekindle_ipc::protocol::{community::lifecycle, disappearing, friend, group_dm, IpcRequest};
 use rekindle_types::group_dm::{MAX_MEMBERS, MIN_MEMBERS};
 use rekindle_types::invite::DeepLink;
 use rekindle_types::subscription_events::ConversationRef;
@@ -16,7 +16,6 @@ use crate::overlay::prompt::Asking;
 use crate::overlay::toast::Level;
 use crate::overlay::Over;
 use crate::pane::list::{Item, Row};
-use crate::store::fetch::lifecycle;
 use crate::text::Safe;
 use crate::tokens::Glyph;
 use crate::words::asking as words;
@@ -106,8 +105,9 @@ impl App {
                 After::Say(words::ASKED_FRIEND),
             ),
             Ok(DeepLink::CommunityInvite(_)) => (
-                lifecycle(LifecycleRequest::CommunityJoin {
+                IpcRequest::from(lifecycle::CommunityJoin {
                     invite: text.to_owned(),
+                    display_name: None,
                 }),
                 After::Joined,
             ),
@@ -201,8 +201,8 @@ impl App {
     }
 
     /// The Host made the group: go to it.
-    pub(super) fn group_made(&mut self, answer: serde_json::Value) {
-        let id = serde_json::from_value::<String>(answer).ok();
+    pub(super) fn group_made(&mut self, ran: Ran) {
+        let id = ran.answer::<group_dm::Create>().ok();
         let target = id.and_then(|id| Target::try_from(&ConversationRef::group(&id)).ok());
         match target {
             Some(target) => {
@@ -214,7 +214,7 @@ impl App {
     }
 
     pub(super) fn make_community(&mut self, name: &str) {
-        let create = lifecycle(LifecycleRequest::CommunityCreate {
+        let create = IpcRequest::from(lifecycle::CommunityCreate {
             name: name.to_owned(),
             description: String::new(),
             approval_required: false,
@@ -223,8 +223,8 @@ impl App {
         self.ask_social(create, After::Community);
     }
 
-    pub(super) fn community_made(&mut self, answer: serde_json::Value) {
-        match serde_json::from_value::<CommunityCreated>(answer) {
+    pub(super) fn community_made(&mut self, ran: Ran) {
+        match ran.answer::<lifecycle::CommunityCreate>() {
             Ok(community) => {
                 if community.pending_co_creators.is_empty() {
                     self.open_community(&community.anchor);
@@ -237,8 +237,8 @@ impl App {
         }
     }
 
-    pub(super) fn community_joined(&mut self, answer: serde_json::Value) {
-        match serde_json::from_value::<CommunityJoined>(answer) {
+    pub(super) fn community_joined(&mut self, ran: Ran) {
+        match ran.answer::<lifecycle::CommunityJoin>() {
             Ok(community) => {
                 self.open_community(&community.anchor);
                 if community.pending {
@@ -253,7 +253,7 @@ impl App {
 
     /// Make an invite for one person to `community`.
     pub(super) fn invite(&mut self, community: String) {
-        let create = lifecycle(LifecycleRequest::InviteCreate {
+        let create = IpcRequest::from(lifecycle::InviteCreate {
             community,
             max_uses: 1,
             expires_seconds: Some(INVITE_LASTS),
@@ -262,8 +262,8 @@ impl App {
     }
 
     /// The Host made the invite: its link goes where copied text goes.
-    pub(super) fn invited(&mut self, answer: serde_json::Value) {
-        match serde_json::from_value::<CommunityInviteCreated>(answer) {
+    pub(super) fn invited(&mut self, ran: Ran) {
+        match ran.answer::<lifecycle::InviteCreate>() {
             Ok(invite) => self.copy(&invite.url),
             Err(_) => self.say(Level::Warning, crate::words::fault::NO_ADDRESS),
         }

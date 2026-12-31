@@ -1,6 +1,6 @@
 use rekindle_client::ClientError;
 
-use super::{exit_code, remediation, to_json, CliError};
+use super::{exit_code, remediation, to_json};
 
 #[test]
 fn this_binary_is_the_cli_the_frontends_name() {
@@ -8,8 +8,12 @@ fn this_binary_is_the_cli_the_frontends_name() {
 }
 
 #[test]
-fn unimplemented_exits_69() {
-    let err = anyhow::anyhow!(CliError::Unimplemented("node attach".into()));
+fn what_the_daemon_does_not_serve_exits_69() {
+    let err = anyhow::anyhow!(ClientError::Daemon {
+        code: 501,
+        message: "not served here".into(),
+        remediation: None,
+    });
     assert_eq!(exit_code(&err), 69);
 }
 

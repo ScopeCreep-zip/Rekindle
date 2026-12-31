@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rekindle_records::port::{PortEvent, PortSet};
+use rekindle_records::port::{NodeLifecycle, PortEvent, PortSet};
 use tokio::sync::mpsc;
 use tracing::{info, warn, Instrument as _};
 
@@ -224,6 +224,38 @@ impl TransportNode {
             .in_current_span(),
         ));
         self.route_publisher_shutdown_tx = Some(ra_tx);
+    }
+
+    /// Go back onto the network after a [`Self::detach`]. The attachment's
+    /// own events tell how it goes, and readiness renews our routes.
+    ///
+    /// # Errors
+    /// The network is not this node's, or it refused to attach.
+    pub async fn attach(&self) -> Result<()> {
+        self.lifecycle()?
+            .attach()
+            .await
+            .map_err(|e| TransportError::AttachFailed {
+                reason: e.to_string(),
+            })
+    }
+
+    /// Leave the network and keep running. Writes wait for readiness, as
+    /// they do when the connection is lost.
+    ///
+    /// # Errors
+    /// The network is not this node's, or it refused to detach.
+    pub async fn detach(&self) -> Result<()> {
+        self.lifecycle()?
+            .detach()
+            .await
+            .map_err(|e| TransportError::DetachFailed {
+                reason: e.to_string(),
+            })
+    }
+
+    fn lifecycle(&self) -> Result<&Arc<dyn NodeLifecycle>> {
+        (self.ports.lifecycle.as_ref()).ok_or(TransportError::NetworkNotOwned)
     }
 
     /// Graceful shutdown: stop the route publisher and dispatch, release

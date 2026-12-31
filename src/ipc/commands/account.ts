@@ -11,6 +11,7 @@ import type {
   SafetyNumberView,
 } from "./dto";
 import type { DmMessage } from "./dto_dm";
+import type { FactorsView } from "./dto_factors";
 import type { HistoryCursor, HistoryPage } from "./dto_history";
 import type { FriendInfo } from "./types";
 
@@ -29,6 +30,19 @@ export const accountCommands = {
   listIdentities: () => hostInvoke<IdentitySummary[]>("list_identities"),
   /** Protected: the Host asks for the identity's passphrase in the review. */
   deleteIdentity: (publicKey: string) => hostInvoke<null>("delete_identity", { publicKey }),
+
+  // What opens an identity besides its passphrase. Enrolling and revoking
+  // are Protected: the Host asks for the passphrase in the review.
+  /** Unlock by the keyring or the SSH agent; `null` when neither opens it. */
+  unlockByFactor: (publicKey: string) =>
+    hostInvoke<IdentityView | null>("unlock_by_factor", { publicKey }),
+  listFactors: () => hostInvoke<FactorsView>("list_factors"),
+  enrolSshKey: (fingerprint: string) => hostInvoke<null>("enrol_ssh_key", { fingerprint }),
+  revokeSshKey: (fingerprint: string) => hostInvoke<null>("revoke_ssh_key", { fingerprint }),
+  enrolKeyring: () => hostInvoke<null>("enrol_keyring"),
+  revokeKeyring: () => hostInvoke<null>("revoke_keyring"),
+  /** Drop the secret the keyring still holds, after its revoke committed. */
+  forgetKeyring: () => hostInvoke<null>("forget_keyring"),
 
   // Direct messages and friends: Host calls (plan E2.1). The windows learn
   // their effects from the `Friend`/`ChannelMessage` events.

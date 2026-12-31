@@ -3,7 +3,7 @@
 //! either no identity unlocked or a key the identity does not trust.
 
 use rekindle_ipc::message::SecurityLevel;
-use rekindle_ipc::protocol::{friend, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{friend, host, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, ConnId, HostApi};
 
 use crate::host::gate::tests::host_with_identity as locked_host;
@@ -43,12 +43,12 @@ async fn scoped_grants_restore_on_unlock_and_revocation_survives_reload() {
     let result = host.call(Caller::shell(), unlock.clone()).await;
     assert!(!matches!(result, IpcResponse::Error { .. }), "{result:?}");
     let key = [0xab; 32];
-    let request = IpcRequest::AgentRegister {
+    let request = IpcRequest::from(host::AgentRegister {
         public_key: hex::encode(key).to_uppercase(),
         name: "reader".into(),
         agent_type: AgentType::Bot,
         capabilities: vec!["friends:read".into()],
-    };
+    });
     let refused = host
         .call(client(&host, 8, key).await, request.clone())
         .await;

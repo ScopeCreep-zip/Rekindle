@@ -5,7 +5,7 @@
 //! and the `FriendsKey` behind it reaches the accepter: presence lights up
 //! on both sides, and the request is not sent again after the accept.
 
-use rekindle_ipc::protocol::{friend, IpcRequest};
+use rekindle_ipc::protocol::friend;
 use rekindle_netsim::Fault;
 use rekindle_types::message::SendState;
 use rekindle_types::presence::SessionStatus;
@@ -41,7 +41,7 @@ fn acknowledged(event: &FriendEvent) -> Option<&str> {
 }
 
 async fn away(node: &SimNode) {
-    node.ok(IpcRequest::PresenceSet {
+    node.ask(rekindle_ipc::protocol::presence::Set {
         status: SessionStatus::Away,
     })
     .await;

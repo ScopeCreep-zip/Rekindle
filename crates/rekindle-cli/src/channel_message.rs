@@ -12,7 +12,9 @@ use std::collections::HashMap;
 
 use rekindle_client::fmt;
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::{ChannelMessageRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::messages, ChannelMessageRequest, LifecycleRequest,
+};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::dto::channel_message::{ChannelMessageView, PostAdmission};
 use rekindle_types::dto::community::CommunityMemberView;
@@ -55,9 +57,9 @@ pub async fn member_names(
         helpers::send(
             client,
             IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityMembers {
+                LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                     anchor: anchor.to_owned(),
-                },
+                }),
             )),
         )
         .await?,
@@ -90,27 +92,27 @@ pub fn change_request(
         ChannelCmd::EditMessage {
             msg_id, message, ..
         } => (
-            ChannelMessageRequest::ChannelMessageEdit {
+            ChannelMessageRequest::ChannelMessageEdit(messages::ChannelMessageEdit {
                 channel,
                 message_id: msg_id.clone(),
                 body: message.clone(),
-            },
+            }),
             MessageChangeOutcome::Edited,
         ),
         ChannelCmd::DeleteMessage { msg_id, .. } => (
-            ChannelMessageRequest::ChannelMessageDelete {
+            ChannelMessageRequest::ChannelMessageDelete(messages::ChannelMessageDelete {
                 channel,
                 message_id: msg_id.clone(),
-            },
+            }),
             MessageChangeOutcome::DeletedForMembers,
         ),
         ChannelCmd::RemoveMessage { msg_id, reason, .. } => (
-            ChannelMessageRequest::ChannelMessageAdminDelete {
+            ChannelMessageRequest::ChannelMessageAdminDelete(messages::ChannelMessageAdminDelete {
                 community: target.anchor.clone(),
                 channel,
                 message_id: msg_id.clone(),
                 reason: reason.clone(),
-            },
+            }),
             MessageChangeOutcome::Removed {
                 by: target.our_pseudonym.clone(),
             },

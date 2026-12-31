@@ -81,7 +81,7 @@ impl App {
         // The first live copy since the link came up: what is held may have
         // missed something.
         if self.attached.host().is_ok() && self.store.me.is_none() {
-            self.ask_agent = false;
+            self.ask_factors = false;
             self.reload();
         }
         // The pane that had the keys is gone, or takes no text any more. Any
@@ -196,14 +196,14 @@ impl App {
             Done::Identities(identities) => {
                 // Only on the way in: asked again after a lock, it would undo
                 // what the user just did.
-                if std::mem::take(&mut self.ask_agent) {
+                if std::mem::take(&mut self.ask_factors) {
                     if let Some(client) = self.attached.link() {
-                        self.jobs.agent(client, &identities);
+                        self.jobs.unlock(client, &identities);
                     }
                 }
                 self.login.identities(identities);
             }
-            Done::NoAgent(why) => {
+            Done::NoFactor(why) => {
                 if let Some(why) = why {
                     self.login.refused(why.to_string());
                 }

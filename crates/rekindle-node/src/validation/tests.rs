@@ -4,20 +4,17 @@
 
 use super::*;
 use rekindle_ipc::protocol::{
-    dm as direct, friend, ChannelRequest, CommunityRequest, LifecycleRequest,
+    community::channels, community::lifecycle, dm as direct, friend, host, presence, profile,
+    ChannelRequest, CommunityRequest, LifecycleRequest,
 };
-use rekindle_types::key_format::{MAX_DESCRIPTION_LEN, MAX_NOTE_LEN};
+use rekindle_types::key_format::{MAX_DESCRIPTION_LEN, MAX_NOTE_LEN, MAX_STATUS_LEN};
 
 pub(super) const B64: &str = "um7m8HxBluv6XceSaB3dK9Lq0ZpWtYv1NcRe4Gh7Jf2";
 pub(super) const HEX64: &str = "3f1a9c0b7e2d4f6a8b1c3e5d7f9a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f1a";
 pub(super) const HEX32: &str = "0123456789abcdef0123456789abcdef";
 
 pub(super) fn status_of(request: &IpcRequest) -> Option<u32> {
-    match validate_request(request) {
-        Ok(()) => None,
-        Err(IpcResponse::Error { code, .. }) => Some(code),
-        Err(other) => panic!("validation answered {other:?}"),
-    }
+    validate_request(request).err().map(|refused| refused.code)
 }
 
 pub(super) fn rejected(request: &IpcRequest) -> bool {
@@ -25,10 +22,9 @@ pub(super) fn rejected(request: &IpcRequest) -> bool {
 }
 
 pub(super) fn message_of(request: &IpcRequest) -> String {
-    match validate_request(request) {
-        Err(IpcResponse::Error { message, .. }) => message,
-        other => panic!("validation answered {other:?}"),
-    }
+    validate_request(request)
+        .expect_err("validation refuses it")
+        .message
 }
 
 #[test]
@@ -78,7 +74,7 @@ fn a_friend_invite_is_bounded_before_it_is_decoded() {
 #[test]
 fn closed_vocabularies() {
     use rekindle_types::presence::SessionStatus;
-    let presence = |status| IpcRequest::PresenceSet { status };
+    let presence = |status| IpcRequest::from(presence::Set { status });
     for ok in [
         SessionStatus::Online,
         SessionStatus::Away,
@@ -92,15 +88,17 @@ fn closed_vocabularies() {
         "only the teardown writes offline"
     );
     let create = |kind: &str| {
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate {
-            community: "c".into(),
-            name: "general".into(),
-            kind: kind.into(),
-            category: None,
-            topic: None,
-            slowmode_seconds: 0,
-            parent_voice_channel: None,
-        }))
+        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate(
+            channels::ChannelCreate {
+                community: "c".into(),
+                name: "general".into(),
+                kind: kind.into(),
+                category: None,
+                topic: None,
+                slowmode_seconds: 0,
+                parent_voice_channel: None,
+            },
+        )))
     };
     assert!(!rejected(&create("voice")));
     assert!(rejected(&create("chat")));
@@ -108,7 +106,7 @@ fn closed_vocabularies() {
 
 #[test]
 fn status_and_description_caps() {
-    let presence = |message: String| IpcRequest::PresenceSetMessage { message };
+    let presence = |message: String| IpcRequest::from(presence::SetMessage { message });
     assert!(!rejected(&presence("é".repeat(MAX_STATUS_LEN))));
     assert!(
         !rejected(&presence(String::new())),
@@ -117,12 +115,12 @@ fn status_and_description_caps() {
     assert!(rejected(&presence("a".repeat(MAX_STATUS_LEN + 1))));
     let create = |description: String| {
         IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityCreate {
+            LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
                 name: "Rekindle".into(),
                 description,
                 approval_required: false,
                 co_creators: Vec::new(),
-            },
+            }),
         ))
     };
     assert!(!rejected(&create("a".repeat(MAX_DESCRIPTION_LEN))));
@@ -207,66 +205,71 @@ fn identity_requests_name_a_key_and_a_new_passphrase_is_not_empty() {
 
 #[test]
 fn agents() {
-    assert!(!rejected(&IpcRequest::AgentRegister {
+    assert!(!rejected(&IpcRequest::from(host::AgentRegister {
         public_key: HEX64.into(),
         name: "rekindle-tui".into(),
         agent_type: rekindle_ipc::message::AgentType::Bot,
         capabilities: vec!["chat:write".into()],
-    }));
-    assert!(rejected(&IpcRequest::AgentRegister {
+    })));
+    assert!(rejected(&IpcRequest::from(host::AgentRegister {
         public_key: HEX64.into(),
         name: "bot".into(),
         agent_type: rekindle_ipc::message::AgentType::Bot,
         capabilities: vec!["chat".into()],
-    }));
-    assert!(rejected(&IpcRequest::AgentRevoke {
+    })));
+    assert!(rejected(&IpcRequest::from(host::AgentRevoke {
         name: "../escape".into()
-    }));
-    assert!(rejected(&IpcRequest::AgentRegister {
+    })));
+    assert!(rejected(&IpcRequest::from(host::AgentRegister {
         public_key: HEX64.into(),
         name: "bot".into(),
         agent_type: rekindle_ipc::message::AgentType::Bot,
         capabilities: vec!["chat:write".into(), "chat:write".into()],
-    }));
-    assert!(rejected(&IpcRequest::AgentRegister {
+    })));
+    assert!(rejected(&IpcRequest::from(host::AgentRegister {
         public_key: HEX64.into(),
         name: "bot".into(),
         agent_type: rekindle_ipc::message::AgentType::Bot,
         capabilities: vec!["has space".into()],
-    }));
+    })));
 }
 
 #[test]
 fn profile_links_and_game_servers_are_checked() {
-    assert!(!rejected(&IpcRequest::ProfileSetNickname {
+    assert!(!rejected(&IpcRequest::from(profile::SetNickname {
         display_name: "Kali".into()
-    }));
-    assert!(rejected(&IpcRequest::ProfileSetNickname {
+    })));
+    assert!(rejected(&IpcRequest::from(profile::SetNickname {
         display_name: "  ".into()
-    }));
-    assert!(rejected(&IpcRequest::ProfileSetAvatar {
+    })));
+    assert!(rejected(&IpcRequest::from(profile::SetAvatar {
         image: Vec::new(),
         kind: rekindle_types::image_kind::ImageKind::Png,
-    }));
-    assert!(!rejected(&IpcRequest::ProfileSetAvatar {
+    })));
+    assert!(!rejected(&IpcRequest::from(profile::SetAvatar {
         image: vec![1, 2, 3],
         kind: rekindle_types::image_kind::ImageKind::Png,
-    }));
-    assert!(!rejected(&IpcRequest::LinkOpen {
+    })));
+    assert!(!rejected(&IpcRequest::from(host::LinkOpen {
         url: "https://example.com/a?b=c".into()
-    }));
+    })));
     for bad in [
         "http://example.com",
         "javascript:alert(1)",
         "file:///etc/passwd",
     ] {
-        assert!(rejected(&IpcRequest::LinkOpen { url: bad.into() }), "{bad}");
+        assert!(
+            rejected(&IpcRequest::from(host::LinkOpen { url: bad.into() })),
+            "{bad}"
+        );
     }
-    let game = |server_address: &str| IpcRequest::GamePresenceSet {
-        game_name: "Counter-Strike 2".into(),
-        game_id: Some(4181),
-        elapsed_seconds: 0,
-        server_address: Some(server_address.into()),
+    let game = |server_address: &str| {
+        IpcRequest::from(presence::GameSet {
+            game_name: "Counter-Strike 2".into(),
+            game_id: Some(4181),
+            elapsed_seconds: 0,
+            server_address: Some(server_address.into()),
+        })
     };
     assert!(!rejected(&game("1.2.3.4:27015")));
     assert!(rejected(&game("1.2.3.4:27015 +exec x")));

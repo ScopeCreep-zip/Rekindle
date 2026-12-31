@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use rekindle_client::ssh_agent::{self, AgentError};
+use rekindle_client::unlock::{self, FactorError};
 use rekindle_client::{ClientError, DaemonClient, Ran};
-use rekindle_ipc::protocol::{skin, CommunityRequest, IpcRequest, PinRequest};
+use rekindle_ipc::protocol::{community::pins, host, identity, skin, IpcRequest, Request};
 use rekindle_types::dto::identity::IdentitySummary;
 use rekindle_types::dto::skin_library::SkinApplied;
 use rekindle_types::intent::{HeldReview, IntentProof, IntentReview};
@@ -73,8 +73,8 @@ pub enum Done {
     Held(Vec<HeldReview>),
     Skin(Box<SkinApplied>),
     Identities(Vec<IdentitySummary>),
-    /// The SSH agent opened nothing, and why when it should have.
-    NoAgent(Option<AgentError>),
+    /// No factor opened an identity, and why when one should have.
+    NoFactor(Option<FactorError>),
     /// The system's opener was handed this address, and whether it took it.
     Opened {
         address: String,
@@ -185,23 +185,22 @@ impl Jobs {
 
     /// The reviews the Host holds for this identity.
     pub fn held(&mut self, client: &Arc<DaemonClient>) {
-        self.quietly(client, IpcRequest::IntentListHeld, Done::Held);
+        self.quietly(client, host::IntentListHeld, Done::Held);
     }
 
     pub fn skin(&mut self, client: &Arc<DaemonClient>) {
-        self.quietly(client, IpcRequest::from(skin::Get { id: None }), Done::Skin);
+        self.quietly(client, skin::Get { id: None }, |skin| {
+            Done::Skin(Box::new(skin))
+        });
     }
 
     pub fn identities(&mut self, client: &Arc<DaemonClient>) {
-        self.quietly(
-            client,
-            IpcRequest::from(rekindle_ipc::protocol::identity::List),
-            Done::Identities,
-        );
+        self.quietly(client, identity::List, Done::Identities);
     }
 
-    /// Open the first of `identities` that the user's SSH agent has a key to.
-    pub fn agent(&mut self, client: &Arc<DaemonClient>, identities: &[IdentitySummary]) {
+    /// Open the first of `identities` that the keyring or the user's SSH agent
+    /// opens.
+    pub fn unlock(&mut self, client: &Arc<DaemonClient>, identities: &[IdentitySummary]) {
         let client = Arc::clone(client);
         let keys = identities
             .iter()
@@ -209,23 +208,20 @@ impl Jobs {
         let keys: Vec<String> = keys.collect();
         self.spawn(Lost::Asked(After::Unlock), async move {
             for identity in keys {
-                match ssh_agent::proof(&client, &identity).await {
+                match unlock::proof(&client, &identity).await {
                     Ok(None) => {}
                     Ok(Some(proof)) => {
-                        let unlock = IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
-                            identity,
-                            proof,
-                        });
+                        let unlock = IpcRequest::from(identity::Unlock { identity, proof });
                         return Some(Done::Answered {
                             after: After::Unlock,
                             result: client.request_outcome(unlock).await,
                             review: None,
                         });
                     }
-                    Err(why) => return Some(Done::NoAgent(Some(why))),
+                    Err(why) => return Some(Done::NoFactor(Some(why))),
                 }
             }
-            Some(Done::NoAgent(None))
+            Some(Done::NoFactor(None))
         });
     }
 
@@ -260,22 +256,15 @@ impl Jobs {
     /// file was saved. The file is the user's own; nothing is fetched. The
     /// decoding is work for a thread of its own.
     pub fn picture(&mut self, client: &Arc<DaemonClient>, want: Want, ground: [u8; 3]) {
-        /// The one field of an attachment's record that is used.
-        #[derive(serde::Deserialize)]
-        struct Record {
-            #[serde(default, alias = "localPath")]
-            local_path: Option<String>,
-        }
         let client = Arc::clone(client);
         let attachment = want.attachment.clone();
         self.spawn(Lost::Picture(attachment.clone()), async move {
-            let request = PinRequest::AttachmentInfo {
+            let request = pins::AttachmentInfo {
                 community: want.community,
                 channel_id: want.channel,
                 attachment_id: want.attachment,
             };
-            let request = IpcRequest::Community(CommunityRequest::Pins(request));
-            let record: Result<Option<Record>, _> = client.ask_as(request).await;
+            let record = client.ask(request).await;
             let path = record.ok().flatten().and_then(|record| record.local_path);
             let picture = match path {
                 None => Err(message::PICTURE_NOT_HERE.to_owned()),
@@ -308,19 +297,18 @@ impl Jobs {
     }
 
     /// Ask for something whose absence the user need not be told of.
-    fn quietly<T: serde::de::DeserializeOwned + Send + 'static>(
+    fn quietly<R: Request>(
         &mut self,
         client: &Arc<DaemonClient>,
-        request: IpcRequest,
-        done: fn(T) -> Done,
+        request: R,
+        done: fn(R::Answer) -> Done,
     ) {
         let client = Arc::clone(client);
-        let name = request.name();
         self.spawn(Lost::Quiet, async move {
-            if let Ok(answer) = client.ask_as(request).await {
+            if let Ok(answer) = client.ask(request).await {
                 Some(done(answer))
             } else {
-                tracing::warn!(request = name, "not answered");
+                tracing::warn!(request = R::NAME, "not answered");
                 None
             }
         });

@@ -1,7 +1,7 @@
 use rekindle_ipc::protocol::{factor, identity, read, IpcRequest, IpcResponse};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::intent::IntentProof;
-use rekindle_types::unlock::{EnrolledSshKey, UnlockProof};
+use rekindle_types::unlock::{EnrolledFactor, FactorId, UnlockProof};
 use zeroize::Zeroizing;
 
 use crate::host::test_fixtures::{create_ann, offline_host};
@@ -13,7 +13,7 @@ const STAYS: [u8; 32] = [2; 32];
 /// Enrol the key `id` for the unlocked identity. The signature is what the
 /// client's agent would have given.
 fn enrol(host: &Host, id: [u8; 32]) {
-    let key = EnrolledSshKey {
+    let key = EnrolledFactor::SshKey {
         id,
         public_key: format!("ssh-ed25519 key-{}", id[0]),
     };
@@ -21,7 +21,7 @@ fn enrol(host: &Host, id: [u8; 32]) {
     vault
         .as_ref()
         .unwrap()
-        .enrol_key(&key, &[id[0]; 64])
+        .enrol_factor(&key, &[id[0]; 64])
         .unwrap();
 }
 
@@ -43,9 +43,9 @@ async fn protected(host: &Host, request: IpcRequest) -> IpcResponse {
 fn unlock_by(identity: &str, id: [u8; 32]) -> IpcRequest {
     identity::Unlock {
         identity: identity.to_owned(),
-        proof: UnlockProof::SshKey {
-            id,
-            signature: Zeroizing::new(vec![id[0]; 64]),
+        proof: UnlockProof::Factor {
+            id: FactorId::SshKey(id),
+            secret: Zeroizing::new(vec![id[0]; 64]),
         },
     }
     .into()
@@ -59,12 +59,22 @@ async fn a_revoked_key_unlocks_nothing_and_the_other_key_still_does() {
     enrol(&host, GONE);
     enrol(&host, STAYS);
 
-    let answer = protected(&host, factor::SshKeyRevoke { id: GONE }.into()).await;
+    let answer = protected(
+        &host,
+        factor::Revoke {
+            factor: FactorId::SshKey(GONE),
+        }
+        .into(),
+    )
+    .await;
     assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
     assert!(!host.ctx.vault.lock().as_ref().unwrap().is_unfinished());
-    let listed = host.call(Caller::shell(), factor::SshKeyList.into()).await;
-    let keys = read::<factor::SshKeyList>(listed).expect("the keys are listed");
-    assert_eq!(keys.iter().map(|key| key.id).collect::<Vec<_>>(), [STAYS]);
+    let listed = host.call(Caller::shell(), factor::List.into()).await;
+    let keys = read::<factor::List>(listed).expect("the keys are listed");
+    assert_eq!(
+        keys.iter().map(EnrolledFactor::id).collect::<Vec<_>>(),
+        [FactorId::SshKey(STAYS)]
+    );
 
     host.call(Caller::shell(), identity::Lock.into()).await;
     let refused = host

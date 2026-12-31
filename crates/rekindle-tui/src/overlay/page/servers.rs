@@ -2,10 +2,9 @@
 
 use rekindle_client::fmt::{not_joinable, server_refusal};
 use rekindle_client::{ClientError, DaemonClient};
-use rekindle_ipc::protocol::{IpcRequest, ServersRequest};
-use rekindle_types::dto::presence::InstalledGameView;
+use rekindle_ipc::protocol::{game, servers, IpcRequest};
 use rekindle_types::dto::servers::{
-    Joinability, ServerCategoryKind, ServerInfo, ServerRow, ServerVerdict, ServersView,
+    Joinability, ServerCategoryKind, ServerInfo, ServerRow, ServerVerdict,
 };
 use rekindle_types::game_server::{JoinSource, ServerAddress};
 
@@ -13,12 +12,10 @@ use super::{launch, read_address, Contents};
 use crate::overlay::picker::{Choice, Does};
 
 pub(super) async fn servers(client: &DaemonClient) -> Result<Contents, ClientError> {
-    let view: ServersView = client
-        .ask_as(IpcRequest::Servers(ServersRequest::View))
-        .await?;
-    let games: Vec<InstalledGameView> = client.ask_as(IpcRequest::InstalledGamesGet).await?;
+    let view = client.ask(servers::View).await?;
+    let games = client.ask(game::InstalledGet).await?;
     let mut page = Contents::titled("Servers");
-    let refresh = Does::Ask(Box::new(IpcRequest::Servers(ServersRequest::Refresh)));
+    let refresh = Does::Ask(Box::new(IpcRequest::from(servers::Refresh)));
     page.entry(
         "Ask every server who is on it",
         "",
@@ -96,10 +93,10 @@ fn server_choices(row: &ServerRow) -> Vec<Choice> {
         let reason = rekindle_types::dto::servers::ServerRefusal::NoNumericGame;
         server_refusal(reason).to_owned()
     };
-    let named = |build: fn(u32, ServerAddress, String) -> ServersRequest| {
+    let named = |build: fn(u32, ServerAddress, String) -> IpcRequest| {
         let game_id = row.game_id.ok_or_else(no_game)?;
         let request = build(game_id, read_address(&row.address)?, row.label.clone());
-        Ok(Does::Ask(Box::new(IpcRequest::Servers(request))))
+        Ok(Does::Ask(Box::new(request)))
     };
     let join = match row.join.joinability {
         Joinability::NotJoinable { reason } => Err(not_joinable(reason).to_owned()),
@@ -113,22 +110,24 @@ fn server_choices(row: &ServerRow) -> Vec<Choice> {
         Choice::new(
             "Add to favourites",
             allowed(row.add_favourite, || {
-                named(|game_id, server, label| ServersRequest::FavouriteAdd {
-                    game_id,
-                    server,
-                    label,
+                named(|game_id, server, label| {
+                    IpcRequest::from(servers::FavouriteAdd {
+                        game_id,
+                        server,
+                        label,
+                    })
                 })
             }),
         ),
         Choice::new(
             "Remove",
             allowed(row.remove, || match row.source {
-                JoinSource::Recent => {
-                    named(|game_id, server, _| ServersRequest::RecentRemove { game_id, server })
-                }
-                _ => {
-                    named(|game_id, server, _| ServersRequest::FavouriteRemove { game_id, server })
-                }
+                JoinSource::Recent => named(|game_id, server, _| {
+                    IpcRequest::from(servers::RecentRemove { game_id, server })
+                }),
+                _ => named(|game_id, server, _| {
+                    IpcRequest::from(servers::FavouriteRemove { game_id, server })
+                }),
             }),
         ),
         Choice::new("Copy the address", Ok(Does::Copy(row.address.clone()))),

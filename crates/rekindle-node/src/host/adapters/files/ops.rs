@@ -8,7 +8,8 @@
 use std::path::Path;
 
 use rekindle_files::voice_note;
-use rekindle_files::{AttachmentRecordJson, FilesError, MAX_FILE_SIZE_BYTES};
+use rekindle_files::{FilesError, MAX_FILE_SIZE_BYTES};
+use rekindle_types::attachment::AttachmentRecordJson;
 use rekindle_types::dto::channel_message::VoiceMessageAudioView;
 
 use super::HostFiles;

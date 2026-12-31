@@ -1,18 +1,19 @@
 //! Authentication factors: what a client queries before it can prove
-//! anything, and the SSH keys enrolled for the unlocked identity. Each
-//! request answers with the type it names
+//! anything, and those enrolled for the unlocked identity. Each request
+//! answers with the type it names
 //! (`rekindle_ipc::protocol::Request::Answer`).
 //!
-//! The Host hands out the challenge and opens the vault with the answer. The
-//! agent that holds the key is the client's own, so a terminal reached over
-//! SSH uses the agent of the machine its user sits at.
+//! The Host opens the vault with a factor's secret and never fetches one. The
+//! agent and the keyring that hold them are the client's own, so a terminal
+//! reached over SSH uses the agent of the machine its user sits at.
 
-use rekindle_ipc::protocol::factor::{Query, SshKeyEnrol, SshKeyList, SshKeyRevoke};
-use rekindle_ipc::protocol::{FactorRequest, Handle, IpcResponse, Refusal, Request};
+use rekindle_ipc::protocol::factor::{Enrol, List, Query, Revoke};
+use rekindle_ipc::protocol::{Answer, FactorRequest, Handle, IpcResponse, Lane, Refusal};
 use rekindle_vault::{VaultError, VaultStore};
 
-use super::identity::identity_error;
-use super::{state_error, DaemonContext};
+use super::identity::refused;
+use super::DaemonContext;
+use crate::daemon::dispatch::StateServes;
 use crate::daemon::DaemonState;
 use crate::host::shell_hooks::EndReason;
 
@@ -31,20 +32,9 @@ struct Factors<'a> {
     state: DaemonState,
 }
 
-type Answer<R> = Result<<R as Request>::Answer, Refusal>;
-
 const LOCKED: &str = "no identity is unlocked";
 
 impl Factors<'_> {
-    /// Refused unless the Host's state takes a write.
-    fn writable(&self) -> Result<(), Refusal> {
-        if self.state.can_write() {
-            Ok(())
-        } else {
-            Err(Refusal::of(state_error(self.state, "write")))
-        }
-    }
-
     /// Run `ask` on the unlocked identity's vault.
     fn on_vault<T>(
         &self,
@@ -54,8 +44,8 @@ impl Factors<'_> {
         let vault = vault.as_ref().ok_or_else(|| Refusal::new(409, LOCKED))?;
         ask(vault).map_err(|e| {
             let code = match e {
-                VaultError::NoSuchKey => 404,
-                VaultError::TooManyKeys => 409,
+                VaultError::NoSuchFactor => 404,
+                VaultError::TooManyFactors => 409,
                 _ => 500,
             };
             Refusal::new(code, e.to_string())
@@ -72,7 +62,7 @@ impl Factors<'_> {
         }
         Refusal::new(
             500,
-            "The key was revoked, but replacing this identity's keys did not finish. \
+            "It was revoked, but replacing this identity's keys did not finish. \
              Unlock again to finish it.",
         )
     }
@@ -81,54 +71,46 @@ impl Factors<'_> {
 impl Handle<Query> for Factors<'_> {
     fn handle(&self, r: Query) -> impl std::future::Future<Output = Answer<Query>> + Send {
         std::future::ready(
-            crate::host::identity::factors(&self.ctx.root, &r.identity)
-                .map_err(|e| Refusal::of(identity_error(&e))),
+            crate::host::identity::factors(&self.ctx.root, &r.identity).map_err(|e| refused(&e)),
         )
     }
 }
 
-impl Handle<SshKeyEnrol> for Factors<'_> {
-    fn handle(
-        &self,
-        r: SshKeyEnrol,
-    ) -> impl std::future::Future<Output = Answer<SshKeyEnrol>> + Send {
+impl Handle<Enrol> for Factors<'_> {
+    fn handle(&self, r: Enrol) -> impl std::future::Future<Output = Answer<Enrol>> + Send {
         std::future::ready(
-            self.writable()
-                .and_then(|()| self.on_vault(|vault| vault.enrol_key(&r.key, &r.signature))),
+            self.state
+                .serves(Lane::Write)
+                .and_then(|()| self.on_vault(|vault| vault.enrol_factor(&r.factor, &r.secret))),
         )
     }
 }
 
-impl Handle<SshKeyList> for Factors<'_> {
-    fn handle(
-        &self,
-        _: SshKeyList,
-    ) -> impl std::future::Future<Output = Answer<SshKeyList>> + Send {
-        std::future::ready(if self.state.can_query() {
-            self.on_vault(VaultStore::enrolled_keys)
-        } else {
-            Err(Refusal::of(state_error(self.state, "query")))
-        })
+impl Handle<List> for Factors<'_> {
+    fn handle(&self, _: List) -> impl std::future::Future<Output = Answer<List>> + Send {
+        std::future::ready(
+            self.state
+                .queryable()
+                .and_then(|()| self.on_vault(VaultStore::enrolled_factors)),
+        )
     }
 }
 
-/// Revoke an SSH key. The vault gets a new master key, and everything that
+/// Revoke a factor. The vault gets a new master key, and everything that
 /// hangs on the old one is encrypted again, so a header kept from before
 /// opens nothing. The other factors are not asked for anything.
-impl Handle<SshKeyRevoke> for Factors<'_> {
-    async fn handle(&self, r: SshKeyRevoke) -> Answer<SshKeyRevoke> {
-        self.writable()?;
+impl Handle<Revoke> for Factors<'_> {
+    async fn handle(&self, r: Revoke) -> Answer<Revoke> {
+        self.state.serves(Lane::Write)?;
         let ctx = self.ctx;
-        let public_key = ctx
-            .require_session(|session| session.identity.public_key_hex.clone())
-            .map_err(Refusal::of)?;
+        let public_key = ctx.require_owner()?;
         let revoked = match ctx.vault.lock().as_mut() {
-            Some(vault) => vault.revoke_key(&r.id),
+            Some(vault) => vault.revoke_factor(&r.factor),
             None => return Err(Refusal::new(409, LOCKED)),
         };
         let moving = match revoked {
             Ok(key) => key.moving_to(),
-            Err(e @ VaultError::NoSuchKey) => return Err(Refusal::new(404, e.to_string())),
+            Err(e @ VaultError::NoSuchFactor) => return Err(Refusal::new(404, e.to_string())),
             Err(e @ VaultError::Unfinished) => return Err(Refusal::new(409, e.to_string())),
             Err(e) => return Err(self.stopped(e.to_string()).await),
         };

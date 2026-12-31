@@ -3,7 +3,7 @@
 //! the key we verified for them changed and the change is unacknowledged.
 
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::{dm as direct, outbox, DmRequest, IpcResponse, OutboxRequest};
+use rekindle_ipc::protocol::{dm as direct, outbox, DmRequest, OutboxRequest, Refusal};
 use rekindle_transport::operations::dm;
 use rekindle_types::intent::{Notifies, Reversibility};
 
@@ -21,7 +21,7 @@ pub(super) async fn to_person(
     ctx: &DaemonContext,
     peer_key: &str,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     s.subject = person(ctx, peer_key).await?;
     s.notifies = Notifies::Subject;
     s.escalations.extend(key_change(ctx, peer_key).await?);
@@ -36,7 +36,7 @@ pub(super) async fn selection(
     ctx: &DaemonContext,
     request: &DmRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
         DmRequest::Send(direct::Send { peer_key, .. }) => to_person(ctx, peer_key, s).await,
         DmRequest::Typing(_) | DmRequest::Inbox(_) | DmRequest::History(_) => Ok(()),
@@ -51,7 +51,7 @@ pub(super) async fn outbox(
     ctx: &DaemonContext,
     request: &OutboxRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
         OutboxRequest::Retry(outbox::Retry { client_id }) => {
             // A direct message's peer: the retry is reviewed as its send

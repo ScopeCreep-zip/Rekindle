@@ -2,7 +2,6 @@
 //! writes our GAME_INFO subkey empty, so a friend sees the game stop, and
 //! leaving it publishes the game we still hold again.
 
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::presence::SessionStatus;
 use rekindle_types::subscription_events::{
     GameActivity, PresenceEvent, PresenceSnapshot, SubscriptionEvent,
@@ -40,7 +39,7 @@ async fn going_invisible_clears_the_game_and_coming_back_restores_it() {
         })
     };
     nodes[0]
-        .ok(IpcRequest::GamePresenceSet {
+        .ask(rekindle_ipc::protocol::presence::GameSet {
             game_name: "CS2".into(),
             game_id: Some(7),
             elapsed_seconds: 0,
@@ -52,7 +51,7 @@ async fn going_invisible_clears_the_game_and_coming_back_restores_it() {
         "Ann sees Rae playing"
     );
     nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Invisible,
         })
         .await;
@@ -64,7 +63,7 @@ async fn going_invisible_clears_the_game_and_coming_back_restores_it() {
     );
     let before = playing(&events);
     nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Online,
         })
         .await;

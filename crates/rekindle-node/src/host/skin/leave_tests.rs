@@ -4,7 +4,7 @@
 //! channel's `VoiceLeave`. A group window uses the Host call snapshot
 //! for both capability and action lookup.
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{voice, IpcRequest, Refusal, VoiceRequest};
 use rekindle_types::dto::group_ring::{GroupCallControl, GroupRingSnapshot};
 use rekindle_types::dto::skin_action::{Capability as C, SkinAction as A};
 use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun, SkinSelection};
@@ -71,7 +71,7 @@ fn reads_for(
     }
 }
 
-fn op(r: Result<Mapped, IpcResponse>) -> Option<CallOp> {
+fn op(r: Result<Mapped, Refusal>) -> Option<CallOp> {
     match r {
         Ok(Mapped::Run(SkinRun::Shell(ShellOp::Call(op)))) => Some(op),
         _ => None,
@@ -118,7 +118,7 @@ fn a_group_windows_leave_leaves_the_group_call_we_are_in() {
     );
     assert!(matches!(
         map(&A::LeaveGroupVoiceChat, Selection::default(), &r),
-        Err(IpcResponse::Error { code: 409, .. })
+        Err(Refusal { code: 409, .. })
     ));
     i.fold(&connected("gc1", Some("g1"), None));
     set_group_call(&mut w, "gc1", GroupCallControl::Leave);
@@ -197,7 +197,7 @@ fn a_community_voice_windows_leave_stays_voice_leave() {
     assert_eq!(r.in_call, None);
     assert!(matches!(
         map(&A::LeaveVoiceChat, Selection::default(), &r),
-        Ok(Mapped::Request(ref req)) if matches!(**req, IpcRequest::VoiceLeave)
+        Ok(Mapped::Request(ref req)) if matches!(**req, IpcRequest::Voice(VoiceRequest::Leave(voice::Leave)))
     ));
 }
 

@@ -241,7 +241,7 @@ async fn preferences_keep_their_place_while_appearance_changes() {
 
 #[tokio::test]
 async fn sheet_navigation_search_and_semantic_activation_preserve_the_draft() {
-    use crate::a11y::door::{Answer, What};
+    use crate::a11y::door::{DoorAnswer, What};
 
     let mut ann = Driver::start(false).await;
     ann.unlock().await;
@@ -304,7 +304,7 @@ async fn sheet_navigation_search_and_semantic_activation_preserve_the_draft() {
             },
         )
         .await;
-    assert!(matches!(answer, Answer::Done { .. }), "{answer:?}");
+    assert!(matches!(answer, DoorAnswer::Done { .. }), "{answer:?}");
     ann.until("preferences opened once", |screen| {
         screen.contains("Appearance") && screen.contains("Accessibility")
     })

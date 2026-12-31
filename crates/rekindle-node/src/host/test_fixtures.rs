@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use rekindle_db::paths::DataRoot;
 use rekindle_governance::state::GovernanceState;
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{read, Request};
 use rekindle_ipc::{Caller, HostApi};
 use rekindle_types::id::PseudonymKey;
 
@@ -112,24 +112,28 @@ async fn started(
     .unwrap()
 }
 
+/// `request`'s own answer, asked through the window.
+///
+/// # Panics
+/// If the Host refuses it or holds it for review.
+pub async fn ask<R: Request>(host: &Host, request: R) -> R::Answer {
+    read::<R>(host.call(Caller::shell(), request.into()).await)
+        .unwrap_or_else(|other| panic!("{}: {other:?}", R::NAME))
+}
+
 /// Create Ann through the window, which unlocks her.
 ///
 /// # Panics
 /// If the Host refuses the create.
 pub async fn create_ann(host: &Host) -> rekindle_types::dto::identity::IdentityView {
-    let answer = host
-        .call(
-            Caller::shell(),
-            IpcRequest::from(rekindle_ipc::protocol::identity::Create {
-                display_name: Some("Ann".into()),
-                passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
-            }),
-        )
-        .await;
-    match answer {
-        IpcResponse::Ok { data, .. } => serde_json::from_value(data).unwrap(),
-        other => panic!("create refused: {other:?}"),
-    }
+    ask(
+        host,
+        rekindle_ipc::protocol::identity::Create {
+            display_name: Some("Ann".into()),
+            passphrase: rekindle_test_fixtures::PASSPHRASE.into(),
+        },
+    )
+    .await
 }
 
 /// Bob, an accepted friend of `owner`'s.
@@ -237,6 +241,27 @@ pub async fn seed_registry_community(host: &Host, owner: &str) {
         })
         .await
         .unwrap();
+}
+
+/// Ann's membership of `c1`, so a request finds it and a write takes its
+/// next Lamport clock.
+///
+/// # Panics
+/// If no identity is unlocked.
+pub fn load_membership(host: &Host) {
+    let membership = rekindle_transport::session::CommunityMembership {
+        anchor: "c1".into(),
+        pseudonym_key: "cd".repeat(32),
+        registry_key: "registry".into(),
+        slot_index: 0,
+        community_name: "C".into(),
+        slot_seed: None,
+        segment_index: None,
+        mek_generation: 0,
+    };
+    let mut session = host.ctx.session.write();
+    let session = session.as_mut().expect("Ann is unlocked");
+    session.communities.insert("c1".into(), membership);
 }
 
 /// `community_id`'s merged governance state: `member` holds a creator seat,

@@ -40,6 +40,7 @@ async fn member_record_writes_onto_contested_or_unchanged_subkeys_are_stored() {
         pseudonym: &pseudonym,
     };
     let profile = OwnProfile {
+        display_name: None,
         status: SessionStatus::Online,
         beat_seq: 1,
         now_ms: 1_000,
@@ -271,6 +272,7 @@ async fn an_invisible_member_publishes_its_record_without_a_beat() {
             pseudonym: &pseudonym,
         };
         let profile = OwnProfile {
+            display_name: None,
             status,
             beat_seq: 1,
             now_ms: 1_000,

@@ -20,7 +20,7 @@
 
 use std::sync::Arc;
 
-use rekindle_ipc::protocol::LifecycleRequest;
+use rekindle_ipc::protocol::{community::lifecycle, LifecycleRequest};
 use rekindle_ipc::protocol::{friend, CommunityRequest, IpcRequest, IpcResponse};
 use rekindle_types::invite::DeepLink;
 use tauri::{AppHandle, Manager};
@@ -49,9 +49,10 @@ pub fn handle_deep_link_url(app: &AppHandle, url: &str) {
 pub async fn submit(state: &AppState, url: &str) {
     let request = match DeepLink::parse(url) {
         Ok(DeepLink::CommunityInvite(link)) => IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin {
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
                 invite: link.to_url(),
-            },
+                display_name: None,
+            }),
         )),
         Ok(DeepLink::FriendInvite(invite)) => IpcRequest::from(friend::AddFromInvite { invite }),
         Ok(DeepLink::Add(code)) => IpcRequest::from(friend::AddFromCode {

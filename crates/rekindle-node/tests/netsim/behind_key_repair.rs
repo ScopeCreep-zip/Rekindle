@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 
 use crate::community::Community;
@@ -42,11 +42,11 @@ async fn a_member_away_at_rotation_asks_for_the_key_it_missed() {
     });
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea,
                 reason: None,
-            },
+            }),
         )))
         .await;
     for i in [0, 2] {

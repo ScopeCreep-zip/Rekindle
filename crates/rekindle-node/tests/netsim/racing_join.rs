@@ -17,7 +17,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::Fault;
 
 use crate::community::Community;
@@ -37,11 +39,11 @@ async fn a_join_beside_the_cut_keeps_the_hint_for_later_joiners() {
     // The inviter's own invite, merged by the creator before the cut.
     let beside_link = community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::InviteCreate {
+            LifecycleRequest::InviteCreate(lifecycle::InviteCreate {
                 community: community.anchor.clone(),
                 max_uses: 1,
                 expires_seconds: None,
-            },
+            }),
         )))
         .await["url"]
         .as_str()

@@ -8,7 +8,10 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::members, community::messages, ChannelMessageRequest, CommunityRequest, IpcRequest,
+    MemberRequest,
+};
 use rekindle_types::permissions::MANAGE_MESSAGES;
 
 use crate::community::Community;
@@ -52,12 +55,13 @@ async fn moderator_delete_removes_for_everyone() {
     }
 
     let channel = community.general_id(0).await;
-    let request = ChannelMessageRequest::ChannelMessageAdminDelete {
-        community: community.anchor.clone(),
-        channel,
-        message_id: id.clone(),
-        reason: Some("spam".into()),
-    };
+    let request =
+        ChannelMessageRequest::ChannelMessageAdminDelete(messages::ChannelMessageAdminDelete {
+            community: community.anchor.clone(),
+            channel,
+            message_id: id.clone(),
+            reason: Some("spam".into()),
+        });
     community.nodes[0]
         .call(IpcRequest::Community(CommunityRequest::Messages(request)))
         .await
@@ -87,12 +91,13 @@ async fn delete_as(
     by: usize,
     id: &str,
 ) -> Result<serde_json::Value, crate::harness::Refused> {
-    let request = ChannelMessageRequest::ChannelMessageAdminDelete {
-        community: community.anchor.clone(),
-        channel: community.general_id(by).await,
-        message_id: id.to_owned(),
-        reason: None,
-    };
+    let request =
+        ChannelMessageRequest::ChannelMessageAdminDelete(messages::ChannelMessageAdminDelete {
+            community: community.anchor.clone(),
+            channel: community.general_id(by).await,
+            message_id: id.to_owned(),
+            reason: None,
+        });
     community.nodes[by]
         .call(IpcRequest::Community(CommunityRequest::Messages(request)))
         .await
@@ -122,7 +127,7 @@ async fn a_moderator_removes_only_lower_ranked_posts() {
     let community = Community::of(3, 217).await;
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: "moderators".into(),
                 permissions: MANAGE_MESSAGES,
@@ -131,17 +136,17 @@ async fn a_moderator_removes_only_lower_ranked_posts() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleAssign {
+            MemberRequest::RoleAssign(members::RoleAssign {
                 community: community.anchor.clone(),
                 member_pseudonym: community.pseudonym(1).await,
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await;
     assert!(

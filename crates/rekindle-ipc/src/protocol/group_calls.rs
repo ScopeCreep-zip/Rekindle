@@ -1,42 +1,65 @@
-//! Local actions for verified held-group calls.
+//! Verified calls of a held group, carried as `IpcRequest::GroupCall`:
+//! ringing one, answering or declining it, ending ours, muting a caller for
+//! a while, and where a call stands.
 
-use serde::{Deserialize, Serialize};
+use rekindle_types::dto::group_ring::GroupRingStatus;
 
-#[derive(Clone, Serialize, Deserialize)]
-pub enum GroupCallRequest {
-    #[serde(rename = "GroupCallStart")]
-    Start {
-        group_id: String,
-        invitees: Vec<String>,
-        video: bool,
-    },
-    #[serde(rename = "GroupCallJoin")]
+use super::request::{domain, request};
+use super::AgentCapability;
+
+request! {
+    /// Ring `invitees` of a group we are in. The call's id.
+    Start { group_id: String, invitees: Vec<String>, video: bool },
+    "GroupCallStart", Write, Authenticated, Some(AgentCapability::VoiceWrite) => String
+}
+
+request! {
+    /// Answer a call that is ringing us.
     Join { call_id: String },
-    #[serde(rename = "GroupCallDecline")]
+    "GroupCallJoin", Write, Authenticated, Some(AgentCapability::VoiceWrite) => ()
+}
+
+request! {
+    /// Decline a call that is ringing us.
     Decline { call_id: String },
-    #[serde(rename = "GroupCallEnd")]
+    "GroupCallDecline", Write, Authenticated, Some(AgentCapability::VoiceWrite) => ()
+}
+
+request! {
+    /// End our own ring, or leave the call we are in.
     End { call_id: String },
-    #[serde(rename = "GroupCallMuteCaller")]
+    "GroupCallEnd", Write, Authenticated, Some(AgentCapability::VoiceWrite) => ()
+}
+
+request! {
+    /// Let no call from `peer` ring for `duration_ms`; 0 lets them ring
+    /// again.
     MuteCaller { peer: String, duration_ms: u64 },
-    #[serde(rename = "GroupCallStatus")]
+    "GroupCallMuteCaller", Write, Authenticated, Some(AgentCapability::VoiceWrite) => ()
+}
+
+request! {
+    /// Where a call stands; `None` for one the Host does not hold.
     Status { call_id: String },
+    "GroupCallStatus", Query, Authenticated, Some(AgentCapability::VoiceWrite)
+        => Option<GroupRingStatus>
 }
 
-impl GroupCallRequest {
-    pub(super) fn name(&self) -> &'static str {
-        match self {
-            Self::Start { .. } => "GroupCallStart",
-            Self::Join { .. } => "GroupCallJoin",
-            Self::Decline { .. } => "GroupCallDecline",
-            Self::End { .. } => "GroupCallEnd",
-            Self::MuteCaller { .. } => "GroupCallMuteCaller",
-            Self::Status { .. } => "GroupCallStatus",
+/// Who calls whom is the group's own: no field is logged.
+macro_rules! debug_name_only {
+    ($($request:ident),+) => {$(
+        impl std::fmt::Debug for $request {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(<$request as super::Request>::NAME)
+                    .finish_non_exhaustive()
+            }
         }
-    }
+    )+};
 }
+debug_name_only!(Start, Join, Decline, End, MuteCaller, Status);
 
-impl std::fmt::Debug for GroupCallRequest {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct(self.name()).finish_non_exhaustive()
-    }
+domain! {
+    /// A group call request. The order is the wire: a request is added at
+    /// the end.
+    GroupCallRequest in GroupCall { Start, Join, Decline, End, MuteCaller, Status }
 }

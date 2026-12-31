@@ -6,6 +6,7 @@
 //! with none (key material, identity moves, shutdown, administration) is
 //! never delegated to an agent.
 
+use super::domains::of_domain;
 use super::IpcRequest;
 
 /// One agent capability.
@@ -91,110 +92,19 @@ impl IpcRequest {
     /// clearance are not capability-checked.
     #[must_use]
     pub fn agent_capability(&self) -> Option<AgentCapability> {
-        use AgentCapability as C;
-        match self {
-            // Explicit subjects use their domain's read scope. Selection
-            // follows a local shell window and can move between domains.
-            Self::InfoviewGet {
-                subject: crate::protocol::InfoviewSubject::Community { .. },
-                ..
-            } => Some(C::CommunitiesRead),
-            Self::InfoviewGet {
-                subject: crate::protocol::InfoviewSubject::GroupDm { .. },
-                ..
-            } => Some(C::ImHistory),
-            Self::InfoviewGet {
-                subject: crate::protocol::InfoviewSubject::Selection,
-                ..
-            } => None,
-            Self::PresenceGet
-            | Self::GameTotalsGet
-            | Self::HiddenGamesGet
-            | Self::InstalledGamesGet
-            | Self::ProfileBioGet
-            | Self::AvatarGet { .. } => {
-                Some(C::IdentityRead)
-            }
-            Self::NetworkStatus | Self::NetworkPeers => Some(C::NetworkRead),
-            Self::Subscribe { .. } | Self::Unsubscribe { .. } => Some(C::EventsRead),
-            Self::FriendGameTotalsGet { .. }
-            | Self::FriendBioGet { .. }
-            | Self::ActivityList { .. }
-            | Self::InfoviewGet { .. } => Some(C::FriendsRead),
-            Self::Friend(request) => request.agent_capability(),
+        of_domain!(self, request => request.agent_capability(), {
+            Self::Subscribe { .. } | Self::Unsubscribe { .. } => Some(AgentCapability::EventsRead),
+            // A commit runs the request the gate held, which passed this
+            // caller's capability check when it was selected, and an undo's
+            // inverse passes it on its own at the gate.
+            Self::IntentCommit { .. }
+            | Self::IntentCancel { .. }
+            | Self::Undo { .. } => None,
             #[cfg(all(feature = "webdriver-test", debug_assertions))]
             Self::WebdriverPostSkippingLocalPermission { .. }
             | Self::WebdriverHoldGovernanceOps { .. }
             | Self::WebdriverReleaseGovernanceOps { .. } => None,
-            Self::Community(request) => request.agent_capability(),
-            Self::Transfer(request) => request.agent_capability(),
-            Self::Servers(request) => request.agent_capability(),
-            Self::Lobby(request) => request.agent_capability(),
-            Self::GroupDm(request) => request.agent_capability(),
-            Self::GroupCall(_) => Some(C::VoiceWrite),
-            Self::Dm(request) => request.agent_capability(),
-            Self::Outbox(request) => request.agent_capability(),
-            Self::Disappearing(request) => request.agent_capability(),
-            Self::GameInviteSend { .. } => Some(C::ImWrite),
-            Self::Reading(request) => Some(request.agent_capability()),
-            Self::PresenceSet { .. }
-            | Self::PresenceSetMessage { .. }
-            | Self::GamePresenceSet { .. }
-            | Self::GamePresenceClear => Some(C::PresenceWrite),
-            Self::VoiceJoin { .. } | Self::VoiceLeave => Some(C::VoiceWrite),
-            Self::Identity(request) => request.agent_capability(),
-            Self::Factor(request) => request.agent_capability(),
-            Self::Node(request) => request.agent_capability(),
-            Self::QuickWipe(request) => request.agent_capability(),
-            Self::Skin(request) => request.agent_capability(),
-            Self::PermissionCatalogue
-            // A commit runs the request the gate held, which passed this
-            // caller's capability check when it was selected.
-            | Self::IntentCommit { .. }
-            | Self::IntentListHeld
-            | Self::IntentCancel { .. }
-            // An undo's inverse passes this check on its own at the gate.
-            | Self::Undo { .. }
-            | Self::PrekeyStatus
-            // Our name, our picture, the audit log and the system browser
-            // are the user's own, never an agent's.
-            | Self::ProfileSetNickname { .. }
-            | Self::ProfileSetBio { .. }
-            // Whether we tell friends what we read is the user's own.
-            | Self::SetReadReceiptsEnabled { .. }
-            // So is whether friends see our game time.
-            | Self::SetShareGameTotals { .. }
-            // And whether we scan for games, which friends see, and which
-            // games are never shown.
-            | Self::SetGameDetection { .. }
-            | Self::SetShareCurrentGame { .. }
-            // And when auto-away shows us Away.
-            | Self::SetAutoAway { .. }
-            // And whether we keep a log of what friends did.
-            | Self::SetKeepActivityLog { .. }
-            | Self::MediaDevicesGet
-            | Self::SetMediaDevice { .. }
-            | Self::GameHide { .. }
-            | Self::GameUnhide { .. }
-            | Self::ProfileSetAvatar { .. }
-            | Self::AuditVerify
-            | Self::AuditExport { .. }
-            | Self::LinkOpen { .. }
-            // No agent starts a process on the user's machine.
-            | Self::GameLaunch { .. }
-            | Self::AgentRegister { .. }
-            | Self::AgentRevoke { .. }
-            // One local search reads friends, members, direct history and
-            // the user's held files at once, more than any one read
-            // capability grants.
-            | Self::LocalSearch { .. }
-            // What the user typed and did not send, what they follow, and
-            // what is on their screen, are nobody else's.
-            | Self::Following(_)
-            | Self::Draft(_)
-            | Self::Workspace(_)
-            | Self::PolicyReload => None,
-        }
+        })
     }
 }
 

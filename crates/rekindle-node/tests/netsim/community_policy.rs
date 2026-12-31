@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::SettingsRequest;
+use rekindle_ipc::protocol::{community::settings, SettingsRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::dto::community::CommunityPolicyView;
 use rekindle_types::image_kind::ImageKind;
@@ -17,9 +17,9 @@ const LIMIT: Duration = Duration::from_secs(180);
 async fn policy(node: &SimNode, community: &str) -> CommunityPolicyView {
     let read = node
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunityPolicyGet {
+            SettingsRequest::CommunityPolicyGet(settings::CommunityPolicyGet {
                 community: community.into(),
-            },
+            }),
         )))
         .await;
     serde_json::from_value(read).expect("a policy")
@@ -27,12 +27,12 @@ async fn policy(node: &SimNode, community: &str) -> CommunityPolicyView {
 
 fn set_policy(community: &str, text: &str, joins: u32) -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Settings(
-        SettingsRequest::CommunityPolicySet {
+        SettingsRequest::CommunityPolicySet(settings::CommunityPolicySet {
             community: community.into(),
             policy_text: Some(text.into()),
             max_joins_per_interval: joins,
             join_interval_seconds: 300,
-        },
+        }),
     ))
 }
 
@@ -74,20 +74,20 @@ async fn a_community_picture_is_cached_and_a_webp_is_refused() {
         .expect("a png");
     let hash = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunitySetAvatar {
+            SettingsRequest::CommunitySetAvatar(settings::CommunitySetAvatar {
                 community: key.clone(),
                 image: png,
                 kind: ImageKind::Png,
-            },
+            }),
         )))
         .await;
     let hash = hash.as_str().expect("the picture's hash").to_owned();
     let url = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunityAvatarGet {
+            SettingsRequest::CommunityAvatarGet(settings::CommunityAvatarGet {
                 community: key.clone(),
                 hash,
-            },
+            }),
         )))
         .await;
     assert!(
@@ -99,11 +99,11 @@ async fn a_community_picture_is_cached_and_a_webp_is_refused() {
     let webp = b"RIFF\x10\0\0\0WEBPVP8L\x04\0\0\0\x2f\0\0\0".to_vec();
     let refused = community.nodes[0]
         .call(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunitySetBanner {
+            SettingsRequest::CommunitySetBanner(settings::CommunitySetBanner {
                 community: key,
                 image: webp,
                 kind: ImageKind::Png,
-            },
+            }),
         )))
         .await
         .expect_err("a WebP upload is refused");

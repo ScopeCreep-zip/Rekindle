@@ -240,7 +240,7 @@ pub enum VoiceCmd {
     /// Leave current voice session.
     Leave,
 
-    /// Show current voice session participants.
+    /// Show the voice session we are in.
     Status,
 
     /// Toggle self-mute.

@@ -1,7 +1,8 @@
 //! The fields of a reading request: the conversation, and the messages it
 //! names.
 
-use rekindle_ipc::protocol::{IpcResponse, ReadingRequest};
+use rekindle_ipc::protocol::reading::{MarkRead, MarkUnread};
+use rekindle_ipc::protocol::{ReadingRequest, Refusal};
 use rekindle_types::read_position::{MessageRef, Seen};
 use rekindle_types::subscription_events::ConversationRef;
 
@@ -15,21 +16,21 @@ const MAX_SEEN: usize = 1000;
 
 pub(super) fn check(request: &ReadingRequest) -> Checked {
     let (of, named) = match request {
-        ReadingRequest::MarkRead { conversation, seen } => match seen {
+        ReadingRequest::MarkRead(MarkRead { conversation, seen }) => match seen {
             Seen::Everything => (conversation, None),
             Seen::Messages(messages) => (conversation, Some(messages.as_slice())),
         },
-        ReadingRequest::MarkUnread { conversation, from } => {
+        ReadingRequest::MarkUnread(MarkUnread { conversation, from }) => {
             (conversation, Some(std::slice::from_ref(from)))
         }
-        ReadingRequest::UnreadList => return Ok(()),
+        ReadingRequest::UnreadList(_) => return Ok(()),
     };
     conversation(of)?;
     let Some(named) = named else {
         return Ok(());
     };
     if named.is_empty() || named.len() > MAX_SEEN {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!("name 1-{MAX_SEEN} messages, got {}", named.len()),
         ));

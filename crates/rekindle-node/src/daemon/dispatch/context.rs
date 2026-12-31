@@ -9,7 +9,7 @@ use rekindle_transport::{Session, TransportNode};
 use crate::daemon::DaemonState;
 use crate::host::gate::Acknowledged;
 use crate::host::skin::actions::Resolved;
-use rekindle_ipc::protocol::{BusPayload, IpcRequest, IpcResponse, Lane};
+use rekindle_ipc::protocol::{BusPayload, IpcRequest, IpcResponse, Lane, Refusal};
 use rekindle_types::subscription_events::ConversationRef;
 
 use crate::daemon::shutdown::{ExitReason, REQUEST_DRAIN_DEADLINE};
@@ -20,10 +20,10 @@ use super::{Caller, DaemonContext};
 // ── Shared helpers used across dispatch submodules ───────────────────────
 
 impl DaemonContext {
-    /// Get a reference to the transport node, or return a 503 error response.
-    pub(crate) fn require_transport(&self) -> Result<Arc<TransportNode>, IpcResponse> {
+    /// The transport node, or a 503 refusal.
+    pub(crate) fn require_transport(&self) -> Result<Arc<TransportNode>, Refusal> {
         self.transport.read().clone().ok_or_else(|| {
-            IpcResponse::error_with_remediation(
+            Refusal::with_remediation(
                 503,
                 "transport not started — daemon not yet operational",
                 "wait for the daemon to reach operational state, then retry",
@@ -33,13 +33,13 @@ impl DaemonContext {
 
     /// Briefly hold the session lock, apply a closure, or return 423
     /// (the session exists only while an identity is unlocked).
-    pub(crate) fn require_session<F, T>(&self, f: F) -> Result<T, IpcResponse>
+    pub(crate) fn require_session<F, T>(&self, f: F) -> Result<T, Refusal>
     where
         F: FnOnce(&Session) -> T,
     {
         let guard = self.session.read();
         guard.as_ref().map(f).ok_or_else(|| {
-            IpcResponse::error_with_remediation(
+            Refusal::with_remediation(
                 423,
                 "no identity is unlocked",
                 "unlock an identity first (rekindle identity list, then rekindle unlock)",
@@ -48,10 +48,10 @@ impl DaemonContext {
     }
 
     /// Get the signing key bytes, or return 403 if locked.
-    pub(crate) fn require_signing_key(&self) -> Result<[u8; 32], IpcResponse> {
+    pub(crate) fn require_signing_key(&self) -> Result<[u8; 32], Refusal> {
         let guard = self.signing_key.read();
         guard.as_ref().map(|k| *k.as_bytes()).ok_or_else(|| {
-            IpcResponse::error_with_remediation(
+            Refusal::with_remediation(
                 403,
                 "signing key not available — daemon is locked",
                 "unlock the daemon first",
@@ -60,18 +60,20 @@ impl DaemonContext {
     }
 
     /// The unlocked identity's database, or 423 while locked.
-    pub(crate) fn require_db(&self) -> Result<rekindle_db::Db, IpcResponse> {
+    pub(crate) fn require_db(&self) -> Result<rekindle_db::Db, Refusal> {
         self.db.current().map_err(|_| {
-            IpcResponse::error_with_remediation(
-                423,
-                "no identity is unlocked",
-                "unlock the daemon first",
-            )
+            Refusal::with_remediation(423, "no identity is unlocked", "unlock the daemon first")
         })
     }
 
+    /// The unlocked identity's database and public key, or 423 while locked:
+    /// what every read or write of its own rows needs.
+    pub(crate) fn require_identity(&self) -> Result<(rekindle_db::Db, String), Refusal> {
+        Ok((self.require_db()?, self.require_owner()?))
+    }
+
     /// The unlocked identity's public key, or 423 while locked.
-    pub(crate) fn require_owner(&self) -> Result<String, IpcResponse> {
+    pub(crate) fn require_owner(&self) -> Result<String, Refusal> {
         self.require_session(|s| s.identity.public_key_hex.clone())
     }
 
@@ -89,11 +91,11 @@ impl DaemonContext {
     pub(crate) fn resolve_community(
         &self,
         target: &str,
-    ) -> Result<rekindle_transport::CommunityMembership, IpcResponse> {
+    ) -> Result<rekindle_transport::CommunityMembership, Refusal> {
         let guard = self.session.read();
         let session = guard
             .as_ref()
-            .ok_or_else(|| IpcResponse::error(423, "no identity is unlocked"))?;
+            .ok_or_else(|| Refusal::new(423, "no identity is unlocked"))?;
         // Exact anchor key match
         if let Some(m) = session.community(target) {
             return Ok(m.clone());
@@ -102,7 +104,7 @@ impl DaemonContext {
         if let Some(m) = session.community_by_name(target) {
             return Ok(m.clone());
         }
-        Err(IpcResponse::error(404, "community not found"))
+        Err(Refusal::new(404, "community not found"))
     }
 
     /// `conversation` with its community named by its anchor, however the
@@ -110,7 +112,7 @@ impl DaemonContext {
     pub(crate) fn resolve_conversation(
         &self,
         conversation: ConversationRef,
-    ) -> Result<ConversationRef, IpcResponse> {
+    ) -> Result<ConversationRef, Refusal> {
         Ok(match conversation {
             ConversationRef::Channel { community, channel } => ConversationRef::Channel {
                 community: self.resolve_community(&community)?.anchor,
@@ -125,37 +127,62 @@ impl DaemonContext {
     }
 }
 
-/// Move the lifecycle to `next`, or answer 409 if the FSM refuses the edge.
-pub(crate) fn transition(ctx: &DaemonContext, next: DaemonState) -> Result<(), IpcResponse> {
+/// Move the lifecycle to `next`, or refuse with 409 if the FSM refuses the
+/// edge.
+pub(crate) fn transition(ctx: &DaemonContext, next: DaemonState) -> Result<(), Refusal> {
     ctx.lifecycle
         .transition(next)
         .map(drop)
-        .map_err(|e| IpcResponse::error(409, e.to_string()))
+        .map_err(|e| Refusal::new(409, e.to_string()))
 }
 
-/// A governance runtime error as the answer: 403 when we lack the
+/// A governance runtime error as the refusal: 403 when we lack the
 /// permission, 400 when the entry is malformed or out of bounds, 500
 /// otherwise.
 pub(crate) fn runtime_refused(
     e: &rekindle_governance_runtime::GovernanceRuntimeError,
     what: &str,
-) -> IpcResponse {
-    match e {
-        rekindle_governance_runtime::GovernanceRuntimeError::PermissionDenied
-        | rekindle_governance_runtime::GovernanceRuntimeError::PermissionRequired(_) => {
-            IpcResponse::error(403, format!("{what}: {e}"))
+) -> Refusal {
+    use rekindle_governance_runtime::GovernanceRuntimeError as E;
+    let code = match e {
+        E::PermissionDenied | E::PermissionRequired(_) => 403,
+        E::Malformed | E::OutOfBounds { .. } => 400,
+        _ => 500,
+    };
+    Refusal::new(code, format!("{what}: {e}"))
+}
+
+/// What a lifecycle state serves, as the refusal of what it does not.
+pub(crate) trait StateServes {
+    /// Refuse unless an identity is unlocked, attached or not.
+    fn queryable(self) -> Result<(), Refusal>;
+
+    /// Refuse a request this state cannot serve: a query needs an unlocked
+    /// identity; a write, an operational host.
+    fn serves(self, lane: Lane) -> Result<(), Refusal>;
+}
+
+impl StateServes for DaemonState {
+    fn queryable(self) -> Result<(), Refusal> {
+        if self.can_query() {
+            Ok(())
+        } else {
+            Err(state_error(self, "query"))
         }
-        rekindle_governance_runtime::GovernanceRuntimeError::Malformed
-        | rekindle_governance_runtime::GovernanceRuntimeError::OutOfBounds { .. } => {
-            IpcResponse::error(400, format!("{what}: {e}"))
+    }
+
+    fn serves(self, lane: Lane) -> Result<(), Refusal> {
+        match lane {
+            Lane::Query => self.queryable(),
+            Lane::Write | Lane::Exclusive if self.can_write() => Ok(()),
+            Lane::Write | Lane::Exclusive => Err(state_error(self, "write")),
         }
-        _ => IpcResponse::error(500, format!("{what}: {e}")),
     }
 }
 
-/// Produce a standard error response for state violations.
-pub(crate) fn state_error(state: DaemonState, required: &str) -> IpcResponse {
-    IpcResponse::error_with_remediation(
+/// The refusal of a request this state does not take.
+pub(crate) fn state_error(state: DaemonState, required: &str) -> Refusal {
+    Refusal::with_remediation(
         409,
         format!(
             "cannot perform {required} operation in state '{}'",
@@ -304,7 +331,7 @@ impl DaemonContext {
                 .await
             {
                 Ok(reads) => reads,
-                Err(refused) => return refused,
+                Err(refused) => return refused.into(),
             };
         // The action resolves here only, with its reads made once. A press
         // the shell runs carries its run to its handler; a feature press is
@@ -321,7 +348,7 @@ impl DaemonContext {
                     *mapped = Some(kind);
                     (request, None)
                 }
-                Err(refused) => return refused,
+                Err(refused) => return refused.into(),
             };
         // A review a press began is committed or cancelled by its id. Which
         // request it holds is read before the commit runs, since a commit

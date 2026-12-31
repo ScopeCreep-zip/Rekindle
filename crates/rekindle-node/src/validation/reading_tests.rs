@@ -2,7 +2,7 @@ use super::*;
 
 fn dm(messages: usize) -> ReadingRequest {
     let author = "a".repeat(64);
-    ReadingRequest::MarkRead {
+    ReadingRequest::from(MarkRead {
         conversation: ConversationRef::dm(&author),
         seen: Seen::Messages(vec![
             MessageRef {
@@ -11,7 +11,7 @@ fn dm(messages: usize) -> ReadingRequest {
             };
             messages
         ]),
-    }
+    })
 }
 
 #[test]
@@ -24,12 +24,14 @@ fn a_mark_names_at_least_one_message_and_no_more_than_a_batch() {
 
 #[test]
 fn a_message_is_named_by_an_author_and_an_id() {
-    let of = |author: &str, message_id: &str| ReadingRequest::MarkUnread {
-        conversation: ConversationRef::group(&"0".repeat(32)),
-        from: MessageRef {
-            author: author.into(),
-            message_id: message_id.into(),
-        },
+    let of = |author: &str, message_id: &str| {
+        ReadingRequest::from(MarkUnread {
+            conversation: ConversationRef::group(&"0".repeat(32)),
+            from: MessageRef {
+                author: author.into(),
+                message_id: message_id.into(),
+            },
+        })
     };
     let author = "b".repeat(64);
     assert!(check(&of(&author, "m1")).is_ok());

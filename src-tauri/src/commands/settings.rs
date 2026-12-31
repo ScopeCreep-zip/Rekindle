@@ -1,4 +1,4 @@
-use rekindle_ipc::protocol::{quick_wipe, IpcRequest};
+use rekindle_ipc::protocol::{preferences, quick_wipe};
 use rekindle_types::dto::{CommandError, Done};
 use rekindle_types::passphrase::Passphrase;
 use rekindle_types::preferences::{MediaDeviceChoice, Preferences};
@@ -65,7 +65,7 @@ pub async fn set_preferences(
 pub async fn get_media_device_preferences(
     state: State<'_, SharedState>,
 ) -> Result<Done<Preferences>, CommandError> {
-    host_call::call(&state, IpcRequest::MediaDevicesGet).await
+    host_call::ask(&state, preferences::MediaDevicesGet).await
 }
 
 /// Persist a choice through the Host and apply it to the desktop's
@@ -78,8 +78,7 @@ pub async fn set_media_device(
 ) -> Result<Done<Preferences>, CommandError> {
     let _serial = state.media_device_change.lock().await;
     let camera = matches!(choice, MediaDeviceChoice::Camera { .. });
-    let served: Done<Preferences> =
-        host_call::call(&state, IpcRequest::SetMediaDevice { choice }).await?;
+    let served = host_call::ask(&state, preferences::SetMediaDevice { choice }).await?;
     let prefs = &served.value;
     *state.preferences.write() = prefs.clone();
     if camera {
@@ -101,17 +100,17 @@ pub async fn set_media_device(
     Ok(served)
 }
 
-/// Turn DM read receipts on or off (`IpcRequest::SetReadReceiptsEnabled`, a
+/// Turn DM read receipts on or off (`preferences::SetReadReceiptsEnabled`, a
 /// trust-changing intent the Host reviews): the preferences come back.
 #[tauri::command]
 pub async fn set_read_receipts_enabled(
     enabled: bool,
     state: State<'_, SharedState>,
 ) -> Result<Done<Preferences>, CommandError> {
-    host_call::call(&state, IpcRequest::SetReadReceiptsEnabled { enabled }).await
+    host_call::ask(&state, preferences::SetReadReceiptsEnabled { enabled }).await
 }
 
-/// Share our game totals with friends or stop (`IpcRequest::SetShareGameTotals`,
+/// Share our game totals with friends or stop (`preferences::SetShareGameTotals`,
 /// plan E7.2, a trust-changing intent the Host reviews): the preferences
 /// come back.
 #[tauri::command]
@@ -119,30 +118,30 @@ pub async fn set_share_game_totals(
     enabled: bool,
     state: State<'_, SharedState>,
 ) -> Result<Done<Preferences>, CommandError> {
-    host_call::call(&state, IpcRequest::SetShareGameTotals { enabled }).await
+    host_call::ask(&state, preferences::SetShareGameTotals { enabled }).await
 }
 
-/// Scan for games or stop (`IpcRequest::SetGameDetection`, plan E7.2):
+/// Scan for games or stop (`preferences::SetGameDetection`, plan E7.2):
 /// local only, taking effect at once; the preferences come back.
 #[tauri::command]
 pub async fn set_game_detection(
     enabled: bool,
     state: State<'_, SharedState>,
 ) -> Result<Done<Preferences>, CommandError> {
-    host_call::call(&state, IpcRequest::SetGameDetection { enabled }).await
+    host_call::ask(&state, preferences::SetGameDetection { enabled }).await
 }
 
-/// Auto-away's threshold, minutes, 0 off (`IpcRequest::SetAutoAway`, plan
+/// Auto-away's threshold, minutes, 0 off (`preferences::SetAutoAway`, plan
 /// E7.4): local only, applied at once; the preferences come back.
 #[tauri::command]
 pub async fn set_auto_away(
     minutes: u32,
     state: State<'_, SharedState>,
 ) -> Result<Done<Preferences>, CommandError> {
-    host_call::call(&state, IpcRequest::SetAutoAway { minutes }).await
+    host_call::ask(&state, preferences::SetAutoAway { minutes }).await
 }
 
-/// Show friends our current game or stop (`IpcRequest::SetShareCurrentGame`,
+/// Show friends our current game or stop (`preferences::SetShareCurrentGame`,
 /// plan E7.2, a trust-changing intent the Host reviews): the preferences
 /// come back.
 #[tauri::command]
@@ -150,7 +149,7 @@ pub async fn set_share_current_game(
     enabled: bool,
     state: State<'_, SharedState>,
 ) -> Result<Done<Preferences>, CommandError> {
-    host_call::call(&state, IpcRequest::SetShareCurrentGame { enabled }).await
+    host_call::ask(&state, preferences::SetShareCurrentGame { enabled }).await
 }
 
 /// Arm the quick wipe (`quick_wipe::Arm`: Protected, the Host reviews it

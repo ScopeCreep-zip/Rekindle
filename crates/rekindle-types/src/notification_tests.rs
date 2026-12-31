@@ -2,9 +2,12 @@ use super::*;
 
 #[test]
 fn attachment_state_round_trip() {
-    for raw in 0..=7u8 {
+    for raw in 0..=8u8 {
         let state = AttachmentState::from_u8(raw);
         assert_eq!(state as u8, raw);
+        // The name it is told by is one Veilid uses, and reads back as it.
+        assert_eq!(AttachmentState::from_veilid_string(state.as_str()), state);
+        assert_eq!(state.as_str(), state.as_str().to_lowercase());
     }
     assert_eq!(AttachmentState::from_u8(255), AttachmentState::Detached);
 }

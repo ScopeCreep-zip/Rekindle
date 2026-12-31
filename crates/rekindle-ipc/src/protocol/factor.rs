@@ -1,16 +1,16 @@
 //! Authentication factors, carried as `IpcRequest::Factor`: what opens an
-//! identity besides its passphrase. A client queries an identity's factors
-//! before it can prove anything, and enrols, lists and revokes the SSH keys
-//! of the unlocked identity.
+//! identity besides its passphrase, an SSH key or the platform's keyring. A
+//! client queries an identity's factors before it can prove anything, and
+//! enrols, lists and revokes those of the unlocked identity.
 //!
 //! Each request is a type here, with its answer, its name, its lane and who
 //! may send it stated once, beside it ([`Request`](super::Request)). What
 //! opens the identity is the user's own: no agent queries, enrols or
 //! revokes.
 
-use rekindle_types::unlock::{EnrolledSshKey, Factors, SshKeyId};
+use rekindle_types::unlock::{EnrolledFactor, FactorId, Factors};
 
-use super::request::{domain, request};
+use super::request::{domain, redacted, request};
 
 request! {
     /// `identity`'s factors besides its passphrase, and the challenge an
@@ -22,50 +22,40 @@ request! {
 }
 
 request! {
-    /// Enrol an SSH key as a factor of the unlocked identity, by the
-    /// signature it gave the identity's challenge. Protected: whoever can
-    /// use the key can open the identity from then on.
-    SshKeyEnrol { key: EnrolledSshKey, signature: zeroize::Zeroizing<Vec<u8>> },
-    "SshKeyEnrol", Write, Admin, None => ()
-}
-
-/// Never the signature, which opens the identity as a passphrase does, and
-/// never which key.
-impl std::fmt::Debug for SshKeyEnrol {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SshKeyEnrol").finish_non_exhaustive()
-    }
+    /// Enrol a factor of the unlocked identity by its secret: the signature
+    /// an SSH key gave the identity's challenge, or what the keyring keeps.
+    /// Protected: whoever can use the factor can open the identity from then
+    /// on.
+    Enrol { factor: EnrolledFactor, secret: zeroize::Zeroizing<Vec<u8>> },
+    "FactorEnrol", Write, Admin, None => ()
 }
 
 request! {
-    /// The SSH keys enrolled as factors of the unlocked identity.
+    /// The factors enrolled for the unlocked identity.
     #[derive(Debug)]
-    SshKeyList,
-    "SshKeyList", Query, Authenticated, None => Vec<EnrolledSshKey>
+    List,
+    "FactorList", Query, Authenticated, None => Vec<EnrolledFactor>
 }
 
 request! {
-    /// Revoke an SSH key. Protected. The identity's keys are replaced, so
-    /// no copy of its files from before opens with that key; every other
-    /// factor goes on working.
-    SshKeyRevoke { id: SshKeyId },
-    "SshKeyRevoke", Write, Admin, None => ()
+    /// Revoke a factor. Protected. The identity's keys are replaced, so no
+    /// copy of its files from before opens with that factor; every other one
+    /// goes on working.
+    Revoke { factor: FactorId },
+    "FactorRevoke", Write, Admin, None => ()
 }
 
-/// Never which key.
-impl std::fmt::Debug for SshKeyRevoke {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SshKeyRevoke").finish_non_exhaustive()
-    }
-}
+// Never the secret, which opens the identity as a passphrase does, and never
+// which factor.
+redacted!(Enrol { ; }, Revoke { ; });
 
 domain! {
     /// A request about an identity's factors. The order is the wire: a
     /// request is added at the end.
     FactorRequest in Factor {
         Query,
-        SshKeyEnrol,
-        SshKeyList,
-        SshKeyRevoke,
+        Enrol,
+        List,
+        Revoke,
     }
 }

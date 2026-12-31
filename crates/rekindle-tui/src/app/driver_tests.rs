@@ -25,7 +25,7 @@ use tokio::time::Instant;
 use agent::{enrol, Agent};
 
 use super::App;
-use crate::a11y::door::{Answer, Request, What};
+use crate::a11y::door::{DoorAnswer, Request, What};
 use crate::input::key::Key;
 use crate::term::{Copied, Display, Drawn, Shape};
 use crate::tokens::{Chrome, Depth, Glyphs, Theme};
@@ -362,7 +362,7 @@ impl Driver {
 
     /// Ask through the door, against the tree at `revision`, and wait for
     /// the one answer.
-    async fn request(&mut self, revision: u64, what: What) -> Answer {
+    async fn request(&mut self, revision: u64, what: What) -> DoorAnswer {
         let (answer, answered) = tokio::sync::oneshot::channel();
         let request = Request { revision, what };
         self.ask

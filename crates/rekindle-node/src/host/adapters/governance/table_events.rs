@@ -47,10 +47,7 @@ impl HostGovernance {
             self.ctx.publish_event(SubscriptionEvent::Governance(
                 GovernanceEvent::RolesChanged {
                     community: community_id.to_string(),
-                    roles: crate::daemon::dispatch::governance::role_displays(
-                        &self.ctx,
-                        community_id,
-                    ),
+                    roles: self.role_list(community_id),
                 },
             ));
         }
@@ -58,10 +55,7 @@ impl HostGovernance {
             self.ctx.publish_event(SubscriptionEvent::Governance(
                 GovernanceEvent::ChannelsChanged {
                     community: community_id.to_string(),
-                    channels: crate::daemon::dispatch::channel::channel_overviews(
-                        &self.ctx,
-                        community_id,
-                    ),
+                    channels: self.channel_overviews(community_id),
                     categories: self.category_displays(community_id),
                 },
             ));

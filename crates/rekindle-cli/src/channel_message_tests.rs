@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 
 use clap::Parser;
-use rekindle_ipc::protocol::{ChannelMessageRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{
+    community::messages, ChannelMessageRequest, CommunityRequest, IpcRequest,
+};
 use rekindle_types::dto::channel_message::ChannelMessageView;
 use rekindle_types::history_place::HistoryPlace;
 use rekindle_types::hybrid_time::HybridTime;
@@ -60,7 +62,7 @@ fn edit_message_parses_to_the_guis_edit_request() {
     ]);
     assert!(matches!(
         request,
-        ChannelMessageRequest::ChannelMessageEdit { ref channel, ref message_id, ref body }
+        ChannelMessageRequest::ChannelMessageEdit(messages::ChannelMessageEdit { ref channel, ref message_id, ref body })
             if channel == "chan-id" && message_id == MSG && body == "fixed"
     ));
     assert_eq!(outcome, MessageChangeOutcome::Edited);
@@ -72,7 +74,7 @@ fn delete_message_parses_to_the_guis_delete_request() {
         request_for(&["delete-message", "-c", "Fire", "-C", "general", "-i", MSG]);
     assert!(matches!(
         request,
-        ChannelMessageRequest::ChannelMessageDelete { ref channel, ref message_id }
+        ChannelMessageRequest::ChannelMessageDelete(messages::ChannelMessageDelete { ref channel, ref message_id })
             if channel == "chan-id" && message_id == MSG
     ));
     assert_eq!(outcome, MessageChangeOutcome::DeletedForMembers);
@@ -93,7 +95,7 @@ fn remove_message_parses_to_the_moderators_admin_delete() {
     ]);
     assert!(matches!(
         request,
-        ChannelMessageRequest::ChannelMessageAdminDelete { ref community, ref channel, ref message_id, ref reason }
+        ChannelMessageRequest::ChannelMessageAdminDelete(messages::ChannelMessageAdminDelete { ref community, ref channel, ref message_id, ref reason })
             if community == "anchor-key" && channel == "chan-id" && message_id == MSG
                 && reason.as_deref() == Some("spam")
     ));

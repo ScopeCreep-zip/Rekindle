@@ -3,12 +3,10 @@
 //! archive fits the bus's frame, and a panic shortcut is shaped as its
 //! column allows. A passphrase is otherwise opaque: any bytes may be one.
 
-use rekindle_ipc::protocol::{
-    identity, quick_wipe, IdentityRequest, IpcResponse, QuickWipeRequest,
-};
+use rekindle_ipc::protocol::{identity, quick_wipe, IdentityRequest, QuickWipeRequest, Refusal};
 use rekindle_types::unlock::UnlockProof;
 
-use super::{public_key, reject, ssh_signature, Checked, MAX_ARCHIVE_LEN};
+use super::{factor_secret, public_key, reject, Checked, MAX_ARCHIVE_LEN};
 
 pub(super) fn check(request: &IdentityRequest) -> Checked {
     match request {
@@ -20,7 +18,7 @@ pub(super) fn check(request: &IdentityRequest) -> Checked {
             public_key(identity, "identity")?;
             match proof {
                 UnlockProof::Passphrase(_) => Ok(()),
-                UnlockProof::SshKey { id: _, signature } => ssh_signature(signature),
+                UnlockProof::Factor { id, secret } => factor_secret(id, secret),
             }
         }
         IdentityRequest::Delete(identity::Delete { identity }) => public_key(identity, "identity"),
@@ -56,7 +54,7 @@ fn new_identity(display_name: Option<&str>, passphrase: &str) -> Checked {
             .map_err(|e| reject("display name", &e))?;
     }
     if passphrase.is_empty() {
-        return Err(IpcResponse::error(400, "invalid passphrase: empty"));
+        return Err(Refusal::new(400, "invalid passphrase: empty"));
     }
     Ok(())
 }
@@ -66,7 +64,7 @@ fn new_identity(display_name: Option<&str>, passphrase: &str) -> Checked {
 /// digits and `+`, 3 to 64 characters).
 fn arm(duress_passphrase: &str, shortcut: Option<&str>) -> Checked {
     if duress_passphrase.is_empty() {
-        return Err(IpcResponse::error(400, "invalid duress passphrase: empty"));
+        return Err(Refusal::new(400, "invalid duress passphrase: empty"));
     }
     if let Some(s) = shortcut {
         let shaped = (3..=64).contains(&s.len())
@@ -74,7 +72,7 @@ fn arm(duress_passphrase: &str, shortcut: Option<&str>) -> Checked {
             && s.split('+').count() >= 2
             && s.split('+').all(|part| !part.is_empty());
         if !shaped {
-            return Err(IpcResponse::error(
+            return Err(Refusal::new(
                 400,
                 "invalid panic shortcut: Modifier+Key, letters and digits",
             ));
@@ -86,7 +84,7 @@ fn arm(duress_passphrase: &str, shortcut: Option<&str>) -> Checked {
 /// An identity archive (base64) within the bus's frame.
 fn identity_archive(archive: &str) -> Checked {
     if archive.is_empty() || archive.len() > MAX_ARCHIVE_LEN {
-        return Err(IpcResponse::error(
+        return Err(Refusal::new(
             400,
             format!("invalid archive: 1 to {MAX_ARCHIVE_LEN} base64 characters"),
         ));

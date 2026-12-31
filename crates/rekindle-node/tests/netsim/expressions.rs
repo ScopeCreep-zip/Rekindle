@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::ExpressionRequest;
+use rekindle_ipc::protocol::{community::expressions, ExpressionRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::dto::community::ExpressionInfo;
 use rekindle_types::image_kind::ImageKind;
@@ -26,9 +26,9 @@ const PNG_1X1: &[u8] = &[
 async fn expressions(node: &SimNode, community: &str) -> Vec<ExpressionInfo> {
     let listed = node
         .ok(IpcRequest::Community(CommunityRequest::Expressions(
-            ExpressionRequest::Expressions {
+            ExpressionRequest::Expressions(expressions::Expressions {
                 community: community.into(),
-            },
+            }),
         )))
         .await;
     serde_json::from_value(listed).expect("an expression list")
@@ -43,12 +43,12 @@ async fn expression_upload_seen() {
 
     let id = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Expressions(
-            ExpressionRequest::EmojiUpload {
+            ExpressionRequest::EmojiUpload(expressions::EmojiUpload {
                 community: key.clone(),
                 name: "spark".into(),
                 bytes: PNG_1X1.to_vec(),
                 kind: ImageKind::Png,
-            },
+            }),
         )))
         .await;
     let id: String = serde_json::from_value(id).expect("an expression id");
@@ -94,12 +94,12 @@ async fn expression_delete_is_reviewed_then_gone_on_both_members() {
 
     let id = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Expressions(
-            ExpressionRequest::EmojiUpload {
+            ExpressionRequest::EmojiUpload(expressions::EmojiUpload {
                 community: key.clone(),
                 name: "doomed".into(),
                 bytes: PNG_1X1.to_vec(),
                 kind: ImageKind::Png,
-            },
+            }),
         )))
         .await;
     let id: String = serde_json::from_value(id).expect("an expression id");
@@ -114,10 +114,10 @@ async fn expression_delete_is_reviewed_then_gone_on_both_members() {
 
     community.nodes[0]
         .call_held(IpcRequest::Community(CommunityRequest::Expressions(
-            ExpressionRequest::ExpressionDelete {
+            ExpressionRequest::ExpressionDelete(expressions::ExpressionDelete {
                 community: key.clone(),
                 expression_id: id.clone(),
-            },
+            }),
         )))
         .await
         .expect("the delete runs once confirmed");

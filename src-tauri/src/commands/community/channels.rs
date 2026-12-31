@@ -1,7 +1,7 @@
 //! Channel and category administration (plan E3.1 E1): Host calls.
 
-use rekindle_ipc::protocol::ChannelRequest;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::community::channels;
+use rekindle_types::dto::community_acts::{CategoryMade, ChannelMade};
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -17,10 +17,10 @@ pub async fn create_channel(
     category_id: Option<String>,
     parent_voice_channel_id: Option<String>,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<ChannelMade>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelCreate {
+        channels::ChannelCreate {
             community: community_id,
             name,
             kind: channel_type,
@@ -28,7 +28,7 @@ pub async fn create_channel(
             topic: None,
             slowmode_seconds: 0,
             parent_voice_channel: parent_voice_channel_id,
-        })),
+        },
     )
     .await
 }
@@ -38,13 +38,13 @@ pub async fn create_category(
     community_id: String,
     name: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<CategoryMade>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::CategoryCreate {
+        channels::CategoryCreate {
             community: community_id,
             name,
-        })),
+        },
     )
     .await
 }
@@ -55,12 +55,12 @@ pub async fn delete_category(
     category_id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::CategoryDelete {
+        channels::CategoryDelete {
             community: community_id,
             category_id,
-        })),
+        },
     )
     .await
 }
@@ -72,13 +72,13 @@ pub async fn rename_category(
     new_name: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::CategoryRename {
+        channels::CategoryRename {
             community: community_id,
             category_id,
             name: new_name,
-        })),
+        },
     )
     .await
 }
@@ -90,13 +90,13 @@ pub async fn move_channel(
     category_id: Option<String>,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelMove {
+        channels::ChannelMove {
             community: community_id,
             channel_id,
             category: category_id,
-        })),
+        },
     )
     .await
 }
@@ -107,14 +107,12 @@ pub async fn reorder_categories(
     category_ids: Vec<String>,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::CategoryReorder {
-                community: community_id,
-                category_ids,
-            },
-        )),
+        channels::CategoryReorder {
+            community: community_id,
+            category_ids,
+        },
     )
     .await
 }
@@ -126,15 +124,13 @@ pub async fn set_channel_topic(
     topic: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelSetTopic {
-                community: community_id,
-                channel_id,
-                topic,
-            },
-        )),
+        channels::ChannelSetTopic {
+            community: community_id,
+            channel_id,
+            topic,
+        },
     )
     .await
 }
@@ -146,15 +142,13 @@ pub async fn set_channel_forum_tags(
     forum_tags: Vec<String>,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelSetForumTags {
-                community: community_id,
-                channel_id,
-                forum_tags,
-            },
-        )),
+        channels::ChannelSetForumTags {
+            community: community_id,
+            channel_id,
+            forum_tags,
+        },
     )
     .await
 }
@@ -165,12 +159,12 @@ pub async fn reorder_channels(
     channel_ids: Vec<String>,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(ChannelRequest::ChannelReorder {
+        channels::ChannelReorder {
             community: community_id,
             channel_ids,
-        })),
+        },
     )
     .await
 }

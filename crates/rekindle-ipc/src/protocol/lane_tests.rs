@@ -1,4 +1,4 @@
-use super::super::{friend, identity, node, quick_wipe, skin};
+use super::super::{friend, host, identity, node, quick_wipe, skin};
 use super::*;
 use rekindle_types::passphrase::Passphrase;
 use rekindle_types::unlock::UnlockProof;
@@ -76,7 +76,7 @@ fn locked_state_requests_are_open_and_key_moves_are_admin() {
         SecurityLevel::Admin
     );
     assert_eq!(
-        IpcRequest::PolicyReload.required_clearance(),
+        IpcRequest::from(host::PolicyReload).required_clearance(),
         SecurityLevel::Admin
     );
     assert_eq!(

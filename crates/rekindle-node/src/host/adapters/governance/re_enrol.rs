@@ -20,7 +20,9 @@ use rekindle_governance_runtime::unlock_barrier::{BarrierPhase, UnlockBarrier};
 use rekindle_governance_runtime::{
     device_re_enrol, GovernanceRuntimeDeps, GovernanceRuntimeError, OpOutcome,
 };
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::display_catch_up::{
     CatchUpView, PendingGovKind, PendingGovOp, PendingGovTarget,
@@ -37,7 +39,7 @@ use crate::host::backend_hold::{self, HoldOutcome, HoldRefused};
 /// The request the review commits.
 fn re_enrol_request() -> IpcRequest {
     IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityDeviceReEnrol {},
+        LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol),
     ))
 }
 
@@ -47,7 +49,7 @@ fn same_review(a: &IpcRequest, b: &IpcRequest) -> bool {
         matches!(
             r,
             IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityDeviceReEnrol {}
+                LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol)
             ))
         )
     };

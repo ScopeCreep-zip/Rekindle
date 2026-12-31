@@ -1,24 +1,43 @@
 import { fetchAvatarUrl } from "../ipc/avatar";
 import { commands } from "../ipc/commands";
+import type { IdentityView } from "../ipc/commands/dto";
 import { authState, setAuthState } from "../stores/auth.store";
 import { addToast } from "../stores/toast.store";
 import { errorMessage } from "../utils/error";
+
+async function signedIn(identity: IdentityView): Promise<void> {
+  const avatarUrl = await fetchAvatarUrl(identity.publicKey);
+  setAuthState({
+    isLoggedIn: true,
+    publicKey: identity.publicKey,
+    fingerprint: identity.fingerprint,
+    displayName: identity.displayName,
+    avatarUrl,
+    status: "online",
+  });
+}
+
+/** Unlock with the keyring or the SSH agent. `false` when neither opens the
+ *  identity: its passphrase is asked for. */
+export async function handleUnlockByFactor(
+  publicKey: string
+): Promise<{ success: boolean; error: string | null }> {
+  try {
+    const identity = await commands.unlockByFactor(publicKey);
+    if (identity === null) return { success: false, error: null };
+    await signedIn(identity);
+    return { success: true, error: null };
+  } catch (e) {
+    return { success: false, error: errorMessage(e) };
+  }
+}
 
 export async function handleLogin(
   publicKey: string,
   passphrase: string
 ): Promise<{ success: true } | { success: false; error: string }> {
   try {
-    const result = await commands.login(publicKey, passphrase);
-    const avatarUrl = await fetchAvatarUrl(result.publicKey);
-    setAuthState({
-      isLoggedIn: true,
-      publicKey: result.publicKey,
-      fingerprint: result.fingerprint,
-      displayName: result.displayName,
-      avatarUrl,
-      status: "online",
-    });
+    await signedIn(await commands.login(publicKey, passphrase));
     return { success: true };
   } catch (e) {
     const message = errorMessage(e);

@@ -18,7 +18,7 @@ use rekindle_governance_runtime::device_signer::OpSigner;
 use rekindle_governance_runtime::op_log::{self, HeldOp, OpFate};
 use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::display_catch_up::{PendingGovKind, PendingGovOp, PendingGovState};
@@ -36,7 +36,7 @@ const SEEN: Duration = Duration::from_secs(180);
 pub(crate) async fn create_role(community: &Community, i: usize, name: &str) {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: name.into(),
                 permissions: 0,
@@ -45,7 +45,7 @@ pub(crate) async fn create_role(community: &Community, i: usize, name: &str) {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
 }
@@ -53,9 +53,9 @@ pub(crate) async fn create_role(community: &Community, i: usize, name: &str) {
 pub(crate) async fn shows(community: &Community, i: usize, name: &str) -> bool {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleList {
+            MemberRequest::RoleList(members::RoleList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .to_string()

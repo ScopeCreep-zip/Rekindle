@@ -6,7 +6,7 @@
 //! claim one to skip the review) or an installed game: Routine.
 
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::game_server::{JoinSource, ServerAddress};
 use rekindle_types::intent::{IntentKind, Recipient, Subject};
 
@@ -23,7 +23,7 @@ pub(super) async fn selection(
     server: Option<&ServerAddress>,
     source: JoinSource,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     let game = rekindle_game_detect::GameDatabase::shared()
         .lookup_by_id(game_id)
         .map_or_else(|| format!("Game {game_id}"), |entry| entry.name.clone());
@@ -36,13 +36,13 @@ pub(super) async fn selection(
     };
     if source == JoinSource::Favourite {
         if !is_favourite(ctx, game_id, server).await? {
-            return Err(IpcResponse::error(404, "not one of our favourite servers"));
+            return Err(Refusal::new(404, "not one of our favourite servers"));
         }
     } else if source == JoinSource::Recent {
         // Ours only while `recent_servers` holds it (plan E7.2 G3): a
         // forgotten or never-visited address is not Routine.
         if !is_recent(ctx, game_id, server).await? {
-            return Err(IpcResponse::error(404, "not a server we recently visited"));
+            return Err(Refusal::new(404, "not a server we recently visited"));
         }
     } else if source.peer_supplied() {
         s.kind = IntentKind::JoinGameServer;
@@ -61,9 +61,8 @@ async fn is_favourite(
     ctx: &DaemonContext,
     game_id: u32,
     server: &ServerAddress,
-) -> Result<bool, IpcResponse> {
-    let db = ctx.require_db()?;
-    let owner = ctx.require_owner()?;
+) -> Result<bool, Refusal> {
+    let (db, owner) = ctx.require_identity()?;
     let address = server.as_str().to_owned();
     db.call(move |conn| rekindle_db::repo::favourite_servers::list(conn, &owner))
         .await
@@ -71,16 +70,15 @@ async fn is_favourite(
             list.iter()
                 .any(|f| f.game_id == game_id && f.address == address)
         })
-        .map_err(|e| IpcResponse::error(500, format!("favourite servers not read: {e}")))
+        .map_err(|e| Refusal::new(500, format!("favourite servers not read: {e}")))
 }
 
 async fn is_recent(
     ctx: &DaemonContext,
     game_id: u32,
     server: &ServerAddress,
-) -> Result<bool, IpcResponse> {
-    let db = ctx.require_db()?;
-    let owner = ctx.require_owner()?;
+) -> Result<bool, Refusal> {
+    let (db, owner) = ctx.require_identity()?;
     let address = server.as_str().to_owned();
     db.call(move |conn| rekindle_db::repo::recent_servers::list(conn, &owner))
         .await
@@ -88,7 +86,7 @@ async fn is_recent(
             list.iter()
                 .any(|r| r.game_id == game_id && r.address == address)
         })
-        .map_err(|e| IpcResponse::error(500, format!("recent servers not read: {e}")))
+        .map_err(|e| Refusal::new(500, format!("recent servers not read: {e}")))
 }
 
 #[cfg(test)]

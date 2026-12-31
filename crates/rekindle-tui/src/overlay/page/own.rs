@@ -2,9 +2,8 @@
 
 use rekindle_client::fmt::abbreviate_key;
 use rekindle_client::{ClientError, DaemonClient};
-use rekindle_ipc::protocol::{friend, node, IpcRequest};
+use rekindle_ipc::protocol::{friend, game, node, presence, IpcRequest};
 use rekindle_types::dto::friends::{qr_text, FriendCodeView};
-use rekindle_types::dto::presence::{GameTotalView, OwnPresenceView};
 use rekindle_types::presence::SessionStatus;
 
 use super::{game_time, Contents, Page};
@@ -55,7 +54,7 @@ pub(super) fn settings() -> Contents {
 /// Who the active profile is, how it is reached, and what it may be seen as.
 pub(super) async fn profile(client: &DaemonClient) -> Result<Contents, ClientError> {
     let status = client.ask(node::Status).await?;
-    let own: OwnPresenceView = client.ask_as(IpcRequest::PresenceGet).await?;
+    let own = client.ask(presence::Get).await?;
     let mut page = Contents::titled(Page::Profile.title());
     page.heading("Profile");
     page.fact(
@@ -93,7 +92,7 @@ pub(super) async fn profile(client: &DaemonClient) -> Result<Contents, ClientErr
             label,
             Some(means),
             in_force,
-            IpcRequest::PresenceSet { status },
+            presence::Set { status }.into(),
         );
     }
     page.heading("Sharing");
@@ -102,8 +101,7 @@ pub(super) async fn profile(client: &DaemonClient) -> Result<Contents, ClientErr
         // The rest of the page is worth having without it.
         Err(error) => page.note(&format!("The friend link is not here now: {error}")),
     }
-    let totals: Result<Vec<GameTotalView>, _> = client.ask_as(IpcRequest::GameTotalsGet).await;
-    if let Ok(totals) = totals {
+    if let Ok(totals) = client.ask(game::TotalsGet).await {
         game_time(&mut page, client, &totals);
     }
     Ok(page)

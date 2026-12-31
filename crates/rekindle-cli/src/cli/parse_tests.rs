@@ -176,7 +176,7 @@ fn skin_subcommands_parse_to_their_requests() {
 
 #[test]
 fn favourite_server_subcommands_parse_to_their_requests() {
-    use rekindle_ipc::protocol::{IpcRequest, ServersRequest};
+    use rekindle_ipc::protocol::{servers, IpcRequest, ServersRequest};
 
     let request = |args: &[&str]| match parse(args).command {
         Some(Command::Game(cmd)) => crate::presence::game_request(&cmd),
@@ -184,28 +184,28 @@ fn favourite_server_subcommands_parse_to_their_requests() {
     };
     assert!(matches!(
         request(&["game", "favourites"]),
-        IpcRequest::Servers(ServersRequest::FavouritesGet)
+        IpcRequest::Servers(ServersRequest::FavouritesGet(servers::FavouritesGet))
     ));
     assert!(matches!(
         request(&["game", "servers"]),
-        IpcRequest::Servers(ServersRequest::View)
+        IpcRequest::Servers(ServersRequest::View(servers::View))
     ));
     assert!(matches!(
         request(&["game", "recent-remove", "4181", "203.0.113.7:27015"]),
-        IpcRequest::Servers(ServersRequest::RecentRemove {
+        IpcRequest::Servers(ServersRequest::RecentRemove(servers::RecentRemove {
             game_id: 4181,
             ref server
-        })
+        }))
             if server.as_str() == "203.0.113.7:27015"
     ));
     assert!(matches!(
         request(&["game", "favourite-add", "4181", "203.0.113.7:27015", "--label", "Scrims"]),
-        IpcRequest::Servers(ServersRequest::FavouriteAdd { game_id: 4181, ref server, ref label })
+        IpcRequest::Servers(ServersRequest::FavouriteAdd(servers::FavouriteAdd { game_id: 4181, ref server, ref label }))
             if server.as_str() == "203.0.113.7:27015" && label == "Scrims"
     ));
     assert!(matches!(
         request(&["game", "favourite-remove", "4181", "203.0.113.7:27015"]),
-        IpcRequest::Servers(ServersRequest::FavouriteRemove { game_id: 4181, ref server })
+        IpcRequest::Servers(ServersRequest::FavouriteRemove(servers::FavouriteRemove { game_id: 4181, ref server }))
             if server.as_str() == "203.0.113.7:27015"
     ));
     assert!(
@@ -216,7 +216,7 @@ fn favourite_server_subcommands_parse_to_their_requests() {
 
 #[test]
 fn game_invite_parses_to_its_request() {
-    use rekindle_ipc::protocol::IpcRequest;
+    use rekindle_ipc::protocol::{game, GameRequest, IpcRequest};
 
     let args = [
         "game",
@@ -234,7 +234,7 @@ fn game_invite_parses_to_its_request() {
     };
     assert!(matches!(
         request,
-        IpcRequest::GameInviteSend { ref public_key, game_id: 4181, ref server }
+        IpcRequest::Game(GameRequest::InviteSend(game::InviteSend { ref public_key, game_id: 4181, ref server }))
             if public_key == "ab12" && server.as_str() == "203.0.113.7:27015"
     ));
     assert!(
@@ -261,7 +261,7 @@ fn game_invite_parses_to_its_request() {
 
 #[test]
 fn transfer_subcommands_parse_to_their_requests() {
-    use rekindle_ipc::protocol::{IpcRequest, TransferRequest as T};
+    use rekindle_ipc::protocol::{transfer, IpcRequest, TransferRequest as T};
 
     let id = "0123456789abcdef0123456789abcdef";
     let request = |args: &[&str]| match parse(args).command {
@@ -270,27 +270,27 @@ fn transfer_subcommands_parse_to_their_requests() {
     };
     assert!(matches!(
         request(&["transfer", "list"]),
-        IpcRequest::Transfer(T::List)
+        IpcRequest::Transfer(T::List(_))
     ));
     assert!(matches!(
         request(&["transfer", "start", id, "--community", "VLD0:c", "--channel", "ch", "--dest", "/tmp/f"]),
-        IpcRequest::Transfer(T::Start { ref attachment_id, dest: Some(ref d), .. })
+        IpcRequest::Transfer(T::Start(transfer::Start { ref attachment_id, dest: Some(ref d), .. }))
             if attachment_id == id && d == "/tmp/f"
     ));
     assert!(matches!(
         request(&["transfer", "stop", id]),
-        IpcRequest::Transfer(T::Stop { ref attachment_id }) if attachment_id == id
+        IpcRequest::Transfer(T::Stop(transfer::Stop { ref attachment_id })) if attachment_id == id
     ));
     assert!(matches!(
         request(&["transfer", "open", id]),
-        IpcRequest::Transfer(T::Open { .. })
+        IpcRequest::Transfer(T::Open(_))
     ));
     assert!(matches!(
         request(&["transfer", "remove", id, "--delete-file"]),
-        IpcRequest::Transfer(T::Remove {
+        IpcRequest::Transfer(T::Remove(transfer::Remove {
             delete_file: true,
             ..
-        })
+        }))
     ));
 }
 
@@ -299,11 +299,11 @@ fn transfer_subcommands_parse_to_their_requests() {
 /// (plan E7.15, IV7); no subcommand is our own page.
 #[test]
 fn infoview_subcommands_parse_to_their_subjects() {
-    use rekindle_ipc::protocol::{InfoviewSubject, IpcRequest};
+    use rekindle_ipc::protocol::{host, HostRequest, InfoviewSubject, IpcRequest};
 
     let subject = |args: &[&str]| match parse(args).command {
         Some(Command::Infoview { subject }) => match crate::infoview::request(subject.as_ref()) {
-            IpcRequest::InfoviewGet { subject, window } => {
+            IpcRequest::Host(HostRequest::InfoviewGet(host::InfoviewGet { subject, window })) => {
                 assert_eq!(window, rekindle_types::dto::infoview::CLI_WINDOW);
                 subject
             }

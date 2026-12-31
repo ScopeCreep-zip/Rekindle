@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, host, CommunityRequest, IpcRequest, IpcResponse, LifecycleRequest,
+};
 use rekindle_secrets::ed25519_dalek::SigningKey;
 use rekindle_types::dht_layout::member_record::GOV_HEAD;
 use rekindle_types::intent::{HeldReview, IntentKind, IntentProof};
@@ -206,7 +208,7 @@ async fn re_enrolment_waits_for_the_users_commit() {
     let held = wait_for_review(&community, 0).await;
     let original_key = community_key(&community, 0);
     let request = IpcRequest::Community(CommunityRequest::Lifecycle(
-        LifecycleRequest::CommunityDeviceReEnrol {},
+        LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol),
     ));
     let IpcResponse::IntentRequired(manual) = community.nodes[0].answer(request).await else {
         panic!("the CLI request must ask the user");
@@ -278,12 +280,12 @@ async fn re_enrolment_replaces_every_per_device_secret_in_every_community() {
     let contact_events = contact.events().await;
     let second = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityCreate {
+            LifecycleRequest::CommunityCreate(lifecycle::CommunityCreate {
                 name: "Second community".into(),
                 description: String::new(),
                 approval_required: false,
                 co_creators: Vec::new(),
-            },
+            }),
         )))
         .await;
     let second = second["anchor"].as_str().unwrap();
@@ -297,7 +299,9 @@ async fn re_enrolment_replaces_every_per_device_secret_in_every_community() {
         card_key(&community, first).await,
         card_key(&community, second).await,
     ];
-    let prekeys = community.nodes[0].ok(IpcRequest::PrekeyStatus).await;
+    let prekeys = community.nodes[0]
+        .ok(IpcRequest::from(host::PrekeyStatus))
+        .await;
     rewind_creator(&community).await;
     let hold = wait_for_review(&community, 0).await;
     let reply = community.nodes[0]
@@ -331,7 +335,9 @@ async fn re_enrolment_replaces_every_per_device_secret_in_every_community() {
         "both communities complete their post-unlock re-enrolment"
     );
 
-    let fresh = community.nodes[0].ok(IpcRequest::PrekeyStatus).await;
+    let fresh = community.nodes[0]
+        .ok(IpcRequest::from(host::PrekeyStatus))
+        .await;
     for field in ["deviceId", "recordKey", "spkId", "pqLrId"] {
         assert!(
             !fresh[field].is_null(),
@@ -465,7 +471,9 @@ async fn a_solo_members_original_device_learns_its_re_enrolment_from_its_own_rec
 async fn re_enrol_reopens_the_old_prekey_owner_if_cutover_stops_before_commit() {
     let mut community = restore_creator(7030).await;
     let first = wait_for_review(&community, 0).await;
-    let before = community.nodes[0].ok(IpcRequest::PrekeyStatus).await;
+    let before = community.nodes[0]
+        .ok(IpcRequest::from(host::PrekeyStatus))
+        .await;
     let old_record = before["recordKey"].as_str().expect("our prekey record");
     community.nodes[0].host.netsim_stage_prekey_cutover();
     assert_eq!(
@@ -490,7 +498,9 @@ async fn re_enrol_reopens_the_old_prekey_owner_if_cutover_stops_before_commit() 
         .await,
         "the previous owner remains live and the staged owner is discarded"
     );
-    let after = community.nodes[0].ok(IpcRequest::PrekeyStatus).await;
+    let after = community.nodes[0]
+        .ok(IpcRequest::from(host::PrekeyStatus))
+        .await;
     assert_eq!(after["recordKey"], before["recordKey"]);
     assert_eq!(after["deviceId"], before["deviceId"]);
 }

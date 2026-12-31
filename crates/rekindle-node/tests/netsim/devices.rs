@@ -16,7 +16,10 @@
 use std::time::Duration;
 
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest, MemberRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, community::members, CommunityRequest, IpcRequest, LifecycleRequest,
+    MemberRequest,
+};
 
 use crate::community::Community;
 use crate::harness::{eventually, Refused, PASSPHRASE};
@@ -39,7 +42,7 @@ pub(crate) async fn unlock(community: &Community, i: usize) {
 pub(crate) async fn self_assignable_role(community: &Community, name: &str) -> String {
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: name.into(),
                 permissions: 0,
@@ -48,7 +51,7 @@ pub(crate) async fn self_assignable_role(community: &Community, name: &str) -> S
                 mentionable: false,
                 self_assignable: true,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     role.as_str().expect("a role id").to_owned()
@@ -62,10 +65,10 @@ pub(crate) async fn self_assign(
 ) -> Result<serde_json::Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleSelfAssign {
+            MemberRequest::RoleSelfAssign(members::RoleSelfAssign {
                 community: community.anchor.clone(),
                 role_id: role_id.to_owned(),
-            },
+            }),
         )))
         .await
 }
@@ -80,9 +83,9 @@ pub(crate) async fn sees_role(
     eventually(&community.sim, LIMIT, || async {
         community.nodes[reader]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityMembers {
+                LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                     anchor: community.anchor.clone(),
-                },
+                }),
             )))
             .await
             .ok()
@@ -104,7 +107,7 @@ pub(crate) async fn device_status(community: &Community, i: usize, status: &str)
     eventually(&community.sim, LIMIT, || async {
         community.nodes[i]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityViews,
+                LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
             )))
             .await
             .ok()
@@ -129,9 +132,9 @@ pub(crate) async fn lists(
     eventually(&community.sim, LIMIT, || async {
         community.nodes[reader]
             .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityMembers {
+                LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                     anchor: community.anchor.clone(),
-                },
+                }),
             )))
             .await
             .ok()
@@ -148,9 +151,9 @@ pub(crate) async fn lists(
 pub(crate) async fn enrol(community: &Community, i: usize) {
     community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityDeviceEnrol {
+            LifecycleRequest::CommunityDeviceEnrol(lifecycle::CommunityDeviceEnrol {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
 }
@@ -227,9 +230,9 @@ async fn a_second_device_enrols_then_re_enrols_after_its_person_rejoins() {
         .await;
     community.nodes[A]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("A's leave commits");

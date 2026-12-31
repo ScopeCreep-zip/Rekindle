@@ -4,7 +4,7 @@
 //! `joinable` verdict (`journal_entry::not_joinable`, plan E7.15 IV3c), so
 //! `JoinFriend` launches exactly what the capability offered.
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{IpcRequest, Refusal};
 use rekindle_types::dto::group_ring::{GroupCallControl, GroupRingSnapshot};
 use rekindle_types::dto::skin_action::SkinAction as A;
 use rekindle_types::dto::skin_run::{CallTarget, GroupCallInvitee, SkinSelection};
@@ -118,7 +118,7 @@ async fn group_call(
     selections: &Selections,
     launchers: &Launchers,
     request: &IpcRequest,
-) -> Result<Option<GroupCall>, IpcResponse> {
+) -> Result<Option<GroupCall>, Refusal> {
     let Some((window, A::VoiceChat | A::GroupVoiceChat | A::HostGroupVoiceChat | A::HostVoiceChat)) =
         pressed(request)
     else {
@@ -136,7 +136,7 @@ async fn group_call(
     let group = db
         .call(move |conn| rekindle_db::repo::group_dms::get(conn, &owner, &id))
         .await
-        .map_err(|e| IpcResponse::error(500, format!("the group cannot be read: {e}")))?;
+        .map_err(|e| Refusal::new(500, format!("the group cannot be read: {e}")))?;
     let Some(group) = group else {
         return Ok(None);
     };
@@ -175,7 +175,7 @@ pub(crate) async fn load(
     selections: &Selections,
     launchers: &Launchers,
     request: &IpcRequest,
-) -> Result<Reads, IpcResponse> {
+) -> Result<Reads, Refusal> {
     let rooms = rooms::load(ctx, selections, launchers, request).await?;
     let press = pressed(request);
     let friend_game = match press {

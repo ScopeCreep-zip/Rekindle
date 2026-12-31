@@ -13,6 +13,7 @@ pub mod config;
 pub mod error;
 pub mod fmt;
 pub mod infoview;
+pub mod keyring;
 pub mod log;
 #[cfg(unix)]
 mod process;
@@ -20,6 +21,7 @@ pub mod review;
 pub mod spawn;
 pub mod ssh_agent;
 pub mod term;
+pub mod unlock;
 
 pub use client::{DaemonClient, Ran};
 

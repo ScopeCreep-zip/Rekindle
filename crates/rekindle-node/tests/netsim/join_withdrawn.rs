@@ -12,7 +12,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::{Fault, Writes};
 use rekindle_types::display_catch_up::PendingGovKind;
 use rekindle_types::join_refusal::JoinRefusal;
@@ -34,9 +36,9 @@ fn withdrawn(events: &Events, anchor: &str) -> usize {
 async fn holds(community: &Community, i: usize) -> bool {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityInfo {
+            LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .is_ok()
@@ -74,7 +76,10 @@ async fn second_join_queued(seed: u64) -> (Community, Events, Events, String) {
     });
     let second = community.nodes[2]
         .call(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityJoin { invite: link },
+            LifecycleRequest::CommunityJoin(lifecycle::CommunityJoin {
+                invite: link,
+                display_name: None,
+            }),
         )))
         .await;
     assert!(
@@ -170,9 +175,9 @@ async fn a_voluntary_leave_cancels_the_queued_retry_before_the_inviter_answers()
     let joiner = &community.nodes[2];
     joiner
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("voluntary leave commits while the inviter is unavailable");

@@ -58,9 +58,8 @@ pub fn join_voice(
     })
 }
 
-/// Leave the current voice session.
-pub fn leave_voice(session: &mut VoiceSession) {
-    info!(channel = %session.channel_id, "leaving voice session");
-    session.our_route_blob.clear();
-    info!("voice session ended");
+/// End `session`: our route goes with it.
+pub fn leave_voice(session: VoiceSession) {
+    info!(channel = %session.channel_id, "voice session ended");
+    drop(session);
 }

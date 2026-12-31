@@ -13,9 +13,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::message::AgentType;
-use rekindle_types::preferences::MediaDeviceChoice;
-
 /// What a request's `Debug` prints where a secret is.
 const REDACTED: &str = "***REDACTED***";
 
@@ -59,17 +56,6 @@ pub enum IpcRequest {
     // ── File transfers (plan E7.2 G12) ─────────────────────────────
     /// The Downloads view: list, start (resume), stop, open (reveal), remove.
     Transfer(TransferRequest),
-
-    // ── Local search (plan E7.2 G11) ───────────────────────────────
-    /// Search what we already hold, scoped by the view it was opened from
-    /// (SK2-G §8): friends, groups and members we know; our servers; our
-    /// held files; or one direct conversation's messages. Answered from
-    /// the database only (`dto::local_search::LocalSearchResult`).
-    LocalSearch {
-        #[serde(with = "rekindle_types::wire_json")]
-        scope: rekindle_types::dto::local_search::LocalSearchScope,
-        query: String,
-    },
 
     // ── DMs ───────────────────────────────────────────────────────
     /// Direct messages with one friend: sending, the typing report, the
@@ -126,195 +112,33 @@ pub enum IpcRequest {
     /// Unsubscribe from events matching filters.
     Unsubscribe { filters: Vec<SubscriptionFilter> },
 
-    // ── Prekeys ─────────────────────────────────────────────────
-    /// This device's prekey record and its upkeep (plan E2.4):
-    /// `dto::identity::PrekeyStatus`.
-    PrekeyStatus,
-
-    // ── Presence and profile (plan E1.1) ──────────────────────────
-    /// Set our status. `Offline` is refused: only the host's teardown
-    /// writes it; "Appear Offline" is `Invisible`, which peers cannot tell
-    /// from it.
-    PresenceSet {
-        status: rekindle_types::presence::SessionStatus,
-    },
-    /// Set our status message (`MAX_STATUS_LEN`).
-    PresenceSetMessage { message: String },
-    /// Our own status, message, game and idle state
-    /// (`dto::presence::OwnPresenceView`).
-    PresenceGet,
-    /// Our time in each detected game and when we last played it, the
-    /// most recent first (`Vec<dto::presence::GameTotalView>`, plan E7.2).
-    GameTotalsGet,
-    /// A friend's time in each game, as they last shared it (plan E7.2:
-    /// `friend_game_totals`, `Vec<dto::presence::GameTotalView>`, empty
-    /// when they share none).
-    FriendGameTotalsGet { public_key: String },
-    /// Our bio (plan E7.2: `identity.bio`, `Option<String>`).
-    ProfileBioGet,
-    /// A friend's bio as their last `ProfileBio` stated it (plan E7.2:
-    /// `friends.bio`, `Option<String>`).
-    FriendBioGet { public_key: String },
-    /// Change our bio (plan E7.2): blank removes it; 190 characters at most.
-    /// It goes to every accepted friend as a ratchet-sealed `ProfileBio`,
-    /// never in the profile record. The bio as stored comes back.
-    ProfileSetBio { bio: String },
-    /// Change the name we show: the identity's database, the registry and
-    /// profile subkey 0.
-    ProfileSetNickname { display_name: String },
-    /// Turn DM read receipts on or off (plan E2.5, r10): the identity's
-    /// `Preferences.read_receipts_enabled`; the preferences come back.
-    SetReadReceiptsEnabled { enabled: bool },
-    /// Share our game totals with friends, or stop (plan E7.2): the
-    /// identity's `Preferences.share_game_totals`; turning it on sends them
-    /// to every accepted friend. The preferences come back.
-    SetShareGameTotals { enabled: bool },
-    /// Scan for games or stop (plan E7.2): the identity's
-    /// `Preferences.game_detection_enabled`, local only. Off, no process is
-    /// scanned; the change takes effect at once. The preferences come back.
-    SetGameDetection { enabled: bool },
-    /// Auto-away's idle threshold, minutes, 0 off (plan E7.4): the
-    /// identity's `Preferences.auto_away_minutes`, local only, applied at
-    /// once: an auto-away whose reason went (off, or a threshold above our
-    /// idle time) restores the status it replaced; a status the user picked
-    /// stays. The preferences come back.
-    SetAutoAway { minutes: u32 },
-    /// Show friends the game we play, or stop (plan E7.2): the identity's
-    /// `Preferences.share_current_game`, split from detection, off by
-    /// default; a hidden game is never shown. The preferences come back.
-    SetShareCurrentGame { enabled: bool },
-    /// Keep the local activity feed or stop (plan E7.15, Infoview design
-    /// §3.3): the identity's `Preferences.keep_activity_log`, on by
-    /// default, local only. Off clears the feed and no entry is written
-    /// until it is turned on again. The preferences come back.
-    SetKeepActivityLog { enabled: bool },
-    /// The activity feed, newest first (plan E7.15, the Infoview's "View
-    /// More"): up to `limit` (1–100) entries after row `before` in that
-    /// order (`Vec<activity::ActivityListItem>`), each friend's names as
-    /// the Host holds them now.
-    ActivityList { before: Option<i64>, limit: u16 },
-    /// A subject's Infoview (plan E7.15, IV4; design §2.2:
-    /// `dto::infoview::InfoviewView`), composed by the Host from what this
-    /// identity already holds. `window` now shows `subject`, and the Host
-    /// pushes its view again as it changes (`InfoviewEvent::Updated`, to
-    /// that window only). The desktop shell fills `window` from the calling
-    /// webview's own label, never from the page (lead decision (48)); the
-    /// CLI and TUI send their fixed labels.
-    InfoviewGet {
-        #[serde(with = "rekindle_types::wire_json")]
-        subject: crate::protocol::InfoviewSubject,
-        window: String,
-    },
-    /// The games on the hide list (plan E7.2,
-    /// `Vec<dto::presence::HiddenGameView>`).
-    HiddenGamesGet,
-    /// Hide a game from everyone (plan E7.2): never our shown game, never in
-    /// the totals friends receive; still recorded locally. The hide list
-    /// comes back.
-    GameHide { game_id: u32 },
-    /// Take a game off the hide list (plan E7.2). The hide list comes back.
-    GameUnhide { game_id: u32 },
-    /// The games we can launch (plan E7.15 IV3,
-    /// `Vec<dto::presence::InstalledGameView>`): the bundled database's
-    /// games Steam has installed (read only while game detection is on),
-    /// with the games we have played, minus the hide list.
-    InstalledGamesGet,
-    /// Launch a game, to `server` when given (lead decision (50)): the one
-    /// launch path for every frontend. `source` says where the address came
-    /// from and so the intent class: a peer's address is TrustChanging, the
-    /// review naming it; our own favourite or an installed game is Routine.
-    /// `Installed` takes no server, every other source one.
-    GameLaunch {
-        game_id: u32,
-        server: Option<rekindle_types::game_server::ServerAddress>,
-        source: rekindle_types::game_server::JoinSource,
-    },
+    // ── What is this identity's own (plans E1.1, E7.2) ────────────
+    /// Our own presence: the status we pick, our status message, and a game
+    /// set by hand.
+    Presence(PresenceRequest),
+    /// The name, the bio and the picture: ours, and what a friend's shows.
+    Profile(ProfileRequest),
+    /// The preferences the Host acts on.
+    Preferences(PreferencesRequest),
+    /// Time played, the hide list, launching a game and inviting to one.
+    Game(GameRequest),
     /// The Servers view (plan E7.2 G3): the view, forgetting a visit, and
     /// our favourite servers.
     Servers(ServersRequest),
-    /// Invite an accepted friend to join us on a game server (plan E7.2): a
-    /// ratchet-sealed `GameInvite` (0x0170) through the outbox. `server`
-    /// is parsed on decode, so no unparsed address enters. Refused for a
-    /// hidden game and while `share_current_game` is off. The outbox id.
-    GameInviteSend {
-        public_key: String,
-        game_id: u32,
-        server: rekindle_types::game_server::ServerAddress,
-    },
-    /// Change our avatar: the image, of the kind its sender declares (the
-    /// file picker's MIME type, the file's extension), is decoded by
-    /// `rekindle-image` as that kind only, made a 128 px WebP, saved and
-    /// published to profile subkey 3.
-    ProfileSetAvatar {
-        image: Vec<u8>,
-        kind: rekindle_types::image_kind::ImageKind,
-    },
-    /// Our own or a friend's avatar (WebP bytes), from the database.
-    AvatarGet { public_key: String },
     /// Skins (plan E7.7.2): the library, the identity's and the device's
     /// choice, what a window applies, the editor's drafts, and the actions a
     /// skin's nodes run.
     Skin(SkinRequest),
-    /// Set game presence info.
-    GamePresenceSet {
-        game_name: String,
-        game_id: Option<u32>,
-        elapsed_seconds: u32,
-        server_address: Option<String>,
-    },
-    /// Clear game presence.
-    GamePresenceClear,
-
-    // ── Audit (plan E1.1) ─────────────────────────────────────────
-    /// Verify the identity's tamper-evident log end to end
-    /// (`dto::audit::AuditVerified`).
-    AuditVerify,
-    /// Write the log's entries after `since` (`dto::audit::AuditEntryView`)
-    /// as JSON to the absolute `path` the frontend picked
-    /// (`dto::audit::AuditExported`). Protected: the user reviews it first.
-    AuditExport { since: u64, path: String },
-
-    // ── Links (plan E1.1) ─────────────────────────────────────────
-    /// Open an https link in the system browser: reviewed as
-    /// `OpenExternalUrl` (the IP address leaves), answered with the
-    /// normalized URL, which the shell opens.
-    LinkOpen { url: String },
 
     // ── Voice ─────────────────────────────────────────────────────
-    /// Join a voice channel.
-    VoiceJoin {
-        community: String,
-        channel: String,
-        muted: bool,
-        deafened: bool,
-    },
-    /// Leave the current voice session.
-    VoiceLeave,
+    /// Our own voice session: joining, leaving, what we are in, and our own
+    /// mute and deafen.
+    Voice(VoiceRequest),
 
-    // ── Network / Node ────────────────────────────────────────────
-    /// Get detailed network status (peers, routes, circuits).
-    NetworkStatus,
-    /// Get peer snapshot for display.
-    NetworkPeers,
-
-    // ── Agent Management ──────────────────────────────────────────
-    /// Authorize a separate agent key with reviewed, declared capabilities.
-    AgentRegister {
-        public_key: String,
-        name: String,
-        agent_type: AgentType,
-        capabilities: Vec<String>,
-    },
-    /// Revoke an agent's registration.
-    AgentRevoke { name: String },
-    /// Reload authorization policy from disk.
-    PolicyReload,
-
-    /// The static role-editor permission catalogue, available in any state.
-    PermissionCatalogue,
-
-    /// This unlocked identity's current backend-held reviews (plan S7d-keys.10).
-    IntentListHeld,
+    // ── The Host itself ───────────────────────────────────────────
+    /// The activity feed, Infoviews, the local search, the audit log, links,
+    /// the network, this device's prekeys, the agents and their policy.
+    Host(HostRequest),
 
     #[cfg(all(feature = "webdriver-test", debug_assertions))]
     WebdriverPostSkippingLocalPermission {
@@ -327,40 +151,43 @@ pub enum IpcRequest {
     #[cfg(all(feature = "webdriver-test", debug_assertions))]
     WebdriverReleaseGovernanceOps { community: String },
 
-    /// Read the saved media device selections.
-    MediaDevicesGet,
-    /// Set one local capture or playback preference.
-    SetMediaDevice { choice: MediaDeviceChoice },
     /// Verified held-group calls.
     GroupCall(GroupCallRequest),
 }
 
 mod capability;
-mod community;
+pub mod community;
 mod debug;
 pub mod disappearing;
 pub mod dm;
-mod drafts;
+mod domains;
+pub mod drafts;
 pub mod factor;
-mod following;
+pub mod following;
 pub mod friend;
-mod group_calls;
+pub mod game;
+pub mod group_calls;
 pub mod group_dm;
+pub mod host;
 pub mod identity;
 mod lane;
 pub mod lobby;
 pub mod node;
 pub mod outbox;
+pub mod preferences;
+pub mod presence;
+pub mod profile;
 pub mod quick_wipe;
-mod reading;
+pub mod reading;
 mod request;
 mod response;
-mod servers;
+pub mod servers;
 pub mod skin;
-mod transfer;
+pub mod transfer;
 #[cfg(test)]
 mod variant_names;
-mod workspace;
+pub mod voice;
+pub mod workspace;
 
 mod exports;
 pub use exports::*;

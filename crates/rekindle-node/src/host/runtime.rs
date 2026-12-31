@@ -47,6 +47,9 @@ pub struct HostStores {
     /// The Lost Cargo chunk caches (plan E3.1 E3c): the GUI's
     /// `AppState.files` is this `Arc` in Shell mode.
     pub files: Arc<rekindle_files::FileCacheStore>,
+    /// The network indicator, when the shell feeds it from the node it runs;
+    /// `None` when the Host runs the node and makes its own.
+    pub network_strength: Option<Arc<rekindle_events::strength::Strength>>,
 }
 
 impl Default for HostStores {
@@ -60,6 +63,7 @@ impl Default for HostStores {
             lifecycle: Arc::new(DaemonLifecycle::new()),
             communities: super::community::new_map(),
             files: Arc::default(),
+            network_strength: None,
         }
     }
 }
@@ -187,7 +191,9 @@ impl Host {
         // One subscription-manager slot and one network indicator for the context and the
         // inbound handler, which feeds both from what the transport reports.
         let subscriptions = Arc::new(RwLock::new(None));
-        let strength = Arc::new(rekindle_events::strength::Strength::new(Arc::clone(&clock)));
+        let strength = stores.network_strength.clone().unwrap_or_else(|| {
+            Arc::new(rekindle_events::strength::Strength::new(Arc::clone(&clock)))
+        });
         let daemon_handler = || {
             let handler_transport = Arc::new(RwLock::new(None));
             let handler = Arc::new(DaemonHandler::new(

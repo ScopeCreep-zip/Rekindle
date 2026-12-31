@@ -1,7 +1,6 @@
 use tauri::State;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
-use rekindle_ipc::protocol::{PinRequest, RichRequest};
+use rekindle_ipc::protocol::{community::pins, community::rich};
 use rekindle_types::dto::community::PinnedMessageView;
 use rekindle_types::dto::{CommandError, Done};
 
@@ -16,15 +15,15 @@ pub async fn add_reaction(
     channel_id: String,
     message_id: String,
     emoji: String,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ReactionAdd {
+        rich::ReactionAdd {
             community: community_id,
             channel_id,
             message_id,
             emoji,
-        })),
+        },
     )
     .await
 }
@@ -37,15 +36,15 @@ pub async fn remove_reaction(
     channel_id: String,
     message_id: String,
     emoji: String,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Rich(RichRequest::ReactionRemove {
+        rich::ReactionRemove {
             community: community_id,
             channel_id,
             message_id,
             emoji,
-        })),
+        },
     )
     .await
 }
@@ -58,13 +57,13 @@ pub async fn pin_message(
     channel_id: String,
     message_id: String,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Pins(PinRequest::MessagePin {
+        pins::MessagePin {
             community: community_id,
             channel_id,
             message_id,
-        })),
+        },
     )
     .await
 }
@@ -77,13 +76,13 @@ pub async fn unpin_message(
     channel_id: String,
     message_id: String,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Pins(PinRequest::MessageUnpin {
+        pins::MessageUnpin {
             community: community_id,
             channel_id,
             message_id,
-        })),
+        },
     )
     .await
 }
@@ -95,12 +94,12 @@ pub async fn get_channel_pins(
     community_id: String,
     channel_id: String,
 ) -> Result<Done<Vec<PinnedMessageView>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Pins(PinRequest::ChannelPins {
+        pins::ChannelPins {
             community: community_id,
             channel_id,
-        })),
+        },
     )
     .await
 }

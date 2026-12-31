@@ -1,10 +1,9 @@
-use rekindle_ipc::protocol::{IpcRequest, WorkspaceRequest};
-use rekindle_ipc::{Caller, HostApi as _};
-use rekindle_workspace::session::{Refusal, Revision};
+use rekindle_ipc::protocol::{identity, workspace};
+use rekindle_workspace::session::{Refusal as Unchanged, Revision};
 use rekindle_workspace::target::{TabKey, Target};
 
 use super::*;
-use crate::host::test_fixtures::{create_ann, offline_host};
+use crate::host::test_fixtures::{ask, create_ann, offline_host};
 use crate::host::Host;
 
 fn name(text: &str) -> SessionName {
@@ -23,25 +22,14 @@ fn open_threads() -> Change {
     })
 }
 
-async fn ask(host: &Host, request: WorkspaceRequest) -> serde_json::Value {
-    match host
-        .call(Caller::shell(), IpcRequest::Workspace(request))
-        .await
-    {
-        IpcResponse::Ok { data, .. } => data,
-        other => panic!("refused: {other:?}"),
-    }
-}
-
 async fn unlock(host: &Host, identity: &str) {
-    let unlock = IpcRequest::from(rekindle_ipc::protocol::identity::Unlock {
+    let unlock = identity::Unlock {
         identity: identity.to_owned(),
         proof: rekindle_types::unlock::UnlockProof::Passphrase(
             rekindle_test_fixtures::PASSPHRASE.into(),
         ),
-    });
-    let answer = host.call(Caller::shell(), unlock).await;
-    assert!(matches!(answer, IpcResponse::Ok { .. }), "{answer:?}");
+    };
+    ask(host, unlock).await;
 }
 
 #[tokio::test]
@@ -49,26 +37,19 @@ async fn a_change_just_before_a_lock_is_there_after_the_unlock() {
     let dir = tempfile::tempdir().unwrap();
     let host = offline_host(&dir).await;
     let ann = create_ann(&host).await.public_key;
-    let first: Vec<SessionEntry> =
-        serde_json::from_value(ask(&host, WorkspaceRequest::List).await).unwrap();
+    let first = ask(&host, workspace::List).await;
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].name, name(FIRST_SESSION));
 
     let session = first[0].id.clone();
-    let change = WorkspaceRequest::Change {
+    let change = workspace::Change {
         session: session.clone(),
         change: open_threads(),
     };
-    let changed: ChangeAnswer = serde_json::from_value(ask(&host, change).await).unwrap();
+    let changed = ask(&host, change).await;
     assert_eq!(changed.workspace.session().revision(), Revision(1));
 
-    let out = host
-        .call(
-            Caller::shell(),
-            IpcRequest::from(rekindle_ipc::protocol::identity::Lock),
-        )
-        .await;
-    assert!(matches!(out, IpcResponse::Ok { .. }), "{out:?}");
+    ask(&host, identity::Lock).await;
     assert!(
         host.ctx.sessions().is_empty(),
         "a locked Host shows nothing"
@@ -100,7 +81,7 @@ async fn changes_from_two_terminals_get_one_order() {
         .change_session(&id, Change::Session(Op::Reopen), ConnId::Bus(1));
     assert_eq!(
         refused,
-        Err(SessionError::Refused(Refusal::NothingClosed.into()))
+        Err(SessionError::Refused(Unchanged::NothingClosed.into()))
     );
     assert_eq!(host.ctx.workspace(&id).unwrap(), workspace);
     host.shutdown().await.unwrap();

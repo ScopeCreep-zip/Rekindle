@@ -1,14 +1,14 @@
 //! The channel messages: sending, editing, deleting, forwarding, history, typing, the active channel and the channel keys (plan E3.1), carried as `CommunityRequest::Messages`.
 
-use rekindle_types::history_place::HistoryCursor;
-use serde::{Deserialize, Serialize};
+use rekindle_types::display::MekCacheEntrySnapshot;
+use rekindle_types::dto::channel_message::ChannelMessageView;
+use rekindle_types::dto::community_acts::ChannelPosted;
+use rekindle_types::history_place::{HistoryCursor, HistoryPage};
 
-use crate::message::SecurityLevel;
-use crate::protocol::{AgentCapability, Lane};
+use crate::protocol::request::{domain, redacted, request};
+use crate::protocol::AgentCapability;
 
-/// A channel messages request.
-#[derive(Clone, Serialize, Deserialize)]
-pub enum ChannelMessageRequest {
+request! {
     /// Send a message to a channel, named by its id or its name.
     ChannelSend {
         community: String,
@@ -20,7 +20,11 @@ pub enum ChannelMessageRequest {
         /// `dm::Send`.
         draft: Option<u64>,
     },
+    "ChannelSend", Write, Authenticated, Some(AgentCapability::ChatWrite)
+        => ChannelPosted
+}
 
+request! {
     /// Replace the body of our message `message_id` in `channel` (a channel
     /// id; the Host finds its community).
     ChannelMessageEdit {
@@ -28,12 +32,22 @@ pub enum ChannelMessageRequest {
         message_id: String,
         body: String,
     },
+    "ChannelMessageEdit", Write, Authenticated, Some(AgentCapability::ChatWrite)
+        => ()
+}
 
+request! {
     /// Delete our message `message_id` in `channel` (a channel id).
+    #[derive(Debug)]
     ChannelMessageDelete { channel: String, message_id: String },
+    "ChannelMessageDelete", Write, Authenticated, Some(AgentCapability::ChatWrite)
+        => ()
+}
 
+request! {
     /// Forward the stored message `source_message` of `source_channel` (in
     /// `source_community`) into `dest_channel` of `dest_community`.
+    #[derive(Debug)]
     ChannelMessageForward {
         source_community: String,
         source_channel: String,
@@ -41,7 +55,11 @@ pub enum ChannelMessageRequest {
         dest_community: String,
         dest_channel: String,
     },
+    "ChannelMessageForward", Write, Authenticated, Some(AgentCapability::ChatWrite)
+        => ChannelPosted
+}
 
+request! {
     /// Delete another member's message `message_id` in `channel` of
     /// `community` (`MANAGE_MESSAGES`).
     ChannelMessageAdminDelete {
@@ -50,7 +68,11 @@ pub enum ChannelMessageRequest {
         message_id: String,
         reason: Option<String>,
     },
+    "ChannelMessageAdminDelete", Write, Authenticated, Some(AgentCapability::ModerationWrite)
+        => ()
+}
 
+request! {
     /// Delete up to 100 messages in `channel` of `community`
     /// (`MANAGE_MESSAGES`): how many were deleted.
     ChannelMessageBulkDelete {
@@ -59,23 +81,37 @@ pub enum ChannelMessageRequest {
         message_ids: Vec<String>,
         reason: Option<String>,
     },
+    "ChannelMessageBulkDelete", Write, Authenticated, Some(AgentCapability::ModerationWrite)
+        => u32
+}
 
+request! {
     /// The composer of `channel` changed: `typing` is whether it holds
     /// text. The Host decides the starts, re-sends and stop (plan E3.4 S9).
+    #[derive(Debug)]
     ChannelTyping {
         community: String,
         channel: String,
         typing: bool,
     },
+    "ChannelTyping", Write, Authenticated, Some(AgentCapability::ChatWrite)
+        => ()
+}
 
+request! {
     /// The channel we are in (`kind` "voice" or "text"), or none, which our
     /// presence carries.
+    #[derive(Debug)]
     ChannelSetActive {
         community: String,
         channel: Option<String>,
         kind: String,
     },
+    "ChannelSetActive", Write, Authenticated, Some(AgentCapability::ChatWrite)
+        => ()
+}
 
+request! {
     /// The latest `limit` messages of `channel` (a channel id; the Host
     /// finds its community), only those that stand before `before` when
     /// given: our stored rows merged with the channel record's (plan E3.1
@@ -85,69 +121,75 @@ pub enum ChannelMessageRequest {
         limit: u32,
         before: Option<HistoryCursor>,
     },
+    "ChannelMessages", Query, Authenticated, Some(AgentCapability::ChannelsHistory)
+        => HistoryPage<ChannelMessageView>
+}
 
+impl std::fmt::Debug for ChannelMessages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            channel,
+            limit,
+            before,
+        } = self;
+        f.debug_struct("ChannelMessages")
+            .field("channel", channel)
+            .field("limit", limit)
+            .field("older", &before.is_some())
+            .finish()
+    }
+}
+
+request! {
     /// List cached MEKs for a community.
+    #[derive(Debug)]
     MekList { community: String },
+    "MekList", Query, Authenticated, None
+        => Vec<MekCacheEntrySnapshot>
+}
 
+request! {
     /// Rotate MEK for a channel.
+    #[derive(Debug)]
     MekRotate { community: String, channel: String },
+    "MekRotate", Write, Authenticated, None
+        => ()
+}
 
+request! {
     /// Request a MEK from community peers (gossip broadcast).
+    #[derive(Debug)]
     MekRequest {
         community: String,
         channel: String,
         generation: u64,
     },
+    "MekRequest", Write, Authenticated, None
+        => ()
 }
 
-impl ChannelMessageRequest {
-    /// The variant name, without its fields.
-    #[must_use]
-    pub fn name(&self) -> &'static str {
-        self.class().0
-    }
+// A message's words, and a moderator's reason.
+redacted!(
+    ChannelSend { community, channel, reply_to, draft; body },
+    ChannelMessageEdit { channel, message_id; body },
+    ChannelMessageAdminDelete { community, channel, message_id; reason },
+    ChannelMessageBulkDelete { community, channel; message_ids, reason },
+);
 
-    pub(crate) fn class(&self) -> (&'static str, Lane, SecurityLevel) {
-        use Lane::{Query, Write};
-        use SecurityLevel::Authenticated;
-        match self {
-            Self::ChannelSend { .. } => ("ChannelSend", Write, Authenticated),
-            Self::ChannelMessages { .. } => ("ChannelMessages", Query, Authenticated),
-            Self::ChannelMessageEdit { .. } => ("ChannelMessageEdit", Write, Authenticated),
-            Self::ChannelMessageDelete { .. } => ("ChannelMessageDelete", Write, Authenticated),
-            Self::ChannelMessageForward { .. } => ("ChannelMessageForward", Write, Authenticated),
-            Self::ChannelMessageAdminDelete { .. } => {
-                ("ChannelMessageAdminDelete", Write, Authenticated)
-            }
-            Self::ChannelMessageBulkDelete { .. } => {
-                ("ChannelMessageBulkDelete", Write, Authenticated)
-            }
-            Self::ChannelTyping { .. } => ("ChannelTyping", Write, Authenticated),
-            Self::ChannelSetActive { .. } => ("ChannelSetActive", Write, Authenticated),
-            Self::MekList { .. } => ("MekList", Query, Authenticated),
-            Self::MekRotate { .. } => ("MekRotate", Write, Authenticated),
-            Self::MekRequest { .. } => ("MekRequest", Write, Authenticated),
-        }
-    }
-
-    /// The capability an `Agent`-level sender needs for this request, or
-    /// `None` when no agent may send it.
-    #[must_use]
-    pub fn agent_capability(&self) -> Option<AgentCapability> {
-        use AgentCapability as C;
-        match self {
-            Self::ChannelMessages { .. } => Some(C::ChannelsHistory),
-            Self::ChannelSend { .. }
-            | Self::ChannelMessageEdit { .. }
-            | Self::ChannelMessageDelete { .. }
-            | Self::ChannelMessageForward { .. }
-            | Self::ChannelTyping { .. }
-            | Self::ChannelSetActive { .. } => Some(C::ChatWrite),
-            Self::ChannelMessageAdminDelete { .. } | Self::ChannelMessageBulkDelete { .. } => {
-                Some(C::ModerationWrite)
-            }
-            // Channel keys are key material; ownership is the owner's own.
-            Self::MekList { .. } | Self::MekRotate { .. } | Self::MekRequest { .. } => None,
-        }
+domain! {
+    /// A channel messages request.
+    ChannelMessageRequest in Community::Messages {
+        ChannelSend,
+        ChannelMessageEdit,
+        ChannelMessageDelete,
+        ChannelMessageForward,
+        ChannelMessageAdminDelete,
+        ChannelMessageBulkDelete,
+        ChannelTyping,
+        ChannelSetActive,
+        ChannelMessages,
+        MekList,
+        MekRotate,
+        MekRequest,
     }
 }

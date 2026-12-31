@@ -1,4 +1,4 @@
-//! Local search (plan E7.2 G11, SK2-G design §8): `IpcRequest::LocalSearch`
+//! Local search (plan E7.2 G11, SK2-G design §8): `host::LocalSearch`
 //! searches only what the user already holds, answered from the identity's
 //! database. There is no user directory to query (threat model §4), so no
 //! scope ever reaches the network.

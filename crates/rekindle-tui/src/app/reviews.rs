@@ -2,10 +2,9 @@
 
 use rekindle_client::attach;
 use rekindle_client::{ClientError, Ran};
-use rekindle_ipc::protocol::{IpcRequest, SessionEntry};
+use rekindle_ipc::protocol::{community::rich, host, workspace, IpcRequest};
 use rekindle_types::intent::{HeldReview, IntentReview};
 use rekindle_types::subscription_events::ConversationRef;
-use rekindle_types::thread::ForumPostCreated;
 use rekindle_workspace::target::Target;
 
 use super::answers::reason;
@@ -124,9 +123,7 @@ impl App {
             after => after,
         };
         if let After::Draft(of, asked) = after {
-            let wanted = self
-                .composers
-                .answered(&of, asked, result.map(|ran| ran.data));
+            let wanted = self.composers.answered(&of, asked, result);
             self.want(wanted);
             return;
         }
@@ -148,29 +145,29 @@ impl App {
             After::Say(text) => self.say(Level::Done, text),
             After::Voice(voice) => self.store.in_voice = voice,
             After::Thread(community) => {
-                let thread = serde_json::from_value::<String>(ran.data).ok();
+                let thread = ran.answer::<rich::ThreadCreate>().ok();
                 self.open_thread(&community, thread);
             }
             After::Post(community) => {
-                let post = serde_json::from_value::<ForumPostCreated>(ran.data).ok();
+                let post = ran.answer::<rich::CreateForumPost>().ok();
                 self.open_thread(&community, post.map(|post| post.thread_id));
             }
             After::Session => {
-                if let Ok(session) = serde_json::from_value::<SessionEntry>(ran.data) {
+                if let Ok(session) = ran.answer::<workspace::Create>() {
                     self.leave();
                     self.switch_destination(None);
                     self.attached.step(attach::Event::Show(session.id));
                 }
             }
-            After::Link => match serde_json::from_value::<String>(ran.data) {
+            After::Link => match ran.answer::<host::LinkOpen>() {
                 Ok(address) => self.hand_to_browser(address),
                 Err(_) => self.say(Level::Warning, crate::words::fault::NO_ADDRESS),
             },
-            After::Invite => self.invited(ran.data),
-            After::Found => self.found(ran.data),
-            After::Group => self.group_made(ran.data),
-            After::Community => self.community_made(ran.data),
-            After::Joined => self.community_joined(ran.data),
+            After::Invite => self.invited(ran),
+            After::Found => self.found(ran),
+            After::Group => self.group_made(ran),
+            After::Community => self.community_made(ran),
+            After::Joined => self.community_joined(ran),
             After::Nothing | After::Unlock | After::Draft(..) => {}
             After::Submitted { .. } => {
                 unreachable!("submitted forms are unwrapped before dispatch")

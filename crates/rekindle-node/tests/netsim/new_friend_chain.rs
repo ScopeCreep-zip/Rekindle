@@ -60,7 +60,7 @@ async fn asked_then_cut(seed: u64, muted: usize) -> (rekindle_netsim::Netsim, Ve
 async fn first_presence_and_dm(sim: &rekindle_netsim::Netsim, nodes: &[SimNode], events: &Events) {
     let bea = key(&nodes[1]);
     nodes[1]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Away,
         })
         .await;

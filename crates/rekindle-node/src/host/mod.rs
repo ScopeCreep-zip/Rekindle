@@ -82,7 +82,8 @@ pub(crate) mod journal_entry;
 pub(crate) mod lobby;
 #[cfg(test)]
 mod local_search_tests;
-pub(crate) mod media_devices;
+#[cfg(test)]
+mod media_devices_tests;
 #[cfg(test)]
 mod own_echo_tests;
 pub(crate) mod own_prekeys;

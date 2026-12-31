@@ -274,14 +274,14 @@ pub fn quit_rekindle(app: &tauri::AppHandle) {
 }
 
 /// Set our status from the tray: the same Host call as the status picker
-/// (`IpcRequest::PresenceSet`).
+/// (`presence::Set`).
 fn set_status_from_tray(app: &tauri::AppHandle, status: SessionStatus) {
     let state = app.state::<SharedState>().inner().clone();
     // A status is the session's: logged out, there is none to set.
     let task_state = std::sync::Arc::clone(&state);
     crate::state_helpers::spawn_in_login(&task_state, "status from tray", async move {
-        let request = rekindle_ipc::protocol::IpcRequest::PresenceSet { status };
-        match crate::host_call::call::<serde_json::Value>(&state, request).await {
+        let request = rekindle_ipc::protocol::presence::Set { status };
+        match crate::host_call::ask(&state, request).await {
             Ok(_) => tracing::info!(?status, "status changed from tray"),
             Err(e) => tracing::warn!(error = %e, "status from tray refused"),
         }

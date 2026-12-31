@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{AuditRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::audit, community::members, AuditRequest, MemberRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use serde_json::Value;
 
@@ -12,11 +12,13 @@ use crate::community::Community;
 use crate::harness::eventually;
 
 fn audit_log(community: &Community) -> IpcRequest {
-    IpcRequest::Community(CommunityRequest::Audit(AuditRequest::AuditLog {
-        community: community.anchor.clone(),
-        before_timestamp: None,
-        limit: 50,
-    }))
+    IpcRequest::Community(CommunityRequest::Audit(AuditRequest::AuditLog(
+        audit::AuditLog {
+            community: community.anchor.clone(),
+            before_timestamp: None,
+            limit: 50,
+        },
+    )))
 }
 
 /// Whether `rows` holds `action` against `target`.
@@ -37,7 +39,7 @@ async fn audit_log_records_moderation_and_roles() {
     let cat = community.pseudonym(2).await;
     let role = community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleCreate {
+            MemberRequest::RoleCreate(members::RoleCreate {
                 community: community.anchor.clone(),
                 name: "raiders".into(),
                 permissions: 0,
@@ -46,26 +48,26 @@ async fn audit_log_records_moderation_and_roles() {
                 mentionable: false,
                 self_assignable: false,
                 exclusion_group: None,
-            },
+            }),
         )))
         .await;
     let role_id = role.as_str().expect("a role id").to_owned();
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::RoleAssign {
+            MemberRequest::RoleAssign(members::RoleAssign {
                 community: community.anchor.clone(),
                 member_pseudonym: bea.clone(),
                 role_id: role_id.clone(),
-            },
+            }),
         )))
         .await;
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Ban {
+            MemberRequest::Ban(members::Ban {
                 community: community.anchor.clone(),
                 target_pseudonym: cat.clone(),
                 reason: Some("spam".into()),
-            },
+            }),
         )))
         .await;
 
@@ -100,18 +102,18 @@ async fn notification_default_reaches_members() {
     let community = Community::of(2, 103).await;
     let get = |i: usize| {
         community.nodes[i].ok(IpcRequest::Community(CommunityRequest::Audit(
-            AuditRequest::NotificationDefaultGet {
+            AuditRequest::NotificationDefaultGet(audit::NotificationDefaultGet {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
     };
     assert_eq!(get(1).await, Value::Null, "no default before one is set");
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Audit(
-            AuditRequest::NotificationDefaultSet {
+            AuditRequest::NotificationDefaultSet(audit::NotificationDefaultSet {
                 community: community.anchor.clone(),
                 level: "mentions".into(),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -123,10 +125,10 @@ async fn notification_default_reaches_members() {
     );
     let refused = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Audit(
-            AuditRequest::NotificationDefaultSet {
+            AuditRequest::NotificationDefaultSet(audit::NotificationDefaultSet {
                 community: community.anchor.clone(),
                 level: "nothing".into(),
-            },
+            }),
         )))
         .await
         .expect_err("a member without MANAGE_COMMUNITY is refused");

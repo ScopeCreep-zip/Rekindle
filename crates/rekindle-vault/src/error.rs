@@ -34,16 +34,16 @@ pub enum VaultError {
     /// other than this vault.
     #[error("the vault header was changed from outside Rekindle")]
     Tampered,
-    /// No SSH key with this id opens the vault.
-    #[error("that SSH key does not open this vault")]
-    NoSuchKey,
+    /// No factor with this id opens the vault.
+    #[error("that factor does not open this vault")]
+    NoSuchFactor,
     /// The vault's master key is being replaced, and what was asked for has
     /// to wait until that has finished.
     #[error("the vault's keys are being replaced; unlock again to finish")]
     Unfinished,
-    /// The vault takes no more SSH keys.
-    #[error("the vault takes no more SSH keys")]
-    TooManyKeys,
+    /// The vault takes no more factors.
+    #[error("the vault takes no more factors")]
+    TooManyFactors,
     /// The passphrase is the armed duress passphrase (plan E7.1): the
     /// caller wipes the data root and answers nothing further.
     #[error("duress passphrase")]

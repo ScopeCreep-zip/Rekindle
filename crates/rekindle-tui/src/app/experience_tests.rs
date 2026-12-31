@@ -3,7 +3,7 @@
 //! the next thing that waits, and a link the terminal itself knows.
 
 use super::{is_sent, panes, Driver, SAID};
-use crate::a11y::door::{Answer, Refusal, What};
+use crate::a11y::door::{DoorAnswer, Refusal, What};
 
 const LINKED: &str = "the run is at https://example.org/runs/412 now";
 const ADDRESS: &str = "https://example.org/runs/412";
@@ -308,27 +308,27 @@ async fn an_agent_acts_through_the_door_and_is_told_what_happened() {
 
     // Each refusal says why, and the tree after it is the tree before.
     let stale = ann.request(seen - 1, act(message, "reply")).await;
-    assert_eq!(stale, Answer::Refused(Refusal::Moved { now: seen }));
+    assert_eq!(stale, DoorAnswer::Refused(Refusal::Moved { now: seen }));
     let gone = ann
         .request(seen, act(crate::a11y::NodeId(u64::MAX), "reply"))
         .await;
-    assert_eq!(gone, Answer::Refused(Refusal::NoSuchNode));
+    assert_eq!(gone, DoorAnswer::Refused(Refusal::NoSuchNode));
     let not_offered = ann.request(seen, act(message, "lock")).await;
     assert!(
-        matches!(&not_offered, Answer::Refused(Refusal::NotOffered { offered }) if offered.contains(&"reply")),
+        matches!(&not_offered, DoorAnswer::Refused(Refusal::NotOffered { offered }) if offered.contains(&"reply")),
         "{not_offered:?}"
     );
     // Text with nothing taking text is refused: it is never read as keys,
     // so `j` here moves no cursor.
     let typed = ann.request(seen, What::Text("j".to_owned())).await;
-    assert_eq!(typed, Answer::Refused(Refusal::NothingTakesText));
+    assert_eq!(typed, DoorAnswer::Refused(Refusal::NothingTakesText));
     assert_eq!(*ann.shown.tree.borrow(), before, "four refusals, no change");
     assert_eq!(ann.shown.revision.get(), seen);
 
     // Replying is offered on his message: it is done, at a later revision,
     // and the tree at that revision shows it.
     let done = ann.request(seen, act(message, "reply")).await;
-    let Answer::Done { revision } = done else {
+    let DoorAnswer::Done { revision } = done else {
         panic!("replying is done: {done:?}");
     };
     assert!(revision > seen);
@@ -341,7 +341,7 @@ async fn an_agent_acts_through_the_door_and_is_told_what_happened() {
     // The request just answered was made against a tree that is gone.
     let late = ann.request(seen, act(message, "copy")).await;
     assert!(
-        matches!(late, Answer::Refused(Refusal::Moved { .. })),
+        matches!(late, DoorAnswer::Refused(Refusal::Moved { .. })),
         "{late:?}"
     );
 }

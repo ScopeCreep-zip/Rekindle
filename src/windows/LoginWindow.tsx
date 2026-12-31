@@ -1,5 +1,13 @@
-import { type Component, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { handleCreateIdentity, handleLogin } from "../actions/auth.actions";
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
+import { handleCreateIdentity, handleLogin, handleUnlockByFactor } from "../actions/auth.actions";
 import Avatar from "../components/common/Avatar";
 import LoadingButton from "../components/common/LoadingButton";
 import Titlebar from "../components/titlebar/Titlebar";
@@ -21,6 +29,7 @@ const LoginWindow: Component = () => {
   const [displayName, setDisplayName] = createSignal("");
   const [error, setError] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(false);
+  const [picked, setPicked] = createSignal<IdentitySummary | null>(null);
 
   async function loadIdentities(): Promise<void> {
     try {
@@ -90,7 +99,35 @@ const LoginWindow: Component = () => {
     setMode("login");
   }
 
+  /** An account the user picked: its keyring or SSH key may open it with
+   *  nothing typed. One preselected after a logout asks for its passphrase,
+   *  or logging out would undo itself. */
+  function pickAccount(id: IdentitySummary): void {
+    selectAccount(id);
+    setPicked(id);
+  }
+
+  // As soon as the node can unlock.
+  createEffect(() => {
+    const id = picked();
+    if (id === null || !canUnlock() || loading()) return;
+    setPicked(null);
+    void unlockByFactor(id);
+  });
+
+  async function unlockByFactor(id: IdentitySummary): Promise<void> {
+    setLoading(true);
+    const result = await handleUnlockByFactor(id.publicKey);
+    if (result.success) {
+      await enter();
+      return;
+    }
+    if (selected() === id) setError(result.error);
+    setLoading(false);
+  }
+
   function goBack(): void {
+    setPicked(null);
     setPassphrase("");
     setError(null);
     if (identities().length > 0) {
@@ -167,7 +204,7 @@ const LoginWindow: Component = () => {
                   <button
                     type="button"
                     class="account-bubble-select"
-                    onClick={() => selectAccount(id)}
+                    onClick={() => pickAccount(id)}
                   >
                     <Avatar displayName={id.displayName} size={64} />
                     <span class="account-bubble-name">{id.displayName}</span>

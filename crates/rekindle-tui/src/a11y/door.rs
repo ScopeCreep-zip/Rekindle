@@ -50,7 +50,7 @@ pub enum Refusal {
 
 /// The one answer to a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Answer {
+pub enum DoorAnswer {
     /// Done: the tree at `revision` shows it.
     Done {
         revision: u64,

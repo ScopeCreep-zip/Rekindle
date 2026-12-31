@@ -50,8 +50,8 @@ through one implementation, `rekindle_node::host::identity`
 `rotate`, `export`, `import`, `verify_passphrase`):
 
 - `{pk}.vault` and its header `{pk}.vault.hdr` (what opens it): the
-  identity's secrets, opened by its passphrase or an enrolled SSH key
-  (`rekindle-vault`).
+  identity's secrets, opened by its passphrase, an enrolled SSH key or the
+  platform's keyring (`rekindle-vault`).
 - `{pk}.db`: its SQLCipher database, keyed by the vault-derived
   `AppDbKey`; it opens only after an unlock. Every connection runs WAL
   with `foreign_keys`, `secure_delete`, `synchronous=FULL`, `fullfsync`
@@ -70,7 +70,8 @@ the fifth consecutive failure locks the identity out, escalating.
 
 The daemon's session (`rekindle_transport::Session`) is a projection of
 the unlocked identity's database and vault (`rekindle_node::host::session`);
-`session.json` and the OS keyring are gone.
+`session.json` is gone, and no identity key is in the OS keyring: it holds
+at most a factor's secret, which opens nothing without the vault's header.
 
 ## SQLite Schema
 
@@ -372,9 +373,9 @@ The master key is 32 random bytes, and three keys are
    vault opens both.
 
 The header `state/{pk}.vault.hdr` holds the master key sealed once for
-each factor: the passphrase (stretched with Argon2id) and up to 16 SSH
-keys. It is 396 bytes, 236 more for each SSH key, and 60 more while the
-master key is being replaced. It is readable before decryption, and none
+each factor: the passphrase (stretched with Argon2id) and up to 16 more,
+which are SSH keys and the platform's keyring. It is 396 bytes, 237 more for
+each of those, and 60 more while the master key is being replaced. It is readable before decryption, and none
 of it is secret. Its layout is in the module doc of
 `rekindle-vault/src/header.rs`. `VaultStore::create` writes it and `open`
 never creates one. A factor is added by replacing the header whole.

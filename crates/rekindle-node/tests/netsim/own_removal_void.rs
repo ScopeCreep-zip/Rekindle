@@ -13,7 +13,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 
 use crate::community::Community;
@@ -29,11 +29,11 @@ const SEEN: Duration = Duration::from_secs(180);
 async fn kick(community: &Community, by: usize, target: &str) {
     community.nodes[by]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: target.to_owned(),
                 reason: None,
-            },
+            }),
         )))
         .await;
 }

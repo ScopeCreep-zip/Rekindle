@@ -108,18 +108,19 @@ impl AttachmentState {
         self.strength().saturating_sub(1)
     }
 
-    /// Human-readable label for display.
+    /// Veilid's own name for the state, the one spelling every event, status
+    /// and window uses.
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Detached => "Detached",
-            Self::Attaching => "Attaching",
-            Self::AttachedWeak => "AttachedWeak",
-            Self::AttachedFair => "AttachedFair",
-            Self::AttachedGood => "AttachedGood",
-            Self::AttachedStrong => "AttachedStrong",
-            Self::FullyAttached => "FullyAttached",
-            Self::OverAttached => "OverAttached",
-            Self::Detaching => "Detaching",
+            Self::Detached => "detached",
+            Self::Attaching => "attaching",
+            Self::AttachedWeak => "attached_weak",
+            Self::AttachedFair => "attached_fair",
+            Self::AttachedGood => "attached_good",
+            Self::AttachedStrong => "attached_strong",
+            Self::FullyAttached => "attached_full",
+            Self::OverAttached => "over_attached",
+            Self::Detaching => "detaching",
         }
     }
 

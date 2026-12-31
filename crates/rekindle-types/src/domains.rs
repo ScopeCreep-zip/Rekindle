@@ -343,9 +343,13 @@ labels! {
     /// BLAKE3 `derive_key` context: the key that locks the passphrase's
     /// keyslot of a vault, from the stretched passphrase.
     VAULT_PASSPHRASE_WRAP_KEY = "rekindle-vault-passphrase-wrap-v1";
-    /// BLAKE3 `derive_key` context: the key that locks an SSH key's keyslot
-    /// of a vault, over `salt ‖ signature`.
-    VAULT_SSH_WRAP_KEY = "rekindle-vault-ssh-wrap-v1";
+    /// BLAKE3 `derive_key` context: the key that locks the keyslot of a
+    /// vault's factor, over `salt ‖ the factor's name in the header ‖ its
+    /// secret`.
+    VAULT_FACTOR_WRAP_KEY = "rekindle-vault-factor-wrap-v1";
+    /// BLAKE3 `derive_key` context: the name of a vault's entry in the
+    /// platform's keyring, over the vault's challenge.
+    VAULT_KEYRING_ENTRY = "rekindle-vault-keyring-entry-v1";
     /// HPKE Auth info: a vault's master key, sealed to one keyslot by the
     /// vault's sealing key.
     VAULT_MASTER_SEAL = "rekindle-vault-master-seal-v1";

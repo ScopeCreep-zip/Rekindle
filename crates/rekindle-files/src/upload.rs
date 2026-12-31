@@ -15,6 +15,7 @@
 use std::path::Path;
 
 use rekindle_crypto::group::media_key::MediaEncryptionKey;
+use rekindle_types::attachment::AttachmentRecordJson;
 use rekindle_types::message::PostEntry;
 use rekindle_types::own_post::{OwnPost, ShownPost};
 use rekindle_types::permissions;
@@ -24,41 +25,6 @@ use crate::chunker::{Chunker, CHUNK_SIZE_BYTES, MAX_FILE_SIZE_BYTES};
 use crate::deps::{ChannelPost, FilesDeps};
 use crate::error::FilesError;
 use crate::manifest::validate_offer;
-
-/// JSON payload stored in `messages.attachment_json` so the local UI can
-/// render the file metadata without re-fetching the offer from the DHT.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttachmentRecordJson {
-    pub attachment_id: String,
-    pub filename: String,
-    pub mime_type: String,
-    pub total_size: u64,
-    pub chunk_count: u32,
-    /// Set after a download completes locally; absent until then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub local_path: Option<String>,
-}
-
-impl AttachmentRecordJson {
-    /// The record of `offer`, as the uploader stores it and as every
-    /// receiver's ingest stores it from the post's embedded offer;
-    /// `local_path` is where the file sits on this device, if anywhere.
-    #[must_use]
-    pub fn from_offer(
-        offer: &rekindle_types::attachment::AttachmentOffer,
-        local_path: Option<String>,
-    ) -> Self {
-        Self {
-            attachment_id: hex::encode(offer.attachment_id),
-            filename: offer.filename.clone(),
-            mime_type: offer.mime_type.clone(),
-            total_size: offer.total_size,
-            chunk_count: offer.chunk_count,
-            local_path,
-        }
-    }
-}
 
 /// Caller-supplied inputs for [`upload_bytes_as_attachment`]. Groups the
 /// file payload + addressing + body so the core pipeline stays under the

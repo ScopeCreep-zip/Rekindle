@@ -9,15 +9,29 @@ use crate::passphrase::Passphrase;
 /// the key to whoever has only the header.
 pub type SshKeyId = [u8; 32];
 
+/// The length of the random secret the platform's keyring keeps.
+pub const KEYRING_SECRET_LEN: usize = 32;
+
+/// What opens an identity besides its passphrase. Each gives a secret that is
+/// the same every time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FactorId {
+    /// An SSH key: its secret is the signature it gives the identity's
+    /// challenge.
+    SshKey(SshKeyId),
+    /// The platform's keyring: its secret is random, and kept there.
+    Keyring,
+}
+
 /// Proof that its sender may open an identity.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnlockProof {
     Passphrase(Passphrase),
-    /// The signature an enrolled SSH key gave the identity's challenge. It is
-    /// the same every time, so it is as secret as a passphrase.
-    SshKey {
-        id: SshKeyId,
-        signature: Zeroizing<Vec<u8>>,
+    /// An enrolled factor's secret, which is as secret as a passphrase.
+    Factor {
+        id: FactorId,
+        secret: Zeroizing<Vec<u8>>,
     },
 }
 
@@ -33,7 +47,7 @@ impl std::fmt::Debug for UnlockProof {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Passphrase(_) => "Passphrase(<redacted>)",
-            Self::SshKey { .. } => "SshKey(<redacted>)",
+            Self::Factor { .. } => "Factor(<redacted>)",
         })
     }
 }
@@ -43,17 +57,30 @@ impl std::fmt::Debug for UnlockProof {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Factors {
-    /// What an SSH key signs.
+    /// What an SSH key signs, and what the keyring's entry is named from.
     pub challenge: Vec<u8>,
-    /// The SSH keys enrolled.
-    pub ssh_keys: Vec<SshKeyId>,
+    /// The factors enrolled.
+    pub enrolled: Vec<FactorId>,
 }
 
-/// An SSH key that opens the unlocked identity.
+/// A factor that opens the unlocked identity, as its owner is shown it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EnrolledSshKey {
-    pub id: SshKeyId,
-    /// In OpenSSH's own form: algorithm, key, comment.
-    pub public_key: String,
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum EnrolledFactor {
+    SshKey {
+        id: SshKeyId,
+        /// In OpenSSH's own form: algorithm, key, comment.
+        public_key: String,
+    },
+    Keyring,
+}
+
+impl EnrolledFactor {
+    #[must_use]
+    pub fn id(&self) -> FactorId {
+        match self {
+            Self::SshKey { id, .. } => FactorId::SshKey(*id),
+            Self::Keyring => FactorId::Keyring,
+        }
+    }
 }

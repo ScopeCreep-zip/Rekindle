@@ -16,7 +16,9 @@ use rekindle_idempotency::intent_gate::{
     Committed, Gate, GateError, GateOwner, IntentGate, Selection, BACKEND_HOLD_TTL_MS,
 };
 use rekindle_ipc::message::SecurityLevel;
-use rekindle_ipc::protocol::{identity, IdentityRequest, IpcRequest, IpcResponse, NodeRequest};
+use rekindle_ipc::protocol::{
+    identity, IdentityRequest, IpcRequest, IpcResponse, NodeRequest, Refusal,
+};
 use rekindle_types::intent::{
     effective_class, kind_of, Classified, Escalation, Fact, IntentId, IntentKind, IntentOutcome,
     IntentProof, ProofRequired, Reversibility,
@@ -133,10 +135,10 @@ impl Acknowledged {
 /// dispatch.
 pub(crate) async fn run(ctx: &DaemonContext, request: IpcRequest, caller: &Caller) -> IpcResponse {
     if let Err(rejection) = crate::validation::validate_request(&request) {
-        return rejection;
+        return rejection.into();
     }
     if let Some(refused) = crate::daemon::dispatch::shell::refusal(ctx, &request, caller) {
-        return refused;
+        return refused.into();
     }
     match request {
         IpcRequest::IntentCommit { .. } | IpcRequest::IntentCancel { .. }
@@ -219,7 +221,7 @@ async fn begin(ctx: &DaemonContext, caller: &Caller, request: IpcRequest) -> Ipc
     let owner = owner_of(ctx, caller, &request);
     let selection = match select_for(ctx, &request, kind, owner.asker).await {
         Ok(selection) => selection,
-        Err(refused) => return refused,
+        Err(refused) => return refused.into(),
     };
     let reversibility = selection.reversibility;
     let inverse = super::intent_select::inverse(ctx, &request, reversibility);
@@ -244,12 +246,12 @@ async fn select_for(
     request: &IpcRequest,
     kind: IntentKind,
     asker: Requester,
-) -> Result<Selection, IpcResponse> {
+) -> Result<Selection, Refusal> {
     let mut selection = super::intent_select::select(ctx, request, kind).await?;
     if let Requester::Agent(key) = asker {
         let registry = ctx.registry.read().await;
         let Some(name) = registry.lookup_name(&key) else {
-            return Err(IpcResponse::error(403, "this automation was revoked"));
+            return Err(Refusal::new(403, "this automation was revoked"));
         };
         selection.facts.push(Fact::AskedByAgent {
             name: name.to_owned(),
@@ -315,7 +317,7 @@ async fn commit(
     };
     let fresh = match select_for(ctx, &held, kind, held_for.asker).await {
         Ok(selection) => selection,
-        Err(refused) => return refused,
+        Err(refused) => return refused.into(),
     };
     let owner = owner_of(ctx, caller, &held);
     let now_ms = ctx.clock.now_ms();

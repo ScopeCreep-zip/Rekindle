@@ -7332,6 +7332,8 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "chrono",
+ "hex",
+ "keyring-manager",
  "parking_lot",
  "rekindle-ipc",
  "rekindle-test-fixtures",
@@ -7457,6 +7459,7 @@ dependencies = [
  "rekindle-audit",
  "rekindle-calls",
  "rekindle-channel",
+ "rekindle-client",
  "rekindle-codec",
  "rekindle-crypto",
  "rekindle-db",

@@ -6,9 +6,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, ReadingRequest};
+use rekindle_ipc::protocol::reading;
 use rekindle_types::read_position::{MessageRef, Seen};
-use rekindle_types::subscription_events::{ConversationRef, UnreadContext, UnreadIn};
+use rekindle_types::subscription_events::{ConversationRef, UnreadContext};
 
 use crate::community::Community;
 
@@ -29,11 +29,11 @@ async fn delivered(community: &Community, body: &str) -> MessageRef {
     }
 }
 
-fn mark_read(community: &Community, channel: &str, seen: &[&MessageRef]) -> IpcRequest {
-    IpcRequest::Reading(ReadingRequest::MarkRead {
+fn mark_read(community: &Community, channel: &str, seen: &[&MessageRef]) -> reading::MarkRead {
+    reading::MarkRead {
         conversation: conversation(community, channel),
         seen: Seen::Messages(seen.iter().copied().cloned().collect()),
-    })
+    }
 }
 
 fn conversation(community: &Community, channel: &str) -> ConversationRef {
@@ -43,10 +43,7 @@ fn conversation(community: &Community, channel: &str) -> ConversationRef {
 /// Bea's unread count on `channel`, as `UnreadList` answers it: a
 /// conversation it does not name has nothing unread.
 async fn unread(community: &Community, channel: &str) -> u32 {
-    let waiting = community.nodes[BEA]
-        .ok(IpcRequest::Reading(ReadingRequest::UnreadList))
-        .await;
-    let waiting: Vec<UnreadIn> = serde_json::from_value(waiting).expect("unread counts");
+    let waiting = community.nodes[BEA].ask(reading::UnreadList).await;
     let context = UnreadContext::Conversation(conversation(community, channel));
     waiting
         .iter()
@@ -66,26 +63,26 @@ async fn only_what_was_seen_is_read() {
     let third = delivered(&community, "three").await;
     assert_eq!(unread(&community, &channel).await, 3, "nothing is read yet");
 
-    bea.ok(mark_read(&community, &channel, &[&first, &third]))
+    bea.ask(mark_read(&community, &channel, &[&first, &third]))
         .await;
     assert_eq!(unread(&community, &channel).await, 1, "two was jumped over");
 
-    let refused = bea.call(mark_read(&community, &channel, &[])).await;
+    let refused = bea.call(mark_read(&community, &channel, &[]).into()).await;
     assert!(
         matches!(&refused, Err(r) if r.code == 400),
         "a mark naming no message is a bad request: {refused:?}"
     );
     assert_eq!(unread(&community, &channel).await, 1);
 
-    bea.ok(mark_read(&community, &channel, &[&first])).await;
+    bea.ask(mark_read(&community, &channel, &[&first])).await;
     assert_eq!(unread(&community, &channel).await, 1, "nothing is undone");
-    bea.ok(mark_read(&community, &channel, &[&second])).await;
+    bea.ask(mark_read(&community, &channel, &[&second])).await;
     assert_eq!(unread(&community, &channel).await, 0);
 
-    bea.ok(IpcRequest::Reading(ReadingRequest::MarkUnread {
+    bea.ask(reading::MarkUnread {
         conversation: conversation(&community, &channel),
         from: first,
-    }))
+    })
     .await;
     assert_eq!(unread(&community, &channel).await, 3);
     delivered(&community, "four").await;

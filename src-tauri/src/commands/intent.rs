@@ -23,7 +23,7 @@ pub async fn intent_commit(
     state: State<'_, SharedState>,
 ) -> Result<Done<serde_json::Value>, CommandError> {
     let commit = IpcRequest::IntentCommit { intent_id, proof };
-    let done: Done<serde_json::Value> = match host_call::call(&state, commit).await {
+    let done = match host_call::settle(&state, commit).await {
         Ok(done) => done,
         Err(CommandError::IntentRequired(again)) => {
             state.held_links.held_again(intent_id, again.intent_id);
@@ -47,8 +47,7 @@ pub async fn intent_cancel(
     state: State<'_, SharedState>,
 ) -> Result<Done<CommandError>, CommandError> {
     state.held_links.dropped(intent_id);
-    let done: Done<serde_json::Value> =
-        host_call::call(&state, IpcRequest::IntentCancel { intent_id }).await?;
+    let done = host_call::settle(&state, IpcRequest::IntentCancel { intent_id }).await?;
     Ok(Done {
         value: CommandError::Cancelled,
         undo: done.undo,
@@ -61,5 +60,5 @@ pub async fn undo(
     id: IntentId,
     state: State<'_, SharedState>,
 ) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(&state, IpcRequest::Undo { id }).await
+    host_call::settle(&state, IpcRequest::Undo { id }).await
 }

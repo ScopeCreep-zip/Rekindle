@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_types::subscription_events::{MembershipEvent, SubscriptionEvent};
 
 use crate::community::Community;
@@ -80,11 +80,11 @@ async fn a_kicked_member_leaves_locally_and_keeps_its_history() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: Some(REASON.into()),
-            },
+            }),
         )))
         .await;
     assert!(

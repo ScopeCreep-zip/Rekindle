@@ -1,5 +1,5 @@
 use rekindle_test_fixtures::PASSPHRASE;
-use rekindle_types::unlock::{EnrolledSshKey, UnlockProof};
+use rekindle_types::unlock::{EnrolledFactor, FactorId, UnlockProof};
 use rekindle_vault::typed::device_keys::{load_device_op_key, store_device_op_key};
 use rekindle_vault::AppDbKey;
 use zeroize::Zeroizing;
@@ -12,9 +12,9 @@ const GONE: [u8; 32] = [1; 32];
 const STAYS: [u8; 32] = [2; 32];
 
 fn by_key(id: [u8; 32]) -> UnlockProof {
-    UnlockProof::SshKey {
-        id,
-        signature: Zeroizing::new(vec![id[0]; 64]),
+    UnlockProof::Factor {
+        id: FactorId::SshKey(id),
+        secret: Zeroizing::new(vec![id[0]; 64]),
     }
 }
 
@@ -26,7 +26,7 @@ async fn with_two_keys(f: &Fixture) -> String {
         .await
         .unwrap();
     for id in [GONE, STAYS] {
-        let key = EnrolledSshKey {
+        let key = EnrolledFactor::SshKey {
             id,
             public_key: format!("ssh-ed25519 key-{}", id[0]),
         };
@@ -34,7 +34,7 @@ async fn with_two_keys(f: &Fixture) -> String {
         vault
             .as_ref()
             .unwrap()
-            .enrol_key(&key, &[id[0]; 64])
+            .enrol_factor(&key, &[id[0]; 64])
             .unwrap();
     }
     store_device_op_key(f.device_vault.lock().as_ref().unwrap(), "c1", &[4; 32]).unwrap();
@@ -43,7 +43,12 @@ async fn with_two_keys(f: &Fixture) -> String {
 
 /// The vault's part of taking `GONE` away: what the request does first.
 fn take_away(f: &Fixture) -> AppDbKey {
-    f.vault.lock().as_mut().unwrap().revoke_key(&GONE).unwrap()
+    f.vault
+        .lock()
+        .as_mut()
+        .unwrap()
+        .revoke_factor(&FactorId::SshKey(GONE))
+        .unwrap()
 }
 
 /// Nothing is left to finish, the key that stays opens everything, and the
@@ -57,7 +62,7 @@ async fn settled(f: &Fixture, pk: &str, before: &[u8; 32]) {
     ));
     assert!(matches!(
         unlock(&f.root, &f.stores(), pk, &by_key(GONE), 2).await,
-        Err(IdentityError::KeyRefused)
+        Err(IdentityError::FactorRefused)
     ));
     unlock(&f.root, &f.stores(), pk, &by_key(STAYS), 3)
         .await

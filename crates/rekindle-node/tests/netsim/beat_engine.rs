@@ -10,7 +10,6 @@ use std::time::Duration;
 use rekindle_codec::member_record::{BeatState, PresenceBeat};
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
 use rekindle_governance_runtime::member_card::{read_beat, MemberRecordRef};
-use rekindle_ipc::protocol::IpcRequest;
 use rekindle_types::presence::SessionStatus;
 
 use crate::community::Community;
@@ -62,7 +61,7 @@ pub(crate) const AT_ONCE: Duration = Duration::from_secs(60);
 
 pub(crate) async fn set_status(community: &Community, node: usize, status: SessionStatus) {
     community.nodes[node]
-        .ok(IpcRequest::PresenceSet { status })
+        .ask(rekindle_ipc::protocol::presence::Set { status })
         .await;
 }
 

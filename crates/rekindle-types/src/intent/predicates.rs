@@ -198,6 +198,8 @@ impl IntentKind {
             | Self::Login
             | Self::Lock
             | Self::Shutdown
+            | Self::AttachNetwork
+            | Self::DetachNetwork
             | Self::PolicyReload
             | Self::UpdateChannel
             | Self::RenameGroupDm
@@ -229,8 +231,8 @@ impl IntentKind {
             | Self::ImportSkin
             | Self::SetLoginSkin
             | Self::RemoveSkin
-            | Self::EnrolSshKey
-            | Self::RevokeSshKey => false,
+            | Self::EnrolFactor
+            | Self::RevokeFactor => false,
         }
     }
 
@@ -424,6 +426,8 @@ impl IntentKind {
             | Self::DeleteIdentity
             | Self::Lock
             | Self::Shutdown
+            | Self::AttachNetwork
+            | Self::DetachNetwork
             | Self::PolicyReload
             | Self::UpdateChannel
             | Self::RenameGroupDm
@@ -456,8 +460,8 @@ impl IntentKind {
             | Self::ImportSkin
             | Self::SetLoginSkin
             | Self::RemoveSkin
-            | Self::EnrolSshKey
-            | Self::RevokeSshKey => false,
+            | Self::EnrolFactor
+            | Self::RevokeFactor => false,
         }
     }
 }

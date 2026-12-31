@@ -2,35 +2,11 @@
 //! The device vault owns durable authority; the registry is its live projection.
 
 use rekindle_ipc::message::{AgentType, SecurityLevel};
-use rekindle_ipc::protocol::{AgentCapability, IpcRequest};
+use rekindle_ipc::protocol::{host, AgentCapability, IpcRequest, Refusal};
 use rekindle_vault::VaultKey;
 use serde::{Deserialize, Serialize};
 
 use super::dispatch::DaemonContext;
-
-/// A refused grant mutation, classified independently of its safe display text.
-pub(crate) struct GrantError {
-    pub code: u32,
-    pub message: String,
-}
-
-impl GrantError {
-    fn new(code: u32, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-}
-
-impl std::fmt::Debug for GrantError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GrantError")
-            .field("code", &self.code)
-            .field("message", &self.message)
-            .finish()
-    }
-}
 
 /// A human unlock proves administration; automation receives only named scopes.
 #[derive(Serialize, Deserialize)]
@@ -61,12 +37,12 @@ impl Grant {
                 agent_type,
                 capabilities,
             } => {
-                crate::validation::validate_request(&IpcRequest::AgentRegister {
+                crate::validation::validate_request(&IpcRequest::from(host::AgentRegister {
                     public_key: key.to_owned(),
                     name: name.clone(),
                     agent_type: *agent_type,
                     capabilities: capabilities.clone(),
-                })
+                }))
                 .map_err(|_| "invalid stored client grant".to_owned())?;
                 let scopes = capabilities
                     .iter()
@@ -142,8 +118,8 @@ pub(crate) async fn register_agent(
     name: &str,
     agent_type: AgentType,
     capabilities: &[String],
-) -> Result<(), GrantError> {
-    let key_bytes = decode_key(key).map_err(|message| GrantError::new(400, message))?;
+) -> Result<(), Refusal> {
+    let key_bytes = decode_key(key).map_err(|message| Refusal::new(400, message))?;
     let key = hex::encode(key_bytes);
     let grant = Grant::Agent {
         name: name.to_owned(),
@@ -152,15 +128,12 @@ pub(crate) async fn register_agent(
     };
     let (name, level, kind, scopes) = grant
         .registration(&key)
-        .map_err(|message| GrantError::new(400, message))?;
+        .map_err(|message| Refusal::new(400, message))?;
     let mut registry = ctx.registry.write().await;
     if registry.find_by_name(&name).is_some() || registry.lookup(&key_bytes).is_some() {
-        return Err(GrantError::new(
-            409,
-            "agent name or key is already registered",
-        ));
+        return Err(Refusal::new(409, "agent name or key is already registered"));
     }
-    save(ctx, &key, &grant).map_err(|message| GrantError::new(500, message))?;
+    save(ctx, &key, &grant).map_err(|message| Refusal::new(500, message))?;
     registry.register(name.clone(), key_bytes, level, kind, scopes);
     ctx.unlocked_clients.lock().push(name);
     Ok(())
@@ -211,33 +184,32 @@ pub async fn load(ctx: &DaemonContext) -> Result<(), String> {
 }
 
 /// Delete durable authority before revoking every live connection using it.
-pub(crate) async fn revoke(ctx: &DaemonContext, name: &str) -> Result<u64, GrantError> {
+pub(crate) async fn revoke(ctx: &DaemonContext, name: &str) -> Result<(), Refusal> {
     let mut registry = ctx.registry.write().await;
     let identity = registry
         .find_by_name(name)
-        .ok_or_else(|| GrantError::new(404, "agent is not registered"))?;
+        .ok_or_else(|| Refusal::new(404, "agent is not registered"))?;
     if !ctx.unlocked_clients.lock().iter().any(|held| held == name) {
-        return Err(GrantError::new(
+        return Err(Refusal::new(
             409,
             "this registration is not an identity client grant",
         ));
     }
     let revoked = identity.current_pubkey;
     let key = hex::encode(revoked);
-    let generation = identity.generation;
     {
         let guard = ctx.device_vault.lock();
         let vault = guard
             .as_ref()
-            .ok_or_else(|| GrantError::new(423, "no identity is unlocked"))?;
+            .ok_or_else(|| Refusal::new(423, "no identity is unlocked"))?;
         vault
             .delete(&address(&key))
-            .map_err(|_| GrantError::new(500, "client grant could not be revoked"))?;
+            .map_err(|_| Refusal::new(500, "client grant could not be revoked"))?;
     }
     registry.revoke_by_name(name);
     ctx.unlocked_clients.lock().retain(|held| held != name);
     crate::host::gate::clear_agent(ctx, revoked);
-    Ok(generation)
+    Ok(())
 }
 
 /// Drop all live identity grants when locking, retaining their device-local storage.

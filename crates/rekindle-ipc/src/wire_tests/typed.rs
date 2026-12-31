@@ -11,7 +11,7 @@ use rekindle_types::dto::skin_action::SkinAction;
 use rekindle_types::dto::skin_draft::{SkinDraft, SkinDraftRegion};
 use rekindle_types::dto::skin_library::SkinApplyFailure;
 use rekindle_types::dto::skin_run::SkinSelection;
-use rekindle_types::unlock::EnrolledSshKey;
+use rekindle_types::unlock::{EnrolledFactor, FactorId, UnlockProof};
 
 use crate::protocol::{
     DisappearingRequest, DmRequest, FactorRequest, FriendRequest, GroupDmRequest, IdentityRequest,
@@ -21,7 +21,7 @@ use crate::protocol::{
 use super::history_cursor;
 
 /// `rows`, once they are one of each name in `names`.
-fn one_of_each<D>(rows: Vec<D>, names: &[&str], name: fn(&D) -> &'static str) -> Vec<D> {
+pub(super) fn one_of_each<D>(rows: Vec<D>, names: &[&str], name: fn(&D) -> &'static str) -> Vec<D> {
     let seen: std::collections::HashSet<_> = rows.iter().map(name).collect();
     assert_eq!(seen.len(), names.len(), "one row for each of {names:?}");
     assert_eq!(rows.len(), names.len(), "no request twice in {names:?}");
@@ -42,9 +42,9 @@ pub(super) fn identity_request_samples() -> Vec<IdentityRequest> {
         List.into(),
         Unlock {
             identity: "identity".into(),
-            proof: rekindle_types::unlock::UnlockProof::SshKey {
-                id: [7; 32],
-                signature: vec![0, 1, 255].into(),
+            proof: UnlockProof::Factor {
+                id: FactorId::SshKey([7; 32]),
+                secret: vec![0, 1, 255].into(),
             },
         }
         .into(),
@@ -73,8 +73,14 @@ pub(super) fn identity_request_samples() -> Vec<IdentityRequest> {
 }
 
 pub(super) fn node_request_samples() -> Vec<NodeRequest> {
-    use crate::protocol::node::{Shutdown, Status, Wipe};
-    let rows: Vec<NodeRequest> = vec![Status.into(), Shutdown.into(), Wipe.into()];
+    use crate::protocol::node::{Attach, Detach, Shutdown, Status, Wipe};
+    let rows: Vec<NodeRequest> = vec![
+        Status.into(),
+        Shutdown.into(),
+        Wipe.into(),
+        Attach.into(),
+        Detach.into(),
+    ];
     one_of_each(rows, NodeRequest::NAMES, NodeRequest::name)
 }
 
@@ -430,23 +436,16 @@ pub(super) fn skin_request_samples() -> Vec<SkinRequest> {
 }
 
 pub(super) fn factor_request_samples() -> Vec<FactorRequest> {
-    use crate::protocol::factor::{Query, SshKeyEnrol, SshKeyList, SshKeyRevoke};
-    let key = EnrolledSshKey {
-        id: [7; 32],
-        public_key: "ssh-ed25519 key".into(),
-    };
-    let rows: Vec<FactorRequest> = vec![
-        Query {
-            identity: "identity".into(),
-        }
-        .into(),
-        SshKeyEnrol {
-            key,
-            signature: vec![0, 1, 255].into(),
-        }
-        .into(),
-        SshKeyList.into(),
-        SshKeyRevoke { id: [7; 32] }.into(),
-    ];
-    one_of_each(rows, FactorRequest::NAMES, FactorRequest::name)
+    requests!(FactorRequest in factor {
+        Query { identity: "identity".into() },
+        Enrol {
+            factor: EnrolledFactor::SshKey {
+                id: [7; 32],
+                public_key: "ssh-ed25519 key".into(),
+            },
+            secret: vec![0, 1, 255].into(),
+        },
+        List,
+        Revoke { factor: FactorId::Keyring },
+    })
 }

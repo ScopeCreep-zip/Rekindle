@@ -10,7 +10,10 @@ use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{ActivityRequest, ChannelRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{
+    community::activities, community::channels, ActivityRequest, ChannelRequest, CommunityRequest,
+    IpcRequest,
+};
 use rekindle_netsim::Fault;
 use rekindle_types::dht_layout::member_record::{BEAT, FRONTIER, GOV_HEAD, OUTBOX, SUBKEY_COUNT};
 use rekindle_types::subscription_events::{GovernanceEvent, SubscriptionEvent};
@@ -44,9 +47,9 @@ fn rebuilds(events: &Events, community: &str) -> usize {
 async fn lists_channel(community: &Community, i: usize, name: &str) -> bool {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelList {
+            ChannelRequest::ChannelList(channels::ChannelList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .is_ok_and(|channels| {
@@ -164,7 +167,7 @@ async fn a_lost_op_gossip_reaches_the_ring_watcher_through_the_frontier() {
     let head = |sim: &rekindle_netsim::Netsim| sim.network_get(&creator, GOV_HEAD).map(|v| v.seq);
     let before = head(&community.sim);
     let create = community.nodes[0].ok(IpcRequest::Community(CommunityRequest::Channels(
-        ChannelRequest::ChannelCreate {
+        ChannelRequest::ChannelCreate(channels::ChannelCreate {
             community: key.clone(),
             name: "announcements".into(),
             kind: "text".into(),
@@ -172,7 +175,7 @@ async fn a_lost_op_gossip_reaches_the_ring_watcher_through_the_frontier() {
             topic: None,
             slowmode_seconds: 0,
             parent_voice_channel: None,
-        },
+        }),
     )));
     let read = async {
         let issued = tokio::time::Instant::now();
@@ -246,11 +249,11 @@ async fn a_moved_frontier_naming_only_held_heads_rebuilds_nothing() {
     let seen = community.nodes[1].events().await;
     community.nodes[1]
         .ok(IpcRequest::Community(CommunityRequest::Activities(
-            ActivityRequest::EventRsvp {
+            ActivityRequest::EventRsvp(activities::EventRsvp {
                 community: key.clone(),
                 event_id: event,
                 status: "going".into(),
-            },
+            }),
         )))
         .await;
     assert_eq!(
@@ -324,7 +327,7 @@ async fn one_op_relays_frontier_hints_only_for_the_heads_it_moved() {
     let relayed_before = relayed(&community);
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "announcements".into(),
                 kind: "text".into(),
@@ -332,7 +335,7 @@ async fn one_op_relays_frontier_hints_only_for_the_heads_it_moved() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     assert!(
@@ -428,7 +431,7 @@ async fn ring_frontier_retries_when_the_claiming_read_lags() {
     });
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "lagging-frontier".into(),
                 kind: "text".into(),
@@ -436,7 +439,7 @@ async fn ring_frontier_retries_when_the_claiming_read_lags() {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     let current = community.sim.network_get(&creator, FRONTIER).unwrap().seq;
@@ -499,7 +502,7 @@ async fn ring_frontier_catches_up_an_overlapping_and_late_trigger() {
     let write_channel = |name: &'static str| async move {
         writer
             .ok(IpcRequest::Community(CommunityRequest::Channels(
-                ChannelRequest::ChannelCreate {
+                ChannelRequest::ChannelCreate(channels::ChannelCreate {
                     community: anchor.to_owned(),
                     name: name.into(),
                     kind: "text".into(),
@@ -507,7 +510,7 @@ async fn ring_frontier_catches_up_an_overlapping_and_late_trigger() {
                     topic: None,
                     slowmode_seconds: 0,
                     parent_voice_channel: None,
-                },
+                }),
             )))
             .await;
     };

@@ -244,9 +244,11 @@ Pattern: **`Noise_IK_25519_ChaChaPoly_BLAKE2s`** via `snow`.
 | Handshake DoS protection | 5-second handshake timeout |
 
 Each identity's Ed25519 key lives in its vault (`state/{pk}.vault`, plan
-D1); `Unlock { identity, passphrase }` opens it through
+D1); `Unlock { identity, proof }` opens it through
 `host::identity::unlock`, and the session is projected from the
-identity's database. There is no OS keyring use.
+identity's database. The proof is the passphrase or an enrolled factor's
+secret. The client gets that secret from its own SSH agent or keyring
+(`rekindle_client::unlock`); the daemon uses neither.
 
 ### IpcRequest dispatch
 

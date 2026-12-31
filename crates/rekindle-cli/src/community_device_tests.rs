@@ -4,7 +4,7 @@
 fn re_enrol_device_cli_selects_the_global_trust_changing_request() {
     use crate::cli::{Cli, Command};
     use clap::Parser as _;
-    use rekindle_ipc::protocol::LifecycleRequest;
+    use rekindle_ipc::protocol::{community::lifecycle, LifecycleRequest};
     use rekindle_types::intent::{kind_of, Classified, IntentKind};
 
     let cli = Cli::try_parse_from(["rekindle", "community", "re-enrol-device"]).unwrap();
@@ -14,7 +14,7 @@ fn re_enrol_device_cli_selects_the_global_trust_changing_request() {
     let request = super::device_request(&command).unwrap();
     assert!(matches!(
         request,
-        LifecycleRequest::CommunityDeviceReEnrol {}
+        LifecycleRequest::CommunityDeviceReEnrol(lifecycle::CommunityDeviceReEnrol)
     ));
     assert_eq!(
         kind_of(request.name()),

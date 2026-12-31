@@ -25,13 +25,14 @@ use std::path::Path;
 use rusqlite::params;
 
 use rekindle_secrets::locked::LockedBox;
+use rekindle_types::unlock::FactorId;
 
 use super::keyslots::{name_of, Keyslots};
 use super::{aad, connect, derive_keys, AppDbKey, Keys, VaultStore};
 use crate::{header, seal, VaultError};
 
 impl VaultStore {
-    /// Take the SSH key `id` away for good: afterwards neither it nor any
+    /// Take the factor `id` away for good: afterwards neither it nor any
     /// header kept from before opens this vault. Every other factor goes on
     /// working, and none of them is asked for anything.
     ///
@@ -39,16 +40,16 @@ impl VaultStore {
     /// again; until then it is under [`AppDbKey::previous`].
     ///
     /// # Errors
-    /// [`VaultError::NoSuchKey`]; [`VaultError::Unfinished`] when an earlier
-    /// replacement has not settled; or a file was not written, in which case
-    /// the next open finishes the change.
-    pub fn revoke_key(&mut self, id: &[u8; 32]) -> Result<AppDbKey, VaultError> {
+    /// [`VaultError::NoSuchFactor`]; [`VaultError::Unfinished`] when an
+    /// earlier replacement has not settled; or a file was not written, in
+    /// which case the next open finishes the change.
+    pub fn revoke_factor(&mut self, id: &FactorId) -> Result<AppDbKey, VaultError> {
         let sealing = self.sealing_key()?;
         let keyslots = self
             .keyslots
             .get_mut()
             .as_ref()
-            .ok_or(VaultError::NoSuchKey)?;
+            .ok_or(VaultError::NoSuchFactor)?;
         let (header, master) = keyslots.header.renewed(id, &keyslots.master, &sealing)?;
         let from = derive_keys(&keyslots.master);
         let to = derive_keys(&master);
@@ -58,7 +59,10 @@ impl VaultStore {
         *self.keyslots.get_mut() = Some(Keyslots { header, master });
         self.encrypt_again(&from.sqlcipher, &to.sqlcipher, to.entry)?;
         self.check_generation(generation)?;
-        self.delete(&name_of(id))?;
+        match id {
+            FactorId::SshKey(id) => self.delete(&name_of(id))?,
+            FactorId::Keyring => {}
+        }
         Ok(to.app_db.replacing(from.app_db))
     }
 

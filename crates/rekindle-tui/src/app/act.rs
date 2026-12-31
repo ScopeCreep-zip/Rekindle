@@ -1,7 +1,7 @@
 //! What each action does. Keys, the mouse, the palette and the menus all end
 //! here, so an action does one thing however it was asked for.
 
-use rekindle_ipc::protocol::{IpcRequest, WorkspaceRequest};
+use rekindle_ipc::protocol::{identity, voice, workspace};
 use rekindle_types::subscription_events::ConversationRef;
 use rekindle_workspace::arrangement::LayoutOp;
 use rekindle_workspace::layout::Side;
@@ -98,8 +98,7 @@ impl App {
         let last = deleted.clone().find(|session| session.deleted);
         match last.map(|session| session.id.clone()) {
             Some(session) => {
-                let request = WorkspaceRequest::Reopen { session };
-                self.ask(IpcRequest::Workspace(request), After::Session);
+                self.ask(workspace::Reopen { session }.into(), After::Session);
             }
             None => self.say(Level::Info, refusal::NO_SESSION_DELETED),
         }
@@ -310,8 +309,7 @@ impl App {
             Action::DeleteSession => {
                 let id = self.workspace().map(|held| held.session().id().clone());
                 if let Some(session) = id {
-                    let request = WorkspaceRequest::Delete { session };
-                    self.ask(IpcRequest::Workspace(request), After::Nothing);
+                    self.ask(workspace::Delete { session }.into(), After::Nothing);
                 }
             }
             Action::ReopenSession => self.reopen_session(),
@@ -446,7 +444,7 @@ impl App {
             },
 
             Action::JoinVoice => self.join_voice(),
-            Action::LeaveVoice => self.ask(IpcRequest::VoiceLeave, After::Voice(None)),
+            Action::LeaveVoice => self.ask(voice::Leave.into(), After::Voice(None)),
             Action::Mute | Action::Deafen => self.toggle_voice(action),
 
             Action::WindowMode => self.focus.enter(Mode::Window),
@@ -456,7 +454,7 @@ impl App {
             }
             Action::Redraw => self.redraw = true,
             Action::Reconnect => self.attached.step(rekindle_client::attach::Event::Retry),
-            Action::Lock => self.ask(IpcRequest::from(rekindle_ipc::protocol::identity::Lock), After::Nothing),
+            Action::Lock => self.ask(identity::Lock.into(), After::Nothing),
             Action::ChangeKey => self.say(Level::Info, asking::CHOOSE_ACTION_FIRST),
             Action::NextSection | Action::PreviousSection => {
                 self.say(Level::Info, refusal::NO_OTHER_SECTION);

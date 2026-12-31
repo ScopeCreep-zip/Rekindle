@@ -11,7 +11,9 @@ use std::time::Duration;
 use parking_lot::Mutex;
 
 use rekindle_governance_runtime::watch_ring::RING_K;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_types::dht_layout::community_anchor;
 use rekindle_types::dht_layout::member_record::{BEAT, GOV_HEAD};
 
@@ -33,9 +35,9 @@ async fn member_sets(
         index.insert(community.pseudonym(i).await, i);
         let roster = community.nodes[i]
             .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityMembers {
+                LifecycleRequest::CommunityMembers(lifecycle::CommunityMembers {
                     anchor: community.anchor.clone(),
-                },
+                }),
             )))
             .await;
         rosters.push(

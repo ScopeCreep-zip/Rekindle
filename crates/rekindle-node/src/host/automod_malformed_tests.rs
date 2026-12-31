@@ -5,12 +5,10 @@
 
 use rekindle_governance::state::GovernanceState;
 use rekindle_governance_runtime::GovernanceRuntimeError;
-use rekindle_ipc::protocol::IpcResponse;
 use rekindle_types::governance::AutoModAction;
 use rekindle_types::id::PseudonymKey;
 
-use super::onboarding_bounds::load_membership;
-use super::{create_ann, offline_host, seed_registry_community};
+use super::{create_ann, load_membership, offline_host, seed_registry_community};
 use crate::daemon::dispatch::context::runtime_refused;
 use crate::host::adapters::governance::automod_rules::AutoModRuleEdit;
 
@@ -50,10 +48,7 @@ async fn an_uncompilable_automod_rule_is_refused_with_400_and_not_written() {
         matches!(refused, GovernanceRuntimeError::Malformed),
         "{refused}"
     );
-    assert!(matches!(
-        runtime_refused(&refused, "automod rule set"),
-        IpcResponse::Error { code: 400, .. }
-    ));
+    assert_eq!(runtime_refused(&refused, "automod rule set").code, 400);
     let held = host
         .ctx
         .communities

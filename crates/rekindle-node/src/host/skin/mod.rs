@@ -47,7 +47,7 @@ mod trial;
 mod world;
 
 use rekindle_db::repo::{preferences, skins};
-use rekindle_ipc::protocol::{skin, Handle, IpcResponse, Refusal, Request, SkinRequest};
+use rekindle_ipc::protocol::{skin, Answer as Told, Handle, IpcResponse, Refusal, SkinRequest};
 use rekindle_skin::helper::{self, HelperError, HelperOpts};
 use rekindle_skin::{builtin, conform, manifest, package};
 use rekindle_types::dto::skin::SkinManifest;
@@ -124,7 +124,7 @@ pub(crate) async fn route(
         | SkinRequest::ExportSchema(_) => true,
     };
     if needs_identity && !state.can_query() {
-        return state_error(state, "write");
+        return state_error(state, "write").into();
     }
     request.route(&Skins { ctx }).await
 }
@@ -134,99 +134,93 @@ struct Skins<'a> {
     ctx: &'a DaemonContext,
 }
 
-/// What a handler answers: its request's own type.
-type Told<R> = Result<<R as Request>::Answer, Refusal>;
-
-/// What this module's functions answer. Its refusals are the Host's shared
-/// ones (no identity, no database), which are whole responses.
-type Answer<T> = Result<T, IpcResponse>;
-
-fn told<T>(answer: Answer<T>) -> Result<T, Refusal> {
-    answer.map_err(Refusal::of)
-}
+/// What this module's functions answer: a value, or why not.
+type Answer<T> = Result<T, Refusal>;
 
 impl Handle<skin::List> for Skins<'_> {
     async fn handle(&self, _: skin::List) -> Told<skin::List> {
-        told(list(self.ctx).await)
+        list(self.ctx).await
     }
 }
 
 impl Handle<skin::Get> for Skins<'_> {
     async fn handle(&self, r: skin::Get) -> Told<skin::Get> {
-        told(serve::get(self.ctx, r.id).await)
+        serve::get(self.ctx, r.id).await
     }
 }
 
 impl Handle<skin::File> for Skins<'_> {
     async fn handle(&self, r: skin::File) -> Told<skin::File> {
-        told(serve::file(self.ctx, &r.path).await)
+        serve::file(self.ctx, &r.path).await
     }
 }
 
 impl Handle<skin::Frames> for Skins<'_> {
     async fn handle(&self, _: skin::Frames) -> Told<skin::Frames> {
-        told(serve::frames(self.ctx).await)
+        serve::frames(self.ctx).await
     }
 }
 
 impl Handle<skin::Import> for Skins<'_> {
     async fn handle(&self, r: skin::Import) -> Told<skin::Import> {
-        told(import(self.ctx, r.bytes).await)
+        import(self.ctx, r.bytes).await
     }
 }
 
 impl Handle<skin::Remove> for Skins<'_> {
     async fn handle(&self, r: skin::Remove) -> Told<skin::Remove> {
-        told(remove(self.ctx, r.id).await)
+        remove(self.ctx, r.id).await
     }
 }
 
 impl Handle<skin::Select> for Skins<'_> {
     async fn handle(&self, r: skin::Select) -> Told<skin::Select> {
-        told(select(self.ctx, r.id).await)
+        select(self.ctx, r.id).await
     }
 }
 
 impl Handle<skin::SetLogin> for Skins<'_> {
     async fn handle(&self, r: skin::SetLogin) -> Told<skin::SetLogin> {
-        told(set_login(self.ctx, r.id).await)
+        set_login(self.ctx, r.id).await
     }
 }
 
 impl Handle<skin::Keep> for Skins<'_> {
     async fn handle(&self, r: skin::Keep) -> Told<skin::Keep> {
-        told(trial::keep(self.ctx, &r.id, r.keep).await)?;
-        told(list(self.ctx).await)
+        trial::keep(self.ctx, &r.id, r.keep).await?;
+        list(self.ctx).await
     }
 }
 
 impl Handle<skin::ValidateDraft> for Skins<'_> {
     async fn handle(&self, r: skin::ValidateDraft) -> Told<skin::ValidateDraft> {
-        told(draft::validate(r.draft).await)
+        draft::validate(r.draft).await
     }
 }
 
 impl Handle<skin::DraftStart> for Skins<'_> {
     async fn handle(&self, r: skin::DraftStart) -> Told<skin::DraftStart> {
-        told(draft::start(self.ctx, r.id).await)
+        draft::start(self.ctx, r.id).await
     }
 }
 
 impl Handle<skin::ExportDraft> for Skins<'_> {
     async fn handle(&self, r: skin::ExportDraft) -> Told<skin::ExportDraft> {
-        told(draft::export(self.ctx, r.draft, r.path).await)
+        draft::export(self.ctx, r.draft, r.path).await
     }
 }
 
 impl Handle<skin::DraftCheck> for Skins<'_> {
     async fn handle(&self, r: skin::DraftCheck) -> Told<skin::DraftCheck> {
-        told(draft::check(self.ctx, r.draft).await).map(|checked| checked.address())
+        draft::check(self.ctx, r.draft)
+            .await
+            .map(|checked| checked.address())
     }
 }
 
 impl Handle<skin::ExportSchema> for Skins<'_> {
     async fn handle(&self, r: skin::ExportSchema) -> Told<skin::ExportSchema> {
-        told(draft::export_schema(r.path).await)
+        draft::export_schema(r.path).await
     }
 }
 
@@ -292,19 +286,19 @@ impl Handle<skin::SelectionSet> for Skins<'_> {
 
 impl Handle<skin::ApplyFailed> for Skins<'_> {
     async fn handle(&self, r: skin::ApplyFailed) -> Told<skin::ApplyFailed> {
-        told(failure::report(self.ctx, r.window, r.skin, r.cause).await)
+        failure::report(self.ctx, r.window, r.skin, r.cause).await
     }
 }
 
-fn not_found(id: &str) -> IpcResponse {
-    IpcResponse::error(
+fn not_found(id: &str) -> Refusal {
+    Refusal::new(
         404,
         format!("no skin {id}: no built-in and no library package"),
     )
 }
 
-fn failed(what: &str, e: impl std::fmt::Display) -> IpcResponse {
-    IpcResponse::error(500, format!("{what}: {e}"))
+fn failed(what: &str, e: impl std::fmt::Display) -> Refusal {
+    Refusal::new(500, format!("{what}: {e}"))
 }
 
 /// The helper's location: beside this executable, found on first use.
@@ -336,7 +330,7 @@ async fn import(ctx: &DaemonContext, bytes: Vec<u8>) -> Answer<SkinEntry> {
     .await
     .map_err(|e| failed("skin helper task", e))?
     .map_err(|e| match e {
-        HelperError::Refused(rule) => IpcResponse::error(400, format!("skin refused: {rule}")),
+        HelperError::Refused(rule) => Refusal::new(400, format!("skin refused: {rule}")),
         other => failed("skin not validated", other),
     })?;
     let short_targets = shorts.map_err(|e| failed("skin targets unreadable", e))?;
@@ -412,8 +406,8 @@ async fn remove(ctx: &DaemonContext, id: String) -> Answer<SkinLibrary> {
     }
 }
 
-fn in_use(id: &str) -> IpcResponse {
-    IpcResponse::error(
+fn in_use(id: &str) -> Refusal {
+    Refusal::new(
         409,
         format!("{id} is the skin in use: choose another first"),
     )

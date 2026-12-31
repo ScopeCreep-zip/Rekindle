@@ -9,12 +9,14 @@ identity.import [Protected] archive passphrase
 identity.rotate [Protected] passphrase
 identity.delete [Protected] identity
 factor.query [no intent] identity
-factor.ssh_key_enrol [Protected] key signature
-factor.ssh_key_list [no intent]
-factor.ssh_key_revoke [Protected] id
+factor.enrol [Protected] factor secret
+factor.list [no intent]
+factor.revoke [Protected] factor
 node.status [no intent]
 node.shutdown [Routine]
 node.wipe [Protected]
+node.attach [Routine]
+node.detach [Routine]
 quick_wipe.arm [Protected] duress_passphrase shortcut
 quick_wipe.disarm [Protected]
 quick_wipe.trigger [Routine]
@@ -53,7 +55,7 @@ community.create [TrustChanging] name description approval_required co_creators
 community.creator_remove [Consequential] anchor identity
 community.create_cancel [Consequential] anchor
 community.creator_invite_answer [TrustChanging] anchor accept
-community.join [TrustChanging] invite
+community.join [TrustChanging] invite display_name
 community.leave [Consequential] anchor
 community.forget [Destructive] anchor
 community.co_creation_snapshot [no intent]
@@ -191,7 +193,6 @@ transfer.start [Routine] attachment_id target dest
 transfer.stop [Routine] attachment_id
 transfer.open [Routine] attachment_id
 transfer.remove [Consequential] attachment_id delete_file
-host.local_search [no intent] scope query
 dm.send [Routine] peer_key body reply_to draft
 dm.typing [no intent] peer_key typing
 dm.inbox [no intent] peer_key limit
@@ -233,38 +234,39 @@ disappearing.get [no intent] conversation
 host.intent_commit [no intent] intent_id proof
 host.intent_cancel [no intent] intent_id
 host.undo [no intent] id
-host.prekey_status [no intent]
-host.presence_set [Routine] status
-host.presence_set_message [Routine] message
-host.presence_get [no intent]
-host.game_totals_get [no intent]
-host.friend_game_totals_get [no intent] public_key
-host.profile_bio_get [no intent]
-host.friend_bio_get [no intent] public_key
-host.profile_set_bio [Routine] bio
-host.profile_set_nickname [Routine] display_name
-host.set_read_receipts_enabled [TrustChanging] enabled
-host.set_share_game_totals [TrustChanging] enabled
-host.set_game_detection [Routine] enabled
-host.set_auto_away [Routine] minutes
-host.set_share_current_game [TrustChanging] enabled
-host.set_keep_activity_log [Routine] enabled
-host.activity_list [no intent] before limit
-host.infoview_get [no intent] subject window
-host.hidden_games_get [no intent]
-host.game_hide [Routine] game_id
-host.game_unhide [TrustChanging] game_id
-host.installed_games_get [no intent]
-host.game_launch [Routine] game_id server source
+presence.set [Routine] status
+presence.set_message [Routine] message
+presence.get [no intent]
+presence.game_presence_set [Routine] game_name game_id elapsed_seconds server_address
+presence.game_presence_clear [Routine]
+profile.set_nickname [Routine] display_name
+profile.bio_get [no intent]
+profile.friend_bio_get [no intent] public_key
+profile.set_bio [Routine] bio
+profile.set_avatar [Routine] image kind
+profile.avatar_get [no intent] public_key
+preferences.set_read_receipts_enabled [TrustChanging] enabled
+preferences.set_share_game_totals [TrustChanging] enabled
+preferences.set_game_detection [Routine] enabled
+preferences.set_auto_away [Routine] minutes
+preferences.set_share_current_game [TrustChanging] enabled
+preferences.set_keep_activity_log [Routine] enabled
+preferences.media_devices_get [no intent]
+preferences.set_media_device [Routine] choice
+game.totals_get [no intent]
+game.friend_game_totals_get [no intent] public_key
+game.hidden_games_get [no intent]
+game.hide [Routine] game_id
+game.unhide [TrustChanging] game_id
+game.installed_games_get [no intent]
+game.launch [Routine] game_id server source
+game.invite_send [Routine] public_key game_id server
 servers.view [no intent]
 servers.recent_server_remove [Routine] game_id server
 servers.favourite_servers_get [no intent]
 servers.favourite_server_add [Routine] game_id server label
 servers.favourite_server_remove [Routine] game_id server
 servers.refresh [TrustChanging]
-host.game_invite_send [Routine] public_key game_id server
-host.profile_set_avatar [Routine] image kind
-host.avatar_get [no intent] public_key
 skin.list [no intent]
 skin.import [TrustChanging] bytes
 skin.remove [Consequential] id
@@ -282,13 +284,18 @@ skin.export_schema [no intent] path
 skin.run_skin_action [no intent] window node action
 skin.selection_set [no intent] window selection
 skin.apply_failed [no intent] window skin cause
-host.game_presence_set [Routine] game_name game_id elapsed_seconds server_address
-host.game_presence_clear [Routine]
+voice.join [Routine] community channel muted deafened
+voice.leave [Routine]
+voice.status [no intent]
+voice.set_muted [Routine] muted
+voice.set_deafened [Routine] deafened
+host.local_search [no intent] scope query
+host.prekey_status [no intent]
+host.activity_list [no intent] before limit
+host.infoview_get [no intent] subject window
 host.audit_verify [no intent]
 host.audit_export [Protected] since path
 host.link_open [TrustChanging] url
-host.voice_join [Routine] community channel muted deafened
-host.voice_leave [Routine]
 host.network_status [no intent]
 host.network_peers [no intent]
 host.agent_register [Protected] public_key name agent_type capabilities
@@ -296,8 +303,6 @@ host.agent_revoke [Consequential] name
 host.policy_reload [Routine]
 host.permission_catalogue [no intent]
 host.intent_list_held [no intent]
-host.media_devices_get [no intent]
-host.set_media_device [Routine] choice
 group_call.start [Routine] group_id invitees video
 group_call.join [Routine] call_id
 group_call.decline [Routine] call_id

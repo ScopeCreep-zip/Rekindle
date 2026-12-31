@@ -1,7 +1,7 @@
 //! DM commands: send, inbox, watch, history, read marks, and the
 //! outbox's retry and discard of a failed send.
 
-use rekindle_ipc::protocol::{dm, outbox, IpcRequest, ReadingRequest};
+use rekindle_ipc::protocol::{dm, outbox, reading};
 use rekindle_types::read_position::Seen;
 use rekindle_types::subscription_events::ConversationRef;
 
@@ -60,15 +60,11 @@ pub async fn dispatch(cmd: &DmCmd, client: &DaemonClient, mode: OutputMode) -> a
             format::print_structured(&history_page::shown(page)?, mode)
         }
         DmCmd::Read { friend } => {
-            let value = helpers::send(
-                client,
-                IpcRequest::Reading(ReadingRequest::MarkRead {
-                    conversation: ConversationRef::dm(&friend_ref::resolve(client, friend).await?),
-                    seen: Seen::Everything,
-                }),
-            )
-            .await?;
-            format::print_structured(&value, mode)
+            let request = reading::MarkRead {
+                conversation: ConversationRef::dm(&friend_ref::resolve(client, friend).await?),
+                seen: Seen::Everything,
+            };
+            helpers::ask_and_print(client, request, mode).await
         }
         DmCmd::Retry { client_id } => {
             let request = outbox::Retry {

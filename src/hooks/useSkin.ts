@@ -254,7 +254,7 @@ async function applySkin(skin: SkinApplied, frame: SkinShell["window"] | undefin
         ? { type: "imageDecode", data: { path: error.path } }
         : {
             type: "sheetError",
-            data: { detail: error instanceof Error ? error.message : String(error) },
+            data: { detail: errorMessage(error) },
           }
     );
     if (

@@ -1,6 +1,6 @@
 //! The outbox's retry and discard (plan E2.5).
 
-use rekindle_ipc::protocol::{outbox, IpcResponse, OutboxRequest};
+use rekindle_ipc::protocol::{outbox, OutboxRequest, Refusal};
 
 use super::Checked;
 
@@ -19,7 +19,7 @@ fn client_id(id: &str) -> Checked {
     if shaped {
         Ok(())
     } else {
-        Err(IpcResponse::error(
+        Err(Refusal::new(
             400,
             "invalid client id: not an outbox client id",
         ))

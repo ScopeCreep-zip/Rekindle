@@ -12,7 +12,9 @@ use std::sync::{mpsc, Arc};
 use parking_lot::Mutex;
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_types::dht_layout::member_record::{BEAT, SUBKEY_COUNT};
 
 use crate::community::Community;
@@ -44,9 +46,9 @@ async fn line(community: &Community, at: Duration) -> String {
         let info = tokio::time::timeout(
             Duration::from_secs(5),
             node.call(IpcRequest::Community(CommunityRequest::Lifecycle(
-                LifecycleRequest::CommunityInfo {
+                LifecycleRequest::CommunityInfo(lifecycle::CommunityInfo {
                     anchor: community.anchor.clone(),
-                },
+                }),
             ))),
         )
         .await;

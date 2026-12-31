@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use rekindle_ipc::protocol::IpcRequest;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_ipc::protocol::{game, GameRequest, IpcRequest};
 use rekindle_types::dto::skin_action::{Capability as C, SkinAction as A};
 use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun, SkinSelection};
 use rekindle_types::game_server::JoinSource;
@@ -61,23 +61,23 @@ fn sel_server(community: &str, channel: Option<&str>, server: Option<&str>) -> S
 
 /// The press launched `address` by the one launch path, its source the
 /// community.
-fn launched(r: Result<Mapped, IpcResponse>) -> String {
+fn launched(r: Result<Mapped, Refusal>) -> String {
     let Ok(Mapped::Request(req)) = r else {
         panic!("not a request: {r:?}");
     };
     match *req {
-        IpcRequest::GameLaunch {
+        IpcRequest::Game(GameRequest::Launch(game::Launch {
             game_id: 4100,
             server: Some(server),
             source: JoinSource::Community,
-        } => server.to_string(),
+        })) => server.to_string(),
         other => panic!("not the community launch: {other:?}"),
     }
 }
 
 /// The press of `action` on a window with `selection`, its reads built as
 /// `reads::load` builds them.
-fn press(action: &A, selection: &SkinSelection) -> Result<Mapped, IpcResponse> {
+fn press(action: &A, selection: &SkinSelection) -> Result<Mapped, Refusal> {
     let views = views();
     let reads = Reads {
         community: read(Some(selection), |id| views.get(id).cloned()),
@@ -86,16 +86,16 @@ fn press(action: &A, selection: &SkinSelection) -> Result<Mapped, IpcResponse> {
     map(action, Selection::default(), &reads)
 }
 
-fn shell_op(r: Result<Mapped, IpcResponse>) -> ShellOp {
+fn shell_op(r: Result<Mapped, Refusal>) -> ShellOp {
     match r {
         Ok(Mapped::Run(SkinRun::Shell(op))) => op,
         other => panic!("not a shell op: {other:?}"),
     }
 }
 
-fn refused_with(r: Result<Mapped, IpcResponse>) -> String {
+fn refused_with(r: Result<Mapped, Refusal>) -> String {
     match r {
-        Err(IpcResponse::Error {
+        Err(Refusal {
             code: 409, message, ..
         }) => message,
         other => panic!("not a refusal: {other:?}"),

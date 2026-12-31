@@ -51,9 +51,11 @@ async fn an_imported_identity_catches_up_its_community_and_enrols() {
         community.nodes[FRESH]
             .call(IpcRequest::Community(
                 rekindle_ipc::protocol::CommunityRequest::Lifecycle(
-                    rekindle_ipc::protocol::LifecycleRequest::CommunityInfo {
-                        anchor: community.anchor.clone(),
-                    },
+                    rekindle_ipc::protocol::LifecycleRequest::CommunityInfo(
+                        rekindle_ipc::protocol::community::lifecycle::CommunityInfo {
+                            anchor: community.anchor.clone(),
+                        },
+                    ),
                 ),
             ))
             .await

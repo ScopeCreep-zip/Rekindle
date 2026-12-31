@@ -14,7 +14,7 @@ use crate::operations::dm;
 async fn pending_request(
     host: &dyn FriendHost,
     public_key: &str,
-) -> Result<rekindle_db::repo::pending_requests::Answer, FriendError> {
+) -> Result<rekindle_db::repo::pending_requests::RequestAnswer, FriendError> {
     let owner = state::owner(host)?;
     let pk = public_key.to_string();
     state::db_call!(host, "read pending request", move |conn| {

@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use rekindle_db::test_support::forum_posts;
 use rekindle_ipc::protocol::{
-    ChannelRequest, CommunityRequest, IpcRequest, LifecycleRequest, RichRequest,
+    community::channels, community::lifecycle, community::rich, ChannelRequest, CommunityRequest,
+    IpcRequest, LifecycleRequest, RichRequest,
 };
 use rekindle_netsim::Fault;
 use rekindle_types::message::SendState;
@@ -28,7 +29,7 @@ const SETTLE: Duration = Duration::from_secs(90);
 async fn forum(community: &Community) -> String {
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelCreate {
+            ChannelRequest::ChannelCreate(channels::ChannelCreate {
                 community: community.anchor.clone(),
                 name: "ideas".into(),
                 kind: "forum".into(),
@@ -36,7 +37,7 @@ async fn forum(community: &Community) -> String {
                 topic: None,
                 slowmode_seconds: 0,
                 parent_voice_channel: None,
-            },
+            }),
         )))
         .await;
     let id_on = |info: serde_json::Value| {
@@ -63,13 +64,13 @@ async fn post(
 ) -> Result<serde_json::Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::CreateForumPost {
+            RichRequest::CreateForumPost(rich::CreateForumPost {
                 community: community.anchor.clone(),
                 channel_id: forum.to_owned(),
                 title: title.to_owned(),
                 forum_tag: None,
                 body: format!("{title} body"),
-            },
+            }),
         )))
         .await
 }
@@ -81,13 +82,13 @@ async fn reply(
 ) -> Result<serde_json::Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadSend {
+            RichRequest::ThreadSend(rich::ThreadSend {
                 community: community.anchor.clone(),
                 thread_id: thread.to_owned(),
                 body: "a reply".into(),
                 also_to_channel: false,
                 draft: None,
-            },
+            }),
         )))
         .await
 }
@@ -95,10 +96,10 @@ async fn reply(
 async fn threads(community: &Community, i: usize, forum: &str) -> Result<Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadList {
+            RichRequest::ThreadList(rich::ThreadList {
                 community: community.anchor.clone(),
                 channel_id: forum.to_owned(),
-            },
+            }),
         )))
         .await
 }
@@ -119,12 +120,12 @@ async fn titles(community: &Community, i: usize, forum: &str) -> Vec<String> {
 async fn messages(community: &Community, i: usize, thread: &str) -> Result<Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadMessages {
+            RichRequest::ThreadMessages(rich::ThreadMessages {
                 community: community.anchor.clone(),
                 thread_id: thread.to_owned(),
                 limit: 50,
                 before: None,
-            },
+            }),
         )))
         .await
         .map(|page| page["messages"].clone())
@@ -140,7 +141,7 @@ async fn reads(community: &Community, i: usize, thread: &str, body: &str) -> boo
 async fn create_thread(community: &Community, i: usize, channel: &str) -> Result<Value, Refused> {
     community.nodes[i]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadCreate {
+            RichRequest::ThreadCreate(rich::ThreadCreate {
                 community: community.anchor.clone(),
                 channel_id: channel.to_owned(),
                 name: Some("side discussion".into()),
@@ -150,7 +151,7 @@ async fn create_thread(community: &Community, i: usize, channel: &str) -> Result
                 },
                 forum_tag: None,
                 auto_archive_seconds: None,
-            },
+            }),
         )))
         .await
 }
@@ -158,7 +159,7 @@ async fn create_thread(community: &Community, i: usize, channel: &str) -> Result
 async fn channel_denials(community: &Community, i: usize, channel: &str) -> Value {
     let views = community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     views[0]["channels"]
@@ -179,14 +180,14 @@ fn assert_permission_refusal(result: Result<Value, Refused>, reason: &str) {
 async fn deny(community: &Community, forum: &str, bea: &str, bits: u64) {
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelOverwriteSet {
+            ChannelRequest::ChannelOverwriteSet(channels::ChannelOverwriteSet {
                 community: community.anchor.clone(),
                 channel_id: forum.to_owned(),
                 target_type: "member".into(),
                 target_id: bea.to_owned(),
                 allow: 0,
                 deny: bits,
-            },
+            }),
         )))
         .await;
     tokio::time::sleep(SETTLE).await;
@@ -339,10 +340,10 @@ async fn thread_without_replies_uses_created_at() {
         eventually(&community.sim, LIMIT, || async {
             community.nodes[1]
                 .call(IpcRequest::Community(CommunityRequest::Rich(
-                    RichRequest::ThreadListActive {
+                    RichRequest::ThreadListActive(rich::ThreadListActive {
                         community: community.anchor.clone(),
                         channel_id: forum.clone(),
-                    },
+                    }),
                 )))
                 .await
                 .is_ok_and(|list| list.as_array().is_some_and(|rows| !rows.is_empty()))

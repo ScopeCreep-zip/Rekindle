@@ -1,100 +1,87 @@
 //! The Servers view (plan E7.2 G3, SK2-G design §3), carried as
-//! `IpcRequest::Servers`: the view itself, and forgetting a server we
-//! visited. Every leaf keeps its own name, as `TransferRequest`'s do: the
-//! variants are short (`ServersRequest::View`) but each is renamed on the
-//! wire, in `name()` and so in every registry (`COMMAND_TABLE`, the shell's
-//! command map) to its leaf name, which is unique across `IpcRequest`.
+//! `IpcRequest::Servers`: the view itself, forgetting a server we visited,
+//! our favourites, and asking every listed server what it runs. The view and
+//! the favourites read what our own identity holds; which servers we keep is
+//! the user's own, so no agent adds or forgets one.
 
-use serde::{Deserialize, Serialize};
-
+use rekindle_types::dto::presence::FavouriteServerView;
+use rekindle_types::dto::servers::{RefreshAnswer, ServersView};
 use rekindle_types::game_server::ServerAddress;
 
-use crate::message::SecurityLevel;
-use crate::protocol::{AgentCapability, Lane};
+use super::request::{domain, request};
+use super::AgentCapability;
 
-/// A Servers view request.
-#[derive(Clone, Serialize, Deserialize)]
-pub enum ServersRequest {
+request! {
     /// Our favourites, the servers we recently visited, our friends'
     /// servers (presence and game invites) and each community's list,
     /// every row with the Host's Join, add-favourite and remove verdicts.
     /// Composed only from what we hold.
-    #[serde(rename = "ServersView")]
+    #[derive(Debug)]
     View,
-    /// Forget a recently visited server. The view comes back.
-    #[serde(rename = "RecentServerRemove")]
+    "ServersView", Query, Authenticated, Some(AgentCapability::IdentityRead) => ServersView
+}
+
+request! {
+    /// Forget a recently visited server. The view as it now is.
     RecentRemove { game_id: u32, server: ServerAddress },
+    "RecentServerRemove", Write, Authenticated, None => ServersView
+}
+
+request! {
     /// Our favourite game servers (plan E7.2), each with whether an invite
     /// may name it (`invitable`: not a hidden game, current-game sharing on).
-    #[serde(rename = "FavouriteServersGet")]
+    #[derive(Debug)]
     FavouritesGet,
+    "FavouriteServersGet", Query, Authenticated, Some(AgentCapability::IdentityRead)
+        => Vec<FavouriteServerView>
+}
+
+request! {
     /// Add a favourite game server, or relabel one (plan E7.2): `server` is
-    /// parsed on deserialize, `label` at most 64 characters. The list comes
-    /// back.
-    #[serde(rename = "FavouriteServerAdd")]
-    FavouriteAdd {
-        game_id: u32,
-        server: ServerAddress,
-        label: String,
-    },
-    /// Remove a favourite game server (plan E7.2). The list comes back.
-    #[serde(rename = "FavouriteServerRemove")]
+    /// parsed on deserialize, `label` at most 64 characters. The list as it
+    /// now is.
+    FavouriteAdd { game_id: u32, server: ServerAddress, label: String },
+    "FavouriteServerAdd", Write, Authenticated, None => Vec<FavouriteServerView>
+}
+
+request! {
+    /// Remove a favourite game server (plan E7.2). The list as it now is.
     FavouriteRemove { game_id: u32, server: ServerAddress },
+    "FavouriteServerRemove", Write, Authenticated, None => Vec<FavouriteServerView>
+}
+
+request! {
     /// Ask every listed server what it is running (plan E7.2 G4): the
     /// user's Refresh only, since a query shows our IP address to the
-    /// server. Answers `RefreshAnswer`; the rows' answers come through
-    /// `ServersViewChanged`.
-    #[serde(rename = "ServersRefresh")]
+    /// server. The rows' answers come through `ServersViewChanged`.
+    #[derive(Debug)]
     Refresh,
+    "ServersRefresh", Write, Authenticated, None => RefreshAnswer
 }
 
-impl ServersRequest {
-    /// The variant name, without its fields.
-    #[must_use]
-    pub fn name(&self) -> &'static str {
-        self.class().0
-    }
-
-    pub(crate) fn class(&self) -> (&'static str, Lane, SecurityLevel) {
-        use Lane::{Query, Write};
-        use SecurityLevel::Authenticated;
-        match self {
-            Self::View => ("ServersView", Query, Authenticated),
-            Self::RecentRemove { .. } => ("RecentServerRemove", Write, Authenticated),
-            Self::FavouritesGet => ("FavouriteServersGet", Query, Authenticated),
-            Self::FavouriteAdd { .. } => ("FavouriteServerAdd", Write, Authenticated),
-            Self::FavouriteRemove { .. } => ("FavouriteServerRemove", Write, Authenticated),
-            Self::Refresh => ("ServersRefresh", Write, Authenticated),
+/// A server's address is a peer's network location: only the game is logged.
+macro_rules! debug_game_only {
+    ($($request:ident),+) => {$(
+        impl std::fmt::Debug for $request {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(stringify!($request))
+                    .field("game_id", &self.game_id)
+                    .finish_non_exhaustive()
+            }
         }
-    }
-
-    /// The view and the favourites read what our own identity holds; which
-    /// servers we keep is the user's own, so no agent adds or forgets one.
-    #[must_use]
-    pub fn agent_capability(&self) -> Option<AgentCapability> {
-        match self {
-            Self::View | Self::FavouritesGet => Some(AgentCapability::IdentityRead),
-            Self::RecentRemove { .. }
-            | Self::FavouriteAdd { .. }
-            | Self::FavouriteRemove { .. }
-            // A query shows our IP address to each server: only the user
-            // asks.
-            | Self::Refresh => None,
-        }
-    }
+    )+};
 }
+debug_game_only!(RecentRemove, FavouriteAdd, FavouriteRemove);
 
-impl std::fmt::Debug for ServersRequest {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut d = f.debug_struct(self.name());
-        // A server address is a peer's network location: only the game is
-        // logged.
-        if let Self::RecentRemove { game_id, .. }
-        | Self::FavouriteAdd { game_id, .. }
-        | Self::FavouriteRemove { game_id, .. } = self
-        {
-            d.field("game_id", game_id);
-        }
-        d.finish()
+domain! {
+    /// A Servers view request. The order is the wire: a request is added at
+    /// the end.
+    ServersRequest in Servers {
+        View,
+        RecentRemove,
+        FavouritesGet,
+        FavouriteAdd,
+        FavouriteRemove,
+        Refresh,
     }
 }

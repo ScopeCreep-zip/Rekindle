@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps as _;
 use rekindle_ipc::protocol::IpcRequest;
-use rekindle_ipc::protocol::{CommunityRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{community::lifecycle, CommunityRequest, LifecycleRequest};
 use rekindle_netsim::Netsim;
 use rekindle_types::dto::community::{CoCreationSnapshot, CoCreatorState, HeldCreatorInvite};
 use rekindle_types::subscription_events::{FriendEvent, GovernanceEvent, SubscriptionEvent};
@@ -44,12 +44,14 @@ async fn create_with(creator: &SimNode, co_creators: &[&SimNode]) -> String {
 /// reserved anchor.
 async fn create_named(creator: &SimNode, name: &str, co_creators: &[&SimNode]) -> String {
     let created = creator
-        .ok(lifecycle(LifecycleRequest::CommunityCreate {
-            name: name.into(),
-            description: String::new(),
-            approval_required: false,
-            co_creators: co_creators.iter().map(|n| key(n)).collect(),
-        }))
+        .ok(lifecycle(LifecycleRequest::CommunityCreate(
+            lifecycle::CommunityCreate {
+                name: name.into(),
+                description: String::new(),
+                approval_required: false,
+                co_creators: co_creators.iter().map(|n| key(n)).collect(),
+            },
+        )))
         .await;
     let created: rekindle_types::dto::community::CommunityCreated =
         serde_json::from_value(created).expect("the reserved creation");
@@ -62,24 +64,30 @@ async fn create_named(creator: &SimNode, name: &str, co_creators: &[&SimNode]) -
 }
 
 async fn lists(node: &SimNode, anchor: &str) -> bool {
-    node.call(lifecycle(LifecycleRequest::CommunityList))
-        .await
-        .is_ok_and(|v| v.to_string().contains(anchor))
+    node.call(lifecycle(LifecycleRequest::CommunityList(
+        lifecycle::CommunityList,
+    )))
+    .await
+    .is_ok_and(|v| v.to_string().contains(anchor))
 }
 
 async fn info(node: &SimNode, anchor: &str) -> serde_json::Value {
-    node.ok(lifecycle(LifecycleRequest::CommunityInfo {
-        anchor: anchor.to_string(),
-    }))
+    node.ok(lifecycle(LifecycleRequest::CommunityInfo(
+        lifecycle::CommunityInfo {
+            anchor: anchor.to_string(),
+        },
+    )))
     .await
 }
 
 /// Whether `node` lists `anchor` through the query the GUI's community
 /// list reads (`get_community_details` → `CommunityViews`).
 async fn views(node: &SimNode, anchor: &str) -> bool {
-    node.call(lifecycle(LifecycleRequest::CommunityViews))
-        .await
-        .is_ok_and(|v| v.to_string().contains(anchor))
+    node.call(lifecycle(LifecycleRequest::CommunityViews(
+        lifecycle::CommunityViews,
+    )))
+    .await
+    .is_ok_and(|v| v.to_string().contains(anchor))
 }
 
 /// Whether `events` hold the community list's arrival event for `anchor`
@@ -138,17 +146,21 @@ fn finished(events: &Events, anchor: &str, created: bool) -> bool {
 
 async fn snapshot(node: &SimNode) -> CoCreationSnapshot {
     serde_json::from_value(
-        node.ok(lifecycle(LifecycleRequest::CoCreationSnapshot))
-            .await,
+        node.ok(lifecycle(LifecycleRequest::CoCreationSnapshot(
+            lifecycle::CoCreationSnapshot,
+        )))
+        .await,
     )
     .expect("the co-creation snapshot")
 }
 
 async fn answer(node: &SimNode, anchor: &str, accept: bool) {
-    node.ok(lifecycle(LifecycleRequest::CreatorInviteAnswer {
-        anchor: anchor.to_string(),
-        accept,
-    }))
+    node.ok(lifecycle(LifecycleRequest::CreatorInviteAnswer(
+        lifecycle::CreatorInviteAnswer {
+            anchor: anchor.to_string(),
+            accept,
+        },
+    )))
     .await;
 }
 
@@ -249,15 +261,22 @@ async fn a_direct_create_and_join_publish_the_arrival_a_co_creation_does() {
     let anchor = create_with(ann, &[]).await;
     listed_as_direct(&sim, ann, &ann_seen, &anchor).await;
     let invite = ann
-        .ok(lifecycle(LifecycleRequest::InviteCreate {
-            community: anchor.clone(),
-            max_uses: 1,
-            expires_seconds: None,
-        }))
+        .ok(lifecycle(LifecycleRequest::InviteCreate(
+            lifecycle::InviteCreate {
+                community: anchor.clone(),
+                max_uses: 1,
+                expires_seconds: None,
+            },
+        )))
         .await;
     let link = invite["url"].as_str().expect("an invite link").to_string();
-    bob.ok(lifecycle(LifecycleRequest::CommunityJoin { invite: link }))
-        .await;
+    bob.ok(lifecycle(LifecycleRequest::CommunityJoin(
+        lifecycle::CommunityJoin {
+            invite: link,
+            display_name: None,
+        },
+    )))
+    .await;
     listed_as_direct(&sim, bob, &bob_seen, &anchor).await;
 }
 
@@ -271,10 +290,12 @@ async fn a_removed_non_replier_is_withdrawn_and_the_creation_finishes() {
     let anchor = create_with(ann, &[bob]).await;
     assert!(eventually(&sim, LIMIT, || async { invited(&bob_seen, &anchor) }).await);
     assert!(!lists(ann, &anchor).await, "the creation waits on Bob");
-    ann.ok(lifecycle(LifecycleRequest::CreatorRemove {
-        anchor: anchor.clone(),
-        identity: key(bob),
-    }))
+    ann.ok(lifecycle(LifecycleRequest::CreatorRemove(
+        lifecycle::CreatorRemove {
+            anchor: anchor.clone(),
+            identity: key(bob),
+        },
+    )))
     .await;
     assert!(
         eventually(&sim, LIMIT, || lists(ann, &anchor)).await,
@@ -297,9 +318,11 @@ async fn a_cancel_releases_the_records_and_withdraws_every_invite() {
     let anchor = create_with(ann, &[bob, cat]).await;
     assert!(eventually(&sim, LIMIT, || async { invited(&bob_seen, &anchor) }).await);
     assert!(sim.is_open(0, &anchor), "the reservation holds the anchor");
-    ann.ok(lifecycle(LifecycleRequest::CommunityCreateCancel {
-        anchor: anchor.clone(),
-    }))
+    ann.ok(lifecycle(LifecycleRequest::CommunityCreateCancel(
+        lifecycle::CommunityCreateCancel {
+            anchor: anchor.clone(),
+        },
+    )))
     .await;
     assert!(!sim.is_open(0, &anchor), "the cancel released the anchor");
     for seen in [&bob_seen, &cat_seen] {
@@ -435,15 +458,22 @@ async fn a_two_creator_transfer_links_the_co_creator_through_the_community() {
     answer(bob, &anchor, true).await;
     assert!(eventually(&sim, LIMIT, || async { lists(bob, &anchor).await }).await);
     let invite = ann
-        .ok(lifecycle(LifecycleRequest::InviteCreate {
-            community: anchor.clone(),
-            max_uses: 1,
-            expires_seconds: None,
-        }))
+        .ok(lifecycle(LifecycleRequest::InviteCreate(
+            lifecycle::InviteCreate {
+                community: anchor.clone(),
+                max_uses: 1,
+                expires_seconds: None,
+            },
+        )))
         .await;
     let url = invite["url"].as_str().expect("an invite link").to_string();
-    cat.ok(lifecycle(LifecycleRequest::CommunityJoin { invite: url }))
-        .await;
+    cat.ok(lifecycle(LifecycleRequest::CommunityJoin(
+        lifecycle::CommunityJoin {
+            invite: url,
+            display_name: None,
+        },
+    )))
+    .await;
     let cat_old = ours(cat, &anchor);
     let counted = eventually(&sim, LIMIT, || async {
         (ann.host.governance().governance_state(&anchor)).is_some_and(|s| {
@@ -452,15 +482,19 @@ async fn a_two_creator_transfer_links_the_co_creator_through_the_community() {
     })
     .await;
     assert!(counted, "Ann counts Cat");
-    ann.ok(lifecycle(LifecycleRequest::CommunityOfferTransfer {
-        anchor: anchor.clone(),
-        transfer_to: cat_old.clone(),
-    }))
+    ann.ok(lifecycle(LifecycleRequest::CommunityOfferTransfer(
+        lifecycle::CommunityOfferTransfer {
+            anchor: anchor.clone(),
+            transfer_to: cat_old.clone(),
+        },
+    )))
     .await;
     let accept = || {
-        lifecycle(LifecycleRequest::CommunityAcceptTransfer {
-            anchor: anchor.clone(),
-        })
+        lifecycle(LifecycleRequest::CommunityAcceptTransfer(
+            lifecycle::CommunityAcceptTransfer {
+                anchor: anchor.clone(),
+            },
+        ))
     };
     let first = eventually(&sim, LIMIT, || async { cat.call(accept()).await.is_ok() }).await;
     assert!(first, "Cat's first accept asks the co-creator");
@@ -485,19 +519,23 @@ async fn a_two_creator_transfer_links_the_co_creator_through_the_community() {
     assert!(told, "Bob is told Cat's link request waits");
     let request = asked.into_inner();
     let snapshot = bob
-        .ok(lifecycle(LifecycleRequest::CommunitySuccessors {
-            anchor: anchor.clone(),
-        }))
+        .ok(lifecycle(LifecycleRequest::CommunitySuccessors(
+            lifecycle::CommunitySuccessors {
+                anchor: anchor.clone(),
+            },
+        )))
         .await;
     assert_eq!(
         snapshot["linkRequests"][0]["request"].as_str(),
         Some(request.as_str()),
         "the successor snapshot lists it for a window opened later"
     );
-    bob.ok(lifecycle(LifecycleRequest::CommunityAnswerSuccessorLink {
-        anchor: anchor.clone(),
-        request,
-    }))
+    bob.ok(lifecycle(LifecycleRequest::CommunityAnswerSuccessorLink(
+        lifecycle::CommunityAnswerSuccessorLink {
+            anchor: anchor.clone(),
+            request,
+        },
+    )))
     .await;
     let found = std::cell::RefCell::new(String::new());
     let done = eventually(&sim, Duration::from_secs(300), || async {
@@ -515,18 +553,22 @@ async fn a_two_creator_transfer_links_the_co_creator_through_the_community() {
     assert!(done, "Cat's accept completes once Bob linked");
     let new_anchor = found.into_inner();
     let offered = eventually(&sim, Duration::from_secs(300), || async {
-        bob.call(lifecycle(LifecycleRequest::CommunitySuccessors {
-            anchor: anchor.clone(),
-        }))
+        bob.call(lifecycle(LifecycleRequest::CommunitySuccessors(
+            lifecycle::CommunitySuccessors {
+                anchor: anchor.clone(),
+            },
+        )))
         .await
         .is_ok_and(|v| v.to_string().contains(&new_anchor))
     })
     .await;
     assert!(offered, "Bob is offered the successor");
-    bob.ok(lifecycle(LifecycleRequest::CommunityFollowSuccessor {
-        anchor: anchor.clone(),
-        new_anchor: new_anchor.clone(),
-    }))
+    bob.ok(lifecycle(LifecycleRequest::CommunityFollowSuccessor(
+        lifecycle::CommunityFollowSuccessor {
+            anchor: anchor.clone(),
+            new_anchor: new_anchor.clone(),
+        },
+    )))
     .await;
     assert!(
         eventually(&sim, Duration::from_secs(120), || async {

@@ -105,7 +105,7 @@ async fn a_beat_number_an_hour_ahead_counts_from_its_arrival() {
         ms: 3_600_000,
     });
     community.nodes[0]
-        .ok(IpcRequest::PresenceSet {
+        .ask(rekindle_ipc::protocol::presence::Set {
             status: SessionStatus::Busy,
         })
         .await;

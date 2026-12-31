@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::RichRequest;
+use rekindle_ipc::protocol::{community::rich, RichRequest};
 use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
 use rekindle_types::read_position::MessageRef;
 use rekindle_types::subscription_events::{SocialEvent, SubscriptionEvent};
@@ -38,7 +38,7 @@ async fn thread_reply_both_ways() {
     let thread = ask(
         &community,
         0,
-        CommunityRequest::Rich(RichRequest::ThreadCreate {
+        CommunityRequest::Rich(RichRequest::ThreadCreate(rich::ThreadCreate {
             community: key.clone(),
             channel_id: channel.clone(),
             name: None,
@@ -48,7 +48,7 @@ async fn thread_reply_both_ways() {
             },
             forum_tag: None,
             auto_archive_seconds: None,
-        }),
+        })),
     )
     .await;
     let thread = thread.as_str().expect("a thread id").to_owned();
@@ -56,10 +56,10 @@ async fn thread_reply_both_ways() {
     let listed = eventually(&community.sim, LIMIT, || async {
         community.nodes[1]
             .call(IpcRequest::Community(CommunityRequest::Rich(
-                RichRequest::ThreadListActive {
+                RichRequest::ThreadListActive(rich::ThreadListActive {
                     community: key.clone(),
                     channel_id: channel.clone(),
-                },
+                }),
             )))
             .await
             .is_ok_and(|list| {
@@ -74,10 +74,10 @@ async fn thread_reply_both_ways() {
 
     let archive = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::ThreadArchive {
+            RichRequest::ThreadArchive(rich::ThreadArchive {
                 community: key.clone(),
                 thread_id: thread.clone(),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -88,10 +88,10 @@ async fn thread_reply_both_ways() {
     let active_for_bea = || async {
         community.nodes[1]
             .call(IpcRequest::Community(CommunityRequest::Rich(
-                RichRequest::ThreadListActive {
+                RichRequest::ThreadListActive(rich::ThreadListActive {
                     community: key.clone(),
                     channel_id: channel.clone(),
-                },
+                }),
             )))
             .await
             .is_ok_and(|v| v.to_string().contains(&thread))
@@ -101,10 +101,10 @@ async fn thread_reply_both_ways() {
     ask(
         &community,
         0,
-        CommunityRequest::Rich(RichRequest::ThreadArchive {
+        CommunityRequest::Rich(RichRequest::ThreadArchive(rich::ThreadArchive {
             community: key.clone(),
             thread_id: thread.clone(),
-        }),
+        })),
     )
     .await;
     let archived = eventually(&community.sim, LIMIT, || async { !active_for_bea().await }).await;
@@ -122,10 +122,10 @@ async fn thread_reply_both_ways() {
     ask(
         &community,
         0,
-        CommunityRequest::Rich(RichRequest::ThreadUnarchive {
+        CommunityRequest::Rich(RichRequest::ThreadUnarchive(rich::ThreadUnarchive {
             community: key.clone(),
             thread_id: thread.clone(),
-        }),
+        })),
     )
     .await;
     let reopened = eventually(&community.sim, LIMIT, active_for_bea).await;
@@ -145,13 +145,13 @@ async fn thread_reply_both_ways() {
     ask(
         &community,
         1,
-        CommunityRequest::Rich(RichRequest::ThreadSend {
+        CommunityRequest::Rich(RichRequest::ThreadSend(rich::ThreadSend {
             community: key.clone(),
             thread_id: thread.clone(),
             body: "count me in".into(),
             also_to_channel: true,
             draft: None,
-        }),
+        })),
     )
     .await;
     // Slack's "also send to channel": ann finds the reply in the channel too,
@@ -171,12 +171,12 @@ async fn thread_reply_both_ways() {
     let replied = eventually(&community.sim, LIMIT, || async {
         community.nodes[0]
             .call(IpcRequest::Community(CommunityRequest::Rich(
-                RichRequest::ThreadMessages {
+                RichRequest::ThreadMessages(rich::ThreadMessages {
                     community: key.clone(),
                     thread_id: thread.clone(),
                     limit: 50,
                     before: None,
-                },
+                }),
             )))
             .await
             .is_ok_and(|v| v.to_string().contains("count me in"))
@@ -208,10 +208,10 @@ async fn thread_reply_both_ways() {
     ask(
         &community,
         0,
-        CommunityRequest::Rich(RichRequest::ThreadArchive {
+        CommunityRequest::Rich(RichRequest::ThreadArchive(rich::ThreadArchive {
             community: key.clone(),
             thread_id: thread.clone(),
-        }),
+        })),
     )
     .await;
     let archived = eventually(&community.sim, LIMIT, || async { !active_for_bea().await }).await;
@@ -219,22 +219,22 @@ async fn thread_reply_both_ways() {
     ask(
         &community,
         1,
-        CommunityRequest::Rich(RichRequest::ThreadSend {
+        CommunityRequest::Rich(RichRequest::ThreadSend(rich::ThreadSend {
             community: key.clone(),
             thread_id: thread.clone(),
             body: "reopening".into(),
             also_to_channel: false,
             draft: None,
-        }),
+        })),
     )
     .await;
     let revived = eventually(&community.sim, LIMIT, || async {
         community.nodes[0]
             .call(IpcRequest::Community(CommunityRequest::Rich(
-                RichRequest::ThreadListActive {
+                RichRequest::ThreadListActive(rich::ThreadListActive {
                     community: key.clone(),
                     channel_id: channel.clone(),
-                },
+                }),
             )))
             .await
             .is_ok_and(|v| v.to_string().contains(&thread))
@@ -314,12 +314,12 @@ async fn reaction_converges() {
     let bea_events = community.nodes[1].events().await;
     let (channel, post) = (community.general_id(1).await, message_id(&posted));
     let add = || {
-        CommunityRequest::Rich(RichRequest::ReactionAdd {
+        CommunityRequest::Rich(RichRequest::ReactionAdd(rich::ReactionAdd {
             community: key.clone(),
             channel_id: channel.clone(),
             message_id: post.clone(),
             emoji: "tada".into(),
-        })
+        }))
     };
     ask(&community, 1, add()).await;
     // The mesh never echoes a frame to its sender: bea's own frontends hear
@@ -333,12 +333,12 @@ async fn reaction_converges() {
         "bea's frontends were told of one add: {:?}",
         own_reactions(&bea_events, &post)
     );
-    let remove = CommunityRequest::Rich(RichRequest::ReactionRemove {
+    let remove = CommunityRequest::Rich(RichRequest::ReactionRemove(rich::ReactionRemove {
         community: key.clone(),
         channel_id: channel.clone(),
         message_id: post.clone(),
         emoji: "tada".into(),
-    });
+    }));
     ask(&community, 1, remove).await;
     ask(&community, 1, add()).await;
     assert!(
@@ -370,7 +370,7 @@ async fn poll_vote_converges() {
     let poll = ask(
         &community,
         0,
-        CommunityRequest::Rich(RichRequest::PollCreate {
+        CommunityRequest::Rich(RichRequest::PollCreate(rich::PollCreate {
             community: key.clone(),
             channel_id: channel.clone(),
             message_id: message_id(&posted),
@@ -378,7 +378,7 @@ async fn poll_vote_converges() {
             answers: vec!["tacos".into(), "pho".into()],
             multi_select: false,
             duration_seconds: None,
-        }),
+        })),
     )
     .await;
     let poll = poll.as_str().expect("a poll id").to_owned();
@@ -398,12 +398,12 @@ async fn poll_vote_converges() {
     let voted = eventually(&community.sim, LIMIT, || async {
         community.nodes[1]
             .call(IpcRequest::Community(CommunityRequest::Rich(
-                RichRequest::PollVote {
+                RichRequest::PollVote(rich::PollVote {
                     community: key.clone(),
                     channel_id: channel.clone(),
                     poll_id: poll.clone(),
                     selected_answers: vec![1],
-                },
+                }),
             )))
             .await
             .is_ok()
@@ -413,11 +413,11 @@ async fn poll_vote_converges() {
 
     let close = community.nodes[1]
         .call(IpcRequest::Community(CommunityRequest::Rich(
-            RichRequest::PollClose {
+            RichRequest::PollClose(rich::PollClose {
                 community: key.clone(),
                 channel_id: channel.clone(),
                 poll_id: poll.clone(),
-            },
+            }),
         )))
         .await;
     assert!(
@@ -428,11 +428,11 @@ async fn poll_vote_converges() {
     let counted = eventually(&community.sim, LIMIT, || async {
         community.nodes[0]
             .call(IpcRequest::Community(CommunityRequest::Rich(
-                RichRequest::PollResults {
+                RichRequest::PollResults(rich::PollResults {
                     community: key.clone(),
                     channel_id: channel.clone(),
                     poll_id: poll.clone(),
-                },
+                }),
             )))
             .await
             .is_ok_and(|v| v == serde_json::json!([0, 1]))

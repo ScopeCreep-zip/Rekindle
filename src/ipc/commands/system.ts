@@ -57,7 +57,7 @@ export const systemCommands = {
   /// `kind` declares the picture's format; the Host decodes it as that
   /// kind only (`ImageKind`).
   setAvatar: (avatarData: number[], kind: ImageKind) =>
-    hostInvoke<unknown>("set_avatar", { avatarData, kind }),
+    hostInvoke<null>("set_avatar", { avatarData, kind }),
   getAvatar: (publicKey: string) => hostInvoke<number[] | null>("get_avatar", { publicKey }),
   setStatusMessage: (message: string) =>
     hostInvoke<OwnPresenceView>("set_status_message", { message }),
@@ -204,7 +204,7 @@ export const systemCommands = {
   openProfileWindow: (publicKey: string) => invoke<void>("open_profile_window", { publicKey }),
   /// Wave 12 W12.7 — pop the active call into its own webview window.
   openCallWindow: (callId: string) => invoke<void>("open_call_window", { callId }),
-  getNetworkStatus: () => invoke<NetworkStatus>("get_network_status"),
+  getNetworkStatus: () => hostInvoke<NetworkStatus>("get_network_status"),
   /// Open an https link: the Host's review says the site will see our IP
   /// address; its commit opens the link. Resolves with the normalized URL.
   openExternalUrl: (url: string) => hostInvoke<string>("open_external_url", { url }),

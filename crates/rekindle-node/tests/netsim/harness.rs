@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{host, IpcRequest, IpcResponse};
 use rekindle_ipc::HostApi;
 use rekindle_netsim::Netsim;
 use rekindle_node::host::{Host, ShellHooks};
@@ -186,7 +186,8 @@ impl SimNode {
     /// The unlocked identity's `PrekeyStatus`, as the CLI's `keys prekeys
     /// status` and the debug `pqxdh_bundle_info` read it.
     pub async fn prekey_status(&self) -> rekindle_types::dto::identity::PrekeyStatus {
-        serde_json::from_value(self.ok(IpcRequest::PrekeyStatus).await).expect("a prekey status")
+        serde_json::from_value(self.ok(IpcRequest::from(host::PrekeyStatus)).await)
+            .expect("a prekey status")
     }
 
     /// [`call`](Self::call), which must succeed.

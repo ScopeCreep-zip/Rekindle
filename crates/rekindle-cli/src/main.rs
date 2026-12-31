@@ -32,6 +32,7 @@ mod community;
 mod community_ref;
 mod community_watch;
 mod dm;
+mod factors;
 mod friend_ref;
 mod friends;
 mod governance;
@@ -44,7 +45,6 @@ mod keys;
 mod network;
 mod presence;
 mod skin;
-mod ssh_keys;
 mod transfer;
 mod voice;
 
@@ -55,6 +55,7 @@ use cli::{Cli, Command};
 use output::OutputMode;
 use rekindle_client::spawn::{self, SpawnOpts, Started};
 use rekindle_client::DaemonClient;
+use rekindle_ipc::protocol::node;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -233,20 +234,30 @@ async fn dispatch_node(
     match cmd {
         cli::NodeCmd::Start { .. } => unreachable!("node start is handled before connecting"),
         cli::NodeCmd::Stop => {
-            let value = helpers::send(
-                client,
-                rekindle_ipc::protocol::IpcRequest::from(rekindle_ipc::protocol::node::Shutdown),
-            )
-            .await?;
-            if mode.is_structured() {
-                output::format::print_structured(&value, mode)
-            } else {
-                output::format::print_text("Daemon shutdown initiated.")
-            }
+            node_act(client, node::Shutdown, "Daemon shutdown initiated.", mode).await
         }
         cli::NodeCmd::Restart => unreachable!("node restart is handled before connecting"),
-        cli::NodeCmd::Attach => Err(identity::unimplemented("node attach")),
-        cli::NodeCmd::Detach => Err(identity::unimplemented("node detach")),
+        cli::NodeCmd::Attach => {
+            node_act(client, node::Attach, "Attaching to the network.", mode).await
+        }
+        cli::NodeCmd::Detach => {
+            node_act(client, node::Detach, "Detaching from the network.", mode).await
+        }
+    }
+}
+
+/// Ask the node to do `request`, and say so when it took it.
+async fn node_act<R: rekindle_ipc::protocol::Request<Answer = ()>>(
+    client: &DaemonClient,
+    request: R,
+    done: &str,
+    mode: OutputMode,
+) -> anyhow::Result<()> {
+    helpers::ask(client, request).await?;
+    if mode.is_structured() {
+        output::format::print_structured(&(), mode)
+    } else {
+        output::format::print_text(done)
     }
 }
 
@@ -306,7 +317,9 @@ async fn dispatch_command(
         Command::Activity(cli::ActivityArgs { before, limit }) => {
             let value = helpers::send(
                 client,
-                rekindle_ipc::protocol::IpcRequest::ActivityList { before, limit },
+                rekindle_ipc::protocol::IpcRequest::from(
+                    rekindle_ipc::protocol::host::ActivityList { before, limit },
+                ),
             )
             .await?;
             output::format::print_structured(&value, mode)

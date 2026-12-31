@@ -122,7 +122,7 @@ impl VaultStore {
     ///
     /// # Errors
     /// [`VaultError::NotFound`], [`VaultError::HeaderMissing`],
-    /// [`VaultError::WrongPassphrase`], [`VaultError::NoSuchKey`],
+    /// [`VaultError::WrongPassphrase`], [`VaultError::NoSuchFactor`],
     /// [`VaultError::Duress`], [`VaultError::Tampered`],
     /// [`VaultError::Damaged`], or I/O, KDF and SQLite failures.
     pub fn open(path: &Path, proof: &UnlockProof) -> Result<(Self, AppDbKey), VaultError> {

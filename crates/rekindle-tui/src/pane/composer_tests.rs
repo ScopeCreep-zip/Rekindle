@@ -1,8 +1,17 @@
-use rekindle_client::ClientError;
+use rekindle_client::{ClientError, Ran};
 use rekindle_types::subscription_events::ConversationRef;
 use serde_json::json;
 
 use super::{Asked, Composers, Wanted};
+
+/// A request the Host took and answered with `data`.
+fn ran(data: serde_json::Value) -> Ran {
+    Ran {
+        data,
+        reversibility: None,
+        undo: None,
+    }
+}
 
 fn asked(wanted: &[Wanted]) -> Vec<Asked> {
     wanted
@@ -20,7 +29,7 @@ fn opened() -> (Composers, ConversationRef) {
     let mut composers = Composers::default();
     assert_eq!(asked(&composers.show(&of)), [Asked::Read]);
     let empty = json!({ "draft": { "text": "", "caret": 0, "replyTo": null }, "revision": 0 });
-    composers.answered(&of, Asked::Read, Ok(empty));
+    composers.answered(&of, Asked::Read, Ok(ran(empty)));
     (composers, of)
 }
 
@@ -29,7 +38,7 @@ fn what_is_typed_is_saved_then_sent_and_stays_until_the_host_took_it() {
     let (mut composers, of) = opened();
     assert_eq!(asked(&composers.insert(&of, "hello")), [Asked::Save]);
     assert_eq!(asked(&composers.send(&of)), [], "the save is still out");
-    let sending = composers.answered(&of, Asked::Save, Ok(json!({ "at": 1 })));
+    let sending = composers.answered(&of, Asked::Save, Ok(ran(json!({ "at": 1 }))));
     assert_eq!(asked(&sending), [Asked::Send]);
     let refused = ClientError::Daemon {
         code: 429,
@@ -44,8 +53,8 @@ fn what_is_typed_is_saved_then_sent_and_stays_until_the_host_took_it() {
 fn sent(composers: &mut Composers, of: &ConversationRef, text: &str, at: u64) {
     composers.insert(of, text);
     composers.send(of);
-    composers.answered(of, Asked::Save, Ok(json!({ "at": at })));
-    composers.answered(of, Asked::Send, Ok(json!({})));
+    composers.answered(of, Asked::Save, Ok(ran(json!({ "at": at }))));
+    composers.answered(of, Asked::Send, Ok(ran(json!({}))));
 }
 
 fn text(composers: &Composers, of: &ConversationRef) -> String {
@@ -86,7 +95,7 @@ fn a_recalled_text_that_is_edited_is_what_is_being_written() {
     assert_eq!(text(&composers, &of), "first!");
     // A send the Host refuses is not among what was sent.
     composers.send(&of);
-    composers.answered(&of, Asked::Save, Ok(json!({ "at": 2 })));
+    composers.answered(&of, Asked::Save, Ok(ran(json!({ "at": 2 }))));
     let refused = ClientError::Daemon {
         code: 429,
         message: "Slow mode".into(),

@@ -1,14 +1,12 @@
 //! Lost Cargo IPC commands (plan E3.1 E3d): the shell's dialogs, then the
 //! Host (`PinRequest`).
 
-use rekindle_ipc::protocol::PinRequest;
+use rekindle_ipc::protocol::community::pins;
 use rekindle_types::dto::channel_message::VoiceMessageAudioView;
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
-use crate::services::community_files_runtime::{
-    download_with_dialog, pins, reveal, upload_with_dialog,
-};
+use crate::services::community_files_runtime::{download_with_dialog, reveal, upload_with_dialog};
 use crate::state::SharedState;
 
 /// Pick a file in a native dialog and have the Host upload it as an
@@ -53,13 +51,13 @@ pub async fn get_voice_message_audio(
     attachment_id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<VoiceMessageAudioView>, CommandError> {
-    crate::host_call::call(
+    crate::host_call::ask(
         &state,
-        pins(PinRequest::VoiceMessageAudio {
+        pins::VoiceMessageAudio {
             community: community_id,
             channel_id,
             attachment_id,
-        }),
+        },
     )
     .await
 }
@@ -101,13 +99,13 @@ pub async fn send_voice_message(
                 remediation: None,
             })
     };
-    crate::host_call::call(
+    crate::host_call::ask(
         &state,
-        pins(PinRequest::VoiceMessageSend {
+        pins::VoiceMessageSend {
             community: community_id,
             channel_id,
             pcm: decode(&pcm_b64, "pcm")?,
-        }),
+        },
     )
     .await
 }
@@ -120,13 +118,13 @@ pub async fn pin_attachment(
     pinned: bool,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    crate::host_call::call(
+    crate::host_call::ask(
         &state,
-        pins(PinRequest::AttachmentPin {
+        pins::AttachmentPin {
             community: community_id,
             attachment_id,
             pinned,
-        }),
+        },
     )
     .await
 }

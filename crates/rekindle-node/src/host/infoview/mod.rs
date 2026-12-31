@@ -18,8 +18,8 @@ mod worker;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rekindle_ipc::protocol::IpcResponse;
-use rekindle_types::dto::infoview::InfoviewSubject;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_types::dto::infoview::{InfoviewSubject, InfoviewView};
 use rekindle_types::dto::skin_run::SkinSelection;
 
 use crate::daemon::dispatch::DaemonContext;
@@ -135,13 +135,9 @@ pub(crate) async fn get(
     ctx: &DaemonContext,
     subject: InfoviewSubject,
     window: String,
-) -> IpcResponse {
+) -> Result<InfoviewView, Refusal> {
     let at = resolved(ctx, &window, &subject);
-    match compose::view(ctx, &at, shown(ctx, &window, &at)).await {
-        Ok(view) => {
-            ctx.infoview.show(window, subject);
-            IpcResponse::ok(&view)
-        }
-        Err(e) => e,
-    }
+    let view = compose::view(ctx, &at, shown(ctx, &window, &at)).await?;
+    ctx.infoview.show(window, subject);
+    Ok(view)
 }

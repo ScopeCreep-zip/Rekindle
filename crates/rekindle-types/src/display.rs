@@ -249,8 +249,42 @@ pub struct StatusSnapshot {
     pub checks: Vec<Check>,
 }
 
-/// Summary of peer health states.
+/// How the node stands on the network, for `network status` and every
+/// window's indicator. A frontend reads it once; each later change arrives as
+/// the `NetworkEvent` named beside its field.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkState {
+    /// `AttachmentChanged`, with the next five.
+    pub attachment_state: String,
+    pub is_attached: bool,
+    pub public_internet_ready: bool,
+    pub general_route: crate::subscription_events::RouteAvailability,
+    pub media_route: crate::subscription_events::RouteAvailability,
+    /// Whether the Host takes a write now: a community create waits for it
+    /// (plan E7.13).
+    pub can_write: bool,
+    /// The indicator's smoothed bars, 0 to 5 (plan E7.2): `Strength`.
+    pub bars: u8,
+    /// Whether our identity is published yet, which an invite, a friend
+    /// request or a first message waits for (plan E2.5 FC3), and why not when
+    /// it failed: `OwnRecordsChanged`.
+    pub own_records: crate::subscription_events::OwnRecordsPhase,
+    pub own_records_error: Option<String>,
+    /// Why a route class stays down with no new route (plan RV1):
+    /// `RoutePaused` and `RouteResumed`.
+    pub route_paused: Option<crate::subscription_events::RoutePauseCause>,
+    /// Which of our routes are down while the Host retries, and since when
+    /// (plan RV1g): `OwnRouteDown` and `OwnRouteUp`.
+    pub own_route_down: crate::subscription_events::OwnRouteDownSet,
+    pub uptime_secs: u64,
+    pub peer_count: usize,
+    pub route_age_secs: Option<u64>,
+    pub circuit_summary: CircuitSummary,
+}
+
+/// Summary of peer health states.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CircuitSummary {
     pub total: usize,
     pub healthy: usize,
@@ -353,3 +387,7 @@ impl Check {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "display_tests.rs"]
+mod tests;

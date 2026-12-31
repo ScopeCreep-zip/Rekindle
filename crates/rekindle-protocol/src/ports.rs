@@ -496,6 +496,10 @@ impl VeilidLifecycle {
 
 #[async_trait::async_trait]
 impl NodeLifecycle for VeilidLifecycle {
+    async fn attach(&self) -> Result<(), PortError> {
+        attach_result(self.api.attach().await)
+    }
+
     async fn detach(&self) -> Result<(), PortError> {
         detach_result(self.api.detach().await)
     }
@@ -504,6 +508,22 @@ impl NodeLifecycle for VeilidLifecycle {
         self.api.clone().shutdown().await;
     }
 }
+
+/// An attach's answer as the port reports it. Veilid 0.5.8 refuses an attach
+/// of an attached node with a generic "Already attached"
+/// (`attachment_manager/mod.rs:495-497`); the node is where the caller wants
+/// it, so that is success.
+fn attach_result(answer: veilid_core::VeilidAPIResult<()>) -> Result<(), PortError> {
+    match answer {
+        Ok(()) => Ok(()),
+        Err(VeilidAPIError::Generic { message }) if message == ALREADY_ATTACHED => Ok(()),
+        Err(e) => Err(PortError::Node(format!("attach: {e}"))),
+    }
+}
+
+/// Veilid's refusal of an attach of an attached node
+/// (0.5.8 `attachment_manager/mod.rs:496`).
+const ALREADY_ATTACHED: &str = "Already attached";
 
 /// A detach's answer as the port reports it. Veilid 0.5.8 refuses a detach
 /// of a node already `Detached` with a generic "Not attached"

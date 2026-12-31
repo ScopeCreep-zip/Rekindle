@@ -1,7 +1,7 @@
 //! Render the Host's verified group calls.
 
 use rekindle_client::DaemonClient;
-use rekindle_ipc::protocol::{GroupCallRequest, IpcRequest};
+use rekindle_ipc::protocol::{group_calls, GroupCallRequest, IpcRequest};
 use rekindle_types::dto::group_ring::{GroupRingLeg, GroupRingLegState, GroupRingStatus};
 use rekindle_types::subscription_events::{CallEvent, SubscriptionEvent, SubscriptionFilter};
 
@@ -21,26 +21,28 @@ pub async fn dispatch(
             group_id,
             members,
             video,
-        } => GroupCallRequest::Start {
+        } => GroupCallRequest::Start(group_calls::Start {
             group_id: group_id.clone(),
             invitees: friend_ref::resolve_for_ring(client, members).await?,
             video: *video,
-        },
-        GroupCallCmd::Join { call_id } => GroupCallRequest::Join {
+        }),
+        GroupCallCmd::Join { call_id } => GroupCallRequest::Join(group_calls::Join {
             call_id: call_id.clone(),
-        },
-        GroupCallCmd::Decline { call_id } => GroupCallRequest::Decline {
+        }),
+        GroupCallCmd::Decline { call_id } => GroupCallRequest::Decline(group_calls::Decline {
             call_id: call_id.clone(),
-        },
-        GroupCallCmd::End { call_id } => GroupCallRequest::End {
+        }),
+        GroupCallCmd::End { call_id } => GroupCallRequest::End(group_calls::End {
             call_id: call_id.clone(),
-        },
-        GroupCallCmd::Mute { caller, seconds } => GroupCallRequest::MuteCaller {
-            peer: friend_ref::resolve_for_ring(client, std::slice::from_ref(caller))
-                .await?
-                .remove(0),
-            duration_ms: u64::from(*seconds) * 1_000,
-        },
+        }),
+        GroupCallCmd::Mute { caller, seconds } => {
+            GroupCallRequest::MuteCaller(group_calls::MuteCaller {
+                peer: friend_ref::resolve_for_ring(client, std::slice::from_ref(caller))
+                    .await?
+                    .remove(0),
+                duration_ms: u64::from(*seconds) * 1_000,
+            })
+        }
         GroupCallCmd::Status { call_id } => {
             let status = status(client, call_id).await?;
             return print_status(status.as_ref(), mode);
@@ -54,9 +56,9 @@ pub async fn dispatch(
 }
 
 async fn status(client: &DaemonClient, call_id: &str) -> anyhow::Result<Option<GroupRingStatus>> {
-    let request = GroupCallRequest::Status {
+    let request = GroupCallRequest::Status(group_calls::Status {
         call_id: call_id.to_owned(),
-    };
+    });
     Ok(serde_json::from_value(
         helpers::send(client, IpcRequest::GroupCall(request)).await?,
     )?)

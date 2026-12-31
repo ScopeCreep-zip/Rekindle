@@ -2,11 +2,11 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::{device, VaultKey};
-use rekindle_types::unlock::{EnrolledSshKey, UnlockProof};
+use rekindle_types::unlock::{EnrolledFactor, FactorId, UnlockProof};
 use zeroize::Zeroizing;
 
 const SIGNATURE: &[u8] = &[7; 64];
-const GONE: [u8; 32] = [1; 32];
+const GONE: FactorId = FactorId::SshKey([1; 32]);
 
 fn passphrase() -> UnlockProof {
     UnlockProof::passphrase(rekindle_test_fixtures::PASSPHRASE)
@@ -18,11 +18,11 @@ fn vault() -> (tempfile::TempDir, PathBuf, VaultStore) {
     let path = dir.path().join("a.vault");
     let (vault, _) = VaultStore::create(&path, rekindle_test_fixtures::PASSPHRASE).unwrap();
     vault.put(&VaultKey::AuditTail, b"tail").unwrap();
-    let key = EnrolledSshKey {
-        id: GONE,
+    let key = EnrolledFactor::SshKey {
+        id: [1; 32],
         public_key: "ssh-ed25519 gone".into(),
     };
-    vault.enrol_key(&key, SIGNATURE).unwrap();
+    vault.enrol_factor(&key, SIGNATURE).unwrap();
     (dir, path, vault)
 }
 
@@ -59,12 +59,12 @@ fn finishes(path: &Path) {
     assert!(matches!(
         VaultStore::open(
             path,
-            &UnlockProof::SshKey {
+            &UnlockProof::Factor {
                 id: GONE,
-                signature: Zeroizing::new(SIGNATURE.to_vec()),
+                secret: Zeroizing::new(SIGNATURE.to_vec()),
             }
         ),
-        Err(VaultError::NoSuchKey)
+        Err(VaultError::NoSuchFactor)
     ));
 }
 
@@ -92,8 +92,8 @@ fn a_second_change_waits_for_the_first() {
     drop(vault);
     let (mut opened, _) = VaultStore::open(&path, &passphrase()).unwrap();
     assert!(matches!(
-        opened.revoke_key(&GONE),
-        Err(VaultError::Unfinished | VaultError::NoSuchKey)
+        opened.revoke_factor(&GONE),
+        Err(VaultError::Unfinished | VaultError::NoSuchFactor)
     ));
     assert!(matches!(opened.export_files(), Err(VaultError::Unfinished)));
 }

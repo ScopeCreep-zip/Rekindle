@@ -37,6 +37,13 @@ macro_rules! auth_commands {
         commands::auth::audit_verify,
         commands::auth::audit_export,
         commands::auth::lifecycle_current,
+        commands::factors::unlock_by_factor,
+        commands::factors::list_factors,
+        commands::factors::enrol_ssh_key,
+        commands::factors::revoke_ssh_key,
+        commands::factors::enrol_keyring,
+        commands::factors::revoke_keyring,
+        commands::factors::forget_keyring,
     ] $($rest)*) };
 }
 

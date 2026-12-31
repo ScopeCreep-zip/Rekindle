@@ -28,7 +28,7 @@ use rekindle_codec::governance_op::decode_op;
 use rekindle_governance_runtime::anti_entropy::SWEEP_PERIOD;
 use rekindle_governance_runtime::deps::GovernanceOpStore as _;
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, MemberRequest};
+use rekindle_ipc::protocol::{community::members, CommunityRequest, IpcRequest, MemberRequest};
 use rekindle_netsim::Fault;
 use rekindle_types::governance::GovernanceEntry;
 use rekindle_types::id::PseudonymKey;
@@ -76,11 +76,11 @@ async fn a_rejoin_missed_by_gossip_converges_by_the_sweep() {
 
     community.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Members(
-            MemberRequest::Kick {
+            MemberRequest::Kick(members::Kick {
                 community: community.anchor.clone(),
                 target_pseudonym: bea.clone(),
                 reason: None,
-            },
+            }),
         )))
         .await;
     assert!(

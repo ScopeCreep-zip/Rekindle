@@ -21,7 +21,9 @@ use rekindle_governance_runtime::anti_entropy::SWEEP_PERIOD;
 use rekindle_governance_runtime::deps::GovernanceOpStore as _;
 use rekindle_governance_runtime::op_log;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_types::governance::OpHash;
 use rekindle_types::id::PseudonymKey;
 
@@ -135,11 +137,11 @@ async fn later_ops(
 async fn invite_from(community: &Community, i: usize) -> String {
     let invite = community.nodes[i]
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::InviteCreate {
+            LifecycleRequest::InviteCreate(lifecycle::InviteCreate {
                 community: community.anchor.clone(),
                 max_uses: 1,
                 expires_seconds: None,
-            },
+            }),
         )))
         .await;
     invite["url"].as_str().expect("an invite link").to_string()

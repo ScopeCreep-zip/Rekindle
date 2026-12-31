@@ -17,8 +17,9 @@ use crate::framing::{decode_frame, encode_frame};
 use crate::message::{Message, MessageContext, SecurityLevel};
 use crate::protocol::{BusPayload, IpcResponse};
 
-/// Each row supplies both a constructor and an arm in an exhaustive match.
-/// Nested request families expand to one sample per leaf.
+/// One sample of each variant of an enum of domains: a row that names a
+/// domain's samples expands to one per request, and any other is a request
+/// of its own. Each row is an arm of an exhaustive match too.
 macro_rules! samples {
     ($name:ident { $($(#[$attr:meta])* $variant:ident $( { $($field:ident: $value:expr),* $(,)? } )? $(=> $nested:ident)?),* $(,)? }) => {{
         let variant_name = |sample: &$name| match sample {
@@ -42,7 +43,26 @@ macro_rules! samples {
     };
 }
 
+/// One sample of each request of a domain, each a type of the module named:
+/// `requests!(PinRequest in community::pins { ChannelPins { … }, … })`. A
+/// request with no row fails, as one with two does.
+macro_rules! requests {
+    ($domain:ident in $($module:ident)::+ {
+        $($request:ident $( { $($field:ident: $value:expr),* $(,)? } )?),* $(,)?
+    }) => {{
+        use crate::protocol::$($module)::+::*;
+        let rows: Vec<crate::protocol::$domain> =
+            vec![$($request $( { $($field: $value),* } )? .into()),*];
+        crate::wire_tests::typed::one_of_each(
+            rows,
+            crate::protocol::$domain::NAMES,
+            crate::protocol::$domain::name,
+        )
+    }};
+}
+
 mod community;
+mod own;
 mod requests;
 mod typed;
 

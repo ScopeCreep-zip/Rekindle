@@ -1,5 +1,4 @@
-use rekindle_ipc::protocol::{ChannelMessageRequest, ChannelRequest, MemberRequest};
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{community::channels, community::members, community::messages};
 use rekindle_types::dto::{CommandError, Done};
 use tauri::State;
 
@@ -16,14 +15,14 @@ pub async fn remove_community_member(
     pseudonym_key: String,
     reason: Option<String>,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::Kick {
+        members::Kick {
             community: community_id,
             target_pseudonym: pseudonym_key,
             reason,
-        })),
+        },
     )
     .await
 }
@@ -35,15 +34,15 @@ pub async fn timeout_member(
     duration_seconds: u64,
     reason: Option<String>,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::Timeout {
+        members::Timeout {
             community: community_id,
             target_pseudonym: pseudonym_key,
             duration_seconds,
             reason,
-        })),
+        },
     )
     .await
 }
@@ -53,13 +52,13 @@ pub async fn remove_timeout(
     community_id: String,
     pseudonym_key: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::TimeoutRemove {
+        members::TimeoutRemove {
             community: community_id,
             target_pseudonym: pseudonym_key,
-        })),
+        },
     )
     .await
 }
@@ -74,18 +73,16 @@ pub async fn set_channel_overwrite(
     deny: u64,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelOverwriteSet {
-                community: community_id,
-                channel_id,
-                target_type,
-                target_id,
-                allow,
-                deny,
-            },
-        )),
+        channels::ChannelOverwriteSet {
+            community: community_id,
+            channel_id,
+            target_type,
+            target_id,
+            allow,
+            deny,
+        },
     )
     .await
 }
@@ -98,16 +95,14 @@ pub async fn delete_channel_overwrite(
     target_id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelOverwriteDelete {
-                community: community_id,
-                channel_id,
-                target_type,
-                target_id,
-            },
-        )),
+        channels::ChannelOverwriteDelete {
+            community: community_id,
+            channel_id,
+            target_type,
+            target_id,
+        },
     )
     .await
 }
@@ -119,15 +114,13 @@ pub async fn set_slowmode(
     seconds: u32,
     state: State<'_, SharedState>,
 ) -> Result<Done<()>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Channels(
-            ChannelRequest::ChannelSetSlowmode {
-                community: community_id,
-                channel_id,
-                seconds,
-            },
-        )),
+        channels::ChannelSetSlowmode {
+            community: community_id,
+            channel_id,
+            seconds,
+        },
     )
     .await
 }
@@ -137,14 +130,14 @@ pub async fn ban_member(
     community_id: String,
     pseudonym_key: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::Ban {
+        members::Ban {
             community: community_id,
             target_pseudonym: pseudonym_key,
             reason: None,
-        })),
+        },
     )
     .await
 }
@@ -154,13 +147,13 @@ pub async fn unban_member(
     community_id: String,
     pseudonym_key: String,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::Unban {
+        members::Unban {
             community: community_id,
             target_pseudonym: pseudonym_key,
-        })),
+        },
     )
     .await
 }
@@ -174,17 +167,15 @@ pub async fn admin_delete_channel_message(
     message_id: String,
     reason: Option<String>,
     state: State<'_, SharedState>,
-) -> Result<Done<serde_json::Value>, CommandError> {
-    host_call::call(
+) -> Result<Done<()>, CommandError> {
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessageAdminDelete {
-                community: community_id,
-                channel: channel_id,
-                message_id,
-                reason,
-            },
-        )),
+        messages::ChannelMessageAdminDelete {
+            community: community_id,
+            channel: channel_id,
+            message_id,
+            reason,
+        },
     )
     .await
 }
@@ -199,16 +190,14 @@ pub async fn bulk_delete_channel_messages(
     reason: Option<String>,
     state: State<'_, SharedState>,
 ) -> Result<Done<u32>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::ChannelMessageBulkDelete {
-                community: community_id,
-                channel: channel_id,
-                message_ids,
-                reason,
-            },
-        )),
+        messages::ChannelMessageBulkDelete {
+            community: community_id,
+            channel: channel_id,
+            message_ids,
+            reason,
+        },
     )
     .await
 }
@@ -219,11 +208,11 @@ pub async fn get_ban_list(
     community_id: String,
     state: State<'_, SharedState>,
 ) -> Result<Done<Vec<CommunityBanView>>, CommandError> {
-    host_call::call(
+    host_call::ask(
         &state,
-        IpcRequest::Community(CommunityRequest::Members(MemberRequest::BanList {
+        members::BanList {
             community: community_id,
-        })),
+        },
     )
     .await
 }

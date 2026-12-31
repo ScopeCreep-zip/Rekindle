@@ -5,9 +5,11 @@ import AuditLogSection from "../../components/settings/AuditLogSection";
 import HiddenGamesSection from "../../components/settings/HiddenGamesSection";
 import QuickWipeSection from "../../components/settings/QuickWipeSection";
 import RelaySettingsSection from "../../components/settings/RelaySettingsSection";
+import UnlockFactorsSection from "../../components/settings/UnlockFactorsSection";
 import { subscribeChatEvents } from "../../ipc/channels";
 import { commands } from "../../ipc/commands";
 import { authState } from "../../stores/auth.store";
+import { errorMessage } from "../../utils/error";
 
 const PrivacyTab: Component = () => {
   const [blockedUsers, setBlockedUsers] = createSignal<
@@ -46,7 +48,7 @@ const PrivacyTab: Component = () => {
       const prefs = await commands.setReadReceiptsEnabled(!current);
       setReadReceipts(prefs.readReceiptsEnabled);
     } catch (e) {
-      setError(`Read receipts not changed: ${String(e)}`);
+      setError(`Read receipts not changed: ${errorMessage(e)}`);
     }
   }
 
@@ -59,7 +61,7 @@ const PrivacyTab: Component = () => {
       const prefs = await commands.setShareGameTotals(!current);
       setShareGameTotals(prefs.shareGameTotals);
     } catch (e) {
-      setError(`Game time sharing not changed: ${String(e)}`);
+      setError(`Game time sharing not changed: ${errorMessage(e)}`);
     }
   }
 
@@ -72,7 +74,7 @@ const PrivacyTab: Component = () => {
       const prefs = await commands.setShareCurrentGame(!current);
       setShareCurrentGame(prefs.shareCurrentGame);
     } catch (e) {
-      setError(`Current game sharing not changed: ${String(e)}`);
+      setError(`Current game sharing not changed: ${errorMessage(e)}`);
     }
   }
 
@@ -85,7 +87,7 @@ const PrivacyTab: Component = () => {
       const prefs = await commands.setKeepActivityLog(!current);
       setKeepActivity(prefs.keepActivityLog);
     } catch (e) {
-      setError(`Activity feed not changed: ${String(e)}`);
+      setError(`Activity feed not changed: ${errorMessage(e)}`);
     }
   }
 
@@ -182,15 +184,12 @@ const PrivacyTab: Component = () => {
         anywhere. Turning it off clears the feed.
       </div>
       <div class="settings-section-title">Identity</div>
-      <div class="form-field-row">
-        <button type="button" class="form-btn-secondary" disabled>
-          Export Identity
-        </button>
-        <button type="button" class="form-btn-secondary" disabled>
-          Import Identity
-        </button>
+      <div class="settings-hint">
+        To move this identity to another device, run <code>rekindle identity export FILE</code> in a
+        terminal here, then <code>rekindle identity import FILE</code> there. The file is sealed
+        with your passphrase.
       </div>
-      <div class="settings-hint">Identity export/import requires Stronghold integration.</div>
+      <UnlockFactorsSection />
       <QuickWipeSection />
       <AuditLogSection />
       <div class="settings-section-title">Blocked Users</div>

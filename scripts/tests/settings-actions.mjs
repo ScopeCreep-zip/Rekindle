@@ -27,8 +27,12 @@ const imports = {
 };
 registerHooks({
   resolve(specifier, context, next) {
-    if (context.parentURL?.split("?")[0] === module.href && Object.hasOwn(imports, specifier)) {
-      return { url: `data:text/javascript,${encodeURIComponent(imports[specifier])}`, shortCircuit: true };
+    if (context.parentURL?.split("?")[0] === module.href) {
+      if (Object.hasOwn(imports, specifier)) {
+        return { url: `data:text/javascript,${encodeURIComponent(imports[specifier])}`, shortCircuit: true };
+      }
+      // The one function that words an error is run as it is.
+      if (specifier === "../utils/error") return next("../utils/error.ts", context);
     }
     return next(specifier, context);
   },
@@ -72,12 +76,16 @@ test("every settings action shows a refusal in the Host's words", async () => {
     ["handleGetGameStatus", [], "Game status not read: "],
   ];
   for (const [name, args, prefix] of cases) {
-    reset(new Error(REFUSAL));
-    await actions[name](...args);
-    assert.equal(host.toasts.length, 1, `${name}: ${JSON.stringify(host.toasts)}`);
-    assert.ok(host.toasts[0].message.startsWith(prefix), `${name}: ${host.toasts[0].message}`);
-    assert.ok(host.toasts[0].message.includes(REFUSAL), `${name}: ${host.toasts[0].message}`);
-    assert.deepEqual(host.state, [], `${name} changed the shown settings on a refusal`);
+    // As the window throws it, and as the Host's `CommandError` arrives.
+    for (const refusal of [
+      new Error(REFUSAL),
+      { type: "failed", data: { code: 409, message: REFUSAL, remediation: null } },
+    ]) {
+      reset(refusal);
+      await actions[name](...args);
+      assert.deepEqual(host.toasts, [{ message: prefix + REFUSAL, type: "error" }], name);
+      assert.deepEqual(host.state, [], `${name} changed the shown settings on a refusal`);
+    }
   }
 });
 

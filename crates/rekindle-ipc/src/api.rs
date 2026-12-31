@@ -21,8 +21,11 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::protocol::{
-    DisappearingRequest, DmRequest, FactorRequest, FriendRequest, GroupDmRequest, IdentityRequest,
-    IpcRequest, LobbyRequest, NodeRequest, OutboxRequest, QuickWipeRequest, SkinRequest,
+    DisappearingRequest, DmRequest, DraftRequest, FactorRequest, FollowingRequest, FriendRequest,
+    GameRequest, GroupCallRequest, GroupDmRequest, HostRequest, IdentityRequest, IpcRequest,
+    LobbyRequest, NodeRequest, OutboxRequest, PreferencesRequest, PresenceRequest, ProfileRequest,
+    QuickWipeRequest, ReadingRequest, ServersRequest, SkinRequest, TransferRequest, VoiceRequest,
+    WorkspaceRequest,
 };
 
 /// The version of this contract. A new action or optional field keeps it; an
@@ -267,6 +270,19 @@ fn typed_names(domain: &str) -> Option<&'static [&'static str]> {
         "Factor" => FactorRequest::NAMES,
         "Skin" => SkinRequest::NAMES,
         "Friend" => FriendRequest::NAMES,
+        "Voice" => VoiceRequest::NAMES,
+        "Presence" => PresenceRequest::NAMES,
+        "Profile" => ProfileRequest::NAMES,
+        "Preferences" => PreferencesRequest::NAMES,
+        "Game" => GameRequest::NAMES,
+        "Reading" => ReadingRequest::NAMES,
+        "Following" => FollowingRequest::NAMES,
+        "Draft" => DraftRequest::NAMES,
+        "Workspace" => WorkspaceRequest::NAMES,
+        "Transfer" => TransferRequest::NAMES,
+        "Servers" => ServersRequest::NAMES,
+        "GroupCall" => GroupCallRequest::NAMES,
+        "Host" => HostRequest::NAMES,
         _ => return None,
     })
 }

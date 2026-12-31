@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use rekindle_ipc::protocol::{skin, IpcRequest, IpcResponse};
+use rekindle_ipc::protocol::{game, skin, GameRequest, IpcRequest, Refusal};
 use rekindle_types::dto::skin_action::{Capability as C, SkinAction as A};
 use rekindle_types::dto::skin_run::SkinSelection;
 use rekindle_types::dto::skin_signals::{DisableCause, SkinSignalSet};
@@ -76,7 +76,7 @@ fn reason(set: &SkinSignalSet, c: C) -> Option<&str> {
 
 /// `action` pressed in `window`, its reads built as `reads::load` builds
 /// the community read (from the window's selection window).
-fn press(skin: &SkinState, window: &str, action: A) -> Result<Resolved, IpcResponse> {
+fn press(skin: &SkinState, window: &str, action: A) -> Result<Resolved, Refusal> {
     let views = views();
     let shown = skin.selection.get(&skin.launchers.selection_window(window));
     let reads = Reads {
@@ -112,16 +112,16 @@ fn a_popups_join_friend_press_launches_its_launchers_community_server() {
     let (skin, _) = with_popup();
     skin.selection.set(LAUNCHER, Some(community("c1")));
     match press(&skin, POPUP, A::JoinFriend) {
-        Ok(Resolved::Feature(IpcRequest::GameLaunch {
+        Ok(Resolved::Feature(IpcRequest::Game(GameRequest::Launch(game::Launch {
             game_id: 4100,
             server: Some(server),
             source: JoinSource::Community,
-        })) => assert_eq!(server.to_string(), "198.51.100.1:27015"),
+        })))) => assert_eq!(server.to_string(), "198.51.100.1:27015"),
         other => panic!("not the community launch: {other:?}"),
     }
     skin.selection.set(LAUNCHER, Some(community("c0")));
     match press(&skin, POPUP, A::JoinFriend) {
-        Err(IpcResponse::Error {
+        Err(Refusal {
             code: 409, message, ..
         }) => assert_eq!(message, NO_SERVER),
         other => panic!("not refused: {other:?}"),

@@ -6,16 +6,13 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::IpcRequest;
-use rekindle_types::dto::presence::OwnPresenceView;
+use rekindle_ipc::protocol::presence;
 use rekindle_types::presence::SessionStatus;
 
 use crate::harness::{self, SimNode};
 
 async fn status(node: &SimNode) -> SessionStatus {
-    let view: OwnPresenceView =
-        serde_json::from_value(node.ok(IpcRequest::PresenceGet).await).expect("a presence view");
-    view.status
+    node.ask(presence::Get).await.status
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]

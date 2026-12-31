@@ -30,7 +30,9 @@
 
 use std::time::Duration;
 
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, LifecycleRequest};
+use rekindle_ipc::protocol::{
+    community::lifecycle, CommunityRequest, IpcRequest, LifecycleRequest,
+};
 use rekindle_netsim::Fault;
 
 use rekindle_governance_runtime::deps::GovernanceRuntimeDeps;
@@ -105,9 +107,9 @@ async fn a_leavers_back_dated_slot_write_is_kept_by_no_member() {
     unlock(&community, 1).await;
     community.nodes[1]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("the leave commits");
@@ -211,9 +213,9 @@ async fn holds_none(community: &Community, i: usize, body: &str) {
 /// restored after the leave, appends into the gap until its chain reaches
 /// exactly the head's seq. (The slot model filled the gap with `min_seqnum`
 /// at the subkey; the outbox chain's seq runs without gaps, so the gap is
-/// filled by appending.) No member keeps a gap post: not the readers who
-/// held the leaver's genuine post live, who still show that, and not a
-/// member joining after the leave.
+/// filled by appending.) No member keeps a gap post, and every member holds
+/// the same history: a head the chain does not reproduce keeps none of the
+/// leaver's posts, not even the genuine one some had stored live.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_leavers_reserved_seq_gap_is_kept_by_no_member() {
     let mut community = Community::create(4, 167).await;
@@ -305,12 +307,24 @@ async fn a_leavers_reserved_seq_gap_is_kept_by_no_member() {
             holds_none(&community, reader, &format!("bea in the reserved gap {n}")).await;
         }
     }
+    // The entry at the head is not the one the leave signed, so the head
+    // keeps nothing, for whoever held the post live as for who joined after.
     for reader in [0, 2] {
-        let page = community.history(reader, 100).await.expect("history");
+        community.nodes[reader]
+            .ok(IpcRequest::from(rekindle_ipc::protocol::identity::Lock))
+            .await;
+        unlock(&community, reader).await;
+    }
+    for reader in [0, 2, 3] {
         assert!(
-            page.iter()
-                .any(|m| m["body"].as_str() == Some("bea before leaving")),
-            "node {reader} still shows the genuine pre-leave post: {page:?}"
+            eventually(&community.sim, LIMIT, || async {
+                (community.history(reader, 100).await).is_ok_and(|page| {
+                    page.iter()
+                        .all(|m| m["body"].as_str() != Some("bea before leaving"))
+                })
+            })
+            .await,
+            "node {reader} keeps nothing under a head the chain does not reproduce"
         );
     }
 }

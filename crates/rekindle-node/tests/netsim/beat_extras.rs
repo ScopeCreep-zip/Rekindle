@@ -7,7 +7,7 @@
 //! `beat_engine` does.
 
 use rekindle_codec::member_record::BeatState;
-use rekindle_ipc::protocol::{CommunityRequest, IpcRequest, SettingsRequest};
+use rekindle_ipc::protocol::{community::settings, CommunityRequest, IpcRequest, SettingsRequest};
 use rekindle_types::presence::{PresenceSharingPolicy, SessionStatus, ShareScope};
 
 use crate::beat_engine::{reads_state, set_status, AT_ONCE};
@@ -17,7 +17,7 @@ use crate::community::Community;
 async fn the_beat_seals_extras_as_the_hosts_sharing_consent_lets_them_out() {
     let c = Community::of(2, 5541).await;
     c.nodes[0]
-        .ok(IpcRequest::GamePresenceSet {
+        .ask(rekindle_ipc::protocol::presence::GameSet {
             game_name: "CS2".into(),
             game_id: Some(7),
             elapsed_seconds: 0,
@@ -33,13 +33,13 @@ async fn the_beat_seals_extras_as_the_hosts_sharing_consent_lets_them_out() {
 
     c.nodes[0]
         .ok(IpcRequest::Community(CommunityRequest::Settings(
-            SettingsRequest::CommunitySetPresencePolicy {
+            SettingsRequest::CommunitySetPresencePolicy(settings::CommunitySetPresencePolicy {
                 community: c.anchor.clone(),
                 policy: PresenceSharingPolicy {
                     share_activity: ShareScope::Members,
                     ..PresenceSharingPolicy::default()
                 },
-            },
+            }),
         )))
         .await;
     set_status(&c, 0, SessionStatus::Online).await;

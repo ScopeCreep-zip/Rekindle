@@ -11,7 +11,8 @@ use rekindle_governance_runtime::deps::GovernanceOpStore as _;
 use rekindle_governance_runtime::unlock_barrier::BarrierPhase;
 use rekindle_governance_runtime::GovernanceRuntimeDeps as _;
 use rekindle_ipc::protocol::{
-    ChannelMessageRequest, CommunityRequest, IpcRequest, LifecycleRequest,
+    community::lifecycle, community::messages, ChannelMessageRequest, CommunityRequest, IpcRequest,
+    LifecycleRequest,
 };
 use rekindle_netsim::{Fault, Writes};
 use rekindle_types::display_catch_up::{PendingGovKind, PendingGovOp, PendingGovState};
@@ -174,19 +175,19 @@ async fn still_holds(community: &Community, i: usize) -> bool {
     let node = &community.nodes[i];
     let listed = node
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityList,
+            LifecycleRequest::CommunityList(lifecycle::CommunityList),
         )))
         .await;
     let views = node
         .ok(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityViews,
+            LifecycleRequest::CommunityViews(lifecycle::CommunityViews),
         )))
         .await;
     let keys = node
         .call(IpcRequest::Community(CommunityRequest::Messages(
-            ChannelMessageRequest::MekList {
+            ChannelMessageRequest::MekList(messages::MekList {
                 community: community.anchor.clone(),
-            },
+            }),
         )))
         .await;
     listed.to_string().contains(&community.anchor)
@@ -214,9 +215,9 @@ async fn a_leave_while_catching_up_takes_effect_at_once_and_survives_a_restart()
     unlock(&community, 2).await;
     community.nodes[2]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("the leave is answered while catching up");
@@ -339,9 +340,9 @@ async fn a_re_unlock_in_one_app_session_re_arms_the_barrier_on_the_shell() {
         .unlock_barrier(&community.anchor);
     community.nodes[1]
         .call_held(IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::CommunityLeave {
+            LifecycleRequest::CommunityLeave(lifecycle::CommunityLeave {
                 anchor: community.anchor.clone(),
-            },
+            }),
         )))
         .await
         .expect("the leave is answered while catching up");
@@ -391,13 +392,13 @@ async fn an_invite_while_catching_up_is_refused_at_once_and_made_once_passed() {
     let barrier = governance.unlock_barrier(&community.anchor);
     assert_eq!(barrier.phase(), BarrierPhase::CatchingUp);
     let invite = || {
-        IpcRequest::Community(CommunityRequest::Lifecycle(
-            LifecycleRequest::InviteCreate {
+        IpcRequest::Community(CommunityRequest::Lifecycle(LifecycleRequest::InviteCreate(
+            lifecycle::InviteCreate {
                 community: community.anchor.clone(),
                 max_uses: 1,
                 expires_seconds: None,
             },
-        ))
+        )))
     };
     let rebuild = governance.rebuild_lock(&community.anchor);
     let rebuilding = rebuild.lock().await;

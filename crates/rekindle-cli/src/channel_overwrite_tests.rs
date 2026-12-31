@@ -1,5 +1,5 @@
 use clap::Parser;
-use rekindle_ipc::protocol::{ChannelRequest, CommunityRequest, IpcRequest};
+use rekindle_ipc::protocol::{community::channels, ChannelRequest, CommunityRequest, IpcRequest};
 
 use super::request;
 use crate::cli::{Cli, Command, CommunityChannelCmd, CommunityCmd, OverwriteCmd};
@@ -41,14 +41,14 @@ fn set_ors_every_allow_and_deny_and_names_a_role() {
         "0x800",
     ]);
     match channel_request(&cmd) {
-        ChannelRequest::ChannelOverwriteSet {
+        ChannelRequest::ChannelOverwriteSet(channels::ChannelOverwriteSet {
             community,
             channel_id,
             target_type,
             target_id,
             allow,
             deny,
-        } => {
+        }) => {
             assert_eq!(
                 (community.as_str(), channel_id.as_str()),
                 ("anchor", "chan")
@@ -64,15 +64,15 @@ fn set_ors_every_allow_and_deny_and_names_a_role() {
 fn everyone_is_the_everyone_role_and_a_member_its_pseudonym() {
     let cmd = overwrite(&["delete", "-c", "a", "-C", "c", "--target", "everyone"]);
     assert!(
-        matches!(channel_request(&cmd), ChannelRequest::ChannelOverwriteDelete {
+        matches!(channel_request(&cmd), ChannelRequest::ChannelOverwriteDelete(channels::ChannelOverwriteDelete {
         target_type, target_id, ..
-    } if target_type == "role" && target_id == "0".repeat(32))
+    }) if target_type == "role" && target_id == "0".repeat(32))
     );
     let cmd = overwrite(&["delete", "-c", "a", "-C", "c", "--target", "member:beef"]);
     assert!(
-        matches!(channel_request(&cmd), ChannelRequest::ChannelOverwriteDelete {
+        matches!(channel_request(&cmd), ChannelRequest::ChannelOverwriteDelete(channels::ChannelOverwriteDelete {
         target_type, target_id, ..
-    } if target_type == "member" && target_id == "beef")
+    }) if target_type == "member" && target_id == "beef")
     );
 }
 

@@ -1,4 +1,5 @@
 import { type Component, createEffect, createSignal, type JSX, Show } from "solid-js";
+import { errorMessage } from "../../utils/error";
 import LoadingButton from "./LoadingButton";
 import Modal from "./Modal";
 
@@ -50,7 +51,7 @@ const SimpleInputModal: Component<SimpleInputModalProps> = (props) => {
       await props.onSubmit(v, props.secondaryPlaceholder ? secondary().trim() : undefined);
       props.onClose();
     } catch (err) {
-      setError(String(err));
+      setError(errorMessage(err));
     } finally {
       setSubmitting(false);
     }

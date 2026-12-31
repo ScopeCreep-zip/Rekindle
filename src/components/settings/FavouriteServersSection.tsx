@@ -2,6 +2,7 @@ import { type Component, createSignal, For, onMount, Show } from "solid-js";
 import type { FavouriteServerView } from "../../ipc/commands";
 import { commands } from "../../ipc/commands";
 import type { GameTotalView } from "../../ipc/commands/dto";
+import { errorMessage } from "../../utils/error";
 
 /// Personal favourite game servers (plan E7.2): a game we have played, a
 /// host:port and a label. The Host parses the address and owns the list;
@@ -19,11 +20,11 @@ const FavouriteServersSection: Component = () => {
     commands
       .getFavouriteServers()
       .then(setFavourites)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorMessage(e)));
     commands
       .getGameTotals()
       .then(setPlayed)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(errorMessage(e)));
   });
 
   async function change(run: () => Promise<FavouriteServerView[]>): Promise<boolean> {
@@ -32,7 +33,7 @@ const FavouriteServersSection: Component = () => {
       setFavourites(await run());
       return true;
     } catch (e) {
-      setError(`Favourite servers not changed: ${String(e)}`);
+      setError(`Favourite servers not changed: ${errorMessage(e)}`);
       return false;
     }
   }

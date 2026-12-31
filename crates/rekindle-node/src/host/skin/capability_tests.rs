@@ -8,7 +8,7 @@ use rekindle_types::friend::{FriendState, FriendshipState, GameInfoState, UserSt
 
 use rekindle_types::dto::transfer::{TransferRow, TransferState, TransferTarget};
 
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
 use rekindle_types::dto::skin_action::SkinAction as A;
 use rekindle_types::dto::skin_run::{CallOp, ShellOp, SkinRun};
 use rekindle_types::subscription_events::{CallEvent, SubscriptionEvent};
@@ -404,7 +404,7 @@ fn voice_chat_runs_answer_on_the_ringing_call() {
     ));
     assert!(matches!(
         map(&A::VoiceChat, friend(), &Reads::default()),
-        Err(IpcResponse::Error { code: 409, .. })
+        Err(Refusal { code: 409, .. })
     ));
     assert!(matches!(
         map(&A::HostVoiceChat, friend(), &Reads::default()),

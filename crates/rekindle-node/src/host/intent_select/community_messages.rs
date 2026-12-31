@@ -6,14 +6,13 @@
 
 use rekindle_governance::intent_facts::{forward_escalations, ChannelAudience};
 use rekindle_idempotency::intent_gate::Selection;
-use rekindle_ipc::protocol::ChannelMessageRequest;
-use rekindle_ipc::protocol::IpcResponse;
+use rekindle_ipc::protocol::Refusal;
+use rekindle_ipc::protocol::{community::messages, ChannelMessageRequest};
 use rekindle_types::intent::Subject;
 
 use super::community::{channel_name, community, members, roster};
 use super::unavailable;
-use crate::daemon::dispatch::channel::resolve_channel;
-use crate::daemon::dispatch::DaemonContext;
+use crate::daemon::dispatch::{adapter, DaemonContext};
 
 /// Fill `s` for a forward, an admin delete or a bulk delete.
 ///
@@ -24,15 +23,15 @@ pub(super) fn selection(
     ctx: &DaemonContext,
     request: &ChannelMessageRequest,
     s: &mut Selection,
-) -> Result<(), IpcResponse> {
+) -> Result<(), Refusal> {
     match request {
-        ChannelMessageRequest::ChannelMessageForward {
+        ChannelMessageRequest::ChannelMessageForward(messages::ChannelMessageForward {
             source_community,
             source_channel,
             dest_community,
             dest_channel,
             ..
-        } => {
+        }) => {
             let (from_id, _) = community(ctx, source_community)?;
             let (to_id, to_name) = community(ctx, dest_community)?;
             s.escalations =
@@ -44,16 +43,16 @@ pub(super) fn selection(
             };
             s.notifies = members(ctx, &to_id);
         }
-        ChannelMessageRequest::ChannelMessageAdminDelete {
+        ChannelMessageRequest::ChannelMessageAdminDelete(messages::ChannelMessageAdminDelete {
             community: target,
             channel,
             ..
-        }
-        | ChannelMessageRequest::ChannelMessageBulkDelete {
+        })
+        | ChannelMessageRequest::ChannelMessageBulkDelete(messages::ChannelMessageBulkDelete {
             community: target,
             channel,
             ..
-        } => {
+        }) => {
             let (id, community_name) = community(ctx, target)?;
             s.subject = Subject::Channel {
                 name: channel_name(ctx, &id, channel),
@@ -72,15 +71,16 @@ fn cross_audience(
     ctx: &DaemonContext,
     from: (&str, &str),
     to: (&str, &str),
-) -> Result<Vec<rekindle_types::intent::Escalation>, IpcResponse> {
+) -> Result<Vec<rekindle_types::intent::Escalation>, Refusal> {
     let side = |(community_id, channel): (&str, &str)| {
         let state = ctx
             .communities
             .governance_state(community_id)
             .ok_or_else(|| unavailable("the community's governance", "not loaded"))?;
-        let (id, _) = resolve_channel(ctx, community_id, channel)
-            .ok_or_else(|| IpcResponse::error(404, "channel not found"))?;
-        Ok::<_, IpcResponse>((state, id, roster(ctx, community_id)))
+        let id = adapter(ctx)
+            .channel_named(community_id, channel)
+            .ok_or_else(|| Refusal::new(404, "channel not found"))?;
+        Ok::<_, Refusal>((state, id, roster(ctx, community_id)))
     };
     let (from_state, from_channel, from_members) = side(from)?;
     let (to_state, to_channel, to_members) = side(to)?;
