@@ -143,10 +143,9 @@ async fn attach_stored(ctx: &DaemonContext, routes: &dyn RoutePort, owner: &str)
 /// never refills it. With no database, or a row that cannot be read, no
 /// roll is paid for (fail-closed, never a full bucket in its place).
 async fn attach_code_rolls(ctx: &DaemonContext, owner: &str) {
-    let friends = super::adapters::friends::HostFriends::of(ctx);
-    friends.set_code_rolls(None);
     if let Some((Some(state), save)) = stored(ctx, owner, BudgetKind::CodeRolls).await {
-        friends.set_code_rolls(Some((RouteBudget::from(state), save)));
+        super::adapters::friends::HostFriends::of(ctx)
+            .set_code_rolls(RouteBudget::from(state), save);
     }
 }
 

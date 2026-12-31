@@ -161,6 +161,7 @@ async fn ann_with_rotated_verified_friend(
         rekindle_crypto::Identity::generate().public_key_bytes(),
     );
     let earlier = rekindle_crypto::Identity::generate().public_key_bytes();
+    crate::host::test_fixtures::befriend(&host, &ann, &hex::encode(rotated)).await;
     host.ctx
         .db
         .current()

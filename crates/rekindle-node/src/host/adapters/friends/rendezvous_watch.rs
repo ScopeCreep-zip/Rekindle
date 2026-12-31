@@ -27,12 +27,8 @@ pub(super) struct HeldColumn {
 
 /// Hold and watch exactly our column of every stored place's record: one
 /// not held is opened and watched, one whose place is gone (its group
-/// deleted) or moved is released. `fresh` (an unlock) first forgets every
-/// held lease: they ended with the last unlock's record pool.
-pub(super) async fn sync(host: &HostFriends, fresh: bool) {
-    if fresh {
-        host.ctx().friend_watches.rendezvous.lock().clear();
-    }
+/// deleted) or moved is released.
+pub(super) async fn sync(host: &HostFriends) {
     let (Ok(owner), Ok(db)) = (host.ctx().require_owner(), host.ctx().db.current()) else {
         return;
     };

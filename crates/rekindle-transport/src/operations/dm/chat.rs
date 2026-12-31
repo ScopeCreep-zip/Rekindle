@@ -201,8 +201,8 @@ async fn acknowledge_key_change(host: &dyn FriendHost, peer: &str) -> Result<(),
 /// Refuse a message to `to` unless they are a friend or we asked them to be
 /// one, whose conversation goes on (`friend::gated_port`): to anyone else it
 /// could only fail once it was stored, when nothing says why.
-fn may_write(host: &dyn FriendHost, to: &str) -> Result<(), FriendError> {
-    let why = match state::friendship(host, to) {
+async fn may_write(host: &dyn FriendHost, to: &str) -> Result<(), FriendError> {
+    let why = match state::stored_friendship(host, to).await? {
         Some(FriendshipState::Accepted | FriendshipState::PendingOut) => return Ok(()),
         Some(FriendshipState::Removing) => "They are being removed from your friends",
         None => "You can write to them once you are friends",
@@ -228,7 +228,7 @@ pub async fn send_dm(
 ) -> Result<DmMessage, FriendError> {
     state::require_public_key(to)?;
     text.reply_to.map(parse_client_id).transpose()?;
-    may_write(host, to)?;
+    may_write(host, to).await?;
     if acknowledges_key_change {
         acknowledge_key_change(host, to).await?;
     }
@@ -299,7 +299,7 @@ pub async fn retry_send(
                 "message {client_id} did not fail"
             )));
         }
-        may_write(host, &dm.peer_key)?;
+        may_write(host, &dm.peer_key).await?;
         if acknowledges_key_change {
             acknowledge_key_change(host, &dm.peer_key).await?;
         }

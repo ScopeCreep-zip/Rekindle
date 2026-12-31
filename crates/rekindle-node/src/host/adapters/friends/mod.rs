@@ -75,6 +75,34 @@ pub struct FriendWatches {
     network_ready: std::sync::atomic::AtomicBool,
 }
 
+impl FriendWatches {
+    /// Lock: what the identity held goes with it. Its leases ended with the
+    /// unlock's record pool, and one kept reads as an inbox still watched at
+    /// the next unlock; the roll budget's save holds the identity's database
+    /// open.
+    pub(crate) fn clear(&self) {
+        // Each field by name: a new one is decided here.
+        let Self {
+            leases,
+            inboxes,
+            replies,
+            codes,
+            rendezvous,
+            code_rolls,
+            participants,
+            // The node's, whoever is unlocked.
+            network_ready: _,
+        } = self;
+        leases.lock().clear();
+        inboxes.lock().clear();
+        replies.lock().clear();
+        codes.lock().clear();
+        rendezvous.lock().clear();
+        *code_rolls.lock() = None;
+        participants.lock().clear();
+    }
+}
+
 /// How long an unissued code slot waits before it is attempted again
 /// (plan RV2e): the network missed its create or writes.
 pub(crate) const CODE_SLOT_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
@@ -107,16 +135,13 @@ impl HostFriends {
         true
     }
 
-    /// Unlock: the identity's stored roll budget and its save (plan RV2e),
-    /// or `None` while it is being read or when it cannot be.
+    /// Unlock: the identity's stored roll budget and its save (plan RV2e).
     pub(crate) fn set_code_rolls(
         &self,
-        rolls: Option<(
-            rekindle_route::budget::RouteBudget,
-            rekindle_records::port::SaveBudget,
-        )>,
+        budget: rekindle_route::budget::RouteBudget,
+        save: rekindle_records::port::SaveBudget,
     ) {
-        *self.ctx.friend_watches.code_rolls.lock() = rolls;
+        *self.ctx.friend_watches.code_rolls.lock() = Some((budget, save));
     }
 
     /// Keep a request inbox's owner keypair in the vault (an invite's, or
@@ -456,7 +481,7 @@ impl FriendHost for HostFriends {
     }
 
     async fn sync_group_rendezvous(&self) {
-        rendezvous_watch::sync(self, false).await;
+        rendezvous_watch::sync(self).await;
     }
 
     fn reply_inbox_owner(

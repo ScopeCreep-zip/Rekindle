@@ -43,7 +43,7 @@ and run all the appropriate linters on every commit and push:
 ```sh
 brew install lefthook            # or: cargo install lefthook --locked
 lefthook install                  # activates hooks for this clone
-lefthook run pre-commit --all    # runs every linter against the whole repo
+lefthook run pre-commit --all-files # runs every linter against the whole repo
 lefthook run pre-push            # cargo clippy + cargo test
 ```
 
@@ -90,7 +90,7 @@ deadnix --fail .
 
 # Secrets + schemas
 gitleaks detect --verbose
-capnp compile -o /dev/null --src-prefix=schemas schemas/*.capnp
+capnp compile -o- --src-prefix=schemas schemas/*.capnp >/dev/null
 ```
 
 ### CI

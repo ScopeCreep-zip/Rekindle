@@ -19,44 +19,44 @@ path = "src/main.rs"
 [dependencies]
 accesskit = "0.25.2"
 anyhow = { workspace = true }
-arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+arboard = { version = "3", default-features = false, features = [ "wayland-data-control" ] }
 base64 = "0.23.1"
 # Message times and outage instants are shown in local clock time.
-chrono = { version = "0.4", features = ["clock"], default-features = false }
-clap = { version = "=4.6.6", features = ["derive", "std", "help", "usage", "error-context"] }
+chrono = { version = "0.4", features = [ "clock" ], default-features = false }
+clap = { version = "=4.6.6", features = [ "derive", "std", "help", "usage", "error-context" ] }
 color-eyre = "0.6"
-crossterm = { version = "0.29", features = ["event-stream"] }
+crossterm = { version = "0.29", features = [ "event-stream" ] }
 # Names of emoji, for completing `:name` as it is written.
 emojis = "0.9.1"
-futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+futures-util = { version = "0.3.34", default-features = false, features = [ "std" ] }
 hex = { workspace = true }
 nucleo = "0.5"
 # Its built-in themes, and no adapter. Its `ratatui` adapter converts at a
 # process-wide colour depth; `tokens/depth.rs` converts at the depth of the
 # theme in hand.
-opaline = { version = "0.5.1", default-features = false, features = ["builtin-themes"] }
+opaline = { version = "0.5.1", default-features = false, features = [ "builtin-themes" ] }
 parking_lot = { workspace = true }
 # No default features: no HTML renderer and no command-line parser is linked.
 pulldown-cmark = { version = "0.13.6", default-features = false }
-ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+ratatui = { version = "0.30", default-features = false, features = [ "crossterm" ] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # The proof of a resume report (`term/report.rs`).
 sha2 = "0.11.0"
 # Grammars only, on the Rust regex engine: no theme, no HTML, no C library.
 # Called from `content/code.rs` alone.
-syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+syntect = { version = "5.3.0", default-features = false, features = [ "default-syntaxes", "regex-fancy" ] }
 # The key and event types of `input/`. `terminput-crossterm` must name the
 # crossterm version above in its feature.
 terminput = "0.5.16"
-terminput-crossterm = { version = "0.4.12", default-features = false, features = ["crossterm_0_29"] }
+terminput-crossterm = { version = "0.4.12", default-features = false, features = [ "crossterm_0_29" ] }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 toml = "=1.2.2"
 tracing = { workspace = true }
 unicode-segmentation = "1.13"
 unicode-width = "0.2"
-zeroize = { version = "1.9.0", features = ["serde"] }
+zeroize = { version = "1.9.0", features = [ "serde" ] }
 
 # A frontend links the bus client and the shared types — never the node.
 rekindle-client = { path = "../rekindle-client" }
@@ -64,17 +64,17 @@ rekindle-client = { path = "../rekindle-client" }
 rekindle-image = { path = "../rekindle-image" }
 rekindle-ipc = { path = "../rekindle-ipc" }
 rekindle-types = { path = "../rekindle-types" }
-rekindle-utils = { path = "../rekindle-utils", features = ["log-scrub"] }
+rekindle-utils = { path = "../rekindle-utils", features = [ "log-scrub" ] }
 rekindle-workspace = { path = "../rekindle-workspace" }
 
 [dev-dependencies]
 proptest = "1"
 # The driver runs the client over a real Host in this process. Tests only: no
 # frontend links the node.
-rekindle-node = { path = "../rekindle-node", features = ["test-fixtures"] }
+rekindle-node = { path = "../rekindle-node", features = [ "test-fixtures" ] }
 rekindle-test-fixtures = { path = "../rekindle-test-fixtures" }
 tempfile = "3"
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = [ "test-util" ] }
 
 [target.'cfg(unix)'.dependencies]
 # Its default executor, async-io, which its zbus runs on under either
@@ -82,4 +82,4 @@ tokio = { workspace = true, features = ["test-util"] }
 # builds a second runtime there and never uses this client's.
 accesskit_unix = "0.24.2"
 # `event` supplies bounded terminal reads; `process` names the resume signal.
-rustix = { version = "1", default-features = false, features = ["std", "event", "process"] }
+rustix = { version = "1", default-features = false, features = [ "std", "event", "process" ] }

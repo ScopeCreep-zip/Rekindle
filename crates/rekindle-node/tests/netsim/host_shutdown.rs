@@ -17,6 +17,33 @@ use crate::harness::start;
 use crate::logs;
 use crate::pair::{befriend, talk};
 
+/// A lock closes the identity's database: a handle kept past it leaves the
+/// decrypted connection open for as long as the node runs locked.
+fn assert_databases_closed() {
+    assert_eq!(
+        logs::warned("identity database still held at lock"),
+        Vec::<String>::new(),
+        "every handle was released before the lock"
+    );
+}
+
+/// The node runs on after a logout, so nothing but the lock itself closes the
+/// database. Friends, a message and the budgets of a live network were in use.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_logout_closes_the_database_while_the_node_runs_on() {
+    let (sim, mut nodes) = start(2, 99).await;
+    for (node, name) in nodes.iter_mut().zip(["Gus", "Hal"]) {
+        node.unlock_new_identity(name).await;
+    }
+    befriend(&sim, &nodes[0], &nodes[1]).await;
+    talk(&sim, &nodes[0], &nodes[1], "off now").await;
+    for node in &nodes {
+        node.ok(IpcRequest::from(rekindle_ipc::protocol::identity::Logout))
+            .await;
+    }
+    assert_databases_closed();
+}
+
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_exit_shuts_the_transport_down() {
     let (sim, mut nodes) = start(2, 97).await;
@@ -33,6 +60,7 @@ async fn an_exit_shuts_the_transport_down() {
         Vec::<String>::new(),
         "every node was shut down, none dropped"
     );
+    assert_databases_closed();
 }
 
 /// Polls the logout's spawned allocations get to reach their route test.
@@ -91,4 +119,5 @@ async fn an_exit_right_after_logout_awaits_the_allocations_in_flight() {
         .filter(|e| e.starts_with(ALLOCATION_CUT))
         .collect();
     assert_eq!(cut.len(), 0, "an allocation was cut at the exit: {cut:?}");
+    assert_databases_closed();
 }

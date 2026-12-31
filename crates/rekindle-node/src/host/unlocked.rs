@@ -189,6 +189,7 @@ pub(crate) async fn release(ctx: &DaemonContext) {
     // the profile and prekey leases (their pool ends with the unlock).
     *ctx.friend_store.write() = None;
     ctx.friend_stores.clear();
+    ctx.friend_watches.clear();
     ctx.pending_creations.clear();
     *ctx.own_profile_lease.lock() = None;
     *ctx.own_prekey_lease.lock() = None;

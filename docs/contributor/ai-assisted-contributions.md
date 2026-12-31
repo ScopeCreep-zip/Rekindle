@@ -260,7 +260,7 @@ patterns produce better PRs:
   it picked a particular dependency, that's a slopsquatting tell.
 - **Ask for the negative case.** "What did you consider and reject?"
   catches AI agents that confidently propose the wrong primitive.
-- **Run the linters locally before pushing.** `lefthook run pre-commit --all`
+- **Run the linters locally before pushing.** `lefthook run pre-commit --all-files`
   catches every problem CI would catch, faster.
 - **Read the diff yourself.** Even if AI wrote every line, you are
   responsible for it. The review is what `Assisted-by:` attests.
